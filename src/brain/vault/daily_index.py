@@ -41,7 +41,6 @@ from __future__ import annotations
 
 import re
 import uuid
-from datetime import UTC, datetime
 from pathlib import Path
 
 import yaml
@@ -49,6 +48,7 @@ import yaml
 from ._atomic import atomic_write_text
 from .frontmatter import dump_frontmatter, parse_frontmatter
 from .paths import strip_md_extension
+from .timestamps import frontmatter_timestamp
 
 # Filename stem of a daily note: ``YYYY-MM-DD``. Anchored on both ends
 # so a stray ``2026-04-29-rough-thoughts.md`` (a manually-named note
@@ -210,7 +210,7 @@ def regenerate_daily_index(vault_path: Path) -> bool:
         # and the watcher quiet.
         return False
 
-    now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+    now_iso = frontmatter_timestamp()
     doc_id = existing_id if existing_id else str(uuid.uuid4())
     created = existing_created if existing_created else now_iso
     fields: dict[str, object] = {

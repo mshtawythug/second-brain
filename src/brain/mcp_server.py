@@ -393,6 +393,7 @@ from .vault.rename import RenameError, RenameOp, apply_rename, plan_rename
 from .vault.slug import slugify
 from .vault.sync import sync_one_file
 from .vault.templates import render_template
+from .vault.timestamps import frontmatter_timestamp
 
 logger = logging.getLogger("brain.mcp")
 
@@ -2519,7 +2520,6 @@ def brain_note_new(
     user_tags = list(tags or [])
     merged_tags = sorted({*user_tags, _MCP_AUTO_TAG})
     now = datetime.now()
-    iso_now = now.isoformat(timespec="seconds")
     document_id = str(uuid.uuid4())
 
     file_text = _build_note_file_text(
@@ -2528,7 +2528,7 @@ def brain_note_new(
         title=title,
         document_id=document_id,
         tags=merged_tags,
-        iso_now=iso_now,
+        now=now,
         date_iso=now.date().isoformat(),
         slug=slug,
     )
@@ -2641,7 +2641,6 @@ def brain_daily(date: str | None = None) -> dict[str, Any]:
     template_text = template_path.read_text(encoding="utf-8")
 
     now = datetime.now()
-    iso_now = now.isoformat(timespec="seconds")
     document_id = str(uuid.uuid4())
     file_text = _build_note_file_text(
         body="",
@@ -2649,7 +2648,7 @@ def brain_daily(date: str | None = None) -> dict[str, Any]:
         title=iso_date,
         document_id=document_id,
         tags=[_MCP_AUTO_TAG],
-        iso_now=iso_now,
+        now=now,
         date_iso=iso_date,
         slug=iso_date,
     )
@@ -4734,7 +4733,7 @@ def _build_note_file_text(
     title: str,
     document_id: str,
     tags: list[str],
-    iso_now: str,
+    now: datetime,
     date_iso: str,
     slug: str,
 ) -> str:
@@ -4757,7 +4756,7 @@ def _build_note_file_text(
             {
                 "title": title,
                 "date": date_iso,
-                "datetime": iso_now,
+                "datetime": now.isoformat(timespec="seconds"),
                 "slug": slug,
             },
         )
@@ -4779,8 +4778,7 @@ def _build_note_file_text(
     fields: dict[str, Any] = dict(existing_fields)
     fields["id"] = document_id
     fields["title"] = title
-    fields["created"] = iso_now
-    fields["updated"] = iso_now
+    fields["created"] = fields["updated"] = frontmatter_timestamp(now)  # UTC (UI-06)
     fields["kind"] = "vault"
     if tags:
         fields["tags"] = list(tags)
