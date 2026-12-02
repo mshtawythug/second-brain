@@ -582,10 +582,10 @@ def tag_counts(
     was named, with its volume, on first paint — beside a rail that hid exactly
     those tags.
 
-    AND THE "IT ANNOTATES SEARCH" DEFENCE DOES NOT REACH THIS CASE. It is true
-    that search returns confidential documents (titles kept, snippets redacted),
-    so a count including them describes *search's* result set correctly. But
-    these values populate the controls **before a query runs**, and once one has
+    AND THE "IT ANNOTATES SEARCH" DEFENCE DOES NOT REACH THIS CASE. Search
+    returns confidential documents only when titles and bodies are both served
+    (UI-01), and then a count including them describes *search's* result set
+    correctly. But these values populate the controls **before a query runs**, and once one has
     run the UI replaces them with ``compute_facets``' match-scoped numbers. The
     corpus-wide count is therefore only ever on screen when there is no result
     set for it to agree with — which is precisely the unprompted moment the

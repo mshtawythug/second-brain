@@ -88,9 +88,10 @@ async def search(request: Request) -> JSONResponse:
     # Agent tab still reach them, and ``brain search`` at the terminal is
     # unchanged.
     #
-    # The snippet redaction below is KEPT as defence in depth — if this filter
-    # is ever bypassed or a future caller forgets it, the passage still does not
-    # ship.
+    # The second layer below (``_second_layer``) is KEPT as defence in depth —
+    # if this filter is ever bypassed or a future caller forgets it, a
+    # confidential row is dropped while titles are hidden, and its passage is
+    # blanked while only bodies are withheld.
     exclude_confidential = not (
         ctx.serve_confidential_bodies and ctx.serve_confidential_titles
     )
@@ -133,8 +134,9 @@ async def search(request: Request) -> JSONResponse:
             # over-fetch. Redacting or counting the rows the caller will not
             # see would make the confidential lookup do work for nothing and —
             # worse — would report a `returned` that no response body matches.
-            page = spec.page_of(results)
-            redacted = _confidential_hits(ctx, conn, page)
+            page, redacted = _second_layer(
+                ctx, conn, spec.page_of(results)
+            )
             facets = _facets_for(conn, spec, sensitivity=sensitivity_filter)
             telemetry.record_ui_search(
                 conn,
@@ -196,18 +198,43 @@ async def search(request: Request) -> JSONResponse:
     )
 
 
+def _second_layer(
+    ctx: Any, conn: psycopg.Connection[Any], page: list[Any]
+) -> tuple[list[Any], set[str]]:
+    """The page to ship and the ids in it whose snippets :func:`_redact` blanks.
+
+    DEFENCE IN DEPTH, covering BOTH lenses, not only the body one. With the
+    route's sensitivity filter in place it changes nothing. If that filter is
+    bypassed:
+
+    - titles hidden (``serve_confidential_titles`` false): a confidential row
+      is DROPPED from the page. Redacting and keeping it would still name the
+      document, which is the property the titles lens protects;
+    - titles shown, bodies withheld: the row stays and its snippet is blanked;
+    - both shown: nothing to do.
+
+    It changes no count in the response: ``total_documents``, ``fts_count`` and
+    ``ranking`` describe the search and are left as the search reported them.
+    ``returned`` is the length of the page that ships, as it always was.
+    """
+    confidential = _confidential_hits(ctx, conn, page)
+    if not confidential or ctx.serve_confidential_titles:
+        return page, confidential
+    return [r for r in page if r.document_id not in confidential], set()
+
+
 def _confidential_hits(
     ctx: Any, conn: psycopg.Connection[Any], results: list[Any]
 ) -> set[str]:
-    """Ids in ``results`` whose snippets must not be returned.
+    """Ids in ``results`` that are confidential, when either lens withholds them.
 
     DEFENCE IN DEPTH ONLY. Since UI-01 the route's sensitivity filter drops
-    every confidential row unless the server may serve its body (and name it),
-    so a confidential row reaches this function only if that filter was
-    bypassed. Empty when the server is allowed to serve confidential bodies, so
-    the common loopback case pays nothing.
+    every confidential row unless the server may both name it and serve its
+    body, so a confidential row it would have to redact reaches this function
+    only if that filter was bypassed. Empty when both flags are on, so a server
+    that serves both pays nothing.
     """
-    if ctx.serve_confidential_bodies:
+    if ctx.serve_confidential_bodies and ctx.serve_confidential_titles:
         return set()
     from . import queries as ui_queries
 
@@ -222,7 +249,9 @@ def _redact(payload: dict[str, Any], redacted: set[str]) -> dict[str, Any]:
     DEFENCE IN DEPTH ONLY. The route excludes a confidential row unless the
     server may both name it and serve its body (UI-01), so with that filter in
     place no row this function would redact ever reaches it. It exists for the
-    case where the filter is bypassed: a search snippet is body text by another
+    case where the filter is bypassed AND titles may be shown (with titles
+    hidden, :func:`_second_layer` drops the row instead): a search snippet is
+    body text by another
     name — it is lifted straight out of ``chunks`` — so withholding a body while
     returning its matching snippet would defeat the whole control.
 

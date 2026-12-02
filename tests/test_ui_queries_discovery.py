@@ -715,9 +715,11 @@ def test_tag_counts_still_counts_confidential_documents(
     """The SEARCH-scoped answer keeps counting confidential documents.
 
     Not an oversight and not a leak at this layer: ``tag_counts`` backs
-    ``/api/facets``, which annotates search — and search legitimately returns
-    confidential documents (with their snippets redacted). A facet count that
-    excluded them would understate its own result set.
+    ``/api/facets``, which annotates search — and search returns confidential
+    documents when titles and bodies are both served (UI-01). A facet count that
+    excluded them would then understate its own result set. The route passes
+    ``exclude_confidential`` when titles are hidden; this layer's unflagged
+    default keeps counting them.
 
     This is the CONTRAST test for
     ``test_browseable_tag_counts_hides_tags_carried_only_by_confidential_documents``
