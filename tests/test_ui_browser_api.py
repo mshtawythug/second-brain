@@ -222,3 +222,120 @@ def test_a_token_with_reserved_characters_reaches_the_api_intact(
     assert errors == [], f"the page threw while reading the token: {errors}"
     assert booted is True, booted
     assert seen and set(seen) == {token}, seen
+
+
+# ---------------------------------------------------------------------------
+# UI-10 (QA B34): a 403 `invalid_token` explains itself, once per page
+# ---------------------------------------------------------------------------
+
+#: The two notice texts, as the reader sees them (``<code>`` spans flatten).
+_TOKEN_MISSING = (
+    "This brain ui server needs its access token. Open the full URL that brain ui "
+    "printed in the terminal; it ends in #t=…."
+)
+_TOKEN_REFUSED = (
+    "The access token in this link is not the one this server is using. Open the "
+    "URL that brain ui printed when it started; a restarted server mints a new "
+    "token unless --token was given."
+)
+_WRONG_TOKEN = "wrong-synthetic-token-7c1e"
+
+
+def _load_against(static_origin: str, *, fragment: str, status: int, code: str) -> dict[str, Any]:
+    """Load the shell against an API that answers every call with ``status``.
+
+    A 200 serves the boot stubs; anything else answers with the standard error
+    envelope carrying ``code``. After the boot's own calls, ``api()`` is called
+    twice more, so "once per page" and "the error still propagates" are both
+    observed on the same page.
+    """
+    sync_api = pytest.importorskip(
+        "playwright.sync_api",
+        reason='Playwright not installed — `pip install -e ".[browser]"`',
+    )
+
+    def route_api(route: Any) -> None:
+        if status == 200:
+            path = "/" + route.request.url.split("127.0.0.1:")[-1].split("/", 1)[-1]
+            body = _STUBS.get(path.split("?")[0])
+            route.fulfill(status=200 if body else 404,
+                          body=json.dumps(body) if body else "{}",
+                          content_type="application/json")
+            return
+        envelope = {"error": {"code": code, "message": "synthetic refusal"}}
+        route.fulfill(status=status, body=json.dumps(envelope),
+                      content_type="application/json")
+
+    with sync_api.sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            pg = browser.new_page()
+            pg.route("**/api/**", route_api)
+            pg.goto(f"{static_origin}/static/index.html{fragment}")
+            pg.wait_for_load_state("networkidle")
+            result: dict[str, Any] = pg.evaluate(
+                """async () => {
+                    const mod = await import("/static/js/api.js");
+                    const calls = [];
+                    for (const path of ["/api/health", "/api/tree"]) {
+                        try { await mod.api(path); calls.push(null); }
+                        catch (error) { calls.push(error.code || "?"); }
+                    }
+                    const notices = document.querySelectorAll("#token-notice");
+                    const first = notices[0];
+                    const text = first
+                        ? first.querySelector(".token-notice-text").textContent
+                        : null;
+                    return {
+                        count: notices.length,
+                        role: first ? first.getAttribute("role") : null,
+                        text: text === null ? null : text.replace(/\\s+/g, " ").trim(),
+                        visible: first ? first.getBoundingClientRect().width > 0 : false,
+                        calls,
+                        html: document.documentElement.outerHTML,
+                    };
+                }"""
+            )
+        finally:
+            browser.close()
+    return result
+
+
+def test_a_missing_token_shows_the_open_the_printed_url_notice(static_origin: str) -> None:
+    result = _load_against(static_origin, fragment="", status=403, code="invalid_token")
+
+    assert result["count"] == 1, "the notice must be shown exactly once per page"
+    assert result["role"] == "alert"
+    assert result["visible"] is True
+    assert result["text"] == _TOKEN_MISSING
+    # The error still reaches the caller: nothing else changes.
+    assert result["calls"] == ["invalid_token", "invalid_token"]
+
+
+def test_a_refused_token_shows_the_restart_notice_and_never_echoes_it(
+    static_origin: str,
+) -> None:
+    result = _load_against(
+        static_origin, fragment=f"#t={_WRONG_TOKEN}", status=403, code="invalid_token"
+    )
+
+    assert result["count"] == 1
+    assert result["role"] == "alert"
+    assert result["text"] == _TOKEN_REFUSED
+    assert _WRONG_TOKEN not in result["html"], "the notice echoed the token"
+    assert result["calls"] == ["invalid_token", "invalid_token"]
+
+
+def test_a_working_api_shows_no_token_notice(static_origin: str) -> None:
+    result = _load_against(static_origin, fragment="", status=200, code="")
+
+    assert result["count"] == 0
+    assert result["calls"] == [None, None]
+
+
+def test_a_403_for_another_reason_shows_no_token_notice(static_origin: str) -> None:
+    """A ``read_only`` refusal is a 403 too; only ``invalid_token`` is a token problem."""
+    result = _load_against(static_origin, fragment="", status=403, code="read_only")
+
+    assert result["count"] == 0
+    assert result["calls"] == ["read_only", "read_only"]

@@ -4,6 +4,8 @@
  * request that cannot go through `api()` (its body is raw bytes, not JSON), so
  * the fragment is still read, held and stripped in exactly one place. */
 
+import { el } from "/static/js/dom.js";
+
 /* The token arrives in the URL FRAGMENT, which is never sent to the server,
    never written to an access log, and never leaked in a Referer. We read it,
    hold it in memory, and strip it from the address bar immediately.
@@ -61,6 +63,7 @@ export async function readResponse(response) {
     err.code = (payload && payload.error && payload.error.code) || "http_error";
     err.status = response.status;
     err.payload = payload;
+    if (err.status === 403 && err.code === "invalid_token") showTokenNotice();
     throw err;
   }
   if (unparseable) {
@@ -76,4 +79,37 @@ export async function readResponse(response) {
     throw err;
   }
   return payload;
+}
+
+/* UI-10 (QA B34): WHY EVERY CALL IS 403. The token guards `/api/` only, so the
+   shell loads without it, and before this every panel showed a generic error.
+   On the first 403 `invalid_token` a page sees, it puts a blocking notice over
+   the app saying which of the two cases it is: no token in the URL, or a token
+   this server refuses. Once per page; built with textContent only; the token is
+   never echoed. The error still propagates: readResponse throws as before. */
+const TOKEN_MISSING = [
+  "This brain ui server needs its access token. Open the full URL that ",
+  ["brain ui"], " printed in the terminal; it ends in ", ["#t=…"], ".",
+];
+const TOKEN_REFUSED = [
+  "The access token in this link is not the one this server is using. Open the URL that ",
+  ["brain ui"], " printed when it started; a restarted server mints a new token unless ",
+  ["--token"], " was given.",
+];
+let tokenNoticeShown = false;
+
+function showTokenNotice() {
+  if (tokenNoticeShown) return;
+  tokenNoticeShown = true;
+  const text = el("p", "token-notice-text");
+  for (const part of token ? TOKEN_REFUSED : TOKEN_MISSING) {
+    text.append(Array.isArray(part) ? el("code", "", part[0]) : part);
+  }
+  const card = el("div", "token-notice-card");
+  card.append(el("h2", "token-notice-title", "Access token needed"), text);
+  const notice = el("div", "token-notice");
+  notice.id = "token-notice";
+  notice.setAttribute("role", "alert");
+  notice.append(card);
+  document.body.append(notice);
 }

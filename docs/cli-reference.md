@@ -1683,7 +1683,10 @@ no CDN, so it works fully offline.
 `--token` is **required** whenever `--host` is not loopback. The only hostname that counts as
 loopback is `localhost` (and only when it resolves to loopback alone); any other name — including
 `ip6-localhost` and `localhost.` — needs a token even if it resolves to `127.0.0.1`. The address
-literals `127.0.0.1` and `::1` need none.
+literals `127.0.0.1` and `::1` need none. The token guards `/api/` only, so the page itself
+loads without it; when the page has no token, or one the server refuses (a restarted server
+mints a new one unless `--token` was given), it shows a notice over the app that says which,
+and to open the URL `brain ui` printed. The notice never shows the token.
 
 `--lan` binds this machine's LAN address. It uses `--token` if given and otherwise mints one,
 then prints `http://<address>:<port>/#t=<token>` to open on the other device. It cannot be

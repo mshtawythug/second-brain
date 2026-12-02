@@ -462,6 +462,23 @@ button[disabled] { cursor: not-allowed; opacity: 0.5; }
   margin: var(--s-2) 0 0; padding: 0;
 }
 
+/* The access-token notice (UI-10), built by api.js on a 403 `invalid_token`.
+   A fixed overlay, not a <dialog>: it is an alert that blocks the app, with no
+   action to take inside the page. No shadow: the backdrop wash is `.modal`'s. */
+.token-notice {
+  position: fixed; inset: 0; z-index: 50;
+  display: grid; place-items: center; padding: var(--s-4);
+  background: oklch(0% 0 0 / 0.4);
+}
+.token-notice-card {
+  border: var(--hair); border-radius: var(--radius);
+  background: var(--paper-raised); color: var(--ink);
+  max-width: 30rem; padding: var(--s-5); display: grid; gap: var(--s-3);
+}
+.token-notice-title { margin: 0; font-size: var(--t-title); }
+.token-notice-text { margin: 0; font-size: var(--t-ui); line-height: var(--lead-dense); }
+.token-notice-text code { font-family: var(--font-mono); }
+
 /* --------------------------------------------------------------- toast ---- */
 
 .toast {
