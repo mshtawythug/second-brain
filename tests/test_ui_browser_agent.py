@@ -14,6 +14,7 @@ No PII: nonsense words and synthetic UUIDs.
 """
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -202,6 +203,45 @@ def test_a_cancelling_ask_says_so_until_it_ends(ask_harness: AskHarness) -> None
     turn = ask_harness.settled()
     assert turn.locator(".turn-outcome").inner_text() == "Cancelled."
     assert ask_harness.announced()[-2:] == ["Agent: cancelling.", "Agent: cancelled."]
+    assert ask_harness.announced().count("Agent: working on it.") == 1
+
+
+def test_a_stale_running_poll_cannot_undo_a_cancelling_ask(ask_harness: AskHarness) -> None:
+    """UI-04: a poll sent before the cancel answers ``running`` after the 202."""
+    page = ask_harness.page
+    ask_harness.fake.cancel_linger = 3
+    ask_harness.open_tab()
+    ask_harness.ask("hold")
+    page.wait_for_selector("#agent-turns .turn-state[data-state='running']", timeout=SETTLE_MS)
+    job = next(iter(ask_harness.fake.jobs.values()))
+    stale = ask_harness.fake.snapshot(job, after=10**6)  # running, cancel not yet requested
+    assert stale["state"] == "running"
+    held: list[Any] = []
+
+    def hold_next_poll(route: Any) -> None:
+        if route.request.method == "GET" and not held:
+            held.append(route)
+            return
+        route.fallback()
+
+    page.route("**/api/jobs/**", hold_next_poll)
+    for _ in range(SETTLE_MS // 100):
+        if held:
+            break
+        page.wait_for_timeout(100)
+    assert held, "the next poll was never sent"
+
+    ask_harness.turn().locator("button.turn-cancel").click()
+    page.wait_for_selector("#agent-turns .turn-state[data-state='cancelling']")
+    held[0].fulfill(status=200, content_type="application/json", body=json.dumps(stale))
+    page.wait_for_timeout(300)  # an absence: the stale answer is applied, and ignored
+    turn = ask_harness.turn()
+
+    # The next real poll is a second away (and lingers as "cancelling" anyway).
+    assert turn.locator(".turn-state").text_content() == "cancelling"
+    assert turn.locator(".turn-phase").inner_text() == "Cancelling…"
+    assert turn.locator("button.turn-cancel").count() == 0
+    ask_harness.settled()
     assert ask_harness.announced().count("Agent: working on it.") == 1
 
 
