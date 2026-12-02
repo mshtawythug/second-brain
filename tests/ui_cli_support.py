@@ -20,8 +20,6 @@ import pytest
 import typer
 from typer.testing import CliRunner
 
-from brain.cli_ui import register_ui_commands
-
 #: Rich draws usage errors and `--help` in a box wrapped at COLUMNS, so an
 #: assertion on their text depends on the terminal it happens to run in —
 #: measured in review round 8: four tests fail at COLUMNS=40 and at 60, all pass
@@ -74,10 +72,16 @@ class Started:
 
 
 def make_app() -> typer.Typer:
-    """A throwaway app with the `ui` sub-app registered, as ``cli.py`` does."""
-    root = typer.Typer()
-    register_ui_commands(root)
-    return root
+    """The real ``brain.cli.app``, where ``cli.py`` registers ``brain ui``.
+
+    UI-09: ``ui`` is a plain command now, and Typer collapses an app holding a
+    single command into that command, so a throwaway ``typer.Typer()`` with only
+    ``ui`` registered would refuse ``invoke(app, ["ui", ...])`` with "unexpected
+    extra argument (ui)". The real app is what users run anyway.
+    """
+    from brain.cli import app
+
+    return app
 
 
 def install_started(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Started:

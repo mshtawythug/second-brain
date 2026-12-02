@@ -4,10 +4,10 @@ Nothing here binds a socket or blocks: ``serve`` and the browser opener are
 injected, so the command's argument handling, gating and panel output are tested
 without a server ever starting.
 
-The sub-app is registered into a throwaway ``typer.Typer`` rather than imported
-from ``brain.cli``. That is deliberate — ``cli.py`` is coordinator-owned and the
-two-line registration has not landed yet, so testing through a local app proves
-``register_ui_commands`` works and keeps these tests green either way.
+The command runs through the real ``brain.cli.app`` (``make_app``), where
+``cli.py`` registers it. UI-09 made ``brain ui`` a plain command, and Typer
+collapses an app holding one command into that command, so the throwaway
+``typer.Typer`` these tests used to build could no longer route ``["ui", ...]``.
 
 Review round 11 split this module at the 800-line ceiling: `--host` validation
 and resolution live in ``tests/test_cli_ui_host.py``, the port and socket
@@ -63,14 +63,37 @@ def test_ui_command_is_registered(app: typer.Typer) -> None:
         assert flag in result.output
 
 
+def test_ui_help_usage_line_offers_no_subcommand() -> None:
+    """UI-09 (QA B34): `brain ui` has no subcommands, so its usage line must not
+    say ``COMMAND [ARGS]...``. Run through the REAL ``brain.cli.app`` so the
+    program name is ``brain`` and the registration is the one users get."""
+    from brain.cli import app as brain_app
+
+    result = runner.invoke(brain_app, ["ui", "--help"], prog_name="brain")
+
+    assert result.exit_code == 0, result.output
+    usage = [line.strip() for line in result.output.splitlines() if "Usage:" in line]
+    assert usage == ["Usage: brain ui [OPTIONS]"], result.output
+
+
+def test_ui_with_an_extra_argument_is_a_usage_error() -> None:
+    """UI-09: a plain command refuses a stray argument (exit 2), as the group
+    refused an unknown subcommand, and binds nothing."""
+    from brain.cli import app as brain_app
+
+    result = runner.invoke(brain_app, ["ui", "extra", "--no-open"], prog_name="brain")
+
+    assert result.exit_code == 2, result.output
+
+
 def test_include_confidential_help_names_all_three_modes() -> None:
     """Round 16c (audit of `e0d6067`): the help said the flag was "Ignored on
     loopback, where they are always served", but since round 16 a loopback
     ALIAS withholds bodies unless the flag is passed — it widens egress there.
     Read from the option itself, so Rich's wrapping cannot split a phrase."""
-    from brain.cli_ui import ui_app
+    from brain.cli import app as brain_app
 
-    command = typer.main.get_command(ui_app)
+    command = typer.main.get_command(brain_app).commands["ui"]  # type: ignore[attr-defined]
     # By `opts`, not `isinstance(click.Option)`: Typer vendors its own click,
     # so the top-level click's Option is a different class (§10.2).
     option = next(
@@ -132,7 +155,7 @@ def test_the_panel_never_contradicts_the_confidential_lens_on_an_alias(
             vault_path=Path("/vault"), database_url="postgresql://h:1/db", embedder="none"
         ),
         read_only=False, loopback=False, serve_confidential=serve_confidential,
-        notices=(), note_count=None, alias_of="loopback-alias.example",
+        serve_titles=False, notices=(), note_count=None, alias_of="loopback-alias.example",
     )
     out = capsys.readouterr().out
     assert "non-loopback bind" not in out, out

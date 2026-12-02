@@ -50,15 +50,6 @@ def _alias_reason(host: str) -> str:
         return f"{LOOPBACK_ALIAS_REASON}; drop the trailing dot to use localhost"
     return LOOPBACK_ALIAS_REASON
 
-#: Registered as a sub-app with ``invoke_without_command=True`` so ``brain ui``
-#: runs the server directly, while leaving room for ``brain ui open`` later
-#: without a breaking change. Same shape as ``capture_app``.
-ui_app = typer.Typer(
-    help="Serve the local web UI for your brain.",
-    invoke_without_command=True,
-    no_args_is_help=False,
-)
-
 
 def _build_embedder(cfg: Config) -> Any:
     """Build the configured embedder via the ``brain.cli`` patch point."""
@@ -159,7 +150,6 @@ def _describe_db(database_url: str) -> str:
         return "?"
 
 
-@ui_app.callback()
 def ui(
     ctx: typer.Context,
     # 1 to 65535 (review round 12): bind raised a raw OverflowError past the
@@ -204,9 +194,6 @@ def ui(
     ),
 ) -> None:
     """Serve the local web UI: browse, search, and edit your brain."""
-    if ctx.invoked_subcommand is not None:
-        return
-
     from .ui import lan as lan_mod
     from .ui import server as ui_server
     from .ui.context import HostRefused, address_class, is_loopback_alias, validate_host
@@ -380,9 +367,14 @@ def _start(
 
 
 def register_ui_commands(app: typer.Typer) -> None:
-    """Attach the ``ui`` sub-app to ``app``.
+    """Attach ``ui`` to ``app`` as a plain command.
 
     Called from ``cli.py``; Typer lists commands in registration order, so the
     position of that call decides where ``ui`` appears in ``brain --help``.
+
+    A plain command, not a sub-app (UI-09, QA B34): a group with only a callback
+    made ``brain ui --help`` print ``Usage: brain ui [OPTIONS] COMMAND
+    [ARGS]...`` for a command that has no subcommands. The group existed only to
+    leave room for a future ``brain ui open``; that subcommand can bring it back.
     """
-    app.add_typer(ui_app, name="ui")
+    app.command("ui", help="Serve the local web UI for your brain.")(ui)
