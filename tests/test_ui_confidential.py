@@ -585,6 +585,62 @@ def test_second_layer_drops_a_confidential_hit_when_titles_are_hidden(
     assert payload["returned"] == len(payload["results"])
 
 
+def test_a_bypass_with_titles_hidden_reports_no_count_that_names_the_match(
+    test_db: psycopg.Connection, ui_cfg: Config, fake_embedder: Any,
+    confidential_id: str, caplog: pytest.LogCaptureFixture,
+) -> None:
+    """PR #146 security audit: under a bypass, the COUNTS were the oracle.
+
+    The bypassed search counted the confidential match (``total_documents=1``,
+    ``fts_count=1``) and ``ranked_documents`` counted the dropped row, while a
+    query matching nothing answers 0. Now the second layer runs over the whole
+    over-fetch, ``ranked_documents`` counts only rows that can ship, and the two
+    search-reported totals are null ("unknown"): no non-null count differs from
+    what a filtered search would report.
+
+    THE RESIDUE, STATED: null is still not 0, so a bypassed titles-off search
+    reveals one bit (a confidential document matched). Closing it needs the
+    counts recomputed outside the bypassed ``search_fn``; deferred in the spec's
+    section 3. A bypass is a bug, so it logs a class-only warning.
+    """
+    client = _client(
+        test_db, ui_cfg, fake_embedder, serve_confidential=True,
+        serve_titles=False, search_fn=_bypassing_search,
+    )
+
+    with caplog.at_level("WARNING", logger="brain.ui.routes_search"):
+        payload = client.get("/api/search?q=severance").json()
+
+    assert payload["results"] == []
+    assert payload["total_documents"] is None
+    assert payload["fts_count"] is None
+    assert payload["ranking"]["ranked_documents"] == len(payload["results"])
+    warnings = [r for r in caplog.records if r.name == "brain.ui.routes_search"]
+    assert len(warnings) == 1
+    logged = warnings[0].getMessage()
+    for leaked in ("severance", "Compensation Review", confidential_id):
+        assert leaked not in logged, logged
+
+
+def test_a_bypass_that_finds_no_confidential_row_keeps_its_counts(
+    test_db: psycopg.Connection, ui_cfg: Config, fake_embedder: Any,
+    confidential_id: str, caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The nulling is tied to a DETECTED bypass, not to the lens: a query that
+    reaches no confidential row keeps the search's own counts and logs nothing."""
+    client = _client(
+        test_db, ui_cfg, fake_embedder, serve_confidential=True,
+        serve_titles=False, search_fn=_bypassing_search,
+    )
+
+    with caplog.at_level("WARNING", logger="brain.ui.routes_search"):
+        payload = client.get("/api/search?q=zzyzx").json()
+
+    assert payload["total_documents"] == 0
+    assert payload["fts_count"] == 0
+    assert not [r for r in caplog.records if r.name == "brain.ui.routes_search"]
+
+
 def test_second_layer_redacts_but_keeps_a_hit_when_only_titles_are_served(
     test_db: psycopg.Connection, ui_cfg: Config, fake_embedder: Any,
     confidential_id: str,
