@@ -322,7 +322,7 @@ def test_cancel_a_queued_job_is_200_cancelled(client: TestClient, registry: JobR
     response = client.post(f"/api/jobs/{job_id}/cancel", json={}, headers=WRITE_HEADERS)
 
     assert response.status_code == 200
-    assert response.json()["state"] == "cancelled"
+    assert response.json()["state"] == "cancelled"  # straight there: never "cancelling"
     assert registry.run_next() is False
 
 
@@ -344,6 +344,57 @@ def test_cancel_a_running_job_is_202_then_cancelled(
     assert seen[0].status_code == 202
     assert seen[0].json()["cancel_requested"] is True
     assert client.get(f"/api/jobs/{job.id}").json()["state"] == "cancelled"
+
+
+def test_a_cancelled_running_job_reads_cancelling_until_its_checkpoint(
+    client: TestClient, registry: JobRegistry
+) -> None:
+    """UI-04: between the 202 and the runner's checkpoint the wire says ``cancelling``.
+
+    Only the WIRE state is derived: the registry's own state machine still says
+    ``running`` (``JobState`` is unchanged), and the job still ends ``cancelled``.
+    """
+    seen: dict[str, Any] = {}
+
+    def runner(handle: JobHandle) -> Mapping[str, Any]:
+        path = f"/api/jobs/{handle.job_id}"
+        seen["cancel"] = client.post(f"{path}/cancel", json={}, headers=WRITE_HEADERS)
+        seen["get"] = client.get(path).json()
+        seen["listed"] = client.get("/api/jobs").json()["jobs"][0]
+        seen["internal"] = registry.get(handle.job_id).state
+        handle.check_cancelled()
+        return {}
+
+    job = registry.submit("ingest.paste", runner)
+    registry.run_next()
+
+    assert seen["cancel"].status_code == 202
+    assert seen["cancel"].json()["state"] == "cancelling"
+    assert seen["cancel"].json()["cancel_requested"] is True
+    assert seen["get"]["state"] == "cancelling"
+    assert seen["listed"]["state"] == "cancelling"
+    assert seen["internal"] == "running"
+    assert client.get(f"/api/jobs/{job.id}").json()["state"] == "cancelled"
+
+
+def test_a_cancel_too_late_reads_cancelling_then_succeeded(
+    client: TestClient, registry: JobRegistry
+) -> None:
+    """``cancelling`` is not terminal: a runner that never checks again still succeeds."""
+    seen: list[str] = []
+
+    def runner(handle: JobHandle) -> Mapping[str, Any]:
+        path = f"/api/jobs/{handle.job_id}"
+        seen.append(client.post(f"{path}/cancel", json={}, headers=WRITE_HEADERS).json()["state"])
+        return {}
+
+    job = registry.submit("ingest.paste", runner)
+    registry.run_next()
+    payload = client.get(f"/api/jobs/{job.id}").json()
+
+    assert seen == ["cancelling"]
+    assert payload["state"] == "succeeded"
+    assert [e["code"] for e in payload["events"] if e["code"]] == ["cancel_too_late"]
 
 
 def test_cancel_after_enter_commit_is_409(client: TestClient, registry: JobRegistry) -> None:
