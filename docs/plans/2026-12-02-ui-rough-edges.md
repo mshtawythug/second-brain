@@ -49,7 +49,8 @@
   route. In `tests/test_ui_confidential.py` add the four-combination test and rewrite
   `test_loopback_snippet_is_not_redacted` as the titles-on case.
 - [ ] A2. UI-01 fix: `routes_search.py:81` predicate; correct the `_confidential_hits` / `_redact`
-  docstrings, `context.py:155-157`, and the `brain ui` paragraphs in `docs/cli-reference.md` and
+  docstrings, `context.py:155-157`, `tests/test_ui_confidential.py`'s module docstring table
+  (`:23`, `:33`), and the `brain ui` paragraphs in `docs/cli-reference.md` and
   `docs/configuration.md:715`.
 - [ ] A3. UI-07 test then fix: `notes_service.py:156`; browser test for the inspector line.
 - [ ] A4. UI-08 tests (route cases; replace `test_an_unused_tag_is_an_empty_list_not_an_error`; the gate

@@ -63,7 +63,7 @@ docstrings say exactly that.
 listing routes do for the same lens: keep a redacted row where they keep one, drop it only where they
 drop it". Checked: every listing route that can name a confidential document **drops the row** under
 the strict titles lens. None keeps it with a placeholder title. `routes_tree.py:28-31`
-(`iter_tree_rows(exclude_confidential=strict)`, `queries.py:114` choosing `_TREE_SQL`),
+(`iter_tree_rows(exclude_confidential=strict)`, `ui/queries.py:114` choosing `_TREE_SQL`),
 `routes_discovery.py:65-69,101-105,124-134` (recent, tag index, tag page), `routes_meta.py:154-163`
 (the facets' tag buckets; its source and content-type counts are unlensed by that route's own
 ruling), `routes_links.py:95-109`, `routes_graph.py:102-118` and `routes_related.py:107-125` each pass
@@ -231,7 +231,7 @@ button and keeps polling; a stale `running` poll after it does not revert the ro
 **Root cause.** `ask_service.py:74-77` pins `ASK_MODES = ("hybrid",)` (v1 decision A9), the runner
 always passes `mode=HYBRID_MODE` (`ask_service.py:295`), and `parse_ask` rejects any field outside
 `{"question", "no_loop", "history"}` (`routes_ask.py:45`), so `"mode":"fuse"` is a 400
-`unknown_field`. `brain ask` takes four modes (`ask.py:41`, `ASK_MODES = {"hybrid", "auto", "fuse",
+`unknown_field`. `brain ask` takes four modes (`ask.py:42`, `ASK_MODES = {"hybrid", "auto", "fuse",
 "local"}`); MCP `brain_ask` too.
 
 **Why the CLI path is not simply called.** A graph mode needs AGE loaded, an autocommit connection, an
@@ -392,7 +392,7 @@ requested instead, and keeps `loadError` for real failures.
   flag off and 200 with it on; a known tag 200. `tests/test_ui_routes_discovery.py:392-398`
   (`test_an_unused_tag_is_an_empty_list_not_an_error`) pins the old ruling and is replaced.
 - `tests/test_ui_confidential_titles_gate.py`: `_names_the_sealed_document` asserts 200 for every route
-  (`:307`); `/api/tags/sealed-topic` under the strict lens now answers 404. The helper treats a 404
+  (`:309`); `/api/tags/sealed-topic` under the strict lens now answers 404. The helper treats a 404
   `tag_not_found` on `/api/tags/{tag}` as "hides", with the reason written beside it (the 404 is the
   hiding), and any other non-200 still fails.
 - A browser test: a routed 404 `tag_not_found` shows the empty-state text and no error line.
@@ -422,7 +422,7 @@ exactly `Usage: brain ui [OPTIONS]`, and `brain ui extra` is a usage error (exit
 it by design. The token arrives as the `#t=` fragment (`static/js/api.js:16-20`). When the fragment is
 missing or wrong, every API call answers 403 `invalid_token`, and the shell shows only generic errors.
 
-**Fix.** `readResponse` in `api.js` (shared by `api()` and `upload.js`, `api.js:42`) recognises a 403
+**Fix.** `readResponse` in `api.js` (shared by `api()` and `upload.js`, `api.js:41`) recognises a 403
 with code `invalid_token` and, once per page, shows a blocking notice (a `role="alert"` panel over the
 app, built with `textContent`):
 - no token held: "This brain ui server needs its access token. Open the full URL that `brain ui`
@@ -441,7 +441,7 @@ shows neither.
 
 `docs/specs/2026-11-25-v0.4.0-release-completion-design.md:119` says "RM-14c reranker adoption
 (latency) and RM-22b engagement adoption (data gate): BL-57, BL-58". Per the backlog
-(`docs/plans/2026-10-23-backlog-reconciliation.md:258-259`, filed by #141): BL-58 is the reranker's
+(`docs/plans/2026-10-23-backlog-reconciliation.md:258-259`; BL-57 filed by #131 and amended by #141, BL-58 filed by #133): BL-58 is the reranker's
 uncapped query length (an HTTP 500 past 2048 tokens), and BL-57 is that `brain explain` does not show
 the engagement multiplier. The reranker is closed, not adopted for latency (BL-5, line 207). Turning
 engagement on waits for three things (line 333): RM-22a's data gate (`brain usage --engagement`), an
@@ -467,7 +467,7 @@ in if it was started earlier (never a rebase). CHANGELOG lines are the only expe
 | PR | Tickets | Main files | Security audit | CHANGELOG |
 |---|---|---|---|---|
 | PR-E (docs) | this spec, its plan, UI-11 (UI-12 is local only) | `docs/specs/…`, `docs/plans/…` | n.a. | none |
-| PR-A privacy and API | UI-01, UI-07, UI-08 | `routes_search.py`, `context.py`, `notes_service.py`, `routes_discovery.py`, `discovery.js`, `inspector.js`, gate test | yes | `Changed` (UI-01), `Fixed` (UI-07, UI-08) |
+| PR-A privacy and API | UI-01, UI-07, UI-08 | `routes_search.py`, `context.py`, `notes_service.py`, `routes_discovery.py`, `discovery.js`, gate test (`inspector.js` only in a browser test) | yes | `Changed` (UI-01), `Fixed` (UI-07, UI-08) |
 | PR-B jobs | UI-03, UI-04 | `routes_jobs.py`, `ask_service.py` (comment), `jobs.js`, `ingest.js`, `ingest_view.js`, `ask.js`, `ask_view.js`, `index.html`, CSS, harness stubs | yes | `Fixed` |
 | PR-C ask modes | UI-05 | new `ask_connection.py`, `cli.py`, `mcp_server.py`, `ask_service.py`, `routes_ask.py`, `ask.js`, `ask_view.js`, `index.html` | yes | `Added` |
 | PR-D small fixes | UI-02, UI-06, UI-09, UI-10 | `cli_ui.py`, new `vault/timestamps.py`, vault and MCP writers, `api.js`, docs | yes (UI-02 confidential wording, UI-10 token path) | `Fixed` |
