@@ -134,7 +134,8 @@ to `compare/v0.4.0...HEAD`. -->
 - The startup banner states both confidentiality settings. The bodies line now says *the Agent
   tab answers from them* on a writable loopback server, the one server where that tab runs, and a
   second line says whether `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES` lets the listings and search name
-  confidential documents (search also needs bodies served). Before, it named bodies only. Serving
+  confidential documents (search and the related-notes rail also need bodies served). Before, it
+  named bodies only. Serving
   confidential bodies on a loopback bind is unchanged.
 - A note's `created` and `updated` frontmatter fields use one format: UTC, to the second, with an
   explicit offset (`2026-11-17T05:04:44+00:00`). Before, creating a note wrote naive local time and
@@ -147,7 +148,12 @@ to `compare/v0.4.0...HEAD`. -->
 - A page opened without the access token, or with one the server refuses, says so: a notice over
   the app tells you to open the full URL `brain ui` printed (it ends in `#t=…`), or, for a refused
   token, that a restarted server mints a new one unless `--token` was given. It never shows the
-  token. Before, every panel showed a generic error.
+  token. Before, every panel showed a generic error. The rest of the app is blocked behind it,
+  except an editor holding an unsaved edit: that stays selectable, and the notice says to copy
+  the edit out before reopening the right link.
+- Pre-existing, found in review: the **New note** dialog kept its last answer, so after one note
+  was created, a later close of the dialog without choosing Create (as when the access-token
+  notice closes it) created another. A dismissed dialog now creates nothing.
 
 ### Fixed — the reranker's launchd job no longer refuses long passages (RM-14c)
 

@@ -449,6 +449,14 @@ The token is never echoed. The error still propagates to the caller, so nothing 
 first text, a wrong fragment the second, a 200 API shows neither, and a non-token 403 (`read_only`)
 shows neither.
 
+**Decision (2026-12-02, PR #148 rounds 1 and 2): blocking, with one exception.** The notice
+blocks the keyboard as well as the pointer: open dialogs close, the app behind it is `inert`,
+focus moves into it, and the palette does not open over it. The exception is an editor holding
+an unsaved edit (`hasUnsavedEdit()`, now in `store.js`). A restart that changes the token
+mid-edit must not strand that text, so the editor stays out of the inert set and the pointer
+reaches it. The notice adds: "Your edit to this note is not saved. Copy it out of the editor
+before you reopen brain ui with the right link; the editor stays selectable for that."
+
 ### UI-11. Release-completion spec §9 mislabels BL-57 and BL-58 (follow-up a)
 
 `docs/specs/2026-11-25-v0.4.0-release-completion-design.md:119` says "RM-14c reranker adoption

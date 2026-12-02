@@ -103,6 +103,23 @@ export function servesConfidential(gate) {
 }
 
 const listeners = [];
+/* True when the editor holds text that differs from what the server last gave
+   us. The comparison is against `note.body`, NOT against a dirty flag: a user
+   who types and then undoes back to the original has nothing to lose, and
+   prompting them would be the over-reaching form of this guard. Read by
+   inspector.js (the discard prompt) and api.js (the token notice, UI-10). */
+export function hasUnsavedEdit() {
+  /* `?? ""` on BOTH sides of the comparison — the other half of the coercion in
+     openNote(). A read-only payload omits `body` entirely (T8), so comparing a
+     seeded `""` against `undefined` would report every such note as dirty and
+     prompt on every navigation. Unreachable today, because edit mode is
+     unreachable read-only; written so that it stays correct on purpose rather
+     than by the accident of two undefineds matching. */
+  return Boolean(
+    state.editing && state.note && state.draftBody !== (state.note.body ?? ""),
+  );
+}
+
 export function subscribe(fn) { listeners.push(fn); }
 export function dispatch(patch) { Object.assign(state, patch); listeners.forEach((fn) => fn()); }
 

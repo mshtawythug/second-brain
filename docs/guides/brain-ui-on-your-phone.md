@@ -104,7 +104,8 @@ evicting the tab in the background — leaves every request refused (403) until 
 `#t=` URL again. The page says so: a notice over the app tells you to open the full URL that
 `brain ui` printed. If the page holds a token the server refuses, as after a restart with a
 minted token, the notice says the token is not the one this server is using. It never shows
-the token.
+the token. An unsaved edit stays selectable under the notice, so copy it out before you reopen
+the right link.
 
 ## Caveats — read these before you turn it on
 

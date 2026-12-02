@@ -263,6 +263,54 @@ def test_the_command_prints_the_titles_line_from_the_config(
     assert _AGENT_PHRASE in result.output, result.output
 
 
+@pytest.mark.parametrize(
+    ("loopback", "serve_confidential", "alias_of", "expected"),
+    [
+        (False, True, "", "bodies SERVED over the network (--include-confidential)"
+                          "; the Agent tab answers from them"),
+        (False, True, "loopback-alias.example",
+         "bodies SERVED on a loopback alias (--include-confidential)"
+         "; the Agent tab answers from them"),
+        (False, False, "", "bodies withheld (non-loopback bind)"),
+        # A context that withholds bodies on loopback (none does today): the
+        # bind still names the line, but the gates drop the Agent clause.
+        (True, False, "", "bodies served (loopback bind)"),
+    ],
+    ids=["network-served", "alias-served", "network-withheld", "loopback-withheld-gate"],
+)
+def test_the_agent_clause_follows_the_gates(
+    capsys: pytest.CaptureFixture[str],
+    loopback: bool,
+    serve_confidential: bool,
+    alias_of: str,
+    expected: str,
+) -> None:
+    """Round 2 (completion audit): the Agent clause where the panel's two
+    conditions are exercised apart from the writable loopback default.
+
+    The panel follows the context's gates, so if the Agent tab were ever
+    offered off loopback it would be named on the SERVED line, and never where
+    the context withholds bodies (an answer cannot draw on a withheld body).
+    """
+    from types import SimpleNamespace
+
+    from brain.cli_ui import _panel
+
+    _panel(
+        url="http://192.0.2.20:8765/#t=x",
+        cfg=SimpleNamespace(  # type: ignore[arg-type]
+            vault_path=Path("/vault"), database_url="postgresql://h:1/db", embedder="none"
+        ),
+        read_only=False, loopback=loopback, serve_confidential=serve_confidential,
+        serve_titles=False, notices=(), note_count=None, alias_of=alias_of,
+        agent_enabled=True,
+    )
+    lines = [line.strip() for line in capsys.readouterr().out.splitlines()]
+
+    (bodies,) = [line for line in lines if line.startswith("Confidential")]
+    assert bodies == f"Confidential  {expected}", lines
+
+
 def test_the_panel_follows_the_built_context_not_the_bind(
     app: typer.Typer, started: Started, monkeypatch: pytest.MonkeyPatch
 ) -> None:

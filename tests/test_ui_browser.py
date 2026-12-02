@@ -1519,3 +1519,54 @@ def test_a_month_header_is_not_a_stop_on_the_arrow_key_path(page: Any) -> None:
     assert page.locator('.month-header[role="treeitem"]').count() == 0, (
         "a month header is exposed as a treeitem"
     )
+
+
+def test_dismissing_the_new_note_dialog_after_a_create_creates_nothing(page: Any) -> None:
+    """Pre-existing bug, fixed in PR #148 round 2: ``newNote()`` never reset the
+    dialog's sticky ``returnValue``. After one Create it stayed ``"ok"``, so a
+    later close without a value read as Create and sent a POST.
+
+    TWO DISMISSALS, AND ONLY ONE OF THEM DISCRIMINATES IN CHROMIUM. Escape is
+    the one a reader reaches for, and it is checked, but measured: Chromium's
+    Escape handling already clears ``returnValue`` (the same observation
+    ``configureConfirm``'s comment records), so the Escape half passes with the
+    fix reverted (and leaves ``""`` behind, which is why the bare ``close()``
+    runs FIRST, straight after the Create). A bare ``close()`` keeps the old
+    value, and that is a real path: the token notice (UI-10) closes every open
+    dialog that way. That half goes red without the reset.
+    """
+    posts: list[str] = []
+
+    def route_notes(route: Any) -> None:
+        if route.request.method == "POST":
+            posts.append(json.loads(route.request.post_data or "{}").get("title", ""))
+            route.fulfill(status=201, content_type="application/json",
+                          body=json.dumps({"id": "n-root"}))
+            return
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(NOTE))
+
+    page.route("**/api/notes**", route_notes)
+
+    page.click("#new-note")
+    page.fill("#new-title", "Synthetic first")
+    page.click("#new-dialog button[value=ok]")
+    page.wait_for_selector("#new-dialog:not([open])", state="attached")
+    page.wait_for_load_state("networkidle")
+    assert posts == ["Synthetic first"]
+
+    # A bare close() straight after the Create, while "ok" is still sticky.
+    page.click("#new-note")
+    page.wait_for_selector("#new-dialog[open]")
+    page.fill("#new-title", "Synthetic second")
+    page.evaluate("() => document.getElementById('new-dialog').close()")
+    page.wait_for_selector("#new-dialog:not([open])", state="attached")
+    page.wait_for_load_state("networkidle")
+    assert posts == ["Synthetic first"], "a closed New note dialog created a note"
+
+    page.click("#new-note")
+    page.wait_for_selector("#new-dialog[open]")
+    page.fill("#new-title", "Synthetic third")
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#new-dialog:not([open])", state="attached")
+    page.wait_for_load_state("networkidle")
+    assert posts == ["Synthetic first"], "an Escaped New note dialog created a note"

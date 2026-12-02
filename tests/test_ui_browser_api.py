@@ -442,3 +442,177 @@ def test_an_upload_refused_for_its_token_shows_the_notice(static_origin: str) ->
     assert before == 0
     assert result["code"] == "invalid_token"
     assert result["count"] == 1
+
+
+# ---------------------------------------------------------------------------
+# PR #148 round 2: an unsaved edit survives the notice; open modals close
+# ---------------------------------------------------------------------------
+
+_APP_NOTE: dict[str, Any] = {
+    "id": "n-edit", "title": "Synthetic Note", "tier": "vault",
+    "content_type": "note", "draft": False, "tags": [],
+    "source_kind": "vault", "vault_path": "synthetic.md",
+    "ingested_at": None, "editable": True, "movable": True,
+    "body": "synthetic body\n", "body_hash": "sha256:x",
+    "html": "<p>synthetic body</p>",
+}
+_APP_STUBS: dict[str, Any] = {
+    **_STUBS,
+    "/api/tree": {"count": 1, "name": "", "path": "", "empty_hint": "none",
+                  "children": [],
+                  "notes": [{"id": "n-edit", "title": "Synthetic Note",
+                             "path": "synthetic.md", "draft": False,
+                             "tier": "vault", "date": "2026-01-06"}]},
+    "/api/notes/n-edit": _APP_NOTE,
+}
+_UNSAVED_SENTENCE = (
+    "Your edit to this note is not saved. Copy it out of the editor before you "
+    "reopen brain ui with the right link; the editor stays selectable for that."
+)
+
+
+@pytest.fixture
+def app_page(static_origin: str) -> Iterator[tuple[Any, dict[str, bool]]]:
+    """A booted app whose API answers normally until ``refuse["on"]`` is set,
+    then answers every call with 403 ``invalid_token`` (a restarted server)."""
+    sync_api = pytest.importorskip(
+        "playwright.sync_api",
+        reason='Playwright not installed — `pip install -e ".[browser]"`',
+    )
+    refuse = {"on": False}
+
+    def route_api(route: Any) -> None:
+        if refuse["on"]:
+            envelope = {"error": {"code": "invalid_token", "message": "refused"}}
+            route.fulfill(status=403, body=json.dumps(envelope),
+                          content_type="application/json")
+            return
+        path = "/" + route.request.url.split("127.0.0.1:")[-1].split("/", 1)[-1]
+        body = _APP_STUBS.get(path.split("?")[0])
+        route.fulfill(status=200 if body else 404,
+                      body=json.dumps(body) if body else "{}",
+                      content_type="application/json")
+
+    with sync_api.sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            pg = browser.new_page()
+            pg.route("**/api/**", route_api)
+            pg.goto(f"{static_origin}/static/index.html")
+            pg.wait_for_selector('[role="treeitem"]', timeout=8000)
+            yield pg, refuse
+        finally:
+            browser.close()
+
+
+def _open_the_editor(page: Any) -> Any:
+    page.locator('[role="treeitem"]', has_text="Synthetic Note").first.click()
+    page.wait_for_selector(".note-bar")
+    page.locator("button", has_text="Edit").first.click()
+    page.wait_for_selector("textarea.editor")
+    return page.locator("textarea.editor")
+
+
+def _refuse_and_call(page: Any, refuse: dict[str, bool]) -> None:
+    """The server restarts with a new token; the next API call is refused."""
+    refuse["on"] = True
+    page.evaluate(
+        """async () => {
+            const mod = await import("/static/js/api.js");
+            try { await mod.api("/api/health"); } catch (error) { /* expected */ }
+        }"""
+    )
+    page.wait_for_selector("#token-notice")
+
+
+def test_an_unsaved_edit_stays_reachable_under_the_notice(
+    app_page: tuple[Any, dict[str, bool]],
+) -> None:
+    """Round 2 (security finding 2): an inert app stranded an unsaved edit when
+    the token stopped being valid mid-edit (a `--lan` or new `--token` restart).
+    The editor stays out of the inert set, so its text can be selected and
+    copied, and the notice says why."""
+    page, refuse = app_page
+    editor = _open_the_editor(page)
+    editor.click()
+    page.keyboard.press("End")
+    page.keyboard.type(" plus an unsaved line")
+
+    _refuse_and_call(page, refuse)
+
+    state = page.evaluate(
+        """() => {
+            const editor = document.querySelector("textarea.editor");
+            const notice = document.querySelector("#token-notice");
+            return {
+                inertAncestor: editor.closest("[inert]") !== null,
+                sentence: notice.querySelector(".token-notice-unsaved")?.textContent ?? null,
+                appInert: document.querySelector("header.topbar").inert,
+            };
+        }"""
+    )
+    assert state["inertAncestor"] is False, "the unsaved editor (or an ancestor) is inert"
+    assert state["sentence"] == _UNSAVED_SENTENCE
+    assert state["appInert"] is True, "the rest of the app must still be blocked"
+
+    # Reachable by the pointer through the notice's wash, then select-all.
+    page.click("textarea.editor")
+    page.keyboard.press("ControlOrMeta+a")
+    selected = page.evaluate(
+        """() => {
+            const editor = document.querySelector("textarea.editor");
+            return {
+                focused: document.activeElement === editor,
+                range: [editor.selectionStart, editor.selectionEnd, editor.value.length],
+                selection: window.getSelection().toString(),
+                value: editor.value,
+            };
+        }"""
+    )
+    assert selected["focused"] is True, "the editor cannot take focus"
+    start, end, length = selected["range"]
+    assert (start, end) == (0, length), selected
+    assert selected["selection"] == selected["value"], selected
+    assert selected["value"].endswith("plus an unsaved line")
+
+
+def test_with_no_unsaved_edit_the_editor_is_blocked_too(
+    app_page: tuple[Any, dict[str, bool]],
+) -> None:
+    page, refuse = app_page
+    _open_the_editor(page)
+
+    _refuse_and_call(page, refuse)
+
+    state = page.evaluate(
+        """() => ({
+            inertAncestor: document.querySelector("textarea.editor").closest("[inert]") !== null,
+            sentence: document.querySelector("#token-notice .token-notice-unsaved"),
+        })"""
+    )
+    assert state["inertAncestor"] is True
+    assert state["sentence"] is None
+
+
+def test_the_notice_closes_an_open_modal_and_takes_focus(
+    app_page: tuple[Any, dict[str, bool]],
+) -> None:
+    """Round 2 (review, security finding 1): a modal open when the notice
+    appears would sit above it in the top layer and make the notice inert."""
+    page, refuse = app_page
+    page.keyboard.press("Control+p")
+    page.wait_for_selector("dialog#palette[open]")
+
+    _refuse_and_call(page, refuse)
+
+    state = page.evaluate(
+        """() => {
+            const notice = document.querySelector("#token-notice");
+            return {
+                open: document.querySelectorAll("dialog[open]").length,
+                visible: notice.getBoundingClientRect().width > 0,
+                focusInside: notice.contains(document.activeElement),
+            };
+        }"""
+    )
+    assert state == {"open": 0, "visible": True, "focusInside": True}, state
