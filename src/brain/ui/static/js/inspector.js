@@ -62,13 +62,13 @@ export async function openNote(id) {
        server — it is the largest thing on the wire and unusable without an
        editor — so `note.body` is `undefined` there and `state.draftBody` is
        declared a string in store.js.
-       Nothing is broken today: edit mode is unreachable read-only (`editable`
-       is False and keys.js's Cmd+E checks it), so the `undefined` never reaches
-       a textarea and hasUnsavedDraft() compares undefined to undefined. That is
-       ACCIDENTALLY correct, not intentionally so, and it is the shape that
-       breaks when something adjacent moves. See hasUnsavedDraft() for the other
-       half — coercing only here would make the comparison `"" !== undefined`,
-       i.e. permanently dirty, so the two coercions are one change. */
+       Since PR #148 round 4 hasUnsavedDraft() is NOT gated on edit mode, so
+       unreachable edit mode no longer keeps a read-only note clean: this
+       coercion and the matching `?? ""` in hasUnsavedDraft() are what do.
+       Drop either one and every read-only note reads as dirty (`"" !==
+       undefined`, or `undefined !== ""`): leaving it raises the discard
+       prompt, and the token notice offers a copy box of nothing.
+       tests/test_ui_browser_draft_safety.py pins both. */
     dispatch({ note, draftBody: note.body ?? "" });
   } catch (error) {
     dispatch({ note: null });

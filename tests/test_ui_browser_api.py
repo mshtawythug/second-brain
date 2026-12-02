@@ -621,18 +621,19 @@ def _to_preview(page: Any) -> None:
 def test_a_draft_held_in_preview_is_offered_in_the_copy_box(
     app_page: tuple[Any, dict[str, bool]],
 ) -> None:
-    """Round 4: a draft kept across Cmd+E to Preview got no copy box (edit-mode gate)."""
+    """Round 4: a Preview draft got no copy box; it is markup-like (_HOSTILE_DRAFT)."""
     page, refuse = app_page
     draft = _type_an_unsaved_edit(page)
     _to_preview(page)
 
     _refuse_and_call(page, refuse)
 
-    values = page.evaluate(
-        """() => [...document.querySelectorAll("#token-notice textarea.token-notice-draft")]
-            .map((box) => box.value)"""
+    got = page.evaluate(
+        """() => ({imgs: document.querySelectorAll("#token-notice img").length, xss: window.__xss,
+            values: [...document.querySelectorAll("#token-notice textarea")].map(t => t.value)})"""
     )
-    assert values == [draft]
+    assert (got["imgs"], got.get("xss")) == (0, None), "the Preview draft was parsed as markup"
+    assert got["values"] == [draft]
 
 
 def test_with_no_draft_in_preview_there_is_no_copy_box(
