@@ -712,7 +712,7 @@ between you and your own corpus:
 | CLI | serves everything | You are reading your own notes on your own machine. Hiding them from you protects nobody and makes the tier unusable. |
 | MCP | withholds by default | It feeds a model that may be hosted. This is the egress point F6 exists for. |
 | Generated vault pages | gated (People Hub, `brief --wiki`, the weekly review) | The vault is plain files that sync and get shared; a confidential body or title should not land in a page brain writes unprompted. |
-| `brain ui` | serves everything on loopback; withholds bodies on a LAN bind unless started with `--include-confidential` | A LAN bind can be reached by other devices. |
+| `brain ui` | serves confidential bodies on loopback, and withholds them on a LAN bind unless started with `--include-confidential`; names confidential titles in listings **and search** only with `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES=true` (search needs both: the titles setting and served bodies) | A LAN bind can be reached by other devices, and a list or a search result shows a title the reader never opened. |
 
 `brain search --sensitivity confidential` is therefore a **lens, not an access
 control** — it answers "show me only what I've marked", the same way `--kind`

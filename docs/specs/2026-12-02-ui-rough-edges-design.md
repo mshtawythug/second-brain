@@ -489,3 +489,7 @@ after UI-01, so it lands after PR-A.
 - BL-76 (the CLI's `--source manual` filter) and source kinds on search and discovery rows.
 - Rewriting existing notes' timestamps; the mirror export's timestamp format.
 - Any tag or release.
+- Deferred (2026-12-02, PR #146 security audit): after a bypassed search sensitivity filter, which is a
+  bug that logs a warning, a titles-off search still reveals one bit, null counts vs 0, for whether a
+  confidential document matched; closing it needs the counts recomputed outside the bypassed
+  search_fn.

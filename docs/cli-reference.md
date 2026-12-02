@@ -1714,6 +1714,19 @@ search name confidential documents; search names one only when bodies are served
 too, so with the setting on and bodies withheld the line says search leaves them
 out.
 
+Confidential **titles** follow a separate setting, `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES`
+(off by default), on every bind. With it off, the vault tree, the recent rail, the
+tag index and tag pages, the Tag dropdown shown before a search, the links and
+related-notes rails, **and the Notes tab's search** leave confidential documents
+out. (The Source and Type dropdowns' counts before a search still include them:
+those vocabularies are fixed, so they name nothing a user wrote.) Search returns a
+confidential document only when its title may be shown *and* its body may be
+served (both settings allow it); otherwise the document is not in the results or
+the search's facet counts at all, rather than listed with its snippet blanked. So under the
+default, the UI's search box does not find confidential documents. A direct note
+link still opens one when bodies are served, and `brain search` at the terminal is
+unchanged.
+
 **Copy path.** The note pane's **Copy path** button puts the note's path on the
 clipboard, so you can open the file in any editor. On a loopback server it copies
 the absolute path of the note's file; elsewhere it copies the path inside the vault

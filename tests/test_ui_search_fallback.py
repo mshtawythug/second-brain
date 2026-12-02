@@ -121,6 +121,7 @@ def _client(
     *,
     logging_enabled: bool = False,
     serve_confidential: bool = True,
+    serve_titles: bool = False,
 ) -> TestClient:
     @contextlib.contextmanager
     def conn_factory() -> Any:
@@ -134,6 +135,7 @@ def _client(
         allowed_origin=ORIGIN,
         logging_enabled=logging_enabled,
         serve_confidential_bodies=serve_confidential,
+        serve_confidential_titles=serve_titles,
     )
     return TestClient(create_app(context), base_url=ORIGIN)
 
@@ -278,7 +280,8 @@ def test_a_fallen_back_search_still_excludes_a_confidential_match(
     pass-through, and that is the only thing keeping the row out — the
     membership oracle ``routes_search`` documents. The permissive control below
     proves the document DOES match the text-only query, so the absence is the
-    lens and not a miss.
+    lens and not a miss. Permissive means BOTH flags since UI-01: search returns
+    a confidential row only when titles and bodies may both be served.
     """
     doc_id = ingest_document(
         test_db,
@@ -305,7 +308,7 @@ def test_a_fallen_back_search_still_excludes_a_confidential_match(
     ).get("/api/search", params=params).json()
     permissive = _client(
         test_db, ui_cfg, _down(fake_embedder), RecordingSearch(),
-        serve_confidential=True,
+        serve_confidential=True, serve_titles=True,
     ).get("/api/search", params=params).json()
 
     assert withholding["fallback"] == permissive["fallback"] == "fts_only"

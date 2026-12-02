@@ -196,11 +196,14 @@ function renderTagView(host) {
   section.appendChild(back);
   section.appendChild(el("h2", "disc-head", `#${tagView.tag}`));
 
-  const note = tagScopeNote(tagView.tag, tagView.documents.length);
+  /* A tag the server does not know (404 `tag_not_found`, UI-08) gets no
+     reconciliation line: the index's count is stale, and "1 tagged · 0 shown"
+     would claim rows were held back from a page that has none. */
+  const note = tagView.missing ? null : tagScopeNote(tagView.tag, tagView.documents.length);
   if (note) section.appendChild(el("p", "disc-note", note));
 
   if (tagView.documents.length === 0) {
-    section.appendChild(el("p", "disc-empty", "No browseable documents carry this tag."));
+    section.appendChild(el("p", "disc-empty", "No notes carry this tag."));
   } else {
     const list = el("ol", "disc-list");
     for (const doc of tagView.documents) list.appendChild(documentRow(doc));
@@ -235,10 +238,13 @@ async function openTag(tag) {
     /* The response's OWN `tag` is used, not the clicked label: the route
        canonicalizes, so echoing the click would title the page with a spelling
        the rows were never matched on. */
-    tagView = { tag: payload.tag, documents: payload.documents };
+    tagView = { tag: payload.tag, documents: payload.documents, missing: false };
   } catch (error) {
-    tagView = { tag, documents: [] };
-    loadError = error.message;
+    /* UI-08: a tag no listable note carries is a 404 `tag_not_found`, the
+       empty state under the tag that was asked for. Only a real failure takes
+       the column over with `loadError`. */
+    tagView = { tag, documents: [], missing: error.status === 404 && error.code === "tag_not_found" };
+    if (!tagView.missing) loadError = error.message;
   }
   render();
 }

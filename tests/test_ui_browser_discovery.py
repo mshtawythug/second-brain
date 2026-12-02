@@ -76,7 +76,16 @@ RECENT_ORDER: list[str] = [doc["title"] for doc in RECENT]
 TAGS: list[dict[str, Any]] = [
     {"value": "solo", "count": 1},
     {"value": "vendors", "count": 5},
+    # UI-08: an index entry whose page answers 404 ``tag_not_found`` (the index
+    # was read before the last note carrying it went away). The stub below
+    # answers every tag missing from TAG_DOCUMENTS that way.
+    {"value": "vanished", "count": 1},
+    # And one whose page fails for real (a 500): still an error (UI-08).
+    {"value": "broken", "count": 1},
 ]
+
+#: Tags whose ``/api/tags/<tag>`` answers a 500 rather than a 404.
+BROKEN_TAGS = frozenset({"broken"})
 
 TAG_DOCUMENTS: dict[str, list[dict[str, Any]]] = {
     "vendors": [RECENT[0], RECENT[2]],
@@ -140,7 +149,20 @@ def page(static_origin: str) -> Iterator[Any]:
         tag = re.fullmatch(r"/api/tags/(?P<tag>[^/]+)", path)
         if tag is not None:
             name = tag.group("tag")
-            documents = TAG_DOCUMENTS.get(name, [])
+            if name not in TAG_DOCUMENTS:
+                # UI-08: an unknown tag is 404 ``tag_not_found`` in the standard
+                # envelope, as the real route answers it; a broken one is a 500.
+                broken = name in BROKEN_TAGS
+                route.fulfill(
+                    status=500 if broken else 404,
+                    content_type="application/json",
+                    body=json.dumps({"error": {
+                        "code": "internal_error" if broken else "tag_not_found",
+                        "message": "synthetic failure" if broken else "no such tag",
+                    }}),
+                )
+                return
+            documents = TAG_DOCUMENTS[name]
             route.fulfill(
                 status=200,
                 content_type="application/json",
@@ -394,3 +416,39 @@ def test_a_tag_whose_count_matches_its_rows_says_nothing(page: Any) -> None:
         f"#solo's count agrees with its click-through, so there is nothing to "
         f"reconcile, but the view said {notes!r}"
     )
+
+
+# ------------------------------------------- claim 3: an unknown tag (UI-08) --
+
+
+def test_a_tag_the_server_does_not_know_shows_the_empty_state(page: Any) -> None:
+    """A 404 ``tag_not_found`` is "no notes carry this tag", not an error.
+
+    The view used to put the error message in its ``loadError`` paragraph,
+    which replaces the whole column. Now it shows the requested tag with the
+    empty-state line, and no reconciliation line: the index's stale count is
+    not a claim about rows on a page that has none.
+    """
+    page.wait_for_selector("#discovery .disc-tag", timeout=4000)
+    _click_tag(page, "vanished")
+
+    assert page.text_content("#discovery .disc-head") == "#vanished"
+    empty = page.eval_on_selector_all(
+        "#discovery .disc-empty", "els => els.map(e => e.textContent)"
+    )
+    assert empty == ["No notes carry this tag."], empty
+    assert "no such tag" not in page.text_content("#discovery")
+    assert _notes(page) == []
+
+
+def test_a_real_tag_page_failure_is_still_reported_as_an_error(page: Any) -> None:
+    """Only ``tag_not_found`` is the empty state; anything else stays an error."""
+    page.wait_for_selector("#discovery .disc-tag", timeout=4000)
+    page.click('#discovery .disc-tag[data-tag="broken"]')
+
+    page.wait_for_function(
+        "() => document.getElementById('discovery').textContent"
+        ".includes('synthetic failure')",
+        timeout=4000,
+    )
+    assert "No notes carry this tag." not in page.text_content("#discovery")
