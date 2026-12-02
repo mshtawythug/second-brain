@@ -150,8 +150,12 @@ bind, network + `--include-confidential`, and loopback alias with and without
 **Decision (2026-12-02, PR-D): a third titles wording.** With titles on and bodies withheld (a
 network bind or loopback alias without `--include-confidential`), `titles shown in listings and
 search` would be false after UI-01: search names a confidential document only when titles AND
-bodies are both served. That case prints `titles shown in listings; search leaves them out while
-bodies are withheld (BRAIN_UI_SERVE_CONFIDENTIAL_TITLES=true)`. The other two wordings are as above.
+bodies are both served, and the related-notes rail applies the same AND (`routes_related.py`). That
+case prints `titles shown in listings; search and related notes leave them out while bodies are
+withheld (BRAIN_UI_SERVE_CONFIDENTIAL_TITLES=true)` (related notes named in PR #148 round 1). The
+other two wordings are as above. Round 1 also has `_start` pass the built context's own gates
+(`serve_confidential_bodies`, `serve_confidential_titles`, and `ask_unavailable_reason(context) is
+None` for the Agent clause) instead of re-deriving them from the bind and the config.
 `docs/configuration.md:715` (the `brain ui` table row) is edited by PR-A, so PR-D states both
 settings and the Agent tab in a paragraph after the table instead of in that row.
 

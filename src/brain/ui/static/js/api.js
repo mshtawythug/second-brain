@@ -98,6 +98,13 @@ const TOKEN_REFUSED = [
 ];
 let tokenNoticeShown = false;
 
+/* True once the notice is up. palette.js asks before opening its modal: the
+   keyboard shortcut still reaches `document`, and a modal <dialog> opened over
+   the notice would make the notice itself inert (round 1 review). */
+export function isBlockedByTokenNotice() {
+  return tokenNoticeShown;
+}
+
 function showTokenNotice() {
   if (tokenNoticeShown) return;
   tokenNoticeShown = true;
@@ -111,5 +118,13 @@ function showTokenNotice() {
   notice.id = "token-notice";
   notice.setAttribute("role", "alert");
   notice.append(card);
+  /* BLOCKING FOR THE KEYBOARD TOO, not only the pointer (round 1 review): any
+     open modal closes (it would sit above the notice in the top layer), the
+     app behind goes `inert`, and focus moves into the card, so Tab cannot reach
+     a control the overlay covers and a screen reader starts at the notice. */
+  for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+  for (const child of Array.from(document.body.children)) child.inert = true;
+  card.tabIndex = -1;
   document.body.append(notice);
+  card.focus();
 }

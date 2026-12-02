@@ -240,14 +240,53 @@ _TOKEN_REFUSED = (
 )
 _WRONG_TOKEN = "wrong-synthetic-token-7c1e"
 
+#: Round 1 (security): the refusal's message is MARKUP, so a notice that echoed
+#: the server's message, or built itself with innerHTML, would run it.
+_HOSTILE_MESSAGE = "<img src=x onerror=window.__xss=1>synthetic refusal"
 
-def _load_against(static_origin: str, *, fragment: str, status: int, code: str) -> dict[str, Any]:
+#: What the page reports once it has settled. Runs `api()` twice more after
+#: boot, so "once per page" and "the error still propagates" are observed on
+#: the same page; then reads the notice, focus, inertness and the address bar.
+_INSPECT = """async () => {
+    const mod = await import("/static/js/api.js");
+    const calls = [];
+    for (const path of ["/api/health", "/api/tree"]) {
+        try { await mod.api(path); calls.push(null); }
+        catch (error) { calls.push(error.code || "?"); }
+    }
+    const notices = document.querySelectorAll("#token-notice");
+    const first = notices[0];
+    const card = first ? first.querySelector(".token-notice-card") : null;
+    const text = first ? first.querySelector(".token-notice-text").textContent : null;
+    return {
+        count: notices.length,
+        role: first ? first.getAttribute("role") : null,
+        text: text === null ? null : text.replace(/\\s+/g, " ").trim(),
+        cardText: card ? card.textContent : "",
+        imgs: first ? first.querySelectorAll("img").length : 0,
+        xss: window.__xss === undefined ? null : String(window.__xss),
+        visible: first ? first.getBoundingClientRect().width > 0 : false,
+        focusInside: first ? first.contains(document.activeElement) : false,
+        noticeInert: first ? first.inert : null,
+        appInert: ["header.topbar", "main#tab-notes"].map(
+            (sel) => document.querySelector(sel).inert),
+        calls,
+        hash: location.hash,
+        href: location.href,
+        html: document.documentElement.outerHTML,
+    };
+}"""
+
+
+def _load_against(
+    static_origin: str, *, fragment: str, status: int, code: str
+) -> dict[str, Any]:
     """Load the shell against an API that answers every call with ``status``.
 
     A 200 serves the boot stubs; anything else answers with the standard error
-    envelope carrying ``code``. After the boot's own calls, ``api()`` is called
-    twice more, so "once per page" and "the error still propagates" are both
-    observed on the same page.
+    envelope carrying ``code`` and :data:`_HOSTILE_MESSAGE`. After inspecting
+    the page, it presses the palette shortcut and reports whether the palette
+    opened (``palette_open``).
     """
     sync_api = pytest.importorskip(
         "playwright.sync_api",
@@ -262,7 +301,7 @@ def _load_against(static_origin: str, *, fragment: str, status: int, code: str) 
                           body=json.dumps(body) if body else "{}",
                           content_type="application/json")
             return
-        envelope = {"error": {"code": code, "message": "synthetic refusal"}}
+        envelope = {"error": {"code": code, "message": _HOSTILE_MESSAGE}}
         route.fulfill(status=status, body=json.dumps(envelope),
                       content_type="application/json")
 
@@ -273,32 +312,29 @@ def _load_against(static_origin: str, *, fragment: str, status: int, code: str) 
             pg.route("**/api/**", route_api)
             pg.goto(f"{static_origin}/static/index.html{fragment}")
             pg.wait_for_load_state("networkidle")
-            result: dict[str, Any] = pg.evaluate(
-                """async () => {
-                    const mod = await import("/static/js/api.js");
-                    const calls = [];
-                    for (const path of ["/api/health", "/api/tree"]) {
-                        try { await mod.api(path); calls.push(null); }
-                        catch (error) { calls.push(error.code || "?"); }
-                    }
-                    const notices = document.querySelectorAll("#token-notice");
-                    const first = notices[0];
-                    const text = first
-                        ? first.querySelector(".token-notice-text").textContent
-                        : null;
-                    return {
-                        count: notices.length,
-                        role: first ? first.getAttribute("role") : null,
-                        text: text === null ? null : text.replace(/\\s+/g, " ").trim(),
-                        visible: first ? first.getBoundingClientRect().width > 0 : false,
-                        calls,
-                        html: document.documentElement.outerHTML,
-                    };
-                }"""
+            result: dict[str, Any] = pg.evaluate(_INSPECT)
+            pg.keyboard.press("Control+p")
+            result["palette_open"] = pg.evaluate(
+                "() => !!document.querySelector('dialog#palette[open]')"
             )
         finally:
             browser.close()
     return result
+
+
+def _assert_the_notice_is_safe(result: dict[str, Any]) -> None:
+    """Round 1 (security): the server's message never reaches the notice."""
+    assert result["xss"] is None, "the refusal's markup ran"
+    assert result["imgs"] == 0, "the refusal's markup was parsed into the notice"
+    assert "synthetic refusal" not in result["cardText"]
+
+
+def _assert_the_notice_blocks(result: dict[str, Any]) -> None:
+    """Round 1 (review): blocking for the keyboard, not only the pointer."""
+    assert result["focusInside"] is True, "focus did not move into the notice"
+    assert result["appInert"] == [True, True], "the app behind the notice is not inert"
+    assert result["noticeInert"] is False
+    assert result["palette_open"] is False, "the palette opened over the notice"
 
 
 def test_a_missing_token_shows_the_open_the_printed_url_notice(static_origin: str) -> None:
@@ -310,6 +346,8 @@ def test_a_missing_token_shows_the_open_the_printed_url_notice(static_origin: st
     assert result["text"] == _TOKEN_MISSING
     # The error still reaches the caller: nothing else changes.
     assert result["calls"] == ["invalid_token", "invalid_token"]
+    _assert_the_notice_blocks(result)
+    _assert_the_notice_is_safe(result)
 
 
 def test_a_refused_token_shows_the_restart_notice_and_never_echoes_it(
@@ -323,7 +361,12 @@ def test_a_refused_token_shows_the_restart_notice_and_never_echoes_it(
     assert result["role"] == "alert"
     assert result["text"] == _TOKEN_REFUSED
     assert _WRONG_TOKEN not in result["html"], "the notice echoed the token"
+    # Round 1 (security): the fragment is stripped from the address bar too.
+    assert result["hash"] == ""
+    assert _WRONG_TOKEN not in result["href"]
     assert result["calls"] == ["invalid_token", "invalid_token"]
+    _assert_the_notice_blocks(result)
+    _assert_the_notice_is_safe(result)
 
 
 def test_a_working_api_shows_no_token_notice(static_origin: str) -> None:
@@ -331,6 +374,7 @@ def test_a_working_api_shows_no_token_notice(static_origin: str) -> None:
 
     assert result["count"] == 0
     assert result["calls"] == [None, None]
+    assert result["appInert"] == [False, False]
 
 
 def test_a_403_for_another_reason_shows_no_token_notice(static_origin: str) -> None:
@@ -339,3 +383,62 @@ def test_a_403_for_another_reason_shows_no_token_notice(static_origin: str) -> N
 
     assert result["count"] == 0
     assert result["calls"] == ["read_only", "read_only"]
+
+
+def test_invalid_token_on_a_status_other_than_403_shows_no_token_notice(
+    static_origin: str,
+) -> None:
+    """Round 1: pins the ``status === 403`` half of the condition. The server's
+    token guard answers 403 (``UiForbidden``); the same code on a 401 is not it."""
+    result = _load_against(static_origin, fragment="", status=401, code="invalid_token")
+
+    assert result["count"] == 0
+    assert result["calls"] == ["invalid_token", "invalid_token"]
+
+
+def test_an_upload_refused_for_its_token_shows_the_notice(static_origin: str) -> None:
+    """Round 1 (security): upload.js reads its response through ``readResponse``
+    too, so a refused upload raises the notice and still rejects."""
+    sync_api = pytest.importorskip(
+        "playwright.sync_api",
+        reason='Playwright not installed — `pip install -e ".[browser]"`',
+    )
+
+    def route_api(route: Any) -> None:
+        path = "/" + route.request.url.split("127.0.0.1:")[-1].split("/", 1)[-1]
+        if path.split("?")[0] == "/api/ingest/uploads" and route.request.method == "POST":
+            envelope = {"error": {"code": "invalid_token", "message": _HOSTILE_MESSAGE}}
+            route.fulfill(status=403, body=json.dumps(envelope),
+                          content_type="application/json")
+            return
+        body = _STUBS.get(path.split("?")[0])
+        route.fulfill(status=200 if body else 404,
+                      body=json.dumps(body) if body else "{}",
+                      content_type="application/json")
+
+    with sync_api.sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            pg = browser.new_page()
+            pg.route("**/api/**", route_api)
+            pg.goto(f"{static_origin}/static/index.html")
+            pg.wait_for_load_state("networkidle")
+            before = pg.evaluate("() => document.querySelectorAll('#token-notice').length")
+            result: dict[str, Any] = pg.evaluate(
+                """async () => {
+                    const mod = await import("/static/js/upload.js");
+                    let code = null;
+                    try { await mod.uploadFile(new File(["x"], "a.txt")); }
+                    catch (error) { code = error.code || "?"; }
+                    return {
+                        code,
+                        count: document.querySelectorAll("#token-notice").length,
+                    };
+                }"""
+            )
+        finally:
+            browser.close()
+
+    assert before == 0
+    assert result["code"] == "invalid_token"
+    assert result["count"] == 1

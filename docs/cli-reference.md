@@ -615,7 +615,8 @@ embedder, withheld from MCP `brain_show` / `brain_search` / `brain_recall` /
 brain generates into the vault (People Hub, `brief --wiki`, the weekly review),
 and withheld from `brain ui` on a LAN bind unless it is started with
 `--include-confidential`. On a loopback bind `brain ui` serves confidential
-bodies, and its Agent tab answers from them. Its listings and its search name a
+bodies, and on a writable loopback bind (not `--read-only`) its Agent tab
+answers from them. Its listings and its search name a
 confidential document only with `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES=true` (off by
 default), and search also needs bodies served.
 
@@ -1710,9 +1711,9 @@ in two **Confidential** lines. The bodies line adds *the Agent tab answers from
 them* on a writable loopback server, the only server where that tab runs: there
 an answer can draw on confidential documents, as `brain ask` does. The titles
 line says whether `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES` lets the listings and
-search name confidential documents; search names one only when bodies are served
-too, so with the setting on and bodies withheld the line says search leaves them
-out.
+search name confidential documents; search and the related-notes rail name one
+only when bodies are served too, so with the setting on and bodies withheld the
+line says search and related notes leave them out.
 
 Confidential **titles** follow a separate setting, `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES`
 (off by default), on every bind. With it off, the vault tree, the recent rail, the

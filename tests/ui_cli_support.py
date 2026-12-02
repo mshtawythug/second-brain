@@ -112,11 +112,22 @@ def install_started(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Started:
         # ``.get``: a command that stops passing ``resolved`` must fail at the
         # test's own assertion on it, not with a KeyError inside this double
         # (the strict sweep at the merge caught R11-22 going red here).
-        serve = bool(kwargs.get("include_confidential")) or is_loopback(
+        loopback = is_loopback(
             str(kwargs["host"]), kwargs.get("resolved")  # type: ignore[arg-type]
         )
+        serve = bool(kwargs.get("include_confidential")) or loopback
+        read_only = bool(kwargs.get("read_only"))
+        # UI-02 round 1: the panel reads the context's own gates, so the double
+        # carries them, derived as build_context derives them. The three
+        # runtimes are present, as on a real server, so `ask_unavailable_reason`
+        # decides on the bind alone.
         return SimpleNamespace(
-            serve_confidential_bodies=serve, notices=(), token=kwargs["token"]
+            serve_confidential_bodies=serve,
+            serve_confidential_titles=cfg.ui_serve_confidential_titles,  # type: ignore[attr-defined]
+            read_only=read_only,
+            ingest_enabled=loopback and not read_only,
+            jobs=object(), ingest_runtime=object(), ask_runtime=object(),
+            notices=(), token=kwargs["token"],
         )
 
     def fake_serve(context: object, **kwargs: object) -> None:

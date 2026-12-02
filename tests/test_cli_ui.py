@@ -184,8 +184,8 @@ _TITLES_HIDDEN = (
 )
 _TITLES_SHOWN = "titles shown in listings and search (BRAIN_UI_SERVE_CONFIDENTIAL_TITLES=true)"
 _TITLES_SHOWN_NOT_SEARCHED = (
-    "titles shown in listings; search leaves them out while bodies are withheld "
-    "(BRAIN_UI_SERVE_CONFIDENTIAL_TITLES=true)"
+    "titles shown in listings; search and related notes leave them out while bodies "
+    "are withheld (BRAIN_UI_SERVE_CONFIDENTIAL_TITLES=true)"
 )
 
 
@@ -208,8 +208,9 @@ def test_the_panel_states_the_bodies_and_the_titles_mode(
     The bodies line says the Agent tab answers from confidential documents
     ONLY where that tab runs: a writable loopback server (``ingest_enabled`` is
     loopback and not read-only). The titles line names the setting that governs
-    titles, and says search leaves confidential documents out while bodies are
-    withheld, since search names one only when both are allowed (UI-01).
+    titles, and says search and the related-notes rail leave confidential
+    documents out while bodies are withheld, since they name one only when both
+    are allowed (UI-01).
     """
     from types import SimpleNamespace
 
@@ -222,13 +223,15 @@ def test_the_panel_states_the_bodies_and_the_titles_mode(
         ),
         read_only=read_only, loopback=loopback, serve_confidential=serve_confidential,
         serve_titles=serve_titles, notices=(), note_count=None, alias_of=alias_of,
+        # What `ask_unavailable_reason` answers for this bind on a real server.
+        agent_enabled=loopback and not read_only,
     )
     out = capsys.readouterr().out
     lines = [line.strip() for line in out.splitlines()]
 
     (bodies,) = [line for line in lines if line.startswith("Confidential")]
     assert (_AGENT_PHRASE in bodies) is (loopback and not read_only), out
-    bodies_served = loopback or serve_confidential
+    bodies_served = serve_confidential
     if not serve_titles:
         expected = _TITLES_HIDDEN
     elif bodies_served:
@@ -258,6 +261,40 @@ def test_the_command_prints_the_titles_line_from_the_config(
     assert result.exit_code == 0, result.output
     assert expected in result.output, result.output
     assert _AGENT_PHRASE in result.output, result.output
+
+
+def test_the_panel_follows_the_built_context_not_the_bind(
+    app: typer.Typer, started: Started, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Round 1 (security): ``_start`` passes the context's gates to the panel.
+
+    The context here contradicts what the bind and the config would suggest: a
+    writable loopback bind whose context refuses the Agent tab
+    (``ingest_enabled`` false) and serves titles while the config says not to.
+    The banner must report the context.
+    """
+    from types import SimpleNamespace
+
+    import brain.ui.server as server
+
+    monkeypatch.setenv("BRAIN_UI_SERVE_CONFIDENTIAL_TITLES", "false")
+
+    def contrary_context(cfg: object, **kwargs: object) -> object:
+        started.context_kwargs = kwargs
+        return SimpleNamespace(
+            serve_confidential_bodies=True, serve_confidential_titles=True,
+            read_only=False, ingest_enabled=False,
+            jobs=object(), ingest_runtime=object(), ask_runtime=object(),
+            notices=(), token=kwargs["token"],
+        )
+
+    monkeypatch.setattr(server, "build_context", contrary_context)
+
+    result = runner.invoke(app, ["ui", "--no-open"])
+
+    assert result.exit_code == 0, result.output
+    assert _AGENT_PHRASE not in result.output, result.output
+    assert _TITLES_SHOWN in result.output, result.output
 
 
 def test_default_bind_is_loopback() -> None:

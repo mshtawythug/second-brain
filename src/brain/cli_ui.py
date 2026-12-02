@@ -70,11 +70,15 @@ def _panel(
     lan: bool = False,
     alias_of: str = "",
     serve_titles: bool = False,
+    agent_enabled: bool = False,
 ) -> None:
     """Print the startup panel, in the `brain doctor` / `brain setup` style.
 
-    ``serve_titles`` is ``cfg.ui_serve_confidential_titles``; it defaults to the
-    fail-closed value, as ``UiContext.serve_confidential_titles`` does.
+    ``serve_confidential``, ``serve_titles`` and ``agent_enabled`` are the built
+    context's own gates (``serve_confidential_bodies``,
+    ``serve_confidential_titles``, and whether the Agent tab may ask), passed
+    by :func:`_start` rather than re-derived, so the banner cannot drift from
+    ``build_context``. The defaults are the fail-closed values.
     """
     typer.echo("")
     typer.echo("🧠 brain ui")
@@ -105,15 +109,15 @@ def _panel(
     # A flag that silently widens egress is the one worth printing.
     # Round 16b: a loopback alias is neither "over the network" nor a
     # "non-loopback bind" — it is loopback, guarded like a network bind.
-    # UI-02: the Agent tab runs only where ingest does (`ingest_enabled`,
-    # loopback and writable), and there it answers from confidential bodies.
+    # UI-02: where the Agent tab may ask (today a writable loopback server) and
+    # bodies are served, its answers draw on confidential documents.
+    agent = "; the Agent tab answers from them" if agent_enabled and serve_confidential else ""
     if loopback:
-        agent = "" if read_only else "; the Agent tab answers from them"
         typer.echo(f"  Confidential  bodies served (loopback bind){agent}")
     elif serve_confidential:
         where = "on a loopback alias" if alias_of else "over the network"
         typer.secho(
-            f"  Confidential  bodies SERVED {where} (--include-confidential)",
+            f"  Confidential  bodies SERVED {where} (--include-confidential){agent}",
             fg="red",
         )
     elif alias_of:
@@ -123,7 +127,7 @@ def _panel(
         )
     else:
         typer.echo("  Confidential  bodies withheld (non-loopback bind)")
-    typer.echo(f"                {_titles_line(serve_titles, loopback or serve_confidential)}")
+    typer.echo(f"                {_titles_line(serve_titles, serve_confidential)}")
     typer.echo("")
 
     if alias_of:
@@ -150,16 +154,20 @@ def _panel(
 def _titles_line(serve_titles: bool, bodies_served: bool) -> str:
     """The panel's second Confidential line: what the titles setting does (UI-02).
 
-    Search names a confidential document only when its title may be shown AND
-    its body served (UI-01), so with titles on and bodies withheld the line says
-    search leaves them out rather than claim search shows them.
+    Search and the related-notes rail name a confidential document only when
+    its title may be shown AND its body served (UI-01, ``routes_related``), so
+    with titles on and bodies withheld the line says those two leave them out
+    rather than claim search shows them.
     """
     setting = f"BRAIN_UI_SERVE_CONFIDENTIAL_TITLES={'true' if serve_titles else 'false'}"
     if not serve_titles:
         return f"titles hidden from listings and search ({setting})"
     if bodies_served:
         return f"titles shown in listings and search ({setting})"
-    return f"titles shown in listings; search leaves them out while bodies are withheld ({setting})"
+    return (
+        "titles shown in listings; search and related notes leave them out while "
+        f"bodies are withheld ({setting})"
+    )
 
 
 def _describe_db(database_url: str) -> str:
@@ -348,6 +356,7 @@ def _start(
 ) -> None:
     """Build the context on the bound port, print the panel, and serve."""
     from .ui import lan as lan_mod
+    from .ui.ask_service import ask_unavailable_reason
     from .ui.context import is_loopback_alias
     from .ui.server import browser_url, build_context, serve
 
@@ -380,7 +389,9 @@ def _start(
         note_count=None,
         lan=lan,
         alias_of=host if is_loopback_alias(host, resolved) else "",
-        serve_titles=cfg.ui_serve_confidential_titles,
+        # Round 1 (security): the context's own gates, not re-derived here.
+        serve_titles=context.serve_confidential_titles,
+        agent_enabled=ask_unavailable_reason(context) is None,
     )
     serve(
         context,
