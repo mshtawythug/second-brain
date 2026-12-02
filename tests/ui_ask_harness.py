@@ -51,10 +51,11 @@ RESULT_KEYS = frozenset({
     "elapsed_ms", "title_withheld",
 })
 #: What ``GET /api/jobs`` gives per job (``snapshot_payload(..., listing=True)``):
-#: no result and no events. Proven against the real route by the wire-contract test.
+#: no result and no events, but what an ingest named, in ONE shape for every kind
+#: (UI-03). Proven against the real route by the wire-contract test.
 LISTED_KEYS = frozenset({
     "id", "kind", "state", "cancellable", "cancel_requested", "created_at",
-    "started_at", "finished_at", "error",
+    "started_at", "finished_at", "error", "title", "document_id", "title_withheld",
 })
 CITATION_KEYS = frozenset({
     "ref", "document_id", "title", "source_kind", "snippet", "sensitivity", "withheld",
@@ -89,11 +90,16 @@ AFTER = "2026-03-01T10:00:05+00:00"
 
 
 def listed_job(state: str, created_at: str, kind: str = "ingest.paste") -> dict[str, Any]:
-    """One ``GET /api/jobs`` entry, with every key the real listing emits."""
+    """One ``GET /api/jobs`` entry, with every key the real listing emits.
+
+    An ask is listed anonymously (UI-03, A10): ``id`` null, and nothing it named.
+    """
     return {
-        "id": "f" * 32, "kind": kind, "state": state,
-        "cancellable": state in ("queued", "running"), "cancel_requested": False,
+        "id": None if kind == "ask" else "f" * 32, "kind": kind, "state": state,
+        "cancellable": state in ("queued", "running", "cancelling"),
+        "cancel_requested": state == "cancelling",
         "created_at": created_at, "started_at": None, "finished_at": None, "error": None,
+        "title": None, "document_id": None, "title_withheld": False,
     }
 
 
@@ -201,7 +207,7 @@ class FakeAsk:
         self.jobs: dict[str, FakeJob] = {}
         self.asks: list[Any] = []
         self.cancels: list[tuple[str, Any]] = []
-        #: What ``GET /api/jobs`` lists (ingest jobs only; asks are never listed).
+        #: What ``GET /api/jobs`` lists (asks included, anonymously: UI-03).
         self.listed: list[dict[str, Any]] = []
         #: How many polls a cancel accepted while running stays ``cancelling`` (UI-04).
         self.cancel_linger = 0

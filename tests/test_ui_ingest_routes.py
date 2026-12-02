@@ -548,6 +548,40 @@ def _confidential_client(
 
 
 @pytest.mark.parametrize("titles", [False, True])
+def test_the_job_list_names_an_ingest_through_the_titles_lens(
+    test_db: psycopg.Connection[Any], vault: Path, registry: JobRegistry, titles: bool
+) -> None:
+    """UI-03: a listed ingest carries ``title`` / ``document_id`` / ``title_withheld``.
+
+    Through the same lens as ``GET /api/jobs/{id}``: a confidential paste's title
+    and id are withheld unless titles are served; an ordinary one's never are; a
+    job with no result yet names nothing and withholds nothing.
+    """
+    client = _confidential_client(test_db, vault, registry, titles=titles)
+    sealed = {**_PASTE, "title": "Sealed Synthetic", "sensitivity": "confidential"}
+    _paste(client, sealed)
+    registry.run_next()
+    _paste(client, {**_PASTE, "title": "Open Synthetic", "body": "an open body"})
+    registry.run_next()
+    _paste(client, {**_PASTE, "title": "Waiting Synthetic", "body": "a third body"})
+    ids = dict(test_db.execute("SELECT title, id::text FROM documents").fetchall())
+
+    listing = client.get("/api/jobs")
+    waiting, open_, sealed_entry = listing.json()["jobs"]
+
+    assert (waiting["state"], waiting["title"], waiting["document_id"],
+            waiting["title_withheld"]) == ("queued", None, None, False)
+    assert (open_["title"], open_["document_id"], open_["title_withheld"]) == (
+        "Open Synthetic", ids["Open Synthetic"], False)
+    assert sealed_entry["title_withheld"] is (not titles)
+    assert sealed_entry["title"] == ("Sealed Synthetic" if titles else None)
+    assert sealed_entry["document_id"] == (ids["Sealed Synthetic"] if titles else None)
+    assert ("Sealed Synthetic" in listing.text) is titles
+    assert (ids["Sealed Synthetic"] in listing.text) is titles
+    assert all("result" not in j and "events" not in j for j in listing.json()["jobs"])
+
+
+@pytest.mark.parametrize("titles", [False, True])
 def test_a_confidential_paste_result_is_lensed_by_the_titles_flag(
     test_db: psycopg.Connection[Any], vault: Path, registry: JobRegistry, titles: bool
 ) -> None:

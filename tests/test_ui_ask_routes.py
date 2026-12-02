@@ -484,21 +484,30 @@ def test_the_lens_passes_none_through() -> None:
 # --------------------------------------------------- listing and retention --
 
 
-def test_ask_jobs_are_left_out_of_the_job_list(
+def test_an_ask_is_listed_anonymously(
     test_db: psycopg.Connection[Any], tmp_path: Path
 ) -> None:
+    """UI-03, keeping A10: an ask is in the list, but never with the id that reads it."""
     ctx = _ctx(test_db, tmp_path)
     client = _client(ctx)
-    ask_id = _ask(client, {"question": "q"}).json()["id"]
+    ask = _ask(client, {"question": "q"}).json()
     paste = client.post(
         "/api/ingest/paste", json={"title": "T", "body": "b", "enrich": False},
         headers=WRITE_HEADERS,
     ).json()
 
-    listed = [j["id"] for j in client.get("/api/jobs").json()["jobs"]]
+    listing = client.get("/api/jobs")
+    newest, oldest = listing.json()["jobs"]
 
-    assert listed == [paste["id"]]
-    assert client.get(f"/api/jobs/{ask_id}").status_code == 200  # readable by id
+    assert (newest["id"], newest["kind"]) == (paste["id"], "ingest.paste")
+    assert oldest == {
+        "id": None, "kind": ASK_KIND, "state": "queued", "cancellable": True,
+        "cancel_requested": False, "created_at": ask["created_at"], "started_at": None,
+        "finished_at": None, "error": None,
+        "title": None, "document_id": None, "title_withheld": False,
+    }
+    assert ask["id"] not in listing.text  # A10: the list never discloses it
+    assert client.get(f"/api/jobs/{ask['id']}").status_code == 200  # readable by id
 
 
 def test_an_ask_is_gone_by_id_after_its_retention_while_ingest_stays(
@@ -521,6 +530,30 @@ def test_an_ask_is_gone_by_id_after_its_retention_while_ingest_stays(
     assert gone.status_code == 404
     assert gone.json()["error"]["code"] == "job_unknown"
     assert client.get(f"/api/jobs/{other.id}").status_code == 200
+
+
+def test_an_ask_leaves_the_list_after_its_retention_while_ingest_stays(
+    test_db: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    """UI-03: the listing's bound is the registry's retention; no new knob."""
+    clock = _Clock()
+    registry = make_registry(clock=clock, retain_for_by_kind={ASK_KIND: ASK_RETAIN_FOR})
+    ctx = _ctx(test_db, tmp_path, chat=_Chat([{"answer": "None."}]), registry=registry)
+    client = _client(ctx)
+    _ask(client, {"question": "q", "no_loop": True})
+    registry.run_next()
+    other = registry.submit("ingest.paste", lambda handle: {})
+    registry.run_next()
+
+    def kinds() -> list[str]:
+        return [j["kind"] for j in client.get("/api/jobs").json()["jobs"]]
+
+    clock.now += ASK_RETAIN_FOR - timedelta(seconds=1)
+    assert kinds() == ["ingest.paste", ASK_KIND]
+    clock.now += timedelta(seconds=2)
+
+    assert kinds() == ["ingest.paste"]
+    assert client.get("/api/jobs").json()["jobs"][0]["id"] == other.id
 
 
 @pytest.mark.parametrize(("host", "enabled"), [("127.0.0.1", True), ("192.0.2.10", False)])
