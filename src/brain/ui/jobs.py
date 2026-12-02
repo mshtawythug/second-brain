@@ -296,8 +296,9 @@ class JobRegistry:
     def get(self, job_id: str, *, after: int = 0) -> JobSnapshot:
         """The job's snapshot, with only the events whose ``seq > after``.
 
-        Evicts first, as every read does: an unlisted job (an ask, RM-18a) must not
-        outlive its retention because nobody listed or submitted.
+        Evicts first, as every read does: a job read only by its id (an ask, listed
+        without one: RM-18a, UI-03) must not outlive its retention because nobody
+        listed or submitted.
         """
         with self._lock:
             self._evict_locked()

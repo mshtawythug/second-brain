@@ -541,14 +541,15 @@ def test_an_ask_leaves_the_list_after_its_retention_while_ingest_stays(
     ctx = _ctx(test_db, tmp_path, chat=_Chat([{"answer": "None."}]), registry=registry)
     client = _client(ctx)
     _ask(client, {"question": "q", "no_loop": True})
-    registry.run_next()
+    registry.run_next()  # the ask finishes at the clock's start
+    clock.now += timedelta(seconds=1)  # so the ingest is the newer of the two
     other = registry.submit("ingest.paste", lambda handle: {})
     registry.run_next()
 
     def kinds() -> list[str]:
         return [j["kind"] for j in client.get("/api/jobs").json()["jobs"]]
 
-    clock.now += ASK_RETAIN_FOR - timedelta(seconds=1)
+    clock.now += ASK_RETAIN_FOR - timedelta(seconds=2)
     assert kinds() == ["ingest.paste", ASK_KIND]
     clock.now += timedelta(seconds=2)
 

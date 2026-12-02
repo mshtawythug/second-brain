@@ -1,10 +1,10 @@
 """A job past its retention is gone from EVERY read, not only the list (RM-18a, D3).
 
 Eviction used to run only in ``submit()`` and ``list_recent()``, so a finished job
-stayed readable by id for as long as nobody submitted or listed. Ask jobs are never
-listed (A10), so ``GET /api/jobs/{id}`` would have served a 10-minute result
-indefinitely. Split from ``tests/test_ui_jobs.py``, which is at the 800-line
-test-file precedent.
+stayed readable by id for as long as nobody submitted or listed. Ask jobs were
+never listed (A10; since UI-03 they are listed without their id), so
+``GET /api/jobs/{id}`` would have served a 10-minute result indefinitely. Split
+from ``tests/test_ui_jobs.py``, which is at the 800-line test-file precedent.
 """
 from __future__ import annotations
 

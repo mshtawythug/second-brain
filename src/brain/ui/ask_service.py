@@ -62,7 +62,9 @@ logger = logging.getLogger(__name__)
 ASK_KIND = "ask"
 
 #: A10: ask results quote document bodies, so they are kept for less time than
-#: ingest results, and ``GET /api/jobs`` never lists them.
+#: ingest results, and ``GET /api/jobs`` lists an ask only as an anonymous entry
+#: (``id`` null, nothing named; UI-03): its result is readable only by the id its
+#: submitter holds.
 ASK_RETAIN_FOR = timedelta(minutes=10)
 
 #: The longest question ``POST /api/ask`` accepts, in characters.
