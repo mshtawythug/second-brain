@@ -265,9 +265,11 @@ def source_kind_buckets(
 #:   ``exclude_confidential`` is true, which all three discovery routes compute
 #:   as ``not ctx.serve_confidential_titles`` (``routes_discovery``). That is
 #:   the TITLES flag, not the bodies one, because these surfaces list documents
-#:   nobody asked to see. ``routes_search.py`` and ``notes_service.py`` stay on
-#:   ``serve_confidential_bodies`` — a prompted search and an opened body are a
-#:   different question about a different thing; see
+#:   nobody asked to see. ``notes_service.py`` stays on
+#:   ``serve_confidential_bodies`` — an opened body is a different question
+#:   about a different thing. ``routes_search.py`` used to stay on it too; since
+#:   UI-01 (2026-12-02) it needs BOTH flags, because a hit names its document
+#:   and its snippet is body text. See
 #:   :attr:`brain.ui.context.UiContext.serve_confidential_titles`.
 #:   IT IS CONDITIONAL RATHER THAN ABSOLUTE, AND THAT WAS DELIBERATED — though
 #:   the argument first written down here has since expired. It ran: the VAULT

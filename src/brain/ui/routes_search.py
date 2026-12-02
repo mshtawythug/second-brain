@@ -71,14 +71,29 @@ async def search(request: Request) -> JSONResponse:
     # itself derived from the content. Snippet redaction hides the passage;
     # only excluding the row closes the oracle.
     #
-    # Nothing is lost by excluding it: the left rail already lists every note by
-    # title, so "you can see it exists" (the ruled property) is preserved there,
-    # and the document is unreadable on this bind anyway.
+    # TWO LENSES, BOTH REQUIRED (UI-01, 2026-12-02). A hit names its document,
+    # so it answers to ``serve_confidential_titles`` exactly as the tree, the
+    # rails and the facets do (each passes ``exclude_confidential=strict`` into
+    # SQL that leaves the row out). Its snippet is body text, so it also answers
+    # to ``serve_confidential_bodies``, as it always did. A confidential
+    # document reaches a result only when the server may both name it and serve
+    # its body; otherwise the row is EXCLUDED, never kept with a blank title,
+    # which is what keeps the oracle above closed. The related-notes rail ANDs
+    # the same two flags (``routes_related``). This used to read the bodies flag
+    # alone, so on a loopback bind search named a confidential title that every
+    # listing beside it hid; the owner reversed that ruling.
+    #
+    # The cost, stated: under the default (titles off) the UI's search box no
+    # longer finds confidential documents at all. A direct note link and the
+    # Agent tab still reach them, and ``brain search`` at the terminal is
+    # unchanged.
     #
     # The snippet redaction below is KEPT as defence in depth — if this filter
     # is ever bypassed or a future caller forgets it, the passage still does not
     # ship.
-    exclude_confidential = not ctx.serve_confidential_bodies
+    exclude_confidential = not (
+        ctx.serve_confidential_bodies and ctx.serve_confidential_titles
+    )
     sensitivity_filter = DEFAULT_SENSITIVITY if exclude_confidential else None
 
     started = perf_counter()
@@ -186,8 +201,11 @@ def _confidential_hits(
 ) -> set[str]:
     """Ids in ``results`` whose snippets must not be returned.
 
-    Empty when the server is allowed to serve confidential bodies, so the
-    common loopback case pays nothing.
+    DEFENCE IN DEPTH ONLY. Since UI-01 the route's sensitivity filter drops
+    every confidential row unless the server may serve its body (and name it),
+    so a confidential row reaches this function only if that filter was
+    bypassed. Empty when the server is allowed to serve confidential bodies, so
+    the common loopback case pays nothing.
     """
     if ctx.serve_confidential_bodies:
         return set()
@@ -199,13 +217,14 @@ def _confidential_hits(
 
 
 def _redact(payload: dict[str, Any], redacted: set[str]) -> dict[str, Any]:
-    """Blank a confidential hit's snippet, keeping the row itself visible.
+    """Blank a confidential hit's snippet: the second layer, not the first.
 
-    A search snippet is body text by another name — it is lifted straight out
-    of ``chunks`` — so withholding a body while returning its matching snippet
-    would defeat the whole control. The document still appears in the results
-    with its title and metadata: the user should know it matched, just not read
-    the matching passage here.
+    DEFENCE IN DEPTH ONLY. The route excludes a confidential row unless the
+    server may both name it and serve its body (UI-01), so with that filter in
+    place no row this function would redact ever reaches it. It exists for the
+    case where the filter is bypassed: a search snippet is body text by another
+    name — it is lifted straight out of ``chunks`` — so withholding a body while
+    returning its matching snippet would defeat the whole control.
 
     ``summary`` is dropped for the same reason, and the drop is a **no-op
     today**: :func:`brain.ui.schemas.search_result_payload` projects seven keys

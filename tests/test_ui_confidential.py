@@ -22,7 +22,11 @@ Path                                 Covered by
                                      test cannot pass vacuously
 ``GET /api/search`` → ``snippet``    ``test_confidential_document_is_excluded_from_search``
                                      — the row is dropped from the match set,
-                                     so there is no snippet to redact.
+                                     so there is no snippet to redact. Since
+                                     UI-01 search follows the TITLES flag too:
+                                     ``test_search_returns_a_confidential_hit_only_when_both_flags_allow_it``
+                                     runs the four flag combinations, and only
+                                     titles-on with bodies-on returns the row.
                                      ``test_snippet_redaction_survives_as_defence_in_depth``
                                      proves the second layer separately, by
                                      calling ``_redact`` on a search that
@@ -37,7 +41,10 @@ Path                                 Covered by
                                      is what will tell you when that changes
 ``PUT /api/notes``                   ``test_withheld_note_cannot_be_edited``
 titles / tree / metadata             ``test_title_and_tier_stay_visible`` —
-                                     deliberately NOT withheld
+                                     deliberately NOT withheld on the note
+                                     route. A search result's title is a
+                                     listing, and follows the titles flag
+                                     (UI-01; see above)
 ===================================  ==========================================
 
 The response *shape* matches MCP ``brain_show`` (``withheld`` + ``sensitivity``
