@@ -78,6 +78,26 @@ to `compare/v0.4.0...HEAD`. -->
   an empty re-run. **Empty pages written by earlier versions stay in the vault**, and brain never
   deletes vault files, so remove them by hand if you want them gone.
 
+### Fixed — `brain ui` job history and a visible cancelling state (UI-03, UI-04)
+
+- `GET /api/jobs` lists every job the server keeps, newest first, including Agent tab questions.
+  Before, a question was never listed, so right after one finished the list was empty. Each
+  entry now also carries `title`, `document_id` and `title_withheld`, through the same
+  confidential-titles lens as `GET /api/jobs/{id}`. A question is listed anonymously: its `id`,
+  `title` and `document_id` are null, so its answer is still readable only by the id its
+  submitter holds. Nothing new is kept: the list is bounded by the existing retention (finished
+  ingest jobs for an hour, at most 50; questions for 10 minutes).
+- The Ingest tab has a **Recent jobs** list under the job panel, drawn from that history: at most
+  20 rows with the kind, state, finish time, title (or "title withheld") and *Open in Notes*. It
+  is read when the tab is shown and when one of the tab's jobs finishes; it does not poll. The
+  Agent tab no longer counts a listed question as an ingest job it is waiting for.
+- A cancelled running job's `state` reads `cancelling` (with `cancel_requested: true`) until it
+  stops at its next checkpoint, instead of `running`; `POST /api/jobs/{id}/cancel` answers 202
+  with `state: "cancelling"`. It is not a final state: the job still ends `cancelled`, or
+  `succeeded` with a `cancel_too_late` event. A client that matches `state == "running"` should
+  treat `cancelling` the same way. Both tabs show *Cancelling…* from the state and never put a
+  cancelling job back to running on a late poll.
+
 ### Fixed — `brain uninstall --remove-vault` deletes the configured vault, and only once you type its path (F16, F41)
 
 - `--remove-vault` always deleted `~/brain-vault`, whatever `BRAIN_VAULT_PATH` said, so a vault
