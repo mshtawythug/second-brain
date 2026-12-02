@@ -11,6 +11,10 @@ entirely by ``page.route``, so nothing resolves or leaves the machine. That is
 what a ``--lan`` page is to the browser: not a secure context, and no
 ``navigator.clipboard``.
 
+It also carries UI-07's browser test (the inspector's meta line names a vault
+note's source as ``vault``), because this is the harness that opens a routed
+note in the inspector.
+
 **The filename is load-bearing**: ``tests/test_ci_workflow.py`` requires every
 module carrying the ``browser`` marker to be listed in ``ci.yml``'s browser job.
 Every path and title here is synthetic.
@@ -72,6 +76,8 @@ NOTES: dict[str, dict[str, Any]] = {
     # An ingested row with no vault mirror has nothing to copy.
     "n-none": _note("n-none", tier="ingested", vault_path=None, editable=False,
                     movable=False),
+    # UI-07: what the server now sends for an authored vault note (no source).
+    "n-vault": _note("n-vault", source_kind="vault"),
 }
 
 TREE: dict[str, Any] = {
@@ -289,3 +295,22 @@ def test_a_clipboard_failure_is_reported_in_the_status(
         arg=STATUS, timeout=5000,
     )
     assert page.text_content(STATUS) == "Copy failed (NotAllowedError)"
+
+
+# ------------------------------------------------------------------ UI-07 --
+
+
+def test_the_meta_line_names_a_vault_notes_source_as_vault(
+    browser: Any, static_origin: str
+) -> None:
+    """The inspector's meta line shows ``vault`` where it used to show "—".
+
+    The route test (``tests/test_ui_note_source_kind.py``) is the regression
+    for the payload; this pins what the reader sees from it.
+    """
+    page = _boot(browser, static_origin)
+    _open(page, "n-vault")
+
+    meta = page.locator(".frontmatter > div").nth(1).text_content()
+
+    assert meta == "type note · vault · vault"

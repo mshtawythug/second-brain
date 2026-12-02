@@ -68,6 +68,13 @@ logger = logging.getLogger(__name__)
 #: a later ``brain vault sync`` depends on.
 _PROTECTED_FRONTMATTER = frozenset({"id", "kind", "source", "vault_path"})
 
+#: The source kind the note payload reports for an authored vault note (UI-07).
+#: Such a note has no ``sources`` row, so its stored kind is NULL. Not
+#: ``manual``: that is a real source kind, and claiming these notes as
+#: ``manual`` is the CLI's BL-76 defect. ``vault`` matches the glyph the front
+#: end already draws for them (``SOURCE_ICONS.vault`` in ``js/results.js``).
+VAULT_SOURCE_KIND = "vault"
+
 #: The withheld message. Vocabulary deliberately matches MCP ``brain_show``
 #: so a client handles ONE spelling of "withheld" across both surfaces. Only
 #: the *trigger* differs: MCP gates on an explicit ``include_confidential``
@@ -119,6 +126,17 @@ def _split_file(path: Path) -> tuple[dict[str, Any], str]:
     return parse_frontmatter(path.read_text(encoding="utf-8"))
 
 
+def _source_kind_for(stored: str | None, tier: str) -> str | None:
+    """The payload's ``source_kind``: ``vault`` for a sourceless vault note.
+
+    An ingested note keeps its stored kind, and an ingested row with no source
+    stays ``None``: only the vault tier has a meaning to substitute.
+    """
+    if stored is None and tier == "vault":
+        return VAULT_SOURCE_KIND
+    return stored
+
+
 def read_note(
     ctx: UiContext, conn: psycopg.Connection[Any], document_id: str
 ) -> dict[str, Any]:
@@ -154,7 +172,7 @@ def read_note(
         "content_type": row.content_type,
         "draft": draft,
         "tags": list(row.tags or []),
-        "source_kind": row.source_kind,
+        "source_kind": _source_kind_for(row.source_kind, tier),
         "vault_path": vault_path,
         "ingested_at": row.ingested_at.isoformat() if row.ingested_at else None,
         # Only a vault-tier note with a real file behind it can be edited in
