@@ -462,18 +462,22 @@ _APP_STUBS: dict[str, Any] = {
                   "children": [],
                   "notes": [{"id": "n-edit", "title": "Synthetic Note",
                              "path": "synthetic.md", "draft": False,
-                             "tier": "vault", "date": "2026-01-06"}]},
+                             "tier": "vault", "date": "2026-01-06"},
+                            {"id": "n-other", "title": "Other Synthetic",
+                             "path": "other.md", "draft": False,
+                             "tier": "vault", "date": "2026-01-05"}]},
     "/api/notes/n-edit": _APP_NOTE,
+    "/api/notes/n-other": {**_APP_NOTE, "id": "n-other", "title": "Other Synthetic",
+                           "vault_path": "other.md", "body": "other body\n",
+                           "html": "<p>other body</p>"},
 }
 _UNSAVED_SENTENCE = (
     "Your edit to this note is not saved. A copy is in the box below: select it "
     "and copy it out before you reopen brain ui with the right link."
 )
-#: Typed into the editor: markup-like, so the copy box must keep it literal.
-#: The `</textarea>` is what would break out of a box built from a markup string.
+#: Markup-like, so the copy box must keep it literal; `</textarea>` would break out.
 _HOSTILE_DRAFT = " </textarea><img src=x onerror=window.__xss=1> & <b>bold</b>"
-#: The app regions that must be inert under the notice, each by a selector the
-#: shell renders on every path.
+#: App regions that must be inert under the notice (each rendered on every path).
 _APP_REGIONS = [".note-head", "#tree", "#results", "textarea.editor"]
 
 
@@ -571,6 +575,7 @@ def test_an_unsaved_edit_is_offered_in_a_read_only_copy_box(
             return {
                 count: notice.querySelectorAll("textarea.token-notice-draft").length,
                 readOnly: box ? box.readOnly : null,
+                label: box ? box.getAttribute("aria-label") : null,
                 value: box ? box.value : null,
                 inert: box ? box.closest("[inert]") !== null : null,
                 sentence: notice.querySelector(".token-notice-unsaved")?.textContent ?? null,
@@ -581,6 +586,7 @@ def test_an_unsaved_edit_is_offered_in_a_read_only_copy_box(
     )
     assert box["count"] == 1
     assert box["readOnly"] is True
+    assert box["label"] == "Your unsaved edit"
     assert box["value"] == draft, "the copy box does not hold the exact draft"
     assert box["inert"] is False
     assert box["sentence"] == _UNSAVED_SENTENCE
@@ -606,14 +612,62 @@ def test_with_no_unsaved_edit_there_is_no_copy_box(
     assert _inert_regions(page) == dict.fromkeys(_APP_REGIONS, True)
 
 
+def _to_preview(page: Any) -> None:
+    """Cmd/Ctrl+E out of edit mode; the draft stays in ``state.draftBody``."""
+    page.keyboard.press("ControlOrMeta+e")
+    page.wait_for_selector("textarea.editor", state="detached")
+
+
+def test_a_draft_held_in_preview_is_offered_in_the_copy_box(
+    app_page: tuple[Any, dict[str, bool]],
+) -> None:
+    """Round 4: a draft kept across Cmd+E to Preview got no copy box (edit-mode gate)."""
+    page, refuse = app_page
+    draft = _type_an_unsaved_edit(page)
+    _to_preview(page)
+
+    _refuse_and_call(page, refuse)
+
+    values = page.evaluate(
+        """() => [...document.querySelectorAll("#token-notice textarea.token-notice-draft")]
+            .map((box) => box.value)"""
+    )
+    assert values == [draft]
+
+
+def test_with_no_draft_in_preview_there_is_no_copy_box(
+    app_page: tuple[Any, dict[str, bool]],
+) -> None:
+    page, refuse = app_page
+    _open_the_editor(page)
+    _to_preview(page)
+
+    _refuse_and_call(page, refuse)
+
+    assert page.evaluate("() => document.querySelectorAll('#token-notice textarea').length") == 0
+
+
+def test_leaving_a_draft_held_in_preview_asks_before_discarding(
+    app_page: tuple[Any, dict[str, bool]],
+) -> None:
+    """Pre-existing, fixed in round 4: the A7 prompt checked drafts only in edit
+    mode, so opening another note from Preview discarded the draft unasked."""
+    page, _refuse = app_page
+    _type_an_unsaved_edit(page)
+    _to_preview(page)
+
+    page.locator('[role="treeitem"]', has_text="Other Synthetic").first.click()
+
+    page.wait_for_selector("#confirm-dialog[open]", timeout=5000)
+    assert page.locator("#confirm-title").text_content() == "Discard your unsaved changes?"
+
+
 def test_a_rerender_under_the_notice_reaches_no_app_control(
     app_page: tuple[Any, dict[str, bool]],
 ) -> None:
-    """Round 3 (security audit and code review at 2a49f40f): with the live
-    editor kept out of the inert set, Cmd+E re-rendered #inspector and its new
-    children escaped ``inert``: Tab reached app buttons and a click on Delete
-    opened its dialog. The whole app is inert now, so a re-render stays inert.
-    """
+    """Round 3: with the live editor kept out of the inert set, Cmd+E re-rendered
+    #inspector and its new children escaped ``inert`` (Tab reached app buttons, a
+    click opened Delete). The whole app is inert now, so a re-render stays inert."""
     page, refuse = app_page
     _type_an_unsaved_edit(page)
     _refuse_and_call(page, refuse)
@@ -671,27 +725,46 @@ def test_the_notice_closes_an_open_modal_and_takes_focus(
     )
     assert state == {"open": 0, "visible": True, "focusInside": True}, state
 
+#: Bounds the wait for a create request that must NOT come (the passing case).
+_NO_CREATE_WAIT_MS = 1500
+#: Close with no value; resolve once the close event ran (after newNote's handler).
+_CLOSE_AND_SETTLE = """() => new Promise((resolve) => {
+    const dialog = document.getElementById("new-dialog");
+    dialog.addEventListener("close", () => setTimeout(resolve, 0), { once: true });
+    dialog.close();
+})"""
+#: After a key press closed the dialog: one more task, so its close handler has run.
+_SETTLE = "() => new Promise((resolve) => setTimeout(resolve, 0))"
 
-# Moved here from tests/test_ui_browser.py in round 3 (that module is over 800
-# lines); it uses this module's `app_page` harness.
+
+# Moved from tests/test_ui_browser.py (over 800 lines) in round 3, onto `app_page`.
 def test_dismissing_the_new_note_dialog_after_a_create_creates_nothing(
     app_page: tuple[Any, dict[str, bool]],
 ) -> None:
-    """Pre-existing bug, fixed in PR #148 round 2: ``newNote()`` never reset the
-    dialog's sticky ``returnValue``. After one Create it stayed ``"ok"``, so a
-    later close without a value read as Create and sent a POST.
+    """Pre-existing (round 2): ``newNote()`` never reset the sticky ``returnValue``,
+    so after one Create a close without a value read as Create and sent a POST.
 
-    TWO DISMISSALS, AND ONLY ONE OF THEM DISCRIMINATES IN CHROMIUM. Escape is
-    the one a reader reaches for, and it is checked, but measured: Chromium's
-    Escape handling already clears ``returnValue`` (the same observation
-    ``configureConfirm``'s comment records), so the Escape half passes with the
-    fix reverted (and leaves ``""`` behind, which is why the bare ``close()``
-    runs FIRST, straight after the Create). A bare ``close()`` keeps the old
-    value, and that is a real path: the token notice (UI-10) closes every open
-    dialog that way. That half goes red without the reset.
-    """
+    Only the bare ``close()`` discriminates, and it runs FIRST: Chromium's Escape
+    already clears ``returnValue`` (measured; ``configureConfirm`` records it), so
+    the Escape step passes with the fix reverted. The token notice closes dialogs
+    with a bare ``close()``, so that path is real."""
     page, _refuse = app_page
     posts: list[str] = []
+    timeout_error = pytest.importorskip("playwright.sync_api").TimeoutError
+
+    def assert_no_create(dismiss: Any, how: str) -> None:
+        """Dismiss; fail AT THIS STEP if a create request follows. The close
+        handler issues the POST in the close event's own task, so a bounded wait
+        after ``dismiss`` (which returns once that event ran) catches it."""
+        try:
+            with page.expect_request(
+                lambda r: r.method == "POST" and r.url.endswith("/api/notes"),
+                timeout=_NO_CREATE_WAIT_MS,
+            ) as caught:
+                dismiss()
+        except timeout_error:
+            return
+        raise AssertionError(f"{how} New note dialog sent {caught.value.post_data}")
 
     def route_notes(route: Any) -> None:
         if route.request.method == "POST":
@@ -715,15 +788,10 @@ def test_dismissing_the_new_note_dialog_after_a_create_creates_nothing(
     page.click("#new-note")
     page.wait_for_selector("#new-dialog[open]")
     page.fill("#new-title", "Synthetic second")
-    page.evaluate("() => document.getElementById('new-dialog').close()")
-    page.wait_for_selector("#new-dialog:not([open])", state="attached")
-    page.wait_for_load_state("networkidle")
-    assert posts == ["Synthetic first"], "a closed New note dialog created a note"
+    assert_no_create(lambda: page.evaluate(_CLOSE_AND_SETTLE), "a closed")
 
     page.click("#new-note")
     page.wait_for_selector("#new-dialog[open]")
     page.fill("#new-title", "Synthetic third")
-    page.keyboard.press("Escape")
-    page.wait_for_selector("#new-dialog:not([open])", state="attached")
-    page.wait_for_load_state("networkidle")
-    assert posts == ["Synthetic first"], "an Escaped New note dialog created a note"
+    assert_no_create(lambda: (page.keyboard.press("Escape"), page.evaluate(_SETTLE)), "an Escaped")
+    assert posts == ["Synthetic first"]

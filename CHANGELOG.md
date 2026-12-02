@@ -149,11 +149,14 @@ to `compare/v0.4.0...HEAD`. -->
   the app tells you to open the full URL `brain ui` printed (it ends in `#t=…`), or, for a refused
   token, that a restarted server mints a new one unless `--token` was given. It never shows the
   token. Before, every panel showed a generic error. The whole app is blocked behind it. If a
-  note had an unsaved edit, the notice shows a copy of it in a read-only box, so you can copy it
-  out before reopening the right link.
+  note had an unsaved edit, whether in the editor or switched to Preview, the notice shows a
+  copy of it in a read-only box, so you can copy it out before reopening the right link.
 - Pre-existing, found in review: the **New note** dialog kept its last answer, so after one note
   was created, a later close of the dialog without choosing Create (as when the access-token
   notice closes it) created another. A dismissed dialog now creates nothing.
+- Pre-existing, found in review: opening another note from Preview discarded an unsaved draft
+  without asking. The "Discard your unsaved changes?" prompt only checked drafts while the editor
+  was open, but switching to Preview (Cmd+E) keeps the draft. It now asks in both modes.
 
 ### Fixed — the reranker's launchd job no longer refuses long passages (RM-14c)
 

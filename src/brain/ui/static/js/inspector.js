@@ -8,7 +8,7 @@
 import { api } from "/static/js/api.js";
 import { $, el, toast } from "/static/js/dom.js";
 import {
-  bumpNoteRevision, dispatch, hasUnsavedEdit, state, syncUrl,
+  bumpNoteRevision, dispatch, hasUnsavedDraft, state, syncUrl,
 } from "/static/js/store.js";
 import { loadTree } from "/static/js/tree.js";
 
@@ -64,9 +64,9 @@ export async function openNote(id) {
        declared a string in store.js.
        Nothing is broken today: edit mode is unreachable read-only (`editable`
        is False and keys.js's Cmd+E checks it), so the `undefined` never reaches
-       a textarea and hasUnsavedEdit() compares undefined to undefined. That is
+       a textarea and hasUnsavedDraft() compares undefined to undefined. That is
        ACCIDENTALLY correct, not intentionally so, and it is the shape that
-       breaks when something adjacent moves. See hasUnsavedEdit() for the other
+       breaks when something adjacent moves. See hasUnsavedDraft() for the other
        half — coercing only here would make the comparison `"" !== undefined`,
        i.e. permanently dirty, so the two coercions are one change. */
     dispatch({ note, draftBody: note.body ?? "" });
@@ -390,8 +390,8 @@ function configureConfirm({ title, text, okLabel, gateOnTitle }) {
   return { dialog, input, ok };
 }
 
-/* hasUnsavedEdit() lives in store.js since PR #148 round 2: api.js asks it too
-   (the token notice leaves an unsaved editor reachable), and api.js cannot
+/* hasUnsavedDraft() lives in store.js since PR #148 round 2: api.js asks it too
+   (the token notice offers an unsaved draft in a copy box), and api.js cannot
    import this module, which imports api.js. */
 
 /* Ask before throwing away an in-progress edit. Resolves true to proceed.
@@ -403,7 +403,7 @@ function configureConfirm({ title, text, okLabel, gateOnTitle }) {
  * it. This is the consent that was missing.
  */
 function confirmDiscardDraft() {
-  if (!hasUnsavedEdit()) return Promise.resolve(true);
+  if (!hasUnsavedDraft()) return Promise.resolve(true);
   const { dialog } = configureConfirm({
     title: "Discard your unsaved changes?",
     text: `"${state.note.title}" has edits that were never saved. Leaving this `

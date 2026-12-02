@@ -5,7 +5,7 @@
  * the fragment is still read, held and stripped in exactly one place. */
 
 import { el } from "/static/js/dom.js";
-import { hasUnsavedEdit, state } from "/static/js/store.js";
+import { hasUnsavedDraft, state } from "/static/js/store.js";
 
 /* The token arrives in the URL FRAGMENT, which is never sent to the server,
    never written to an access log, and never leaked in a Referer. We read it,
@@ -127,8 +127,9 @@ function showTokenNotice() {
      2 kept the live editor out of the inert set, but a re-render of #inspector
      (Cmd+E) then minted children outside it, and app buttons became reachable
      (round-2 security audit). Round 3: the WHOLE app is inert, and an unsaved
-     draft is offered in a read-only box inside the notice instead. */
-  const unsaved = hasUnsavedEdit();
+     draft is offered in a read-only box inside the notice instead, whether it
+     is held in the editor or in Preview (round 4). */
+  const unsaved = hasUnsavedDraft();
   const text = el("p", "token-notice-text");
   for (const part of token ? TOKEN_REFUSED : TOKEN_MISSING) {
     text.append(Array.isArray(part) ? el("code", "", part[0]) : part);
