@@ -615,6 +615,9 @@ def test_a_bypass_with_titles_hidden_reports_no_count_that_names_the_match(
     assert payload["total_documents"] is None
     assert payload["fts_count"] is None
     assert payload["ranking"]["ranked_documents"] == len(payload["results"])
+    # The ranker ran dry with the total unknown, so the page's ending is
+    # "unknown"; an unnulled total here would make it claim a ceiling.
+    assert payload["ranking"]["status"] == "unknown"
     warnings = [r for r in caplog.records if r.name == "brain.ui.routes_search"]
     assert len(warnings) == 1
     logged = warnings[0].getMessage()
@@ -643,21 +646,34 @@ def test_a_bypass_that_finds_no_confidential_row_keeps_its_counts(
 
 def test_second_layer_redacts_but_keeps_a_hit_when_only_titles_are_served(
     test_db: psycopg.Connection, ui_cfg: Config, fake_embedder: Any,
-    confidential_id: str,
+    confidential_id: str, caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Titles on, bodies off, filter bypassed: the row may be named, so it stays,
-    but its snippet is body text and is blanked, as before."""
+    but its snippet is body text and is blanked, as before.
+
+    A redacted row is a detected bypass too, so the search's totals (which
+    counted the row before the second layer saw it) are null and the bypass is
+    logged once, class-only, exactly as on the titles-hidden branch.
+    """
     client = _client(
         test_db, ui_cfg, fake_embedder, serve_confidential=False,
         serve_titles=True, search_fn=_bypassing_search,
     )
 
-    payload = client.get("/api/search?q=severance").json()
+    with caplog.at_level("WARNING", logger="brain.ui.routes_search"):
+        payload = client.get("/api/search?q=severance").json()
 
     hits = {r["id"]: r for r in payload["results"]}
     assert hits[confidential_id]["snippet"] == ""
     assert hits[confidential_id]["withheld"] is True
     assert SECRET_PHRASE not in str(payload)
+    assert payload["total_documents"] is None
+    assert payload["fts_count"] is None
+    warnings = [r for r in caplog.records if r.name == "brain.ui.routes_search"]
+    assert len(warnings) == 1
+    logged = warnings[0].getMessage()
+    for leaked in ("severance", "Compensation Review", confidential_id):
+        assert leaked not in logged, logged
 
 
 def test_second_layer_is_a_no_op_when_both_flags_are_on(
