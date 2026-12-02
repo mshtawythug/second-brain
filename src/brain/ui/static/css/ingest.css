@@ -284,7 +284,9 @@
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
-.ingest-pane .job-state[data-state="running"]   { color: var(--accent); border-color: var(--accent); }
+/* "cancelling" is still running (UI-04): it styles as running. */
+.ingest-pane .job-state[data-state="running"],
+.ingest-pane .job-state[data-state="cancelling"] { color: var(--accent); border-color: var(--accent); }
 .ingest-pane .job-state[data-state="succeeded"] { color: var(--flag-ok); border-color: var(--flag-ok); }
 .ingest-pane .job-state[data-state="failed"]    { color: var(--flag-danger); border-color: var(--flag-danger); }
 .ingest-pane .job-state[data-state="unknown"]   { color: var(--flag-draft); border-color: var(--flag-draft); }

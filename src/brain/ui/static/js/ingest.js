@@ -21,8 +21,8 @@ import { $, el, toast } from "/static/js/dom.js";
 import { api } from "/static/js/api.js";
 import { openNote } from "/static/js/inspector.js";
 import {
-  MAX_REMEMBERED, cancelJob, forget, markSettled, pollJob, rememberedJobs, submitJob,
-  wasSettled,
+  MAX_REMEMBERED, cancelJob, forget, markSettled, nextState, pollJob, rememberedJobs,
+  submitJob, wasSettled,
 } from "/static/js/jobs.js";
 import {
   announcement, createJobRow, isSettled, updateJobRow,
@@ -208,7 +208,9 @@ function apply(id, change) {
   const record = {
     ...before,
     ...fields,
-    /* Sticky for the same reason: a poll sent before the cancel still says false. */
+    /* Sticky for the same reason: a poll sent before the cancel still says false,
+       and still says "running" (UI-04). */
+    state: "state" in fields ? nextState(before.state, fields.state) : before.state,
     cancelRequested: before.cancelRequested || Boolean(fields.cancelRequested),
     /* Only a real snapshot restores the row; an "unreachable" note does not. */
     quiet: before.quiet && !("state" in fields),

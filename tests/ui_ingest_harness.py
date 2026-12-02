@@ -192,6 +192,8 @@ class FakeJob:
     frame: Frame = field(default_factory=lambda: Frame("queued"))
     cancelled: bool = False
     refuse_cancel: bool = False
+    #: Polls a cancelled running job still answers ``cancelling`` before it ends.
+    linger: int = 0
 
 
 class FakeJobs:
@@ -203,6 +205,8 @@ class FakeJobs:
         self.pastes: list[dict[str, Any]] = []
         self.cancels: list[tuple[str, Any]] = []
         self.gone: set[str] = set()
+        #: How many polls a cancel accepted while running stays ``cancelling`` (UI-04).
+        self.cancel_linger = 0
         # RM-13: what reached the upload routes, and what they answer next.
         self.uploads: list[dict[str, Any]] = []
         self.discards: list[tuple[str, Any]] = []
@@ -220,10 +224,13 @@ class FakeJobs:
 
     def snapshot(self, job: FakeJob, after: int = 0) -> dict[str, Any]:
         frame = job.frame
+        winding_down = job.cancelled and frame.state == "running"
         return {
-            "id": job.id, "kind": job.kind, "state": frame.state,
+            "id": job.id, "kind": job.kind,
+            # ``routes_jobs.wire_state``: a running job with a cancel accepted (UI-04).
+            "state": "cancelling" if winding_down else frame.state,
             "cancellable": frame.cancellable and frame.state in ("queued", "running"),
-            "cancel_requested": job.cancelled and frame.state == "running",
+            "cancel_requested": winding_down,
             "created_at": STAMP, "started_at": None, "finished_at": None,
             "error": frame.error,
             "result": frame.result,
@@ -232,6 +239,9 @@ class FakeJobs:
 
     def _advance(self, job: FakeJob) -> None:
         if job.cancelled and job.frame.cancellable:
+            if job.linger > 0:  # still winding down: this poll reads "cancelling"
+                job.linger -= 1
+                return
             job.frame = Frame("cancelled", cancellable=False)
             return
         job.frame = job.script[min(job.polls, len(job.script) - 1)]
@@ -289,6 +299,7 @@ class FakeJobs:
                 _json(route, 200, self.snapshot(job))
                 return True
             job.cancelled = True
+            job.linger = self.cancel_linger
             _json(route, 202, self.snapshot(job))
             return True
         self._advance(job)

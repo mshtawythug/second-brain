@@ -53,6 +53,22 @@ export function isTerminal(state) {
   return TERMINAL.has(state);
 }
 
+/* CANCELLING IS RUNNING (UI-04). The server reports `cancelling` while an
+   accepted cancel winds down: the job is still running until its next
+   checkpoint, and it is not terminal, so polling carries on. Every test for a
+   running job goes through here. */
+export const CANCELLING = "cancelling";
+
+export function isActive(state) {
+  return state === "running" || state === CANCELLING;
+}
+
+/* The state a row moves to. Sticky like the cancel flag: a poll sent before the
+   cancel still says "running", and must not move a cancelling row back. */
+export function nextState(before, after) {
+  return before === CANCELLING && after === "running" ? CANCELLING : after;
+}
+
 /* How long to wait before the next poll: pure, so a test can execute it. */
 export function pollDelay(elapsedMs, hidden) {
   return hidden || elapsedMs > SLOW_AFTER_MS ? POLL_SLOW_MS : POLL_FAST_MS;

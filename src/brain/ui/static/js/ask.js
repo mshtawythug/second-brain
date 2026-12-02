@@ -40,8 +40,8 @@ import { $, toast } from "/static/js/dom.js";
 import { api } from "/static/js/api.js";
 import { openNote } from "/static/js/inspector.js";
 import {
-  MAX_REMEMBERED, cancelJob, forget, markSettled, pollJob, rememberedJobs, submitJob,
-  wasSettled,
+  MAX_REMEMBERED, cancelJob, forget, isActive, markSettled, nextState, pollJob,
+  rememberedJobs, submitJob, wasSettled,
 } from "/static/js/jobs.js";
 import {
   UUID_RE, announcement, canFollowUp, createTurn, isSettled, updateTurn,
@@ -160,6 +160,8 @@ function apply(id, change) {
   const record = {
     ...before,
     ...fields,
+    /* Sticky, as in ingest.js: a stale poll never moves "cancelling" back (UI-04). */
+    state: "state" in fields ? nextState(before.state, fields.state) : before.state,
     cancelRequested: before.cancelRequested || Boolean(fields.cancelRequested),
     quiet: before.quiet && !("state" in fields),
     events: [...before.events, ...newEvents.filter((e) => !seen.has(e.seq))],
@@ -196,7 +198,7 @@ async function checkIngestAhead(id) {
     return;
   }
   const asked = turns.has(id) ? turns.get(id).record.createdAt : undefined;
-  const ahead = (listing.jobs || []).some((job) => job.state === "running"
+  const ahead = (listing.jobs || []).some((job) => isActive(job.state)
     || (job.state === "queued" && earlier(job.created_at, asked)));
   const entry = turns.get(id);
   if (entry && entry.record.state === "queued" && entry.record.waitingOnIngest !== ahead) {

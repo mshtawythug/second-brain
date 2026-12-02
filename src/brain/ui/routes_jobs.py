@@ -153,6 +153,22 @@ def lens_ask_result(
     return payload
 
 
+#: The one wire state that is not a :data:`~brain.ui.jobs.JobState` (UI-04).
+CANCELLING = "cancelling"
+
+
+def wire_state(snap: JobSnapshot) -> str:
+    """The ``state`` a client sees: ``cancelling`` while an accepted cancel winds down.
+
+    Derived HERE ONLY: the registry's state machine is unchanged, and its job is
+    still ``running`` until the runner reaches its next checkpoint. Not terminal:
+    the job ends ``cancelled``, or ``succeeded`` with a ``cancel_too_late`` event.
+    """
+    if snap.state == "running" and snap.cancel_requested:
+        return CANCELLING
+    return snap.state
+
+
 def snapshot_payload(
     snap: JobSnapshot,
     *,
@@ -166,12 +182,12 @@ def snapshot_payload(
     jobs exist and their state. A client reads a result by id, and that result
     passes the confidential-titles lens (:func:`lensed_result`) like every other.
     Pinned by ``tests/test_ui_confidential_titles_gate.py``, which discovers both
-    GET routes.
+    GET routes. ``state`` is :func:`wire_state`.
     """
     payload: dict[str, Any] = {
         "id": snap.id,
         "kind": snap.kind,
-        "state": snap.state,
+        "state": wire_state(snap),
         "cancellable": snap.cancellable,
         "cancel_requested": snap.cancel_requested,
         "created_at": _iso(snap.created_at),
@@ -262,7 +278,11 @@ async def get_job(request: Request) -> JSONResponse:
 
 
 async def cancel_job(request: Request) -> JSONResponse:
-    """200 when cancelled or already terminal; 202 while a running job winds down."""
+    """200 when cancelled or already terminal; 202 while a running job winds down.
+
+    The status follows the INTERNAL state (``running``); the body's ``state`` is
+    the wire one, so a 202 reads ``cancelling`` (UI-04).
+    """
     ctx = context_of(request)
     jobs, _runtime = require_ingest(ctx)
     await json_body(request)  # the middleware requires a JSON body; `{}` is expected

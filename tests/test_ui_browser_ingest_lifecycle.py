@@ -273,3 +273,64 @@ def test_a_resume_that_first_fails_to_reach_the_server_announces_nothing(
     assert failed
     assert row.locator(".job-outcome").inner_text() == "Added"
     assert harness.announced() == []
+
+
+# ------------------------------------------ UI-04: the cancelling state ------
+
+
+def test_a_cancelling_job_shows_it_offers_no_cancel_and_keeps_polling(
+    harness: Harness,
+) -> None:
+    """The server says ``cancelling`` for a few polls; the row says so, then ends."""
+    harness.jobs.cancel_linger = 3
+    harness.open_tab()
+    harness.paste("hold")
+    # Running, not queued: a queued job's cancel goes straight to "cancelled".
+    harness.page.wait_for_selector("#ingest-jobs .job-phase:text('Embedding 1 of 4 chunks')",
+                                   timeout=SETTLE_MS)
+
+    harness.row().locator("button.job-cancel").click()
+    harness.page.wait_for_selector("#ingest-jobs .job-state[data-state='cancelling']",
+                                   timeout=SETTLE_MS)
+    row = harness.row()
+    polls = harness.polls()
+
+    assert row.locator(".job-state").text_content() == "cancelling"
+    assert row.locator(".job-phase").inner_text() == "Cancelling…"
+    assert row.locator("button.job-cancel").count() == 0
+    assert row.locator("progress").count() == 1  # still running: the bar stays
+    row = harness.settled()
+    assert harness.polls() > polls  # not terminal: polling carried on
+    assert row.locator(".job-outcome").inner_text() == "Cancelled. Nothing was written."
+    assert harness.announced() == [
+        "Paste job queued.", "Paste job running.", "Paste job cancelling.",
+        "Paste job: Cancelled. Nothing was written.",
+    ]
+
+
+def test_a_stale_running_poll_cannot_undo_cancelling(harness: Harness) -> None:
+    """A poll sent before the cancel answers ``running`` after the 202's ``cancelling``."""
+    harness.jobs.cancel_linger = 3
+    harness.open_tab()
+    harness.paste("hold")
+    harness.page.wait_for_selector("#ingest-jobs .job-phase:text('Embedding 1 of 4 chunks')",
+                                   timeout=SETTLE_MS)
+    job = next(iter(harness.jobs.jobs.values()))
+    stale = harness.jobs.snapshot(job, after=10**6)  # running, cancel not yet requested
+    assert stale["state"] == "running"
+    held = harness.hold("GET")
+    harness.wait_until(lambda: held, "the next poll")
+
+    harness.row().locator("button.job-cancel").click()
+    harness.page.wait_for_selector("#ingest-jobs .job-state[data-state='cancelling']")
+    held[0].fulfill(status=200, content_type="application/json", body=json.dumps(stale))
+    harness.page.wait_for_timeout(300)  # an absence: the stale answer is applied, and ignored
+    row = harness.row()
+
+    # The next real poll is a second away (and lingers as "cancelling" anyway).
+    assert row.locator(".job-state").text_content() == "cancelling"
+    assert row.locator(".job-phase").inner_text() == "Cancelling…"
+    assert row.locator("button.job-cancel").count() == 0
+    harness.settled()
+    assert harness.announced().count("Paste job running.") == 1
+    assert harness.page.evaluate("() => window.__cancelAdds") == 1

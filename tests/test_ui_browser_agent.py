@@ -182,6 +182,29 @@ def test_cancel_ends_the_ask_and_the_button_goes(ask_harness: AskHarness) -> Non
     assert page.locator("#agent-submit").is_enabled()
 
 
+def test_a_cancelling_ask_says_so_until_it_ends(ask_harness: AskHarness) -> None:
+    """UI-04: the server answers ``cancelling`` for a few polls; the turn keeps polling."""
+    page = ask_harness.page
+    ask_harness.fake.cancel_linger = 3
+    ask_harness.open_tab()
+    ask_harness.ask("hold")
+    # Running, not queued: a queued ask's cancel goes straight to "cancelled".
+    page.wait_for_selector("#agent-turns .turn-state[data-state='running']", timeout=SETTLE_MS)
+    ask_harness.turn().locator("button.turn-cancel").click()
+    page.wait_for_selector("#agent-turns .turn-state[data-state='cancelling']",
+                           timeout=SETTLE_MS)
+    turn = ask_harness.turn()
+
+    assert turn.locator(".turn-state").text_content() == "cancelling"
+    assert turn.locator(".turn-phase").inner_text() == "Cancelling…"
+    assert turn.locator("button.turn-cancel").count() == 0
+    assert page.locator("#agent-submit").is_disabled()  # not settled: one at a time
+    turn = ask_harness.settled()
+    assert turn.locator(".turn-outcome").inner_text() == "Cancelled."
+    assert ask_harness.announced()[-2:] == ["Agent: cancelling.", "Agent: cancelled."]
+    assert ask_harness.announced().count("Agent: working on it.") == 1
+
+
 def test_a_queued_ask_says_it_waits_for_the_ingest_job(ask_harness: AskHarness) -> None:
     page = ask_harness.page
     ask_harness.fake.listed = [listed_job("running", BEFORE)]

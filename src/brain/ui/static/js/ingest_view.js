@@ -20,7 +20,7 @@
  */
 
 import { el } from "/static/js/dom.js";
-import { isTerminal } from "/static/js/jobs.js";
+import { CANCELLING, isActive, isTerminal } from "/static/js/jobs.js";
 
 const KIND_LABELS = { "ingest.paste": "Paste", "ingest.file": "File", "ingest.inbox": "Inbox" };
 
@@ -76,7 +76,8 @@ function headline(record) {
 export function announcement(record) {
   const kind = kindLabel(record.kind);
   if (isSettled(record)) return `${kind} job: ${headline(record)}`;
-  if (record.state === "running") return `${kind} job running.`;
+  if (record.state === CANCELLING) return `${kind} job cancelling.`;
+  if (isActive(record.state)) return `${kind} job running.`;
   return `${kind} job queued.`;
 }
 
@@ -86,7 +87,8 @@ function lastEvent(record) {
 
 function phaseText(record) {
   if (isSettled(record)) return "";
-  if (record.cancelRequested) return "Cancelling…";
+  /* From the state (UI-04), with the flag as the fallback a 202 always carried. */
+  if (record.state === CANCELLING || record.cancelRequested) return "Cancelling…";
   if (record.state === "queued") return "Queued";
   const event = lastEvent(record);
   if (!event) return "Running";
@@ -135,7 +137,7 @@ export function updateJobRow(row, record) {
 function syncProgress(row, record, settled) {
   let bar = row.querySelector("progress");
   const event = lastEvent(record);
-  const busy = !settled && record.state === "running";
+  const busy = !settled && isActive(record.state);
   if (!busy) {
     if (bar) bar.remove();
     return;
@@ -156,7 +158,8 @@ function syncProgress(row, record, settled) {
 
 function syncCancel(row, record, settled) {
   let button = row.querySelector("button.job-cancel");
-  const offered = !settled && record.cancellable && !record.cancelRequested;
+  const offered = !settled && record.cancellable && !record.cancelRequested
+    && record.state !== CANCELLING;
   if (!offered) {
     if (button) {
       const hadFocus = document.activeElement === button;
@@ -189,7 +192,7 @@ function detailNodes(record) {
     nodes.push(el("p", "job-note", "Cannot reach the server; still trying."));
   }
   if (record.cancelNote) nodes.push(el("p", "job-note", record.cancelNote));
-  if (!isSettled(record) && record.state === "running") {
+  if (!isSettled(record) && isActive(record.state)) {
     nodes.push(el("p", "job-hint", "Ingesting: search may be slower until this finishes."));
   }
   return nodes;
