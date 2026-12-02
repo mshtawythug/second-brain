@@ -1,0 +1,483 @@
+# `brain ui` rough edges from the 0.4.0 QA re-test
+
+**Status:** reviewed draft. 2026-12-02.
+**Source:** the QA report's "Re-test @ 73936957" → "UI rough edges" list (local only, never published:
+`~/workspace/brain-qa/REPORT.md`, rows B34, B35, B36, A20, D18). The owner said "fix all" on 2026-12-02.
+**Release:** 0.4.0 stays ON HOLD. Nothing here tags or releases. CHANGELOG entries go under
+`## 0.4.0 - 2026-11-08` (the release is unreleased, and its spec,
+`docs/specs/2026-11-25-v0.4.0-release-completion-design.md` §7, holds it for this UI work).
+**Base:** every `file:line` below is at master `bb2e1e64`. Line numbers drift; each PR re-derives them.
+
+## 0. Rules that hold for every ticket
+
+- TDD: each ticket's first commit is a failing regression test (CLAUDE.md rule 12).
+- A change the reader can see in the browser gets a browser test (`tests/test_ui_browser*.py`, the
+  `browser` marker, run by CI's `browser` job). A ticket that changes no front-end code says why it has
+  none. The routed-API harness stubs (`tests/ui_ask_harness.py`, `tests/ui_ingest_harness.py`) are
+  updated wherever a wire shape changes.
+- Synthetic data only (rule 15). No test, fixture or doc names a real person, company or document.
+- The 800-line ceiling (`docs/ceiling-table.md`): a new module lands under 800; a file under 800 stays
+  under it; a file already over it (`cli.py`, `mcp_server.py`) ends each PR the same size or smaller,
+  and a touched row gets its trail hop.
+- Confidentiality changes follow the two-flag model in `brain/ui/context.py:140-161`:
+  `serve_confidential_bodies` ("may this session read a confidential note it asked for"; true on a
+  loopback bind, otherwise only with `--include-confidential`) and `serve_confidential_titles` ("may a
+  listing name one"; default false, `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES`). `server.py:422,428` sets them
+  independently.
+- Every PR runs the repo's rule-14 loop: a code review and a separate completion audit (plus a security
+  audit where the PR table says so), repeated at the head SHA until both pass with zero issues.
+
+## 1. Tickets
+
+### UI-01. Search names a confidential title that every listing hides (QA item 1, B35)
+
+**Root cause.** `routes_search.py:81-82` filters confidential rows only on the bodies flag:
+
+```python
+exclude_confidential = not ctx.serve_confidential_bodies
+sensitivity_filter = DEFAULT_SENSITIVITY if exclude_confidential else None
+```
+
+On a loopback bind the bodies flag is true, so a confidential hit comes back with its title even when
+`serve_confidential_titles` is false. This was a recorded ruling, not an accident: the gate test
+exempts the route as "PROMPTED" (`tests/test_ui_confidential_titles_gate.py:225-232`), and
+`context.py:155-157` says a typed search keeps using the bodies flag. The owner has now reversed that
+ruling: search hides confidential titles the same way the listings do.
+
+**Fix.** One predicate at the route:
+
+```python
+exclude_confidential = not (ctx.serve_confidential_bodies and ctx.serve_confidential_titles)
+```
+
+A confidential document reaches a search result only when the server may both name it and serve its
+body. When either flag is off the row is **excluded**, as the listing routes exclude it (they pass
+`exclude_confidential=strict` into the SQL, e.g. `routes_tree.py:28-31`), not kept with a blank title.
+Exclusion is what closes the match-membership oracle the route's own comment describes
+(`routes_search.py:63-79`), and the facet counts already share `sensitivity_filter` (`_facets_for`), so
+they stay consistent with the rows. `_confidential_hits` / `_redact` stay, as pure defence in depth:
+with this predicate a confidential row reaches them only if the sensitivity filter is bypassed. Their
+docstrings say exactly that.
+
+**Decision: exclude, not redact (2026-12-02).** The instruction was "make search do exactly what the
+listing routes do for the same lens: keep a redacted row where they keep one, drop it only where they
+drop it". Checked: every listing route that can name a confidential document **drops the row** under
+the strict titles lens. None keeps it with a placeholder title. `routes_tree.py:28-31`
+(`iter_tree_rows(exclude_confidential=strict)`, `queries.py:114` choosing `_TREE_SQL`),
+`routes_discovery.py:65-69,101-105,124-134` (recent, tag index, tag page), `routes_meta.py:154-163`
+(the facets' tag buckets; its source and content-type counts are unlensed by that route's own
+ruling), `routes_links.py:95-109`, `routes_graph.py:102-118` and `routes_related.py:107-125` each pass
+`exclude_confidential=strict` into SQL that leaves the row out. The one surface that keeps an entry
+and withholds its title is the job list (`routes_jobs.py:46-87`, `title_withheld`), and it lists the
+user's own submissions, not documents. So matching the listings means excluding, and the design
+stands. The lens is the same one every listing uses, `strict = not ctx.serve_confidential_titles`,
+computed inline at each route (there is no shared helper to call; adding one for a single boolean
+expression is not worth a module). Search ANDs it with the bodies lens it already had, exactly as the
+related-notes rail already does (`routes_related.py:107`,
+`strict = not (ctx.serve_confidential_titles and ctx.serve_confidential_bodies)`), because a hit's
+snippet is body text: the bodies lens alone still decides the snippet, and a row whose title may
+be shown but whose body may not (titles on, bodies off) stays excluded, as it is today, to keep the
+match-membership oracle closed. The cost is stated plainly below: under the default, the Agent tab and
+a direct note link still reach confidential documents, and the terminal's `brain search` finds them,
+but the UI's search box does not.
+
+**Docs and comments in the same PR.** `context.py:155-157`, the `_PROMPTED` comment in the gate test,
+`tests/test_ui_confidential.py`'s module docstring table (`:23`, `:33`), and `docs/cli-reference.md`'s
+`brain ui` section and `docs/configuration.md:715` (the `brain ui` row of the CLI/MCP table) say that
+search follows the titles flag too. `/api/notes/{id}` stays PROMPTED: a reader who opened a note by id
+is not being told it exists.
+
+**Behaviour change, stated in the CHANGELOG.** With the default `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES`
+off, `brain ui`'s search no longer finds confidential documents at all. `brain search` at the terminal
+is unchanged (the CLI is inside the trust boundary, `docs/configuration.md:700-724`).
+
+**Tests.**
+- `tests/test_ui_confidential_titles_gate.py`, made able to see the change:
+  - the corpus gets chunks: `_make_doc` (`:52-80`) inserts `documents` rows only, and both legs of
+    `hybrid_search` and `compute_facets` read `FROM chunks` (`search.py:565-568`, `facets.py:111-113`),
+    so without chunks no search can match anything. Each document gets a `chunks` row with its content
+    (`body of {title}`) and an embedding from the `fake_embedder` fixture at the column's dimension (or
+    the corpus is built with `create_vault_note`, as `tests/test_ui_confidential.py` does). Chunks may
+    make further routes (for example related notes) able to name the sealed document; that is
+    intended, and the gate then checks them too;
+  - the gate client's `search_fn` (`:169`, `lambda *a, **k: []`) becomes a real search function, so
+    result rows are checked and not only facets;
+  - `_QUERY_STRINGS["/api/search"]` (`:217`, `q=severance`) becomes a query both fixture documents
+    match (their content is `body of {title}`, so `q=body`), so the anti-vacuity test
+    (`:456-483`) sees the ordinary document on the search route;
+  - `/api/search` moves from `_PROMPTED` to `_KNOWN_GATED`, the size guard (`:423`,
+    `assert len(_PROMPTED) == 2`) becomes `== 1`, and the `_PROMPTED` comment records the reversed
+    ruling with its date.
+  With those changes the "every unprompted surface hides it or none of them do" test covers search
+  under both flag values. The regression proof: it fails on master's `routes_search.py`.
+- `tests/test_ui_confidential.py` (it already runs the real `hybrid_search`): the four combinations of
+  the two flags. Only titles-on and bodies-on returns the confidential row, and the facet counts never
+  include it otherwise. `test_loopback_snippet_is_not_redacted` (`:462-469`, a `serving` client with
+  only the bodies flag) is rewritten as the titles-on-and-bodies-on case; under the new predicate its
+  current form raises `KeyError`.
+- No browser test: no front-end code changes; the Notes tab renders whatever rows the API returns.
+
+### UI-02. The banner and docs on confidential bodies (QA item 2, B34, D18)
+
+**Owner decision (2026-12-02): keep serving confidential bodies by default on a loopback bind.** Only
+the wording changes.
+
+**Root cause.** The startup panel says `Confidential  bodies served (loopback bind)`
+(`cli_ui.py:113`). That is true but incomplete: on a writable loopback server the Agent tab also
+answers from confidential documents (`ask_service.py:299-300`, A7), and the panel says nothing about
+titles, which a second, separate flag governs.
+
+**Fix.** The panel prints two lines for the confidentiality mode on every bind:
+- the existing bodies line, extended with "the Agent tab answers from them" **only** on a loopback bind
+  that is not `--read-only`. The Agent tab needs `ingest_enabled`, which is `loopback and not
+  read_only` (`server.py:445`, `ask_service.py:358-370`), so on a network bind or loopback alias with
+  `--include-confidential`, or on a read-only loopback server, the tab is refused and the phrase would
+  be false;
+- a titles line: `titles hidden from listings and search (BRAIN_UI_SERVE_CONFIDENTIAL_TITLES=false)`
+  or `titles shown in listings and search (BRAIN_UI_SERVE_CONFIDENTIAL_TITLES=true)`.
+
+`_panel` gains `serve_titles: bool = False` (fail-closed default, from `cfg.ui_serve_confidential_titles`
+at the call site), and the existing call in `tests/test_cli_ui.py:127-136` is updated. Docs: the
+`brain ui` section of `docs/cli-reference.md` ("Confidential bodies follow the bind"),
+`docs/cli-reference.md:609-616` and README.md:208 (the same egress paragraph, twice), and the `brain ui`
+row of `docs/configuration.md:715` state both flags and when the Agent tab answers from confidential
+documents.
+
+**Tests.** `tests/test_cli_ui.py`: the two lines for loopback (writable and `--read-only`), network
+bind, network + `--include-confidential`, and loopback alias with and without
+`--include-confidential`, each with titles on and off. No browser test: the panel is terminal output.
+
+### UI-03. Finished jobs vanish from `/api/jobs` (QA item 3, D18)
+
+**Root cause.** The registry already keeps finished jobs: 50 of them for an hour
+(`ingest_limits.py:16-17`, `jobs.py` `_evict_locked`), and asks for 10 minutes
+(`ask_service.py:66`). But `list_jobs` drops every ask (`routes_jobs.py:246`, `if s.kind != ASK_KIND`,
+roadmap decision A10), so right after an ask succeeds the list is `[]`, which is what QA saw. And the
+front end never renders the list as history: the Ingest panel shows only the ids this browser tab
+submitted (`static/js/jobs.js`, "REMEMBERED IDS"), and the only reader of `GET /api/jobs` is the Agent
+tab's "is an ingest ahead of me" check (`static/js/ask.js:191-205`). The server has a history and the
+UI shows none of it.
+
+**Fix (API).** `GET /api/jobs` lists every retained job, asks included, newest first, in **one listed
+shape for every kind**: today's listed keys plus `title`, `document_id` and `title_withheld`.
+- An ingest-kind entry takes the three from its result through the existing lens (`lensed_result`,
+  `routes_jobs.py:46-87`), so a confidential document's title and id are withheld exactly as
+  `GET /api/jobs/{id}` withholds them. `title` and `document_id` are null and `title_withheld` false
+  while the job has no result.
+- An ask entry has **`id: null`**, `title: null`, `document_id: null`, `title_withheld: false`, and the
+  state, timestamps and error. A10's property is kept: an ask's result is readable only by the id its
+  submitter holds, because the list never discloses that id. The A10 comment (`ask_service.py:64-65`)
+  and the `list_jobs` docstring say asks are listed as anonymous entries.
+- The bound is the registry's existing retention (50 jobs, one hour; asks 10 minutes). No new knob.
+
+**Fix (UI).** The Ingest tab gets a **Recent jobs** list under the job panel, rendered from
+`GET /api/jobs`: one row per entry, newest first, at most `MAX_REMEMBERED` (20), with the kind label,
+state, finish time, the title (or "title withheld") and *Open in Notes* when `document_id` is present.
+Ask rows read "Agent question" with no link. It refreshes when the tab is shown and when a job this tab
+tracks settles; no new polling loop. `ask.js`'s ingest-ahead check filters to non-ask kinds
+(`job.kind !== "ask"`), because asks now appear in the list and an earlier ask is not an ingest. Titles
+are rendered with `textContent`, never as markup.
+
+**Tests.**
+- Rewritten, because they pin A10's old listing: `tests/test_ui_ask_routes.py:487-501`
+  (`test_ask_jobs_are_left_out_of_the_job_list`), `tests/test_ui_ask_wire_contract.py:161-181` (the
+  `(listed,) = …` unpack and `LISTED_KEYS`), and `tests/ui_ask_harness.py:55,91` (`LISTED_KEYS`,
+  `listed_job`). New assertions: an ask is listed with `id: null` and null title/document id; every
+  entry has exactly the new listed key set; an ingest entry's title is lensed (withheld when titles are
+  off, present when on); eviction still applies.
+- `tests/test_ui_confidential_titles_gate.py` keeps covering `/api/jobs` with its sealed paste job.
+- Browser tests (routed API): the list renders a succeeded ingest with its title and link, a withheld
+  title with no link, and an ask row with no link; and the Agent tab does not report "waiting for the
+  ingest job" when only an ask is ahead.
+
+### UI-04. Cancel has no intermediate state (QA item 4, B36, D18)
+
+**Root cause.** A cancel of a running job sets `cancel_requested` (`jobs.py` `cancel`) and the wire
+`state` stays `running` (`routes_jobs.py:174`) until the runner reaches its next checkpoint. The front
+end already shows "Cancelling…" from the flag (`ask_view.js:135`, `ingest_view.js:89`), but an API
+client sees only `running`.
+
+**Fix.** The internal `JobState` (`jobs.py:49`) is unchanged: the registry's state machine and its
+tests stay as they are. The wire `state` gains one derived value: `snapshot_payload` emits
+`"cancelling"` when the snapshot is `running` and `cancel_requested` is true. `cancel_requested` stays
+on the wire. `cancelling` is not terminal: polling continues, and the job still ends `cancelled`, or
+`succeeded` with a `cancel_too_late` event (`jobs.py:26-29`). `POST /api/jobs/{id}/cancel` answers 202
+with `state: "cancelling"` (its status code is still chosen from the internal state,
+`routes_jobs.py:277`).
+
+Front-end consumers (re-derive with `grep -n '"running"\|data-state' src/brain/ui/static/js/*.js
+src/brain/ui/static/css/*.css`):
+- every test for `running` treats `cancelling` as running: `ingest_view.js:79,138,192`,
+  `ask_view.js:154,212`, `ask.js:199`;
+- the CSS that styles `[data-state="running"]` (`static/css/ask.css:200`, `static/css/ingest.css:287`;
+  the elements take `record.state` via `ingest_view.js:125` and `ask_view.js:188`) styles `cancelling`
+  too;
+- the stale-poll guard in `apply()` (`ingest.js:198-228` and its twin in `ask.js`) never moves a row
+  from `cancelling` back to `running`, so a poll sent before the cancel neither undoes the state nor
+  re-announces "job running";
+- "Cancelling…" is shown from the state, with the flag kept as a fallback.
+
+`docs/cli-reference.md` lists the new state value.
+
+**Tests.** A route test: cancel a running job (a runner blocked on an event, as the existing cancel
+tests do) and assert `state == "cancelling"` on the 202 and on the next `GET`, then `cancelled` after
+the checkpoint; a queued job's cancel still goes straight to `cancelled`. The harness stubs that emit
+`running` plus `cancel_requested` (`tests/ui_ask_harness.py:209-217`, `tests/ui_ingest_harness.py:225-226`)
+emit `cancelling`. Browser tests: a routed `cancelling` snapshot shows "Cancelling…", offers no Cancel
+button and keeps polling; a stale `running` poll after it does not revert the row.
+
+### UI-05. The Agent tab offers only `hybrid` (QA item 5, D18)
+
+**Root cause.** `ask_service.py:74-77` pins `ASK_MODES = ("hybrid",)` (v1 decision A9), the runner
+always passes `mode=HYBRID_MODE` (`ask_service.py:295`), and `parse_ask` rejects any field outside
+`{"question", "no_loop", "history"}` (`routes_ask.py:45`), so `"mode":"fuse"` is a 400
+`unknown_field`. `brain ask` takes four modes (`ask.py:41`, `ASK_MODES = {"hybrid", "auto", "fuse",
+"local"}`); MCP `brain_ask` too.
+
+**Why the CLI path is not simply called.** A graph mode needs AGE loaded, an autocommit connection, an
+AGE check and a bootstrapped `AgeBackend` (whose `bootstrap` requires autocommit:
+`graph_rag/backends/age.py:175`). The CLI does that inline (`cli.py:5096-5130`), and MCP repeats it in
+`brain_ask`'s graph branch (`connect_age`, `conn.autocommit = True`, `_require_age_or_mcp_error`,
+`AgeBackend().bootstrap`). A third copy in the UI is what DRY forbids.
+
+**Fix (shared seam).** A new leaf module `brain/ask_connection.py` (under 100 lines) owns "a connection
+and a graph backend for an ask in this mode":
+
+```python
+class GraphModeUnavailable(BrainError): ...   # AGE is not in this database image
+
+@contextmanager
+def ask_connection(
+    mode: str,
+    *,
+    open_hybrid: Callable[[], AbstractContextManager[Connection]],
+    open_graph: Callable[[], AbstractContextManager[Connection]],
+) -> Iterator[tuple[Connection, GraphBackend | None]]:
+    # hybrid: with open_hybrid() as conn: conn.autocommit = True; yield conn, None
+    # graph:  with open_graph() as conn: load_age(conn); conn.autocommit = True;
+    #         if not age_extension_available(conn): raise GraphModeUnavailable
+    #         backend = AgeBackend(); backend.bootstrap(conn); yield conn, backend
+```
+
+Two openers, because the callers differ by mode: MCP's hybrid branch uses the persistent DB-08
+connection (`_mcp_conn`, `mcp_server.py:544-560`), which must keep serving hybrid asks and must not
+have `LOAD 'age'` run on it, while its graph branch opens a fresh connection. The CLI passes
+`connect(url)` for both; MCP passes `_mcp_conn(state)` for hybrid and `connect(url)` for graph; the UI
+passes `ctx.connect` for both (already autocommit, `server.py:380-400`). `load_age` rolls back its
+probe, so setting autocommit after it is safe. The CLI's `ask` and MCP's `brain_ask` move onto the seam
+and drop their own `conn.autocommit = True` lines, and each maps `GraphModeUnavailable` to its existing
+message (`_require_age_or_exit`'s sentence and exit 1; `_require_age_or_mcp_error`'s `INTERNAL_ERROR`),
+so their behaviour does not change. Both files shrink. Imports inside the module are lazy where
+`brain.ui.app`'s import budget needs it (`tests/test_import_cycles.py`).
+
+`age_extension_available` (`db.py:387`) answers "installable", not "installed". As on the CLI today, a
+graph ask on an image where `brain init` never created the extension runs `AgeBackend.bootstrap`'s DDL;
+the UI inherits that behaviour rather than adding a second rule.
+
+**Fix (UI).**
+- `ask_service.ASK_MODES` becomes the four modes, `hybrid` first. It stays a local literal because
+  importing `brain.ask` loads `httpx` (`ask_service.py:74-76`); the existing pin test changes from
+  "equals `HYBRID_MODE`" to `set(ui.ASK_MODES) == brain.ask.ASK_MODES`.
+- `parse_ask` accepts an optional `mode` (default `hybrid`); an unknown value is 400 `invalid_mode`.
+  `_ASK_FIELDS` gains `mode`, and its comment (`routes_ask.py:43-44`, "a client that believes it chose a
+  mode is told it did not") is rewritten. `AskSpec` gains `mode: str = "hybrid"`.
+- Graph modes follow MCP's confidentiality rule (`brain_ask` refuses them under `hide_confidential`
+  because the graph is derived from every document): when `ctx.serve_confidential_bodies` is false, a
+  graph mode is 400 `mode_unavailable`. Today the Agent tab runs only on a writable loopback bind, where
+  that flag is always true, so this is defence in depth.
+- `GET /api/ask/config` already returns `modes` (`routes_ask.py:58`); its meaning changes from "the
+  vocabulary" to "what this server offers now": all four when AGE is installable in the database and
+  bodies may be served, else `["hybrid"]`. A new key `graph_modes_reason` is `null`, `age_unavailable`
+  or `confidential_withheld`. The probe is `age_extension_available` on one short connection; a probe
+  failure reports `["hybrid"]` with `age_unavailable` rather than failing the route.
+  `tests/ui_ask_harness.py:65-69` (`CONFIG_KEYS`) gains the key.
+- The runner opens its connection with `ask_connection(spec.mode, open_hybrid=ctx.connect,
+  open_graph=ctx.connect)` and passes `mode` and `backend` to `ask`. `GraphModeUnavailable` maps to job
+  error `graph_unavailable` with a fixed message (the image may have changed after the config was read).
+- The tab gets a mode `<select>` beside *Quick answer*, filled from `config.modes`, hidden when only
+  `hybrid` is offered. A follow-up keeps the mode of the turn it follows. `docs/cli-reference.md`'s
+  Agent-tab and `POST /api/ask` paragraphs list the modes, `graph_modes_reason` and the new error codes.
+
+**Tests.** `tests/test_ask_connection.py` (new): hybrid yields an autocommit connection and no backend;
+a graph mode yields a bootstrapped backend on the test database (port 5434 runs the AGE image, as the
+existing `--mode local` tests rely on: `tests/test_cli_ask_fallback.py:245`,
+`tests/test_mcp_ask_fallback.py:166`); a graph mode where AGE is unavailable raises
+`GraphModeUnavailable`, simulated with `monkeypatch` on the seam's `age_extension_available` lookup
+(a standard test double, allowed by CLAUDE.md rule 13), since the test database has AGE. The existing
+CLI and MCP ask tests pass unchanged (they prove the refactor kept behaviour); add one CLI and one MCP
+test that the unavailable case still gives the old message, and one MCP test that a hybrid ask still
+uses `_mcp_conn`. UI: `parse_ask` accepts each mode and rejects `"bogus"`; a graph mode with bodies
+withheld is 400; the config route's three `graph_modes_reason` values; a `fuse` job passes `mode="fuse"`
+and a backend to `ask`; `graph_unavailable`. A browser test: the select appears with four modes from a
+routed config, is hidden with one, and the submitted body carries the chosen mode.
+
+### UI-06. Mixed timestamp formats in note frontmatter (QA item 6, B36)
+
+**Root cause.** Two formats are written into the same two fields:
+- Note creation stamps `created` and `updated` with `now.isoformat(timespec="seconds")`
+  (`vault/note_builder.py:104,111-112`), and callers pass a naive local `now` (`cli.py:7158`,
+  `mcp_server.py:2521`), giving `2026-11-16T21:04:44`.
+- Every later bump writes `datetime.now(UTC).isoformat()` (`vault/rename.py:647`,
+  `vault/frontmatter.py:195,240`), giving `2026-11-17T05:04:44.123456+00:00`.
+- `vault/daily_index.py:213` writes a third: UTC, seconds, with an offset.
+
+So a note created and then moved in the UI carries one of each.
+
+**Fix.** One formatter, in a new leaf `brain/vault/timestamps.py`:
+
+```python
+def frontmatter_timestamp(now: datetime | None = None) -> str:
+    """UTC, seconds precision, explicit offset: '2026-11-17T05:04:44+00:00'."""
+```
+
+A naive `now` is taken as local time (`now.astimezone(UTC)`); `None` means `datetime.now(UTC)`. Every
+writer of a `created` or `updated` frontmatter field calls it: `note_builder.py` (both fields), the
+three bump sites above, `daily_index.py`, and the MCP note writers (`mcp_server.py:2521-2522`,
+`:2643-2644`, `:4782-4783`); the PR re-derives the full set with
+`grep -rn '"created"\]\|"updated"\]\|isoformat(timespec' src/brain`. The `{{datetime}}` template variable
+(`note_builder.py:85`) is body text, not a managed field, and is unchanged.
+
+**Readers.** `dump_frontmatter` writes with `yaml.safe_dump`, which quotes a timestamp-like string, so a
+value brain wrote loads back as `str`. Only an unquoted, hand-written value loads as a `datetime`, naive
+or aware. The PR lists every reader of `created` / `updated` (at least `daily_index.py:175`) and why
+each is safe with both forms.
+
+**Out of scope, on purpose.** The ingested-tier mirror export (`vault/export.py:338-340`) writes
+`ingested_at.isoformat()` and is not changed: it is derived from the database, and changing its format
+would rewrite every mirror on the next sync. **No existing note is rewritten**: a note keeps whatever
+`created` it has, and only the field a write already touches takes the new format.
+
+**Tests.** `tests/test_vault_timestamps.py` (new): naive local, aware non-UTC and aware UTC inputs, and
+microseconds dropped. A regression test for the QA sequence: build a note, apply a rename/move, and
+assert `created` and `updated` have the same format. One test per writer that its field matches the
+format. Existing tests that pin an old format (likely in `tests/test_daily_index.py`,
+`tests/test_mcp_vault_tools.py`, `tests/test_vault_frontmatter.py`, `tests/test_editor.py`; re-derive)
+are updated and listed in the PR. No browser test: frontmatter is file content.
+
+### UI-07. `/api/notes/{id}` returns `source_kind: null` for vault notes (QA item 7, B35)
+
+**Root cause.** `notes_service.py:156` copies `row.source_kind`, which is NULL for a vault-tier note:
+authored notes have no `sources` row. The inspector shows it as "—" (`static/js/inspector.js:215`).
+The terminal shows the same NULL as "manual" (`format.py:57`), which is QA F32 / BL-76; `manual` is a
+real source kind, and the `--source manual` filter does not match these notes.
+
+**Fix.** The note payload reports `source_kind: "vault"` when the stored kind is NULL and the note's
+tier is `vault`; an ingested note keeps its stored kind, and an ingested row with no source (if any)
+stays `null`. `vault` is chosen over `manual` so the UI does not repeat BL-76: no source filter claims
+these notes as `manual`. It matches the glyph the front end already draws for them
+(`static/js/results.js:18,34`, `vault: "🌱"`). Search and discovery rows are out of scope: they carry
+no tier, and the front end already renders their NULL with the vault glyph. BL-76 (the CLI) stays in
+the backlog.
+
+**Tests.** A route test: a vault note reports `vault`, an ingested note its real kind. A browser test:
+the inspector's meta line shows `vault` for a routed vault note.
+
+### UI-08. `/api/tags/<unknown>` is 200 `[]` (QA item 8, B35)
+
+**Root cause.** `routes_discovery.tag_documents` (`routes_discovery.py:111-138`) returns
+`{"tag", "documents": [], "count": 0}` when nothing matches; an unknown note or job is a 404
+(`note_not_found`, `job_unknown`).
+
+**Fix.** An empty result is 404 `tag_not_found` in the standard error envelope
+(`{"error": {"code", "message"}}`, `errors.py:31-38`); the envelope is not extended. "Unknown" means "no
+document this server would list carries it", decided on the same lensed query the 200 uses, **not** on
+the whole corpus: a tag carried only by confidential documents is a 404 under the strict titles lens,
+exactly like a tag that does not exist, so the status code is not an oracle for confidential tags. The
+tag view (`static/js/discovery.js:232-244`) today puts the error message in its `loadError` paragraph;
+on a 404 `tag_not_found` it shows the empty state "No notes carry this tag." under the tag it
+requested instead, and keeps `loadError` for real failures.
+
+**Tests.**
+- Route tests: unknown tag 404; a tag only on drafts 404; a confidential-only tag 404 with the titles
+  flag off and 200 with it on; a known tag 200. `tests/test_ui_routes_discovery.py:392-398`
+  (`test_an_unused_tag_is_an_empty_list_not_an_error`) pins the old ruling and is replaced.
+- `tests/test_ui_confidential_titles_gate.py`: `_names_the_sealed_document` asserts 200 for every route
+  (`:307`); `/api/tags/sealed-topic` under the strict lens now answers 404. The helper treats a 404
+  `tag_not_found` on `/api/tags/{tag}` as "hides", with the reason written beside it (the 404 is the
+  hiding), and any other non-200 still fails.
+- A browser test: a routed 404 `tag_not_found` shows the empty-state text and no error line.
+
+### UI-09. `brain ui --help` suggests subcommands (QA item 9, B34)
+
+**Root cause.** `brain ui` is a Typer sub-app with `invoke_without_command=True` and only a callback
+(`cli_ui.py:53-60,162`, registered at `cli_ui.py:388`), so Click renders a group's usage line:
+`brain ui [OPTIONS] COMMAND [ARGS]...`. It has no subcommands; the group exists only to leave room for a
+future `brain ui open`.
+
+**Fix.** Register `brain ui` as a plain command (`app.command("ui")`), dropping the sub-app. YAGNI: a
+future subcommand can bring the group back. The test fixtures that build `root = typer.Typer();
+register_ui_commands(root)` (`tests/ui_cli_support.py:78-79`, `tests/test_cli_help_rendering.py:51-53`)
+break, because Typer collapses an app with a single command (`invoke(root, ["ui", …])` exits 2,
+"unexpected extra argument(s) (ui)"); they gain a no-op root `@root.callback()` or use the real
+`brain.cli.app`. `tests/test_cli_ui.py:71-73` imports `ui_app`; those tests move to the registered
+command. If this proves wider than the fixtures, the fallback is to keep the sub-app and pass
+`subcommand_metavar=""`; the PR says which and why.
+
+**Tests.** Through the real `brain.cli.app` (so the program name is `brain`): the `--help` usage line is
+exactly `Usage: brain ui [OPTIONS]`, and `brain ui extra` is a usage error (exit 2). No browser test.
+
+### UI-10. The token-mode shell does not explain a 403 (QA item 10, B34)
+
+**Root cause.** The token guards `/api/` only (`security.py:188-203`); the shell at `/` loads without
+it by design. The token arrives as the `#t=` fragment (`static/js/api.js:16-20`). When the fragment is
+missing or wrong, every API call answers 403 `invalid_token`, and the shell shows only generic errors.
+
+**Fix.** `readResponse` in `api.js` (shared by `api()` and `upload.js`, `api.js:42`) recognises a 403
+with code `invalid_token` and, once per page, shows a blocking notice (a `role="alert"` panel over the
+app, built with `textContent`):
+- no token held: "This brain ui server needs its access token. Open the full URL that `brain ui`
+  printed in the terminal; it ends in `#t=…`."
+- a token held and refused: "The access token in this link is not the one this server is using. Open
+  the URL that `brain ui` printed when it started; a restarted server mints a new token unless
+  `--token` was given."
+The token is never echoed. The error still propagates to the caller, so nothing else changes.
+`docs/cli-reference.md` and `docs/guides/brain-ui-on-your-phone.md` mention the notice.
+
+**Tests.** Browser tests with a routed API that answers 403 `invalid_token`: no fragment shows the
+first text, a wrong fragment the second, a 200 API shows neither, and a non-token 403 (`read_only`)
+shows neither.
+
+### UI-11. Release-completion spec §9 mislabels BL-57 and BL-58 (follow-up a)
+
+`docs/specs/2026-11-25-v0.4.0-release-completion-design.md:119` says "RM-14c reranker adoption
+(latency) and RM-22b engagement adoption (data gate): BL-57, BL-58". Per the backlog
+(`docs/plans/2026-10-23-backlog-reconciliation.md:258-259`, filed by #141): BL-58 is the reranker's
+uncapped query length (an HTTP 500 past 2048 tokens), and BL-57 is that `brain explain` does not show
+the engagement multiplier. The reranker is closed, not adopted for latency (BL-5, line 207). Turning
+engagement on waits for three things (line 333): RM-22a's data gate (`brain usage --engagement`), an
+eval with the stage on and off, and the owner's p95 ≤ 20 ms timing check. The line is rewritten to say
+exactly that, and §7's hold note points at this spec.
+
+### UI-12. `.claude/scripts/assert-base.sh` (follow-up b)
+
+The team-driven-development skill calls `.claude/scripts/assert-base.sh <base>`, which did not exist.
+`.claude/` is not tracked (`git ls-files .claude` is empty) and not ignored either: `.gitignore:16`
+ignores only `.claude/worktrees/`, and the `**/.claude/...` entries are lines in the main checkout's
+local `.git/info/exclude`, so the directory shows as untracked once it holds a file. The script is created locally, `chmod +x`, and not committed;
+`/.claude/scripts/` is added to the main checkout's `.git/info/exclude` so a stray `git add -A` cannot
+pick it up (commits stage files by explicit path regardless). It fails unless HEAD equals
+`<remote>/<base>` (remote `origin`, else the repo's only remote, here `second-brain`), fails when that
+ref is missing, and exits 2 on bad usage. Done on 2026-12-02; nothing ships.
+
+## 2. PRs
+
+Ordered; each PR after the first starts from fresh master after the previous merges, or merges master
+in if it was started earlier (never a rebase). CHANGELOG lines are the only expected conflict.
+
+| PR | Tickets | Main files | Security audit | CHANGELOG |
+|---|---|---|---|---|
+| PR-E (docs) | this spec, its plan, UI-11 (UI-12 is local only) | `docs/specs/…`, `docs/plans/…` | n.a. | none |
+| PR-A privacy and API | UI-01, UI-07, UI-08 | `routes_search.py`, `context.py`, `notes_service.py`, `routes_discovery.py`, `discovery.js`, `inspector.js`, gate test | yes | `Changed` (UI-01), `Fixed` (UI-07, UI-08) |
+| PR-B jobs | UI-03, UI-04 | `routes_jobs.py`, `ask_service.py` (comment), `jobs.js`, `ingest.js`, `ingest_view.js`, `ask.js`, `ask_view.js`, `index.html`, CSS, harness stubs | yes | `Fixed` |
+| PR-C ask modes | UI-05 | new `ask_connection.py`, `cli.py`, `mcp_server.py`, `ask_service.py`, `routes_ask.py`, `ask.js`, `ask_view.js`, `index.html` | yes | `Added` |
+| PR-D small fixes | UI-02, UI-06, UI-09, UI-10 | `cli_ui.py`, new `vault/timestamps.py`, vault and MCP writers, `api.js`, docs | yes (UI-02 confidential wording, UI-10 token path) | `Fixed` |
+
+UI-02 sits in PR-D, not PR-A, because UI-09 also edits `cli_ui.py`, and its wording describes search
+after UI-01, so it lands after PR-A.
+
+## 3. Out of scope
+
+- Changing the loopback default for confidential bodies (owner decision, item 2).
+- BL-76 (the CLI's `--source manual` filter) and source kinds on search and discovery rows.
+- Rewriting existing notes' timestamps; the mirror export's timestamp format.
+- Any tag or release.
