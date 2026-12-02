@@ -25,19 +25,13 @@
 
 import { $, el } from "/static/js/dom.js";
 import { api } from "/static/js/api.js";
-import { MAX_REMEMBERED } from "/static/js/jobs.js";
+import { ASK_KIND, MAX_REMEMBERED, timeLabel } from "/static/js/jobs.js";
 import { kindLabel } from "/static/js/ingest_view.js";
 
-const ASK_KIND = "ask";
 const EMPTY = "No recent jobs on this server.";
 
 let inFlight = null;
 let again = false;
-
-function timeLabel(stamp) {
-  const when = new Date(stamp);
-  return stamp && !Number.isNaN(when.getTime()) ? when.toLocaleTimeString() : "";
-}
 
 /* "Finished 10:00:09" once a job ended, else when it was submitted. */
 function timeNode(job) {

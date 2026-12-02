@@ -1,7 +1,8 @@
 /* The job client: submit, poll, cancel, and the ids this tab submitted.
  *
  * KIND-AGNOSTIC on purpose (Ingest spec §8): nothing here knows what an ingest
- * is. The Agent tab (RM-18b) reuses it for `ask` jobs, in its own scope.
+ * is. The Agent tab (RM-18b) reuses it for `ask` jobs, in its own scope. The one
+ * kind it names, ASK_KIND, is shared by the modules that read the listing.
  *
  * POLLING, NOT A STREAM (D2, §4.3). Each poll is `GET /api/jobs/{id}?after=<seq>`,
  * an in-memory read on the server; the client keeps the last seq it saw, so the
@@ -64,6 +65,17 @@ export const CANCELLING = "cancelling";
 
 export function isActive(state) {
   return state === "running" || state === CANCELLING;
+}
+
+/* The kind an Agent-tab question is listed under (`brain.ui.ask_service.ASK_KIND`).
+   The one kind name this module knows: ask.js and ingest_history.js both read the
+   listing, and an ask entry there is anonymous (UI-03). */
+export const ASK_KIND = "ask";
+
+/* A job timestamp as a local time of day, or "" when it is missing or unparseable. */
+export function timeLabel(stamp) {
+  const when = new Date(stamp);
+  return stamp && !Number.isNaN(when.getTime()) ? when.toLocaleTimeString() : "";
 }
 
 /* The state a row moves to. Sticky like the cancel flag: a poll sent before the

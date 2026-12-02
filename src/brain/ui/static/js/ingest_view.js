@@ -20,7 +20,7 @@
  */
 
 import { el } from "/static/js/dom.js";
-import { CANCELLING, isActive, isTerminal } from "/static/js/jobs.js";
+import { CANCELLING, isActive, isTerminal, timeLabel } from "/static/js/jobs.js";
 
 const KIND_LABELS = { "ingest.paste": "Paste", "ingest.file": "File", "ingest.inbox": "Inbox" };
 
@@ -110,11 +110,6 @@ export function createJobRow(record) {
   row.append(head, phase, el("div", "job-detail"));
   updateJobRow(row, record);
   return row;
-}
-
-function timeLabel(stamp) {
-  const when = new Date(stamp);
-  return stamp && !Number.isNaN(when.getTime()) ? when.toLocaleTimeString() : "";
 }
 
 export function updateJobRow(row, record) {

@@ -34,7 +34,7 @@
  */
 
 import { el } from "/static/js/dom.js";
-import { CANCELLING, isActive, isTerminal } from "/static/js/jobs.js";
+import { CANCELLING, isActive, isTerminal, timeLabel } from "/static/js/jobs.js";
 
 /* Canonical, as Postgres prints a uuid. Anchored: nothing else may ride along. */
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -155,11 +155,6 @@ export function announcement(record) {
   if (record.state === CANCELLING) return "Agent: cancelling.";
   if (isActive(record.state)) return "Agent: working on it.";
   return "Agent: question queued.";
-}
-
-function timeLabel(stamp) {
-  const when = new Date(stamp);
-  return stamp && !Number.isNaN(when.getTime()) ? when.toLocaleTimeString() : "";
 }
 
 export function createTurn(record) {

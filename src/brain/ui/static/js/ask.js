@@ -41,7 +41,7 @@ import { $, toast } from "/static/js/dom.js";
 import { api } from "/static/js/api.js";
 import { openNote } from "/static/js/inspector.js";
 import {
-  MAX_REMEMBERED, cancelJob, forget, isActive, markSettled, nextState, pollJob,
+  ASK_KIND, MAX_REMEMBERED, cancelJob, forget, isActive, markSettled, nextState, pollJob,
   rememberedJobs, submitJob, wasSettled,
 } from "/static/js/jobs.js";
 import {
@@ -49,8 +49,6 @@ import {
 } from "/static/js/ask_view.js";
 
 const SCOPE = "ask";
-/* The job kind an ask is listed under (`brain.ui.ask_service.ASK_KIND`). */
-const ASK_KIND = "ask";
 
 const UNAVAILABLE = {
   read_only: "This server is read-only, so it cannot run the agent.",
