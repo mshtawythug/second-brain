@@ -147,6 +147,14 @@ documents.
 bind, network + `--include-confidential`, and loopback alias with and without
 `--include-confidential`, each with titles on and off. No browser test: the panel is terminal output.
 
+**Decision (2026-12-02, PR-D): a third titles wording.** With titles on and bodies withheld (a
+network bind or loopback alias without `--include-confidential`), `titles shown in listings and
+search` would be false after UI-01: search names a confidential document only when titles AND
+bodies are both served. That case prints `titles shown in listings; search leaves them out while
+bodies are withheld (BRAIN_UI_SERVE_CONFIDENTIAL_TITLES=true)`. The other two wordings are as above.
+`docs/configuration.md:715` (the `brain ui` table row) is edited by PR-A, so PR-D states both
+settings and the Agent tab in a paragraph after the table instead of in that row.
+
 ### UI-03. Finished jobs vanish from `/api/jobs` (QA item 3, D18)
 
 **Root cause.** The registry already keeps finished jobs: 50 of them for an hour

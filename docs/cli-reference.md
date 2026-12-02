@@ -614,7 +614,10 @@ embedder, withheld from MCP `brain_show` / `brain_search` / `brain_recall` /
 `brain_resurface` unless `include_confidential=true`, kept out of the pages
 brain generates into the vault (People Hub, `brief --wiki`, the weekly review),
 and withheld from `brain ui` on a LAN bind unless it is started with
-`--include-confidential`.
+`--include-confidential`. On a loopback bind `brain ui` serves confidential
+bodies, and its Agent tab answers from them. Its listings and its search name a
+confidential document only with `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES=true` (off by
+default), and search also needs bodies served.
 
 Both commands are idempotent. **`mark-normal` is the only sanctioned
 downgrade**: re-ingest is escalate-only, so it can raise a document's tier but
@@ -1699,7 +1702,14 @@ non-loopback bind.) On a **non-loopback** bind they are withheld unless you pass
 `--include-confidential`, since the material is then crossing the wire. A
 **loopback alias** — any other name that resolves to loopback — is guarded like
 a network bind: a token is required, and bodies are withheld unless you pass
-`--include-confidential`. The startup banner states which of the three you got.
+`--include-confidential`. The startup banner states which of the three you got,
+in two **Confidential** lines. The bodies line adds *the Agent tab answers from
+them* on a writable loopback server, the only server where that tab runs: there
+an answer can draw on confidential documents, as `brain ask` does. The titles
+line says whether `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES` lets the listings and
+search name confidential documents; search names one only when bodies are served
+too, so with the setting on and bodies withheld the line says search leaves them
+out.
 
 **Copy path.** The note pane's **Copy path** button puts the note's path on the
 clipboard, so you can open the file in any editor. On a loopback server it copies

@@ -719,6 +719,13 @@ control** — it answers "show me only what I've marked", the same way `--kind`
 answers "show me only transcripts". `search_predicate.py` says so at the filter
 itself.
 
+`brain ui` holds two separate settings, and its startup banner prints both. Bodies
+follow the bind, as in the table. Titles follow `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES`
+(off by default) on every bind, and search names a confidential document only when
+both allow it. The Agent tab runs only on a writable loopback server, where bodies
+are always served, so there its answers draw on confidential documents, as
+`brain ask` does.
+
 > If you are about to make CLI `recall` withhold bodies "for consistency with
 > MCP": don't. That is a regression dressed as hardening. The consistent thing
 > is the *rule* — content leaves the machine only on an explicit opt-in — and

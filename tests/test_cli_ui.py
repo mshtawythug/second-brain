@@ -167,6 +167,99 @@ def test_the_panel_never_contradicts_the_confidential_lens_on_an_alias(
         assert "bodies withheld (loopback alias, guarded like a network bind)" in out, out
 
 
+#: UI-02: the six binds the panel distinguishes, as ``_panel`` receives them.
+#: (bind id, loopback, read_only, serve_confidential, alias_of)
+_PANEL_BINDS = [
+    ("loopback", True, False, True, ""),
+    ("loopback-read-only", True, True, True, ""),
+    ("network", False, False, False, ""),
+    ("network-include-confidential", False, False, True, ""),
+    ("alias", False, False, False, "loopback-alias.example"),
+    ("alias-include-confidential", False, False, True, "loopback-alias.example"),
+]
+
+_AGENT_PHRASE = "the Agent tab answers from them"
+_TITLES_HIDDEN = (
+    "titles hidden from listings and search (BRAIN_UI_SERVE_CONFIDENTIAL_TITLES=false)"
+)
+_TITLES_SHOWN = "titles shown in listings and search (BRAIN_UI_SERVE_CONFIDENTIAL_TITLES=true)"
+_TITLES_SHOWN_NOT_SEARCHED = (
+    "titles shown in listings; search leaves them out while bodies are withheld "
+    "(BRAIN_UI_SERVE_CONFIDENTIAL_TITLES=true)"
+)
+
+
+@pytest.mark.parametrize("serve_titles", [False, True], ids=["titles-off", "titles-on"])
+@pytest.mark.parametrize(
+    ("loopback", "read_only", "serve_confidential", "alias_of"),
+    [bind[1:] for bind in _PANEL_BINDS],
+    ids=[bind[0] for bind in _PANEL_BINDS],
+)
+def test_the_panel_states_the_bodies_and_the_titles_mode(
+    capsys: pytest.CaptureFixture[str],
+    loopback: bool,
+    read_only: bool,
+    serve_confidential: bool,
+    alias_of: str,
+    serve_titles: bool,
+) -> None:
+    """UI-02 (QA B34, D18): two Confidential lines on every bind.
+
+    The bodies line says the Agent tab answers from confidential documents
+    ONLY where that tab runs: a writable loopback server (``ingest_enabled`` is
+    loopback and not read-only). The titles line names the setting that governs
+    titles, and says search leaves confidential documents out while bodies are
+    withheld, since search names one only when both are allowed (UI-01).
+    """
+    from types import SimpleNamespace
+
+    from brain.cli_ui import _panel
+
+    _panel(
+        url="http://127.0.0.1:8765/",
+        cfg=SimpleNamespace(  # type: ignore[arg-type]
+            vault_path=Path("/vault"), database_url="postgresql://h:1/db", embedder="none"
+        ),
+        read_only=read_only, loopback=loopback, serve_confidential=serve_confidential,
+        serve_titles=serve_titles, notices=(), note_count=None, alias_of=alias_of,
+    )
+    out = capsys.readouterr().out
+    lines = [line.strip() for line in out.splitlines()]
+
+    (bodies,) = [line for line in lines if line.startswith("Confidential")]
+    assert (_AGENT_PHRASE in bodies) is (loopback and not read_only), out
+    bodies_served = loopback or serve_confidential
+    if not serve_titles:
+        expected = _TITLES_HIDDEN
+    elif bodies_served:
+        expected = _TITLES_SHOWN
+    else:
+        expected = _TITLES_SHOWN_NOT_SEARCHED
+    assert expected in lines, out
+    # The line right after the bodies line, so the two read as one statement.
+    assert lines[lines.index(bodies) + 1] == expected, out
+
+
+@pytest.mark.parametrize(
+    ("env_value", "expected"), [("false", _TITLES_HIDDEN), ("true", _TITLES_SHOWN)]
+)
+def test_the_command_prints_the_titles_line_from_the_config(
+    app: typer.Typer,
+    started: Started,
+    monkeypatch: pytest.MonkeyPatch,
+    env_value: str,
+    expected: str,
+) -> None:
+    """UI-02: the call site passes ``cfg.ui_serve_confidential_titles``."""
+    monkeypatch.setenv("BRAIN_UI_SERVE_CONFIDENTIAL_TITLES", env_value)
+
+    result = runner.invoke(app, ["ui", "--no-open"])
+
+    assert result.exit_code == 0, result.output
+    assert expected in result.output, result.output
+    assert _AGENT_PHRASE in result.output, result.output
+
+
 def test_default_bind_is_loopback() -> None:
     from brain.cli_ui import ui
 

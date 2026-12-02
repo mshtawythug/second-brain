@@ -69,8 +69,13 @@ def _panel(
     note_count: int | None,
     lan: bool = False,
     alias_of: str = "",
+    serve_titles: bool = False,
 ) -> None:
-    """Print the startup panel, in the `brain doctor` / `brain setup` style."""
+    """Print the startup panel, in the `brain doctor` / `brain setup` style.
+
+    ``serve_titles`` is ``cfg.ui_serve_confidential_titles``; it defaults to the
+    fail-closed value, as ``UiContext.serve_confidential_titles`` does.
+    """
     typer.echo("")
     typer.echo("🧠 brain ui")
     typer.echo("")
@@ -100,8 +105,11 @@ def _panel(
     # A flag that silently widens egress is the one worth printing.
     # Round 16b: a loopback alias is neither "over the network" nor a
     # "non-loopback bind" — it is loopback, guarded like a network bind.
+    # UI-02: the Agent tab runs only where ingest does (`ingest_enabled`,
+    # loopback and writable), and there it answers from confidential bodies.
     if loopback:
-        typer.echo("  Confidential  bodies served (loopback bind)")
+        agent = "" if read_only else "; the Agent tab answers from them"
+        typer.echo(f"  Confidential  bodies served (loopback bind){agent}")
     elif serve_confidential:
         where = "on a loopback alias" if alias_of else "over the network"
         typer.secho(
@@ -115,6 +123,7 @@ def _panel(
         )
     else:
         typer.echo("  Confidential  bodies withheld (non-loopback bind)")
+    typer.echo(f"                {_titles_line(serve_titles, loopback or serve_confidential)}")
     typer.echo("")
 
     if alias_of:
@@ -136,6 +145,21 @@ def _panel(
         typer.echo("")
     typer.echo("  Press Ctrl-C to stop.")
     typer.echo("")
+
+
+def _titles_line(serve_titles: bool, bodies_served: bool) -> str:
+    """The panel's second Confidential line: what the titles setting does (UI-02).
+
+    Search names a confidential document only when its title may be shown AND
+    its body served (UI-01), so with titles on and bodies withheld the line says
+    search leaves them out rather than claim search shows them.
+    """
+    setting = f"BRAIN_UI_SERVE_CONFIDENTIAL_TITLES={'true' if serve_titles else 'false'}"
+    if not serve_titles:
+        return f"titles hidden from listings and search ({setting})"
+    if bodies_served:
+        return f"titles shown in listings and search ({setting})"
+    return f"titles shown in listings; search leaves them out while bodies are withheld ({setting})"
 
 
 def _describe_db(database_url: str) -> str:
@@ -356,6 +380,7 @@ def _start(
         note_count=None,
         lan=lan,
         alias_of=host if is_loopback_alias(host, resolved) else "",
+        serve_titles=cfg.ui_serve_confidential_titles,
     )
     serve(
         context,
