@@ -339,6 +339,17 @@ def _names_the_sealed_document(
     """
     url = _url_for(path, open_id=open_id)
     response = client.get(url)
+    # A 404 ``tag_not_found`` ON THE TAG PAGE IS THE HIDING (UI-08). Since
+    # 2026-12-02 a tag no listable document carries is a 404, decided on the
+    # same lensed query the 200 uses, so under the strict lens the sealed tag's
+    # page answers exactly as a tag that does not exist. That answer names
+    # nothing, by construction; every other non-200 still fails below.
+    if (
+        path == "/api/tags/{tag}"
+        and response.status_code == 404
+        and response.json().get("error", {}).get("code") == "tag_not_found"
+    ):
+        return False
     assert response.status_code == 200, f"{path}: {response.status_code} {response.text}"
     # A MARKER THE CALLER PUT IN THE URL IS NOT A DISCLOSURE. ``/api/tags/{tag}``
     # echoes the canonical tag it was asked for, so scanning its body for the
