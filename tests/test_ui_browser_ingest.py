@@ -25,12 +25,15 @@ No PII: nonsense titles and synthetic ids.
 """
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from tests.ui_ingest_harness import (
     DOC_ID,
     ENABLED_CONFIG,
     SETTLE_MS,
+    STAMP,
     Harness,
     _browser_fixture,  # noqa: F401 — registers `browser`, which `harness` uses
     _harness_fixture,  # noqa: F401 — registers `harness`
@@ -371,3 +374,105 @@ def test_the_live_region_announces_the_outcome(harness: Harness) -> None:
     assert region.get_attribute("aria-live") == "polite"
     # The job list itself is not live: progress would re-announce on every poll.
     assert harness.page.locator("#ingest-jobs").get_attribute("aria-live") is None
+
+
+# ---------------------------------------- UI-03: the Recent jobs list ------
+
+#: A hostile title from the server: it must reach the page as text.
+_HOSTILE_TITLE = '<img src=x onerror="alert(1)"> Quarkle <b>digest</b>'
+_FINISHED = "2026-03-01T10:00:09+00:00"
+
+
+def _entry(kind: str = "ingest.paste", state: str = "succeeded", **named: Any) -> dict[str, Any]:
+    """One ``GET /api/jobs`` entry, with the listed keys ``routes_jobs._listed`` emits."""
+    return {
+        "id": None if kind == "ask" else "e" * 32, "kind": kind, "state": state,
+        "cancellable": False, "cancel_requested": False, "created_at": STAMP,
+        "started_at": STAMP, "finished_at": _FINISHED, "error": None,
+        "title": None, "document_id": None, "title_withheld": False, **named,
+    }
+
+
+def _history(harness: Harness) -> Any:
+    return harness.page.locator("#ingest-history > li")
+
+
+def test_recent_jobs_lists_the_servers_history_as_text(harness: Harness) -> None:
+    page = harness.page
+    harness.jobs.listed = [
+        _entry(title="Quarkle digest", document_id=DOC_ID),
+        _entry(title_withheld=True),
+        _entry(kind="ask"),
+        _entry(kind="ingest.file", title=_HOSTILE_TITLE, document_id=DOC_ID),
+        _entry(state="failed", error={"code": "embedder_busy", "message": "busy"}),
+    ]
+    harness.open_tab()
+    page.wait_for_function("() => document.querySelectorAll('#ingest-history > li').length === 5",
+                           timeout=SETTLE_MS)
+    rows = _history(harness)
+    added, withheld, ask, hostile, failed = (rows.nth(i) for i in range(5))
+
+    assert page.locator("#ingest-history-empty").is_hidden()
+    assert added.locator(".history-kind").inner_text() == "Paste"
+    assert added.locator(".history-state").text_content() == "succeeded"
+    assert added.locator(".history-title").inner_text() == "Quarkle digest"
+    assert added.locator("time").get_attribute("datetime") == _FINISHED
+    assert added.locator("a").get_attribute("href") == f"/?id={DOC_ID}"
+    assert withheld.locator(".history-title").inner_text() == "title withheld"
+    assert withheld.locator("a").count() == 0
+    assert ask.locator(".history-kind").inner_text() == "Agent question"
+    assert ask.locator("a").count() == 0
+    assert ask.locator(".history-title").count() == 0
+    assert hostile.locator(".history-title").inner_text() == _HOSTILE_TITLE
+    assert hostile.locator("img, b").count() == 0
+    assert failed.locator(".history-state").text_content() == "failed"
+    assert failed.locator("a").count() == 0
+
+    added.locator("a").click()
+    page.wait_for_selector("#tab-notes:not([hidden])")
+    page.wait_for_function(
+        "() => document.querySelector('.note-title')?.textContent === 'Quarkle digest'",
+        timeout=SETTLE_MS)
+
+
+def test_recent_jobs_shows_at_most_twenty_and_an_empty_state(harness: Harness) -> None:
+    page = harness.page
+    harness.jobs.listed = [_entry(title=f"Zibbit {n}", document_id=DOC_ID) for n in range(25)]
+    harness.open_tab()
+    page.wait_for_function("() => document.querySelectorAll('#ingest-history > li').length",
+                           timeout=SETTLE_MS)
+
+    assert _history(harness).count() == 20
+    assert _history(harness).first.locator(".history-title").inner_text() == "Zibbit 0"
+
+    harness.jobs.listed = []
+    page.click('.tab[data-tab="notes"]')
+    page.click('.tab[data-tab="ingest"]')
+    page.wait_for_selector("#ingest-history-empty:not([hidden])", timeout=SETTLE_MS)
+    assert _history(harness).count() == 0
+    assert page.locator("#ingest-history").get_attribute("aria-live") is None
+
+
+def test_recent_jobs_refreshes_on_show_and_on_settle_without_polling(harness: Harness) -> None:
+    page = harness.page
+
+    def listings() -> int:
+        return harness.requests.count("GET /api/jobs")
+
+    harness.open_tab()
+    harness.wait_until(lambda: listings() == 1, "the listing on show")
+    assert page.locator("#ingest-history-empty").is_visible()
+
+    harness.paste("added", title="Synthetic paste")
+    harness.settled()
+    harness.wait_until(lambda: listings() == 2, "the listing on settle")
+    page.wait_for_function(
+        "() => document.querySelector('#ingest-history .history-title')?.textContent"
+        " === 'Quarkle digest'", timeout=SETTLE_MS)
+    # An ABSENCE, bounded: no polling loop of its own (three fast poll intervals).
+    page.wait_for_timeout(3000)
+    assert listings() == 2
+
+    page.click('.tab[data-tab="notes"]')
+    page.click('.tab[data-tab="ingest"]')
+    harness.wait_until(lambda: listings() == 3, "the listing on the next show")

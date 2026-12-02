@@ -207,6 +207,9 @@ class FakeJobs:
         self.gone: set[str] = set()
         #: How many polls a cancel accepted while running stays ``cancelling`` (UI-04).
         self.cancel_linger = 0
+        #: What ``GET /api/jobs`` answers (UI-03): set to script it, or leave ``None``
+        #: to list this fake's own jobs, newest first, as the real route would.
+        self.listed: list[dict[str, Any]] | None = None
         # RM-13: what reached the upload routes, and what they answer next.
         self.uploads: list[dict[str, Any]] = []
         self.discards: list[tuple[str, Any]] = []
@@ -236,6 +239,19 @@ class FakeJobs:
             "result": frame.result,
             "events": [e for e in job.events if e["seq"] > after],
         }
+
+    def listed_entry(self, job: FakeJob) -> dict[str, Any]:
+        """One ``GET /api/jobs`` entry for ``job``: ``routes_jobs._listed``'s keys."""
+        snap = self.snapshot(job)
+        result = snap.pop("result") or {}
+        del snap["events"]
+        return {**snap, "title": result.get("title"), "document_id": result.get("document_id"),
+                "title_withheld": bool(result.get("title_withheld"))}
+
+    def listing(self) -> list[dict[str, Any]]:
+        if self.listed is not None:
+            return self.listed
+        return [self.listed_entry(job) for job in reversed(list(self.jobs.values()))]
 
     def _advance(self, job: FakeJob) -> None:
         if job.cancelled and job.frame.cancellable:
@@ -275,6 +291,9 @@ class FakeJobs:
             return self._upload_routes(route, path)
         if path == "/api/ingest/inbox":
             self._inbox_route(route)
+            return True
+        if path == "/api/jobs" and request.method == "GET":
+            _json(route, 200, {"jobs": self.listing()})
             return True
         match = re.fullmatch(r"/api/jobs/([0-9a-f]+)(/cancel)?", path)
         if not match:

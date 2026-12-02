@@ -231,20 +231,24 @@ _QUEUED = "Queued: waiting for the job runner"
 
 
 @pytest.mark.parametrize(
-    ("state", "created_at", "ahead"),
+    ("state", "created_at", "kind", "ahead"),
     [
-        ("queued", BEFORE, True),    # queued first: FIFO runs it first
-        ("queued", AFTER, False),    # queued after the ask: it is BEHIND the ask
-        ("running", AFTER, True),    # running holds the worker, whatever its age
-        ("succeeded", BEFORE, False),
+        ("queued", BEFORE, "ingest.paste", True),    # queued first: FIFO runs it first
+        ("queued", AFTER, "ingest.paste", False),    # queued after the ask: BEHIND it
+        ("running", AFTER, "ingest.paste", True),    # running holds the worker, any age
+        ("cancelling", AFTER, "ingest.paste", True),  # still running (UI-04)
+        ("succeeded", BEFORE, "ingest.paste", False),
+        # UI-03: asks are listed too (anonymously). An earlier ask is not an ingest.
+        ("running", BEFORE, "ask", False),
+        ("queued", BEFORE, "ask", False),
     ],
 )
 def test_only_an_ingest_ahead_of_the_ask_is_waited_for(
-    ask_harness: AskHarness, state: str, created_at: str, ahead: bool
+    ask_harness: AskHarness, state: str, created_at: str, kind: str, ahead: bool
 ) -> None:
     """The queue is FIFO (``JobRegistry.run_next`` pops the left end)."""
     page = ask_harness.page
-    ask_harness.fake.listed = [listed_job(state, created_at)]
+    ask_harness.fake.listed = [listed_job(state, created_at, kind=kind)]
     ask_harness.open_tab()
     ask_harness.ask("queue")
     expected = _WAITING if ahead else _QUEUED
