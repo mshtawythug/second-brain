@@ -1799,23 +1799,23 @@ optional `tags`, `content_type` (`note` or `transcript`), `sensitivity` (`normal
 or `confidential`) and `enrich` (default true). It answers 202 with a job, which
 a client polls with `GET /api/jobs/{id}?after=<seq>` and can cancel with
 `POST /api/jobs/{id}/cancel` (body `{}`) until writing starts; after that cancel
-answers 409 `not_cancellable`. A job's `state` is `queued`, `running`,
-`cancelling`, `succeeded`, `failed` or `cancelled`. Cancelling a queued job
-answers 200 `cancelled`; cancelling a running one answers 202 `cancelling`, and
-the job reads `cancelling` (with `cancel_requested: true`) until it stops at its
-next checkpoint. `cancelling` is not final: the job then ends `cancelled`, or
-`succeeded` with a `cancel_too_late` event if it finished first.
-`GET /api/jobs` lists every job the server keeps, newest first, without events or
-results; each entry has `id`, `kind`, `state`, `cancellable`, `cancel_requested`,
-`created_at`, `started_at`, `finished_at`, `error`, `title`, `document_id` and
-`title_withheld`. `title` and `document_id` come from the job's result through
-the same lens as `GET /api/jobs/{id}`, and are null while it has none. Pasting the same body again is a no-op that names
+answers 409 `not_cancellable`. Pasting the same body again is a no-op that names
 the existing document. A result whose document is confidential (or whose level is
 unknown) has its title, vault path and document id withheld
 (`title_withheld: true`) unless `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES` is on, as in
-the tree. Jobs run one at a time, at most four wait (a fifth gets
-429), and they live in memory only, so after a restart re-submitting is the
-recovery. `GET /api/ingest/config` reports whether ingest is available and why
+the tree. A job's `state` is `queued`, `running`, `cancelling`, `succeeded`,
+`failed` or `cancelled`. Cancelling a queued job answers 200 `cancelled`;
+cancelling a running one answers 202 `cancelling`, and the job reads `cancelling`
+(with `cancel_requested: true`) until it stops at its next checkpoint.
+`cancelling` is not final: the job then ends `cancelled`, or `succeeded` with a
+`cancel_too_late` event if it finished first. `GET /api/jobs` lists every job the
+server keeps, newest first, without events or results; each entry has `id`,
+`kind`, `state`, `cancellable`, `cancel_requested`, `created_at`, `started_at`,
+`finished_at`, `error`, `title`, `document_id` and `title_withheld`. `title` and
+`document_id` come from the job's result through the same lens as
+`GET /api/jobs/{id}`, and are null while it has none. Jobs run one at a time, at
+most four wait (a fifth gets 429), and they live in memory only, so after a
+restart re-submitting is the recovery. `GET /api/ingest/config` reports whether ingest is available and why
 not (`read_only`, `requires_loopback` or `jobs_unavailable`), the uploadable
 `extensions` and their per-type caps (`limits.upload_bytes`). Ingest is never
 offered over `--host` / `--lan`: from another device, use `+ New` or

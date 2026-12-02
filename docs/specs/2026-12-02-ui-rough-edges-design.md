@@ -481,3 +481,11 @@ after UI-01, so it lands after PR-A.
 - BL-76 (the CLI's `--source manual` filter) and source kinds on search and discovery rows.
 - Rewriting existing notes' timestamps; the mirror export's timestamp format.
 - Any tag or release.
+- **Known residue, deferred 2026-12-02 (found by the PR #147 security audit): the jobs titles lens
+  reads a result's sensitivity frozen at job time.** A document reclassified confidential within
+  the retention window (one hour) keeps its title and id in `GET /api/jobs/{id}` and in the
+  Recent jobs list (`GET /api/jobs`), because `lensed_result` (`routes_jobs.py`) consults only the
+  `sensitivity` the job recorded. It predates UI-03, which only adds the list as a second reader of
+  the same lens. The reclassification paths are `src/brain/queries.py:662`
+  (`set_document_sensitivity`'s `UPDATE documents SET sensitivity`) and
+  `src/brain/vault/sync.py:1492` (a vault sync rewriting `sensitivity`).
