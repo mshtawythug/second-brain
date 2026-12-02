@@ -202,10 +202,12 @@ def test_recent_documents_INCLUDES_confidential_when_the_session_may_see_them(
     """The OTHER branch of the 2026-08-14 ruling, and its own test on purpose.
 
     The exclusion is not absolute: the routes pass
-    ``exclude_confidential=not ctx.serve_confidential_bodies``, so a loopback
-    session — which already reads these documents in search, in the note route
-    and in the vault tree — sees them here too. An absolute would make this the
-    only surface that silently understated its own corpus.
+    ``exclude_confidential=not ctx.serve_confidential_titles``, so a session
+    that may name confidential documents — and therefore sees them in the vault
+    tree and, with bodies served, in search (UI-01) — sees them here too. An
+    absolute would make this the only surface that silently understated its own
+    corpus. (This read ``serve_confidential_bodies``, the flag the routes used
+    before they moved to the titles flag; corrected on 2026-12-02.)
 
     A SEPARATE TEST RATHER THAN A PARAMETRISED ONE, per the ruling: with both
     branches in a single parametrised assertion, a bug that ignored the flag
@@ -713,9 +715,11 @@ def test_tag_counts_still_counts_confidential_documents(
     """The SEARCH-scoped answer keeps counting confidential documents.
 
     Not an oversight and not a leak at this layer: ``tag_counts`` backs
-    ``/api/facets``, which annotates search — and search legitimately returns
-    confidential documents (with their snippets redacted). A facet count that
-    excluded them would understate its own result set.
+    ``/api/facets``, which annotates search — and search returns confidential
+    documents when titles and bodies are both served (UI-01). A facet count that
+    excluded them would then understate its own result set. The route passes
+    ``exclude_confidential`` when titles are hidden; this layer's unflagged
+    default keeps counting them.
 
     This is the CONTRAST test for
     ``test_browseable_tag_counts_hides_tags_carried_only_by_confidential_documents``

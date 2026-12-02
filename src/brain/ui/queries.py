@@ -265,9 +265,11 @@ def source_kind_buckets(
 #:   ``exclude_confidential`` is true, which all three discovery routes compute
 #:   as ``not ctx.serve_confidential_titles`` (``routes_discovery``). That is
 #:   the TITLES flag, not the bodies one, because these surfaces list documents
-#:   nobody asked to see. ``routes_search.py`` and ``notes_service.py`` stay on
-#:   ``serve_confidential_bodies`` — a prompted search and an opened body are a
-#:   different question about a different thing; see
+#:   nobody asked to see. ``notes_service.py`` stays on
+#:   ``serve_confidential_bodies`` — an opened body is a different question
+#:   about a different thing. ``routes_search.py`` used to stay on it too; since
+#:   UI-01 (2026-12-02) it needs BOTH flags, because a hit names its document
+#:   and its snippet is body text. See
 #:   :attr:`brain.ui.context.UiContext.serve_confidential_titles`.
 #:   IT IS CONDITIONAL RATHER THAN ABSOLUTE, AND THAT WAS DELIBERATED — though
 #:   the argument first written down here has since expired. It ran: the VAULT
@@ -580,10 +582,10 @@ def tag_counts(
     was named, with its volume, on first paint — beside a rail that hid exactly
     those tags.
 
-    AND THE "IT ANNOTATES SEARCH" DEFENCE DOES NOT REACH THIS CASE. It is true
-    that search returns confidential documents (titles kept, snippets redacted),
-    so a count including them describes *search's* result set correctly. But
-    these values populate the controls **before a query runs**, and once one has
+    AND THE "IT ANNOTATES SEARCH" DEFENCE DOES NOT REACH THIS CASE. Search
+    returns confidential documents only when titles and bodies are both served
+    (UI-01), and then a count including them describes *search's* result set
+    correctly. But these values populate the controls **before a query runs**, and once one has
     run the UI replaces them with ``compute_facets``' match-scoped numbers. The
     corpus-wide count is therefore only ever on screen when there is no result
     set for it to agree with — which is precisely the unprompted moment the

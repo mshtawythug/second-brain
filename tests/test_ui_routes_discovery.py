@@ -389,12 +389,91 @@ def test_tag_page_hides_drafts_and_the_people_hub(
     assert ids == {corpus["newer"], corpus["older"]}
 
 
-def test_an_unused_tag_is_an_empty_list_not_an_error(
+def _assert_tag_not_found(response: Any) -> None:
+    """404 ``tag_not_found`` in the standard envelope, and nothing else."""
+    assert response.status_code == 404, response.text
+    body = response.json()
+    assert set(body) == {"error"}
+    assert set(body["error"]) == {"code", "message"}
+    assert body["error"]["code"] == "tag_not_found"
+
+
+def test_an_unused_tag_is_a_typed_404(
     client: TestClient, corpus: dict[str, str]
 ) -> None:
-    payload = _json(client, "/api/tags/nothing-uses-this")
-    assert payload["documents"] == []
-    assert payload["count"] == 0
+    """UI-08. Replaces ``test_an_unused_tag_is_an_empty_list_not_an_error``.
+
+    That test pinned the old ruling (200 with an empty list). An unknown tag is
+    now answered like an unknown note or job: a 404 with its own code, in the
+    standard error envelope, which is not extended.
+    """
+    _assert_tag_not_found(client.get("/api/tags/nothing-uses-this"))
+
+
+def test_a_tag_carried_only_by_drafts_is_a_404(
+    client: TestClient, corpus: dict[str, str], test_db: psycopg.Connection[Any]
+) -> None:
+    """Unknown means no document this server would LIST carries it.
+
+    A draft is not browseable, so a tag only drafts carry is decided on the same
+    query the 200 uses and answers 404, exactly like a tag that does not exist.
+    """
+    _make_doc(
+        test_db,
+        doc_id="77777777-0000-4000-8000-000000000007",
+        title="Another Half Written",
+        vault_path="notes/another-half-written.md",
+        tags=["draft-only-topic"],
+        sent_at=_at(20),
+        draft=True,
+    )
+
+    _assert_tag_not_found(client.get("/api/tags/draft-only-topic"))
+
+
+def _seal_a_confidential_only_tag(test_db: psycopg.Connection[Any]) -> None:
+    doc_id = _make_doc(
+        test_db,
+        doc_id="88888888-0000-4000-8000-000000000008",
+        title="Sealed Matter",
+        vault_path="notes/sealed-matter-3.md",
+        tags=["sealed-topic"],
+        sent_at=_at(16),
+    )
+    test_db.execute(
+        "UPDATE documents SET sensitivity = %s WHERE id = %s", (CONFIDENTIAL, doc_id)
+    )
+
+
+def test_a_confidential_only_tag_is_a_404_under_the_strict_lens(
+    strict_client: TestClient,
+    corpus: dict[str, str],
+    test_db: psycopg.Connection[Any],
+) -> None:
+    """The status code must not be an oracle for confidential tags.
+
+    Under the strict titles lens a tag carried only by confidential documents
+    answers exactly as a tag that does not exist: the same 404, the same code,
+    the same message. Its permissive twin is the next test.
+    """
+    _seal_a_confidential_only_tag(test_db)
+
+    sealed = strict_client.get("/api/tags/sealed-topic")
+    unknown = strict_client.get("/api/tags/nothing-uses-this")
+
+    _assert_tag_not_found(sealed)
+    assert "Sealed Matter" not in sealed.text
+    assert sealed.json() == unknown.json()
+
+
+def test_a_confidential_only_tag_is_a_200_when_titles_are_served(
+    client: TestClient, corpus: dict[str, str], test_db: psycopg.Connection[Any]
+) -> None:
+    _seal_a_confidential_only_tag(test_db)
+
+    payload = _json(client, "/api/tags/sealed-topic")
+
+    assert [row["title"] for row in payload["documents"]] == ["Sealed Matter"]
 
 
 # ------------------------------------------------------------ fails closed --
