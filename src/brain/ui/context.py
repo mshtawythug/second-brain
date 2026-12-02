@@ -152,9 +152,12 @@ class UiContext:
     #: title arrives before any intent to see it does. Reusing the bodies flag
     #: here would gate an unprompted title list on a name that says bodies.
     #:
-    #: The three surfaces are gated on THIS flag identically. Explicitly
-    #: requested surfaces — a direct note fetch, a typed search query — keep
-    #: using :attr:`serve_confidential_bodies`. Set from
+    #: The listing surfaces are gated on THIS flag identically, and since UI-01
+    #: (2026-12-02) a typed search query is too: a result row names its
+    #: document, so ``/api/search`` returns a confidential hit only when this
+    #: flag AND :attr:`serve_confidential_bodies` are both true (its snippet is
+    #: body text). A direct note fetch keeps using the bodies flag alone: a
+    #: reader who opened a note by id is not being told it exists. Set from
     #: ``cfg.ui_serve_confidential_titles`` by ``server.build_context``; the
     #: dataclass default is the fail-closed one so a context built without it
     #: (every test fixture that does not care) hides rather than leaks.

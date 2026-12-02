@@ -59,6 +59,30 @@ to `compare/v0.4.0...HEAD`. -->
    corrected AGE image re-runs setup with the stack stopped (*Fixed — the `full` profile pulled
    the old AGE image*).
 
+### Changed — `brain ui` search hides confidential documents unless titles are served
+
+- The Notes tab's search (`GET /api/search`) now returns a confidential document only when the
+  server may both name it (`BRAIN_UI_SERVE_CONFIDENTIAL_TITLES=true`) and serve its body (a
+  loopback bind, or `--include-confidential`). Otherwise the document is left out of the results
+  and of the search's own facet counts, as the vault tree, the rails, the tag pages and the Tag
+  dropdown shown before a search already leave it out. (The Source and Type dropdowns' counts
+  before a search still include it: those vocabularies are fixed, not text a user wrote.) It is
+  not listed with a blank title.
+- **With the default (`BRAIN_UI_SERVE_CONFIDENTIAL_TITLES` off), `brain ui`'s search no longer
+  finds confidential documents at all.** Before, on a loopback bind it named a confidential title
+  that every listing beside it hid. A direct note link still opens a confidential note when bodies
+  are served, and `brain search` at the terminal is unchanged.
+
+### Fixed — `brain ui`: a vault note's source, and an unknown tag
+
+- `GET /api/notes/{id}` reports `source_kind: "vault"` for an authored vault note, which has no
+  source, instead of `null`; the inspector showed "—". An ingested note keeps its own source kind.
+  `vault`, not `manual`, because `manual` is a real source kind that these notes do not have.
+- `GET /api/tags/{tag}` answers 404 `tag_not_found` when no note the server would list carries
+  the tag, as an unknown note or job does, instead of 200 with an empty list. A tag carried only
+  by drafts, or only by confidential documents while their titles are hidden, answers the same
+  way. The tag view shows "No notes carry this tag." for it rather than an error.
+
 ### Changed — an empty daily brief writes no page
 
 - `brain brief --wiki`, and so the 07:00 `com.brain.brief` job, writes no

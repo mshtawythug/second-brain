@@ -33,7 +33,10 @@ shows, so each page says which ranking it is.
 """
 from __future__ import annotations
 
+import logging
 import uuid
+from collections.abc import Set
+from dataclasses import dataclass
 from time import perf_counter
 from typing import Any
 
@@ -54,6 +57,8 @@ from ._http import context_of, db_guard, ok
 from .errors import UiBadRequest
 from .schemas import parse_search_params, ranking_payload, search_result_payload
 
+logger = logging.getLogger(__name__)
+
 
 async def search(request: Request) -> JSONResponse:
     """Run one hybrid search and return results, facets, and the phase timing."""
@@ -71,14 +76,30 @@ async def search(request: Request) -> JSONResponse:
     # itself derived from the content. Snippet redaction hides the passage;
     # only excluding the row closes the oracle.
     #
-    # Nothing is lost by excluding it: the left rail already lists every note by
-    # title, so "you can see it exists" (the ruled property) is preserved there,
-    # and the document is unreadable on this bind anyway.
+    # TWO LENSES, BOTH REQUIRED (UI-01, 2026-12-02). A hit names its document,
+    # so it answers to ``serve_confidential_titles`` exactly as the tree, the
+    # rails and the facets do (each passes ``exclude_confidential=strict`` into
+    # SQL that leaves the row out). Its snippet is body text, so it also answers
+    # to ``serve_confidential_bodies``, as it always did. A confidential
+    # document reaches a result only when the server may both name it and serve
+    # its body; otherwise the row is EXCLUDED, never kept with a blank title,
+    # which is what keeps the oracle above closed. The related-notes rail ANDs
+    # the same two flags (``routes_related``). This used to read the bodies flag
+    # alone, so on a loopback bind search named a confidential title that every
+    # listing beside it hid; the owner reversed that ruling.
     #
-    # The snippet redaction below is KEPT as defence in depth — if this filter
-    # is ever bypassed or a future caller forgets it, the passage still does not
-    # ship.
-    exclude_confidential = not ctx.serve_confidential_bodies
+    # The cost, stated: under the default (titles off) the UI's search box no
+    # longer finds confidential documents at all. A direct note link and the
+    # Agent tab still reach them, and ``brain search`` at the terminal is
+    # unchanged.
+    #
+    # The second layer below (``_second_layer``) is KEPT as defence in depth —
+    # if this filter is ever bypassed or a future caller forgets it, a
+    # confidential row is dropped while titles are hidden, and its passage is
+    # blanked while only bodies are withheld.
+    exclude_confidential = not (
+        ctx.serve_confidential_bodies and ctx.serve_confidential_titles
+    )
     sensitivity_filter = DEFAULT_SENSITIVITY if exclude_confidential else None
 
     started = perf_counter()
@@ -112,14 +133,14 @@ async def search(request: Request) -> JSONResponse:
                 snippet_max_chars=ctx.cfg.snippet_max_chars,
                 **filters,
             )
-            results = searched.results
+            # The second layer screens the WHOLE over-fetch, before paging, so
+            # ``ranked_documents`` and the paging offsets count only rows that
+            # can ship (PR #146 security audit); see ``_second_layer``.
+            screened = _second_layer(ctx, conn, searched.results)
             # Paging (T6). ``filter_kwargs`` asked for ``offset + limit`` rows;
             # everything from here down works on the PAGE, never on the
-            # over-fetch. Redacting or counting the rows the caller will not
-            # see would make the confidential lookup do work for nothing and —
-            # worse — would report a `returned` that no response body matches.
-            page = spec.page_of(results)
-            redacted = _confidential_hits(ctx, conn, page)
+            # over-fetch, so ``returned`` matches the response body.
+            page = spec.page_of(screened.rows)
             facets = _facets_for(conn, spec, sensitivity=sensitivity_filter)
             telemetry.record_ui_search(
                 conn,
@@ -143,6 +164,11 @@ async def search(request: Request) -> JSONResponse:
     meta = timing_with_stages(
         search_meta_json(diagnostics, returned=len(page), facets=facets), searched.stages
     )
+    # After a detected bypass the search's own totals counted the screened-out
+    # rows, so they are reported as unknown (null), never as numbers.
+    total_documents = None if screened.bypassed else diagnostics.total_documents
+    if screened.bypassed:
+        meta = {**meta, "total_documents": None, "fts_count": None}
     return ok(
         {
             "session_id": str(session_id),
@@ -165,9 +191,9 @@ async def search(request: Request) -> JSONResponse:
             # caller's offset; the ranked set's length is the fact about the
             # ranker, and it is the ranker's ceiling being reported.
             "ranking": ranking_payload(
-                ranked=len(results),
+                ranked=len(screened.rows),
                 fetch_limit=spec.fetch_limit,
-                total_documents=diagnostics.total_documents,
+                total_documents=total_documents,
             ),
             **meta,
             # Always present, ``null`` unless the query embed failed and the
@@ -175,21 +201,78 @@ async def search(request: Request) -> JSONResponse:
             # --meta`` and MCP ``brain_search`` carry.
             **fallback_json(searched.fallback),
             "results": [
-                _redact(search_result_payload(r), redacted) for r in page
+                _redact(search_result_payload(r), screened.redacted) for r in page
             ],
         }
     )
 
 
+@dataclass(frozen=True)
+class _Screened:
+    """What :func:`_second_layer` lets through."""
+
+    #: The ranked rows that may ship, in rank order; paging slices these.
+    rows: list[Any]
+    #: Ids among ``rows`` whose snippets :func:`_redact` blanks.
+    redacted: frozenset[str]
+    #: A confidential row reached this layer: the sensitivity filter was
+    #: bypassed, so the search's own totals counted it.
+    bypassed: bool
+
+
+def _second_layer(
+    ctx: Any, conn: psycopg.Connection[Any], results: list[Any]
+) -> _Screened:
+    """Screen the WHOLE ranked over-fetch, before paging.
+
+    DEFENCE IN DEPTH, covering BOTH lenses, not only the body one. With the
+    route's sensitivity filter in place it changes nothing. If that filter is
+    bypassed (a bug, logged as a class-only warning):
+
+    - titles hidden (``serve_confidential_titles`` false): a confidential row
+      is DROPPED. Redacting and keeping it would still name the document,
+      which is the property the titles lens protects;
+    - titles shown, bodies withheld: the row stays and its snippet is blanked;
+    - both shown: nothing to do.
+
+    It runs over the over-fetch, not the page, so ``ranked_documents`` and the
+    paging offsets count only rows that can ship. On a detected bypass the
+    route reports ``total_documents`` and ``fts_count`` as null: the search
+    computed them with the confidential rows in, and null is their documented
+    "unknown". No non-null count then differs from what a filtered search
+    would report.
+
+    THE RESIDUE, deferred (PR #146 security audit; spec section 3): null is not
+    0, so after a bypass a titles-off search still reveals one bit, whether a
+    confidential document matched. Closing it needs the counts recomputed
+    outside the bypassed ``search_fn``.
+    """
+    confidential = _confidential_hits(ctx, conn, results)
+    if not confidential:
+        return _Screened(rows=results, redacted=frozenset(), bypassed=False)
+    # Class only: no query text, no titles, no ids (log-privacy rules).
+    logger.warning(
+        "ui search: confidential rows reached the second layer; "
+        "the sensitivity filter was bypassed"
+    )
+    if ctx.serve_confidential_titles:
+        return _Screened(rows=results, redacted=frozenset(confidential), bypassed=True)
+    kept = [r for r in results if r.document_id not in confidential]
+    return _Screened(rows=kept, redacted=frozenset(), bypassed=True)
+
+
 def _confidential_hits(
     ctx: Any, conn: psycopg.Connection[Any], results: list[Any]
 ) -> set[str]:
-    """Ids in ``results`` whose snippets must not be returned.
+    """Ids in ``results`` that are confidential, when either lens withholds them.
 
-    Empty when the server is allowed to serve confidential bodies, so the
-    common loopback case pays nothing.
+    DEFENCE IN DEPTH ONLY. Since UI-01 the route's sensitivity filter drops
+    every confidential row unless the server may both name it and serve its
+    body, so a confidential row it would have to redact reaches this function
+    only if that filter was bypassed. Empty when both flags are on, so a server
+    that serves both pays nothing.
     """
-    if ctx.serve_confidential_bodies:
+    if ctx.serve_confidential_bodies and ctx.serve_confidential_titles:
         return set()
     from . import queries as ui_queries
 
@@ -198,14 +281,17 @@ def _confidential_hits(
     )
 
 
-def _redact(payload: dict[str, Any], redacted: set[str]) -> dict[str, Any]:
-    """Blank a confidential hit's snippet, keeping the row itself visible.
+def _redact(payload: dict[str, Any], redacted: Set[str]) -> dict[str, Any]:
+    """Blank a confidential hit's snippet: the second layer, not the first.
 
-    A search snippet is body text by another name — it is lifted straight out
-    of ``chunks`` — so withholding a body while returning its matching snippet
-    would defeat the whole control. The document still appears in the results
-    with its title and metadata: the user should know it matched, just not read
-    the matching passage here.
+    DEFENCE IN DEPTH ONLY. The route excludes a confidential row unless the
+    server may both name it and serve its body (UI-01), so with that filter in
+    place no row this function would redact ever reaches it. It exists for the
+    case where the filter is bypassed AND titles may be shown (with titles
+    hidden, :func:`_second_layer` drops the row instead): a search snippet is
+    body text by another
+    name — it is lifted straight out of ``chunks`` — so withholding a body while
+    returning its matching snippet would defeat the whole control.
 
     ``summary`` is dropped for the same reason, and the drop is a **no-op
     today**: :func:`brain.ui.schemas.search_result_payload` projects seven keys

@@ -42,7 +42,7 @@ from starlette.responses import JSONResponse
 from ..tags import normalize_tag
 from . import queries as ui_queries
 from ._http import context_of, db_guard, ok
-from .errors import UiBadRequest
+from .errors import UiBadRequest, UiNotFound
 
 #: How many rows the home rail returns. Matches the wiki's
 #: ``build_homepage`` rail, which is the affordance being ported.
@@ -119,6 +119,13 @@ async def tag_documents(request: Request) -> JSONResponse:
     A value that canonicalizes to nothing is a 400, not an empty list: an empty
     list is the answer to "which documents carry this tag", and returning it for
     a string that is not a tag at all asserts something untrue about the corpus.
+
+    A tag no listable document carries is a 404 ``tag_not_found`` (UI-08), as an
+    unknown note or job is. "Listable" is decided on the SAME lensed query the
+    200 uses, not on the whole corpus: a tag carried only by drafts, or only by
+    confidential documents under the strict titles lens, answers exactly as a
+    tag that does not exist, so the status code is not an oracle for
+    confidential tags.
     """
     ctx = context_of(request)
     strict = not ctx.serve_confidential_titles
@@ -135,4 +142,6 @@ async def tag_documents(request: Request) -> JSONResponse:
             )
     except psycopg.Error as exc:
         raise db_guard(exc) from exc
+    if not documents:
+        raise UiNotFound("no note carries that tag", code="tag_not_found")
     return ok({"tag": tag, "documents": documents, "count": len(documents)})
