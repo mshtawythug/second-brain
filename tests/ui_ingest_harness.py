@@ -207,9 +207,14 @@ class FakeJobs:
         self.gone: set[str] = set()
         #: How many polls a cancel accepted while running stays ``cancelling`` (UI-04).
         self.cancel_linger = 0
+        #: False: a winding-down job says ``cancelling`` with ``cancel_requested`` false,
+        #: so the page can only learn it from the state (UI-04's "from the state").
+        self.cancel_flag = True
         #: What ``GET /api/jobs`` answers (UI-03): set to script it, or leave ``None``
         #: to list this fake's own jobs, newest first, as the real route would.
         self.listed: list[dict[str, Any]] | None = None
+        #: ``(status, code, message)`` for ``GET /api/jobs`` to answer instead.
+        self.list_error: tuple[int, str, str] | None = None
         # RM-13: what reached the upload routes, and what they answer next.
         self.uploads: list[dict[str, Any]] = []
         self.discards: list[tuple[str, Any]] = []
@@ -233,7 +238,7 @@ class FakeJobs:
             # ``routes_jobs.wire_state``: a running job with a cancel accepted (UI-04).
             "state": "cancelling" if winding_down else frame.state,
             "cancellable": frame.cancellable and frame.state in ("queued", "running"),
-            "cancel_requested": winding_down,
+            "cancel_requested": winding_down and self.cancel_flag,
             "created_at": STAMP, "started_at": None, "finished_at": None,
             "error": frame.error,
             "result": frame.result,
@@ -293,6 +298,10 @@ class FakeJobs:
             self._inbox_route(route)
             return True
         if path == "/api/jobs" and request.method == "GET":
+            if self.list_error is not None:
+                status, code, message = self.list_error
+                _json(route, status, {"error": {"code": code, "message": message}})
+                return True
             _json(route, 200, {"jobs": self.listing()})
             return True
         match = re.fullmatch(r"/api/jobs/([0-9a-f]+)(/cancel)?", path)

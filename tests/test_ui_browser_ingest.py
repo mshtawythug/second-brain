@@ -25,6 +25,7 @@ No PII: nonsense titles and synthetic ids.
 """
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -401,7 +402,9 @@ def test_recent_jobs_lists_the_servers_history_as_text(harness: Harness) -> None
     page = harness.page
     harness.jobs.listed = [
         _entry(title="Quarkle digest", document_id=DOC_ID),
-        _entry(title_withheld=True),
+        # A withheld entry that still carries an id: the client honours the flag
+        # itself rather than relying on the server's lens having nulled the id.
+        _entry(title_withheld=True, document_id=DOC_ID),
         _entry(kind="ask"),
         _entry(kind="ingest.file", title=_HOSTILE_TITLE, document_id=DOC_ID),
         _entry(state="failed", error={"code": "embedder_busy", "message": "busy"}),
@@ -476,3 +479,100 @@ def test_recent_jobs_refreshes_on_show_and_on_settle_without_polling(harness: Ha
     page.click('.tab[data-tab="notes"]')
     page.click('.tab[data-tab="ingest"]')
     harness.wait_until(lambda: listings() == 3, "the listing on the next show")
+
+
+def _reshow(harness: Harness) -> None:
+    harness.page.click('.tab[data-tab="notes"]')
+    harness.page.click('.tab[data-tab="ingest"]')
+
+
+def test_recent_jobs_shows_the_submit_time_of_an_unfinished_job(harness: Harness) -> None:
+    page = harness.page
+    harness.jobs.listed = [_entry(state="running", finished_at=None)]
+    harness.open_tab()
+    page.wait_for_selector("#ingest-history > li", timeout=SETTLE_MS)
+    stamp = _history(harness).first.locator("time")
+
+    assert stamp.get_attribute("datetime") == STAMP
+    assert stamp.inner_text().startswith("Submitted ")
+    assert "Finished" not in _history(harness).first.inner_text()
+
+
+def test_recent_jobs_keeps_focus_on_its_link_across_a_refresh(harness: Harness) -> None:
+    """A refresh rebuilds the rows; keyboard focus stays on the same note's link."""
+    page = harness.page
+    harness.jobs.listed = [_entry(title="Quarkle digest", document_id=DOC_ID)]
+    harness.open_tab()
+    page.wait_for_selector("#ingest-history a.history-open", timeout=SETTLE_MS)
+    harness.paste("added")
+    page.focus("#ingest-history a.history-open")
+    page.evaluate("() => { window.__oldLink = document.activeElement; }")
+    listings = harness.requests.count("GET /api/jobs")
+
+    harness.settled()  # a tracked job settles: the list is read again and rebuilt
+    harness.wait_until(lambda: harness.requests.count("GET /api/jobs") > listings,
+                       "the listing on settle")
+    page.wait_for_function("() => !window.__oldLink.isConnected", timeout=SETTLE_MS)
+
+    focused = page.evaluate(
+        "() => [document.activeElement.className, document.activeElement.dataset.id]")
+    assert focused == ["history-open", DOC_ID]
+
+
+@pytest.mark.parametrize(("status", "code"), [(404, "not_found"), (503, "jobs_unavailable")])
+def test_recent_jobs_says_when_it_cannot_load_and_recovers(
+    harness: Harness, status: int, code: str
+) -> None:
+    page = harness.page
+    harness.jobs.listed = [_entry(title="Quarkle digest", document_id=DOC_ID)]
+    harness.open_tab()
+    page.wait_for_selector("#ingest-history > li", timeout=SETTLE_MS)
+
+    harness.jobs.list_error = (status, code, "synthetic refusal")
+    _reshow(harness)
+    page.wait_for_function(
+        "() => document.getElementById('ingest-history-empty').textContent"
+        " === 'The recent jobs could not be loaded.'", timeout=SETTLE_MS)
+    assert _history(harness).count() == 0
+    assert page.locator("#ingest-history-empty").is_visible()
+
+    harness.jobs.list_error = None
+    _reshow(harness)
+    page.wait_for_selector("#ingest-history > li", timeout=SETTLE_MS)
+    assert page.locator("#ingest-history-empty").is_hidden()
+    assert _history(harness).first.locator(".history-title").inner_text() == "Quarkle digest"
+
+
+def test_recent_jobs_coalesces_refreshes_while_one_is_in_flight(harness: Harness) -> None:
+    """Two refreshes during a held request cost ONE more request, and the later answer wins."""
+    page = harness.page
+    sent: list[str] = []
+    held: list[Any] = []
+    page.on("request", lambda r: sent.append(r.url) if r.method == "GET"
+            and r.url.endswith("/api/jobs") else None)
+
+    def hold_first(route: Any) -> None:
+        if not held:
+            held.append(route)
+            return
+        route.fallback()
+
+    page.route("**/api/jobs", hold_first)
+    harness.jobs.listed = [_entry(title="Later answer", document_id=DOC_ID)]
+    harness.open_tab()
+    harness.wait_until(lambda: held, "the first listing")
+    _reshow(harness)
+    _reshow(harness)
+    page.wait_for_timeout(500)  # an ABSENCE: nothing else is sent while one is in flight
+    assert len(sent) == 1
+
+    stale = [_entry(title="Earlier answer", document_id=DOC_ID)]
+    held[0].fulfill(status=200, content_type="application/json",
+                    body=json.dumps({"jobs": stale}))
+    page.wait_for_function(
+        "() => document.querySelector('#ingest-history .history-title')?.textContent"
+        " === 'Later answer'", timeout=SETTLE_MS)
+    page.wait_for_timeout(500)  # an ABSENCE: no third request follows
+
+    assert len(sent) == 2
+    assert _history(harness).count() == 1

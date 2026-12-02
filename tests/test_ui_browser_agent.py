@@ -183,10 +183,15 @@ def test_cancel_ends_the_ask_and_the_button_goes(ask_harness: AskHarness) -> Non
     assert page.locator("#agent-submit").is_enabled()
 
 
-def test_a_cancelling_ask_says_so_until_it_ends(ask_harness: AskHarness) -> None:
-    """UI-04: the server answers ``cancelling`` for a few polls; the turn keeps polling."""
+@pytest.mark.parametrize("flag", [True, False], ids=["with-flag", "state-only"])
+def test_a_cancelling_ask_says_so_until_it_ends(ask_harness: AskHarness, flag: bool) -> None:
+    """UI-04: the server answers ``cancelling`` for a few polls; the turn keeps polling.
+
+    ``state-only``: ``cancel_requested`` stays false, so only the state can say it.
+    """
     page = ask_harness.page
     ask_harness.fake.cancel_linger = 3
+    ask_harness.fake.cancel_flag = flag
     ask_harness.open_tab()
     ask_harness.ask("hold")
     # Running, not queued: a queued ask's cancel goes straight to "cancelled".
@@ -199,6 +204,7 @@ def test_a_cancelling_ask_says_so_until_it_ends(ask_harness: AskHarness) -> None
     assert turn.locator(".turn-state").text_content() == "cancelling"
     assert turn.locator(".turn-phase").inner_text() == "Cancelling…"
     assert turn.locator("button.turn-cancel").count() == 0
+    assert turn.locator("progress").count() == 1  # still running: the bar stays
     assert page.locator("#agent-submit").is_disabled()  # not settled: one at a time
     turn = ask_harness.settled()
     assert turn.locator(".turn-outcome").inner_text() == "Cancelled."

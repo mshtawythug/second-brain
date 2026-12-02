@@ -278,11 +278,17 @@ def test_a_resume_that_first_fails_to_reach_the_server_announces_nothing(
 # ------------------------------------------ UI-04: the cancelling state ------
 
 
+@pytest.mark.parametrize("flag", [True, False], ids=["with-flag", "state-only"])
 def test_a_cancelling_job_shows_it_offers_no_cancel_and_keeps_polling(
-    harness: Harness,
+    harness: Harness, flag: bool
 ) -> None:
-    """The server says ``cancelling`` for a few polls; the row says so, then ends."""
+    """The server says ``cancelling`` for a few polls; the row says so, then ends.
+
+    ``state-only``: the snapshots say ``cancelling`` with ``cancel_requested`` false,
+    so "Cancelling…" and the missing Cancel button can come only from the state.
+    """
     harness.jobs.cancel_linger = 3
+    harness.jobs.cancel_flag = flag
     harness.open_tab()
     harness.paste("hold")
     # Running, not queued: a queued job's cancel goes straight to "cancelled".
@@ -299,6 +305,8 @@ def test_a_cancelling_job_shows_it_offers_no_cancel_and_keeps_polling(
     assert row.locator(".job-phase").inner_text() == "Cancelling…"
     assert row.locator("button.job-cancel").count() == 0
     assert row.locator("progress").count() == 1  # still running: the bar stays
+    assert row.locator(".job-hint").inner_text() == (
+        "Ingesting: search may be slower until this finishes.")
     row = harness.settled()
     assert harness.polls() > polls  # not terminal: polling carried on
     assert row.locator(".job-outcome").inner_text() == "Cancelled. Nothing was written."

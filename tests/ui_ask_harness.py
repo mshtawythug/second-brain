@@ -211,6 +211,9 @@ class FakeAsk:
         self.listed: list[dict[str, Any]] = []
         #: How many polls a cancel accepted while running stays ``cancelling`` (UI-04).
         self.cancel_linger = 0
+        #: False: a winding-down job says ``cancelling`` with ``cancel_requested`` false,
+        #: so the page can only learn it from the state (UI-04's "from the state").
+        self.cancel_flag = True
 
     def snapshot(self, job: FakeJob, after: int = 0) -> dict[str, Any]:
         frame = job.frame
@@ -220,7 +223,7 @@ class FakeAsk:
             # ``routes_jobs.wire_state``: a running job with a cancel accepted (UI-04).
             "state": "cancelling" if winding_down else frame.state,
             "cancellable": frame.cancellable and frame.state in ("queued", "running"),
-            "cancel_requested": winding_down,
+            "cancel_requested": winding_down and self.cancel_flag,
             "created_at": STAMP, "started_at": None, "finished_at": None,
             "error": frame.error, "result": frame.result,
             "events": [e for e in job.events if e["seq"] > after],
