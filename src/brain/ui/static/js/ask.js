@@ -30,10 +30,11 @@
  *
  * WAITING FOR AN INGEST (A1, plan doc D4). One worker runs ingest and ask jobs,
  * from a FIFO queue. A snapshot carries no queue position, so while an ask is
- * queued the tab reads `GET /api/jobs`, which lists ingest jobs and never asks
- * (A10), and says "waiting for the ingest job" only when one is AHEAD: running,
- * or queued with an earlier `created_at` than the ask's own. An ingest queued
- * after the ask runs after it.
+ * queued the tab reads `GET /api/jobs` and says "waiting for the ingest job" only
+ * when an INGEST is AHEAD: running (or cancelling, UI-04), or queued with an
+ * earlier `created_at` than the ask's own. An ingest queued after the ask runs
+ * after it. The list also carries asks, anonymously (A10, UI-03: no id, nothing
+ * named), and those are skipped: an earlier ask is not an ingest.
  */
 
 import { $, toast } from "/static/js/dom.js";
@@ -48,6 +49,8 @@ import {
 } from "/static/js/ask_view.js";
 
 const SCOPE = "ask";
+/* The job kind an ask is listed under (`brain.ui.ask_service.ASK_KIND`). */
+const ASK_KIND = "ask";
 
 const UNAVAILABLE = {
   read_only: "This server is read-only, so it cannot run the agent.",
@@ -186,7 +189,8 @@ function earlier(stamp, than) {
   return Number.isFinite(a) && Number.isFinite(b) && a < b;
 }
 
-/* D4: is an ingest job ahead of this queued ask? The queue is FIFO
+/* D4: is an ingest job ahead of this queued ask? Asks in the list never count
+   (UI-03), whatever their state. The queue is FIFO
    (`JobRegistry.run_next` pops its left end), so a queued job counts only when it
    was submitted first. Best effort: on any failure the turn keeps the plain
    "queued" line. */
@@ -198,8 +202,8 @@ async function checkIngestAhead(id) {
     return;
   }
   const asked = turns.has(id) ? turns.get(id).record.createdAt : undefined;
-  const ahead = (listing.jobs || []).some((job) => isActive(job.state)
-    || (job.state === "queued" && earlier(job.created_at, asked)));
+  const ahead = (listing.jobs || []).some((job) => job.kind !== ASK_KIND
+    && (isActive(job.state) || (job.state === "queued" && earlier(job.created_at, asked))));
   const entry = turns.get(id);
   if (entry && entry.record.state === "queued" && entry.record.waitingOnIngest !== ahead) {
     apply(id, { waitingOnIngest: ahead });

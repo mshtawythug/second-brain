@@ -51,7 +51,8 @@ const GRAPH = {
 const GONE = "This job's outcome is unknown: the server no longer has it, perhaps "
   + "because it restarted. Re-submitting is safe; identical content is a no-op.";
 
-function kindLabel(kind) {
+/* "Paste", "File" or "Inbox"; an unknown kind as itself. Shared with the history list. */
+export function kindLabel(kind) {
   return KIND_LABELS[kind] || kind;
 }
 

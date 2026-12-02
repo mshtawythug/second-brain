@@ -11,7 +11,10 @@
  *
  * REMEMBERED IDS live in sessionStorage, so a reload (or a server restart behind
  * it) can still say what became of a job. Read and written inside `try`: a
- * private window or blocked storage just means the panel starts empty.
+ * private window or blocked storage just means the panel starts empty. They are
+ * what a tab's job PANEL shows: only its own submissions. The server's history,
+ * `GET /api/jobs` (every retained job, an ask without its id: UI-03), is drawn
+ * separately by ingest_history.js and read by ask.js's ingest-ahead check.
  *
  * SCOPED, so two tabs' ids never mix (RM-18b). Every store function takes an
  * optional `scope`: the Ingest tab passes none and keeps the original keys; the
