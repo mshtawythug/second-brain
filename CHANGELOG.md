@@ -148,9 +148,9 @@ to `compare/v0.4.0...HEAD`. -->
 - A page opened without the access token, or with one the server refuses, says so: a notice over
   the app tells you to open the full URL `brain ui` printed (it ends in `#t=…`), or, for a refused
   token, that a restarted server mints a new one unless `--token` was given. It never shows the
-  token. Before, every panel showed a generic error. The rest of the app is blocked behind it,
-  except an editor holding an unsaved edit: that stays selectable, and the notice says to copy
-  the edit out before reopening the right link.
+  token. Before, every panel showed a generic error. The whole app is blocked behind it. If a
+  note had an unsaved edit, the notice shows a copy of it in a read-only box, so you can copy it
+  out before reopening the right link.
 - Pre-existing, found in review: the **New note** dialog kept its last answer, so after one note
   was created, a later close of the dialog without choosing Create (as when the access-token
   notice closes it) created another. A dismissed dialog now creates nothing.

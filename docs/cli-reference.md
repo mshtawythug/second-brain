@@ -1687,9 +1687,9 @@ loopback is `localhost` (and only when it resolves to loopback alone); any other
 literals `127.0.0.1` and `::1` need none. The token guards `/api/` only, so the page itself
 loads without it; when the page has no token, or one the server refuses (a restarted server
 mints a new one unless `--token` was given), it shows a notice over the app that says which,
-and to open the URL `brain ui` printed. The notice never shows the token. It blocks the rest
-of the app, except an editor holding an unsaved edit, which stays selectable so you can copy
-the edit out first.
+and to open the URL `brain ui` printed. The notice never shows the token. It blocks the whole
+app. If a note had an unsaved edit, the notice holds a copy of it in a read-only box, so you
+can copy the edit out first.
 
 `--lan` binds this machine's LAN address. It uses `--token` if given and otherwise mints one,
 then prints `http://<address>:<port>/#t=<token>` to open on the other device. It cannot be

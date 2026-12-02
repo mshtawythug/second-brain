@@ -5,7 +5,7 @@
  * the fragment is still read, held and stripped in exactly one place. */
 
 import { el } from "/static/js/dom.js";
-import { hasUnsavedEdit } from "/static/js/store.js";
+import { hasUnsavedEdit, state } from "/static/js/store.js";
 
 /* The token arrives in the URL FRAGMENT, which is never sent to the server,
    never written to an access log, and never leaked in a Referer. We read it,
@@ -97,8 +97,8 @@ const TOKEN_REFUSED = [
   ["brain ui"], " printed when it started; a restarted server mints a new token unless ",
   ["--token"], " was given.",
 ];
-const UNSAVED_EDIT = "Your edit to this note is not saved. Copy it out of the editor before you "
-  + "reopen brain ui with the right link; the editor stays selectable for that.";
+const UNSAVED_EDIT = "Your edit to this note is not saved. A copy is in the box below: select "
+  + "it and copy it out before you reopen brain ui with the right link.";
 let tokenNoticeShown = false;
 
 /* True once the notice is up. palette.js asks before opening its modal: the
@@ -108,47 +108,44 @@ export function isBlockedByTokenNotice() {
   return tokenNoticeShown;
 }
 
-/* `inert` on everything except the path down to `keep` (and `keep` itself), so
-   one element stays reachable while the rest of the app is blocked. With no
-   `keep` it is every child of <body>. */
-function inertAllBut(keep) {
-  let parent = document.body;
-  while (parent && parent !== keep) {
-    let next = null;
-    for (const child of Array.from(parent.children)) {
-      if (keep && child.contains(keep)) next = child;
-      else child.inert = true;
-    }
-    parent = next;
-  }
+/* The unsaved draft as a read-only box INSIDE the notice (round 3). `.value`,
+   never markup: the draft is the user's text, and text like `<img onerror>`
+   stays literal. No network call: the draft is already in `state`. */
+function unsavedDraftBox() {
+  const box = el("textarea", "token-notice-draft");
+  box.readOnly = true;
+  box.rows = 8;
+  box.setAttribute("aria-label", "Your unsaved edit");
+  box.value = state.draftBody;
+  return box;
 }
 
 function showTokenNotice() {
   if (tokenNoticeShown) return;
   tokenNoticeShown = true;
-  /* Round 2 (security): a restart that changes the token mid-edit must not
-     strand the edit behind an inert app. An unsaved editor stays out of the
-     inert set (selectable, copyable), the overlay lets the pointer through to
-     it, and the notice says why. */
-  const editor = hasUnsavedEdit() ? document.querySelector("textarea.editor") : null;
+  /* A restart that changes the token mid-edit must not strand the edit. Round
+     2 kept the live editor out of the inert set, but a re-render of #inspector
+     (Cmd+E) then minted children outside it, and app buttons became reachable
+     (round-2 security audit). Round 3: the WHOLE app is inert, and an unsaved
+     draft is offered in a read-only box inside the notice instead. */
+  const unsaved = hasUnsavedEdit();
   const text = el("p", "token-notice-text");
   for (const part of token ? TOKEN_REFUSED : TOKEN_MISSING) {
     text.append(Array.isArray(part) ? el("code", "", part[0]) : part);
   }
   const card = el("div", "token-notice-card");
   card.append(el("h2", "token-notice-title", "Access token needed"), text);
-  if (editor) card.append(el("p", "token-notice-unsaved", UNSAVED_EDIT));
+  if (unsaved) card.append(el("p", "token-notice-unsaved", UNSAVED_EDIT), unsavedDraftBox());
   const notice = el("div", "token-notice");
   notice.id = "token-notice";
   notice.setAttribute("role", "alert");
-  if (editor) notice.classList.add("is-unsaved-edit");
   notice.append(card);
   /* BLOCKING FOR THE KEYBOARD TOO, not only the pointer (round 1 review): any
      open modal closes (it would sit above the notice in the top layer), the
      app behind goes `inert`, and focus moves into the card, so Tab cannot reach
      a control the overlay covers and a screen reader starts at the notice. */
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
-  inertAllBut(editor);
+  for (const child of Array.from(document.body.children)) child.inert = true;
   card.tabIndex = -1;
   document.body.append(notice);
   card.focus();

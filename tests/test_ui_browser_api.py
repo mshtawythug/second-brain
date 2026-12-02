@@ -445,7 +445,7 @@ def test_an_upload_refused_for_its_token_shows_the_notice(static_origin: str) ->
 
 
 # ---------------------------------------------------------------------------
-# PR #148 round 2: an unsaved edit survives the notice; open modals close
+# PR #148 rounds 2-3: an unsaved edit is offered in the notice; open modals close
 # ---------------------------------------------------------------------------
 
 _APP_NOTE: dict[str, Any] = {
@@ -466,9 +466,15 @@ _APP_STUBS: dict[str, Any] = {
     "/api/notes/n-edit": _APP_NOTE,
 }
 _UNSAVED_SENTENCE = (
-    "Your edit to this note is not saved. Copy it out of the editor before you "
-    "reopen brain ui with the right link; the editor stays selectable for that."
+    "Your edit to this note is not saved. A copy is in the box below: select it "
+    "and copy it out before you reopen brain ui with the right link."
 )
+#: Typed into the editor: markup-like, so the copy box must keep it literal.
+#: The `</textarea>` is what would break out of a box built from a markup string.
+_HOSTILE_DRAFT = " </textarea><img src=x onerror=window.__xss=1> & <b>bold</b>"
+#: The app regions that must be inert under the notice, each by a selector the
+#: shell renders on every path.
+_APP_REGIONS = [".note-head", "#tree", "#results", "textarea.editor"]
 
 
 @pytest.fixture
@@ -525,58 +531,64 @@ def _refuse_and_call(page: Any, refuse: dict[str, bool]) -> None:
     page.wait_for_selector("#token-notice")
 
 
-def test_an_unsaved_edit_stays_reachable_under_the_notice(
-    app_page: tuple[Any, dict[str, bool]],
-) -> None:
-    """Round 2 (security finding 2): an inert app stranded an unsaved edit when
-    the token stopped being valid mid-edit (a `--lan` or new `--token` restart).
-    The editor stays out of the inert set, so its text can be selected and
-    copied, and the notice says why."""
-    page, refuse = app_page
+def _type_an_unsaved_edit(page: Any) -> str:
+    """Open the editor, type :data:`_HOSTILE_DRAFT` at the end; return the draft."""
     editor = _open_the_editor(page)
     editor.click()
-    page.keyboard.press("End")
-    page.keyboard.type(" plus an unsaved line")
+    page.keyboard.press("ControlOrMeta+End")
+    page.keyboard.type(_HOSTILE_DRAFT)
+    draft: str = page.evaluate("() => document.querySelector('textarea.editor').value")
+    assert draft.endswith(_HOSTILE_DRAFT)
+    return draft
+
+
+def _inert_regions(page: Any) -> dict[str, bool]:
+    result: dict[str, bool] = page.evaluate(
+        """(selectors) => Object.fromEntries(selectors.map((sel) => {
+            const node = document.querySelector(sel);
+            return [sel, node ? node.closest("[inert]") !== null : null];
+        }))""",
+        _APP_REGIONS,
+    )
+    return result
+
+
+def test_an_unsaved_edit_is_offered_in_a_read_only_copy_box(
+    app_page: tuple[Any, dict[str, bool]],
+) -> None:
+    """Round 3 (security audit at 2a49f40f): the whole app is inert again, and
+    the unsaved draft is offered in a read-only box inside the notice, filled
+    with ``.value``: markup-like text stays literal and nothing runs."""
+    page, refuse = app_page
+    draft = _type_an_unsaved_edit(page)
 
     _refuse_and_call(page, refuse)
 
-    state = page.evaluate(
+    box = page.evaluate(
         """() => {
-            const editor = document.querySelector("textarea.editor");
             const notice = document.querySelector("#token-notice");
+            const box = notice.querySelector("textarea.token-notice-draft");
             return {
-                inertAncestor: editor.closest("[inert]") !== null,
+                count: notice.querySelectorAll("textarea.token-notice-draft").length,
+                readOnly: box ? box.readOnly : null,
+                value: box ? box.value : null,
+                inert: box ? box.closest("[inert]") !== null : null,
                 sentence: notice.querySelector(".token-notice-unsaved")?.textContent ?? null,
-                appInert: document.querySelector("header.topbar").inert,
+                imgs: notice.querySelectorAll("img").length,
+                xss: window.__xss === undefined ? null : String(window.__xss),
             };
         }"""
     )
-    assert state["inertAncestor"] is False, "the unsaved editor (or an ancestor) is inert"
-    assert state["sentence"] == _UNSAVED_SENTENCE
-    assert state["appInert"] is True, "the rest of the app must still be blocked"
-
-    # Reachable by the pointer through the notice's wash, then select-all.
-    page.click("textarea.editor")
-    page.keyboard.press("ControlOrMeta+a")
-    selected = page.evaluate(
-        """() => {
-            const editor = document.querySelector("textarea.editor");
-            return {
-                focused: document.activeElement === editor,
-                range: [editor.selectionStart, editor.selectionEnd, editor.value.length],
-                selection: window.getSelection().toString(),
-                value: editor.value,
-            };
-        }"""
-    )
-    assert selected["focused"] is True, "the editor cannot take focus"
-    start, end, length = selected["range"]
-    assert (start, end) == (0, length), selected
-    assert selected["selection"] == selected["value"], selected
-    assert selected["value"].endswith("plus an unsaved line")
+    assert box["count"] == 1
+    assert box["readOnly"] is True
+    assert box["value"] == draft, "the copy box does not hold the exact draft"
+    assert box["inert"] is False
+    assert box["sentence"] == _UNSAVED_SENTENCE
+    assert box["imgs"] == 0 and box["xss"] is None, "the draft was parsed as markup"
+    assert _inert_regions(page) == dict.fromkeys(_APP_REGIONS, True)
 
 
-def test_with_no_unsaved_edit_the_editor_is_blocked_too(
+def test_with_no_unsaved_edit_there_is_no_copy_box(
     app_page: tuple[Any, dict[str, bool]],
 ) -> None:
     page, refuse = app_page
@@ -586,12 +598,54 @@ def test_with_no_unsaved_edit_the_editor_is_blocked_too(
 
     state = page.evaluate(
         """() => ({
-            inertAncestor: document.querySelector("textarea.editor").closest("[inert]") !== null,
+            boxes: document.querySelectorAll("#token-notice textarea").length,
             sentence: document.querySelector("#token-notice .token-notice-unsaved"),
         })"""
     )
-    assert state["inertAncestor"] is True
-    assert state["sentence"] is None
+    assert state == {"boxes": 0, "sentence": None}
+    assert _inert_regions(page) == dict.fromkeys(_APP_REGIONS, True)
+
+
+def test_a_rerender_under_the_notice_reaches_no_app_control(
+    app_page: tuple[Any, dict[str, bool]],
+) -> None:
+    """Round 3 (security audit and code review at 2a49f40f): with the live
+    editor kept out of the inert set, Cmd+E re-rendered #inspector and its new
+    children escaped ``inert``: Tab reached app buttons and a click on Delete
+    opened its dialog. The whole app is inert now, so a re-render stays inert.
+    """
+    page, refuse = app_page
+    _type_an_unsaved_edit(page)
+    _refuse_and_call(page, refuse)
+
+    page.keyboard.press("ControlOrMeta+e")        # leave edit mode: #inspector re-renders
+    page.wait_for_selector("#inspector .note-bar button")
+    loose = page.evaluate(
+        """() => [...document.querySelectorAll("#inspector button")]
+            .filter((b) => b.closest("[inert]") === null).length"""
+    )
+    assert loose == 0, "a re-rendered #inspector button escaped inert"
+
+    landed = []
+    for _ in range(8):
+        page.keyboard.press("Tab")
+        landed.append(page.evaluate(
+            """() => {
+                const a = document.activeElement;
+                if (!a || a === document.body) return "body";
+                const notice = document.querySelector("#token-notice");
+                return notice.contains(a) ? "notice" : a.outerHTML.slice(0, 80);
+            }"""
+        ))
+    # Past the notice's last stop, focus leaves the page (body), never an app control.
+    assert set(landed) <= {"notice", "body"}, landed
+
+    delete = page.locator("#inspector button", has_text="Delete").first
+    box = delete.bounding_box()
+    assert box is not None
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    opened = page.evaluate("() => document.querySelectorAll('dialog[open]').length")
+    assert opened == 0, "a click through the notice opened the Delete dialog"
 
 
 def test_the_notice_closes_an_open_modal_and_takes_focus(
@@ -616,3 +670,60 @@ def test_the_notice_closes_an_open_modal_and_takes_focus(
         }"""
     )
     assert state == {"open": 0, "visible": True, "focusInside": True}, state
+
+
+# Moved here from tests/test_ui_browser.py in round 3 (that module is over 800
+# lines); it uses this module's `app_page` harness.
+def test_dismissing_the_new_note_dialog_after_a_create_creates_nothing(
+    app_page: tuple[Any, dict[str, bool]],
+) -> None:
+    """Pre-existing bug, fixed in PR #148 round 2: ``newNote()`` never reset the
+    dialog's sticky ``returnValue``. After one Create it stayed ``"ok"``, so a
+    later close without a value read as Create and sent a POST.
+
+    TWO DISMISSALS, AND ONLY ONE OF THEM DISCRIMINATES IN CHROMIUM. Escape is
+    the one a reader reaches for, and it is checked, but measured: Chromium's
+    Escape handling already clears ``returnValue`` (the same observation
+    ``configureConfirm``'s comment records), so the Escape half passes with the
+    fix reverted (and leaves ``""`` behind, which is why the bare ``close()``
+    runs FIRST, straight after the Create). A bare ``close()`` keeps the old
+    value, and that is a real path: the token notice (UI-10) closes every open
+    dialog that way. That half goes red without the reset.
+    """
+    page, _refuse = app_page
+    posts: list[str] = []
+
+    def route_notes(route: Any) -> None:
+        if route.request.method == "POST":
+            posts.append(json.loads(route.request.post_data or "{}").get("title", ""))
+            route.fulfill(status=201, content_type="application/json",
+                          body=json.dumps({"id": "n-edit"}))
+            return
+        route.fulfill(status=200, content_type="application/json",
+                      body=json.dumps(_APP_NOTE))
+
+    page.route("**/api/notes**", route_notes)
+
+    page.click("#new-note")
+    page.fill("#new-title", "Synthetic first")
+    page.click("#new-dialog button[value=ok]")
+    page.wait_for_selector("#new-dialog:not([open])", state="attached")
+    page.wait_for_load_state("networkidle")
+    assert posts == ["Synthetic first"]
+
+    # A bare close() straight after the Create, while "ok" is still sticky.
+    page.click("#new-note")
+    page.wait_for_selector("#new-dialog[open]")
+    page.fill("#new-title", "Synthetic second")
+    page.evaluate("() => document.getElementById('new-dialog').close()")
+    page.wait_for_selector("#new-dialog:not([open])", state="attached")
+    page.wait_for_load_state("networkidle")
+    assert posts == ["Synthetic first"], "a closed New note dialog created a note"
+
+    page.click("#new-note")
+    page.wait_for_selector("#new-dialog[open]")
+    page.fill("#new-title", "Synthetic third")
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#new-dialog:not([open])", state="attached")
+    page.wait_for_load_state("networkidle")
+    assert posts == ["Synthetic first"], "an Escaped New note dialog created a note"

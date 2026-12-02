@@ -449,13 +449,16 @@ The token is never echoed. The error still propagates to the caller, so nothing 
 first text, a wrong fragment the second, a 200 API shows neither, and a non-token 403 (`read_only`)
 shows neither.
 
-**Decision (2026-12-02, PR #148 rounds 1 and 2): blocking, with one exception.** The notice
-blocks the keyboard as well as the pointer: open dialogs close, the app behind it is `inert`,
-focus moves into it, and the palette does not open over it. The exception is an editor holding
-an unsaved edit (`hasUnsavedEdit()`, now in `store.js`). A restart that changes the token
-mid-edit must not strand that text, so the editor stays out of the inert set and the pointer
-reaches it. The notice adds: "Your edit to this note is not saved. Copy it out of the editor
-before you reopen brain ui with the right link; the editor stays selectable for that."
+**Decision (2026-12-02, PR #148 rounds 1 to 3): blocking, and an unsaved edit is copied into
+the notice.** The notice blocks the keyboard as well as the pointer: open dialogs close, the
+whole app behind it is `inert`, focus moves into it, and the palette does not open over it. A
+restart that changes the token mid-edit must not strand the user's text. Round 2 kept the live
+editor out of the inert set, but a re-render of `#inspector` (Cmd+E) then created children
+outside it and app buttons became reachable (round-2 security audit and code review). So round
+3 inerts the whole app, and when `hasUnsavedEdit()` (now in `store.js`) is true the notice holds
+a `readonly` `<textarea>` filled with the draft through `.value` (never markup, no network
+call), under: "Your edit to this note is not saved. A copy is in the box below: select it and
+copy it out before you reopen brain ui with the right link."
 
 ### UI-11. Release-completion spec §9 mislabels BL-57 and BL-58 (follow-up a)
 
