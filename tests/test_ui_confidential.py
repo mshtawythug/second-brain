@@ -160,7 +160,10 @@ def _client(
     embedder: Any,
     *,
     serve_confidential: bool,
+    serve_titles: bool = False,
 ) -> TestClient:
+    """``serve_titles`` defaults False, as ``UiContext`` does (fail closed)."""
+
     @contextlib.contextmanager
     def conn_factory() -> Any:
         yield test_db
@@ -172,6 +175,7 @@ def _client(
         search_fn=hybrid_search,
         allowed_origin=ORIGIN,
         serve_confidential_bodies=serve_confidential,
+        serve_confidential_titles=serve_titles,
     )
     return TestClient(create_app(context), base_url=ORIGIN)
 
@@ -459,13 +463,69 @@ def test_tier_is_still_reported_when_serving(
     assert payload["sensitivity"] == CONFIDENTIAL
 
 
-def test_loopback_snippet_is_not_redacted(
-    serving: TestClient, confidential_id: str
+def test_loopback_snippet_is_not_redacted_when_titles_are_served_too(
+    test_db: psycopg.Connection, ui_cfg: Config, fake_embedder: Any,
+    confidential_id: str,
 ) -> None:
-    payload = serving.get("/api/search?q=severance").json()
+    """Both flags on: the confidential hit comes back whole, snippet included.
+
+    Rewritten for UI-01 (2026-12-02). It used the ``serving`` client, which
+    serves bodies but not titles; search now needs BOTH flags to return a
+    confidential row, so that client no longer finds it at all.
+    """
+    client = _client(
+        test_db, ui_cfg, fake_embedder, serve_confidential=True, serve_titles=True
+    )
+    payload = client.get("/api/search?q=severance").json()
     hits = {r["id"]: r for r in payload["results"]}
-    assert hits[confidential_id]["snippet"] != ""
+    assert SECRET_PHRASE in hits[confidential_id]["snippet"]
     assert "withheld" not in hits[confidential_id]
+
+
+def _facet_tags(payload: dict[str, Any]) -> set[str]:
+    return {bucket["value"] for bucket in (payload.get("facets") or {}).get("tag") or []}
+
+
+@pytest.mark.parametrize(
+    ("bodies", "titles"),
+    [(False, False), (False, True), (True, False), (True, True)],
+    ids=["bodies-off-titles-off", "bodies-off-titles-on", "bodies-on-titles-off",
+         "bodies-on-titles-on"],
+)
+def test_search_returns_a_confidential_hit_only_when_both_flags_allow_it(
+    test_db: psycopg.Connection, ui_cfg: Config, fake_embedder: Any,
+    confidential_id: str, bodies: bool, titles: bool,
+) -> None:
+    """UI-01: the four combinations of the two flags, at the route.
+
+    A confidential row reaches a search result only when the server may both
+    NAME it (``serve_confidential_titles``) and serve its BODY
+    (``serve_confidential_bodies``): a hit's title is a listing and its snippet
+    is body text. Otherwise the row is excluded, not kept with a blank title,
+    and the facet counts leave it out too (its ``hr`` tag is carried by no other
+    document, so a facet bucket for it would count exactly the excluded row).
+
+    The both-on case is the anti-vacuity half: the same query, the same corpus,
+    and the row and its tag bucket ARE there, so their absence elsewhere is the
+    lens and not an empty search.
+    """
+    client = _client(
+        test_db, ui_cfg, fake_embedder, serve_confidential=bodies, serve_titles=titles
+    )
+
+    payload = client.get("/api/search?q=severance").json()
+
+    ids = {r["id"] for r in payload["results"]}
+    if bodies and titles:
+        assert confidential_id in ids
+        assert "hr" in _facet_tags(payload)
+    else:
+        assert confidential_id not in ids, (
+            f"bodies={bodies} titles={titles}: search returned the confidential "
+            "document that every listing under the same lens hides"
+        )
+        assert "Compensation Review" not in str(payload)
+        assert "hr" not in _facet_tags(payload)
 
 
 # ----------------------------------------------------------- normal docs ----

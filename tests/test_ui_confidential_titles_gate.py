@@ -26,6 +26,7 @@ from starlette.routing import Route
 from starlette.testclient import TestClient
 
 from brain.config import Config, ConfigError
+from brain.search import hybrid_search
 from brain.sensitivity import CONFIDENTIAL
 from brain.ui.app import create_app
 from brain.ui.context import UiContext
@@ -52,12 +53,24 @@ OPEN_NEIGHBOUR_TITLE = "Budget Review"
 def _make_doc(
     conn: psycopg.Connection[Any],
     *,
+    embedder: Any,
     doc_id: str,
     title: str,
     vault_path: str,
     tags: list[str],
     sensitivity: str,
 ) -> str:
+    """One browseable document AND its one chunk.
+
+    THE CHUNK IS WHAT LETS SEARCH SEE IT (UI-01). Both legs of
+    ``hybrid_search`` and ``compute_facets`` read ``FROM chunks``, so a corpus
+    of bare ``documents`` rows matches no query at all, and ``/api/search``
+    passed this module's assertions by returning nothing for either document.
+    The chunk carries the document's content and a ``fake_embedder`` vector at
+    the column's dimension. It may let further routes (related notes, say) name
+    the sealed document; that is intended, and the gate then checks them too.
+    """
+    content = f"body of {title}"
     conn.execute(
         """
         INSERT INTO documents
@@ -68,7 +81,7 @@ def _make_doc(
         (
             doc_id,
             title,
-            f"body of {title}",
+            content,
             f"hash-{doc_id}",
             "note",
             "vault",
@@ -79,11 +92,16 @@ def _make_doc(
             sensitivity,
         ),
     )
+    conn.execute(
+        "INSERT INTO chunks (document_id, chunk_index, content, embedding) "
+        "VALUES (%s, 0, %s, %s)",
+        (doc_id, content, embedder.embed([content], input_type="document")[0]),
+    )
     return doc_id
 
 
 @pytest.fixture
-def corpus(test_db: psycopg.Connection[Any]) -> dict[str, str]:
+def corpus(test_db: psycopg.Connection[Any], fake_embedder: Any) -> dict[str, str]:
     """One ordinary note and one confidential note, both browseable.
 
     The confidential note carries a tag NO other document carries, so every
@@ -101,6 +119,7 @@ def corpus(test_db: psycopg.Connection[Any]) -> dict[str, str]:
     ids = {
         "open": _make_doc(
             test_db,
+            embedder=fake_embedder,
             doc_id="b2222222-0000-4000-8000-000000000001",
             title=OPEN_TITLE,
             vault_path="projects/vendor-shortlist.md",
@@ -109,6 +128,7 @@ def corpus(test_db: psycopg.Connection[Any]) -> dict[str, str]:
         ),
         "sealed": _make_doc(
             test_db,
+            embedder=fake_embedder,
             doc_id="b2222222-0000-4000-8000-000000000002",
             title=SEALED_TITLE,
             vault_path="projects/severance-terms.md",
@@ -118,6 +138,7 @@ def corpus(test_db: psycopg.Connection[Any]) -> dict[str, str]:
     }
     ids["neighbour"] = _make_doc(
         test_db,
+        embedder=fake_embedder,
         doc_id="b2222222-0000-4000-8000-000000000003",
         title=OPEN_NEIGHBOUR_TITLE,
         vault_path="projects/budget-review.md",
@@ -166,7 +187,10 @@ def _client(
         ),
         conn_factory=conn_factory,
         embedder=fake_embedder,
-        search_fn=lambda *a, **k: [],
+        # The REAL search, so ``/api/search``'s result rows are checked and not
+        # only its facets (UI-01). A stub returning ``[]`` made the search half
+        # of every assertion here vacuous.
+        search_fn=hybrid_search,
         allowed_origin=ORIGIN,
         logging_enabled=False,
         serve_confidential_titles=serve_confidential_titles,
@@ -214,7 +238,11 @@ _SEALED_JOBS, _SEALED_JOB_ID = _finished_paste_of_the_sealed_document()
 #: :class:`_UncoveredRoute` rather than being skipped, so the failure mode of
 #: forgetting is a red test naming the route, not a silent gap.
 _PATH_ARGS_FIXED = {"tag": SEALED_TAG, "job_id": _SEALED_JOB_ID}
-_QUERY_STRINGS = {"/api/search": "q=severance"}
+#: ``q=body`` because every fixture document's content is ``body of {title}``,
+#: so the one query matches the ordinary document AND the sealed one: the
+#: anti-vacuity test sees the ordinary title on the search route, and the gate
+#: sees whether the sealed title comes back.
+_QUERY_STRINGS = {"/api/search": "q=body"}
 
 #: Routes that may name a confidential document, with the ruling for each.
 #: The only hand-maintained EXEMPTION here (``_KNOWN_GATED`` below is also
@@ -222,14 +250,16 @@ _QUERY_STRINGS = {"/api/search": "q=severance"}
 #: fails closed: a new leaking route is in neither this set nor the exempt path,
 #: so it lands in the discovered gated set and must hide.
 #:
-#: - ``/api/search`` — PROMPTED. The reader typed a query. ``routes_search``
-#:   returns confidential hits with their titles and blanks only the snippet
-#:   (``_redact``), gated on ``serve_confidential_bodies``. That is the settled
-#:   ruling for a surface the reader asked for, and the titles flag governs the
-#:   ones they did not.
 #: - ``/api/notes/{id_prefix}`` — PROMPTED, and it is the document itself. A
 #:   reader who opened a note by id is not being *told* it exists.
-_PROMPTED = frozenset({"/api/search", "/api/notes/{id_prefix}"})
+#:
+#: ``/api/search`` WAS HERE, AND THE RULING WAS REVERSED ON 2026-12-02 (UI-01).
+#: It was exempt as "PROMPTED: the reader typed a query", gated only on
+#: ``serve_confidential_bodies``, so on a loopback bind a search named a
+#: confidential title that every listing beside it hid. The owner reversed
+#: that: search hides confidential titles exactly as the listings do. It now
+#: sits in ``_KNOWN_GATED`` below and answers to every assertion here.
+_PROMPTED = frozenset({"/api/notes/{id_prefix}"})
 
 #: The surfaces this module was written to cover. NOT the roster — the roster is
 #: discovered below — but a floor under it: if a refactor stops one of these
@@ -246,6 +276,9 @@ _KNOWN_GATED = frozenset(
         "/api/tags/{tag}",
         "/api/facets",
         "/api/notes/{id_prefix}/links",
+        # UI-01 (2026-12-02): moved here from _PROMPTED. A search result names
+        # its document, so a confidential hit is a listing like any other.
+        "/api/search",
     }
 )
 
@@ -420,7 +453,7 @@ def test_the_route_table_is_fully_covered(
     # entered _KNOWN_GATED can be, by adding it straight here. That is a ruling,
     # so it is made loud: bump this number in the same edit and write the reason
     # into _PROMPTED's docstring above.
-    assert len(_PROMPTED) == 2, (
+    assert len(_PROMPTED) == 1, (
         f"the prompted-exemption list changed size. Each entry silences a route "
         f"for every assertion in this module, so each needs a written ruling: "
         f"{sorted(_PROMPTED)}"
