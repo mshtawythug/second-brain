@@ -168,6 +168,7 @@ def _client(
     *,
     serve_confidential: bool,
     serve_titles: bool = False,
+    search_fn: Any = hybrid_search,
 ) -> TestClient:
     """``serve_titles`` defaults False, as ``UiContext`` does (fail closed)."""
 
@@ -179,7 +180,7 @@ def _client(
         cfg=cfg,
         conn_factory=conn_factory,
         embedder=embedder,
-        search_fn=hybrid_search,
+        search_fn=search_fn,
         allowed_origin=ORIGIN,
         serve_confidential_bodies=serve_confidential,
         serve_confidential_titles=serve_titles,
@@ -523,9 +524,16 @@ def test_search_returns_a_confidential_hit_only_when_both_flags_allow_it(
     payload = client.get("/api/search?q=severance").json()
 
     ids = {r["id"] for r in payload["results"]}
+    # The corpus holds ONE document matching the query, the confidential one,
+    # so every count in the response is 1 when the lens admits it and 0 when it
+    # does not. The counts are the oracle by a third route: a total that still
+    # counted the excluded row would report that a confidential match exists.
     if bodies and titles:
         assert confidential_id in ids
         assert "hr" in _facet_tags(payload)
+        assert payload["total_documents"] == 1
+        assert payload["fts_count"] == 1
+        assert payload["ranking"]["ranked_documents"] == 1
     else:
         assert confidential_id not in ids, (
             f"bodies={bodies} titles={titles}: search returned the confidential "
@@ -533,6 +541,83 @@ def test_search_returns_a_confidential_hit_only_when_both_flags_allow_it(
         )
         assert "Compensation Review" not in str(payload)
         assert "hr" not in _facet_tags(payload)
+        assert payload["total_documents"] == 0
+        assert payload["fts_count"] == 0
+        assert payload["ranking"]["ranked_documents"] == 0
+
+
+def _bypassing_search(conn: psycopg.Connection, **kwargs: Any) -> Any:
+    """``hybrid_search`` with the route's sensitivity filter thrown away.
+
+    The injected ``search_fn`` is the seam: it stands for a future caller or
+    refactor that forgets the filter, so the second layer is proven through the
+    route rather than assumed.
+    """
+    return hybrid_search(conn, **{**kwargs, "sensitivity": None})
+
+
+@pytest.mark.parametrize(
+    ("bodies", "titles"),
+    [(False, False), (True, False)],
+    ids=["bodies-off-titles-off", "bodies-on-titles-off"],
+)
+def test_second_layer_drops_a_confidential_hit_when_titles_are_hidden(
+    test_db: psycopg.Connection, ui_cfg: Config, fake_embedder: Any,
+    confidential_id: str, bodies: bool, titles: bool,
+) -> None:
+    """Defence in depth for the TITLES property, with the SQL filter bypassed.
+
+    The second layer used to do nothing whenever bodies were served, so under
+    the default lens (bodies on, titles off) a bypassed filter shipped the
+    confidential title AND its snippet. With titles hidden it now drops the row
+    from the page; redacting and keeping it would still name the document.
+    """
+    client = _client(
+        test_db, ui_cfg, fake_embedder, serve_confidential=bodies,
+        serve_titles=titles, search_fn=_bypassing_search,
+    )
+
+    payload = client.get("/api/search?q=severance").json()
+
+    assert confidential_id not in {r["id"] for r in payload["results"]}
+    assert "Compensation Review" not in str(payload["results"])
+    assert SECRET_PHRASE not in str(payload)
+    assert payload["returned"] == len(payload["results"])
+
+
+def test_second_layer_redacts_but_keeps_a_hit_when_only_titles_are_served(
+    test_db: psycopg.Connection, ui_cfg: Config, fake_embedder: Any,
+    confidential_id: str,
+) -> None:
+    """Titles on, bodies off, filter bypassed: the row may be named, so it stays,
+    but its snippet is body text and is blanked, as before."""
+    client = _client(
+        test_db, ui_cfg, fake_embedder, serve_confidential=False,
+        serve_titles=True, search_fn=_bypassing_search,
+    )
+
+    payload = client.get("/api/search?q=severance").json()
+
+    hits = {r["id"]: r for r in payload["results"]}
+    assert hits[confidential_id]["snippet"] == ""
+    assert hits[confidential_id]["withheld"] is True
+    assert SECRET_PHRASE not in str(payload)
+
+
+def test_second_layer_is_a_no_op_when_both_flags_are_on(
+    test_db: psycopg.Connection, ui_cfg: Config, fake_embedder: Any,
+    confidential_id: str,
+) -> None:
+    client = _client(
+        test_db, ui_cfg, fake_embedder, serve_confidential=True,
+        serve_titles=True, search_fn=_bypassing_search,
+    )
+
+    payload = client.get("/api/search?q=severance").json()
+
+    hits = {r["id"]: r for r in payload["results"]}
+    assert SECRET_PHRASE in hits[confidential_id]["snippet"]
+    assert "withheld" not in hits[confidential_id]
 
 
 # ----------------------------------------------------------- normal docs ----
