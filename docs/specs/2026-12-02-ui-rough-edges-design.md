@@ -323,6 +323,24 @@ withheld is 400; the config route's three `graph_modes_reason` values; a `fuse` 
 and a backend to `ask`; `graph_unavailable`. A browser test: the select appears with four modes from a
 routed config, is hidden with one, and the submitted body carries the chosen mode.
 
+**Decisions (2026-12-03, PR-C; "fix all, stop asking", the conservative option each time).**
+- A hybrid ask sends no `mode` key; only a graph mode is sent. The body of a hybrid ask stays what
+  RM-18b sent, which `test_a_fresh_ask_sends_no_history` pins.
+- While a follow-up is set up the select shows its turn's mode and is disabled, as *Quick answer* is;
+  **New question** frees it.
+- `offered_modes` checks the bodies flag first and opens no connection when it withholds them; it
+  probes AGE on every config read (no cache), whether or not asking is enabled.
+- `ask_connection.HYBRID_MODE` is a local literal, pinned equal to `brain.ask.HYBRID_MODE` by test, so
+  `brain.ask` does not gain an import. The CLI's and MCP's AGE-absent text each moves into one helper
+  (`_exit_age_unavailable`, `_age_unavailable_error`) shared with `_require_age_or_exit` /
+  `_require_age_or_mcp_error`, so the text exists once per surface.
+- `graph_unavailable`'s fixed message: "The graph modes need Apache AGE, which this database does not
+  have. Ask again in hybrid mode."
+- Same PR, test-only: six job/ask browser tests stop depending on the poll clock
+  (`cancel_linger=None` plus `release()`, a held next poll, a job the test finishes, requests counted
+  in the route handler). The Agent and Ingest harnesses also wait for boot's `/api/health` request
+  before the first tab click: a tab clicked before `main.js` wires it never loads its config.
+
 ### UI-06. Mixed timestamp formats in note frontmatter (QA item 6, B36)
 
 **Root cause.** Two formats are written into the same two fields:
