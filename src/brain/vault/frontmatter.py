@@ -1,6 +1,5 @@
 """YAML frontmatter writer + reader for vault files."""
 import hashlib
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -9,6 +8,7 @@ import yaml
 from ..tags import normalize_tags
 from ._atomic import atomic_write_text
 from .derived_links.fence import strip_fence
+from .timestamps import frontmatter_timestamp
 
 _FENCE = "---"
 
@@ -192,7 +192,7 @@ def rewrite_tags(path: Path, new_tags: list[str]) -> bool:
     if current_tags == desired_tags:
         return False
     fields["tags"] = desired_tags
-    fields["updated"] = datetime.now(UTC).isoformat()
+    fields["updated"] = frontmatter_timestamp()
     atomic_write_text(path, dump_frontmatter(fields, body))
     return True
 
@@ -237,6 +237,6 @@ def rewrite_sensitivity(path: Path, level: str) -> bool:
     if fields.get("sensitivity") == level:
         return False
     fields["sensitivity"] = level
-    fields["updated"] = datetime.now(UTC).isoformat()
+    fields["updated"] = frontmatter_timestamp()
     atomic_write_text(path, dump_frontmatter(fields, body))
     return True

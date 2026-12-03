@@ -26,6 +26,7 @@ from ..tags import normalize_tags
 from .frontmatter import dump_frontmatter, parse_frontmatter
 from .slug import slugify
 from .templates import render_template
+from .timestamps import frontmatter_timestamp
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -101,7 +102,8 @@ def _build_note_text(
     note_body = parsed_body if body is None else body
 
     document_id = str(uuid.uuid4())
-    iso_now = now.isoformat(timespec="seconds")
+    # UI-06: UTC to the second, the format every later bump writes.
+    iso_now = frontmatter_timestamp(now)
     extras = {k: v for k, v in (extra_frontmatter or {}).items() if k not in _MANAGED_FIELDS}
     fields: dict[str, Any] = {**existing_fields, **extras}
     # Brain-managed fields override the template's choices in a fixed order

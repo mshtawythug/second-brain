@@ -103,6 +103,25 @@ export function servesConfidential(gate) {
 }
 
 const listeners = [];
+/* True when the open note's draft differs from what the server last gave us.
+   The comparison is against `note.body`, NOT against a dirty flag: a user who
+   types and then undoes back to the original has nothing to lose, and
+   prompting them would be the over-reaching form of this guard. Read by
+   inspector.js (the discard prompt) and api.js (the token notice, UI-10).
+
+   NOT gated on `state.editing` (PR #148 round 4): Cmd+E to Preview keeps the
+   draft in `state.draftBody`, so a draft held in Preview is just as unsaved.
+   The gate made the discard prompt skip it (opening another note discarded it
+   silently, pre-existing) and left it out of the token notice's copy box. */
+export function hasUnsavedDraft() {
+  /* `?? ""` on BOTH sides of the comparison — the other half of the coercion in
+     openNote(), which seeds `draftBody` from the body, so a freshly opened note
+     is never dirty. A read-only payload omits `body` entirely (T8), so
+     comparing a seeded `""` against `undefined` would report every such note as
+     dirty and prompt on every navigation. */
+  return Boolean(state.note && state.draftBody !== (state.note.body ?? ""));
+}
+
 export function subscribe(fn) { listeners.push(fn); }
 export function dispatch(patch) { Object.assign(state, patch); listeners.forEach((fn) => fn()); }
 

@@ -614,7 +614,11 @@ embedder, withheld from MCP `brain_show` / `brain_search` / `brain_recall` /
 `brain_resurface` unless `include_confidential=true`, kept out of the pages
 brain generates into the vault (People Hub, `brief --wiki`, the weekly review),
 and withheld from `brain ui` on a LAN bind unless it is started with
-`--include-confidential`.
+`--include-confidential`. On a loopback bind `brain ui` serves confidential
+bodies, and on a writable loopback bind (not `--read-only`) its Agent tab
+answers from them. Its listings and its search name a
+confidential document only with `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES=true` (off by
+default), and search also needs bodies served.
 
 Both commands are idempotent. **`mark-normal` is the only sanctioned
 downgrade**: re-ingest is escalate-only, so it can raise a document's tier but
@@ -1680,7 +1684,12 @@ no CDN, so it works fully offline.
 `--token` is **required** whenever `--host` is not loopback. The only hostname that counts as
 loopback is `localhost` (and only when it resolves to loopback alone); any other name — including
 `ip6-localhost` and `localhost.` — needs a token even if it resolves to `127.0.0.1`. The address
-literals `127.0.0.1` and `::1` need none.
+literals `127.0.0.1` and `::1` need none. The token guards `/api/` only, so the page itself
+loads without it; when the page has no token, or one the server refuses (a restarted server
+mints a new one unless `--token` was given), it shows a notice over the app that says which,
+and to open the URL `brain ui` printed. The notice never shows the token. It blocks the whole
+app. If a note had an unsaved edit, the notice holds a copy of it in a read-only box, so you
+can copy the edit out first.
 
 `--lan` binds this machine's LAN address. It uses `--token` if given and otherwise mints one,
 then prints `http://<address>:<port>/#t=<token>` to open on the other device. It cannot be
@@ -1699,7 +1708,14 @@ non-loopback bind.) On a **non-loopback** bind they are withheld unless you pass
 `--include-confidential`, since the material is then crossing the wire. A
 **loopback alias** — any other name that resolves to loopback — is guarded like
 a network bind: a token is required, and bodies are withheld unless you pass
-`--include-confidential`. The startup banner states which of the three you got.
+`--include-confidential`. The startup banner states which of the three you got,
+in two **Confidential** lines. The bodies line adds *the Agent tab answers from
+them* on a writable loopback server, the only server where that tab runs: there
+an answer can draw on confidential documents, as `brain ask` does. The titles
+line says whether `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES` lets the listings and
+search name confidential documents; search and the related-notes rail name one
+only when bodies are served too, so with the setting on and bodies withheld the
+line says search and related notes leave them out.
 
 Confidential **titles** follow a separate setting, `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES`
 (off by default), on every bind. With it off, the vault tree, the recent rail, the

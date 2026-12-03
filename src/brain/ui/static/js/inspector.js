@@ -7,7 +7,9 @@
 
 import { api } from "/static/js/api.js";
 import { $, el, toast } from "/static/js/dom.js";
-import { bumpNoteRevision, dispatch, state, syncUrl } from "/static/js/store.js";
+import {
+  bumpNoteRevision, dispatch, hasUnsavedDraft, state, syncUrl,
+} from "/static/js/store.js";
 import { loadTree } from "/static/js/tree.js";
 
 const SAVE_LABELS = {
@@ -60,13 +62,13 @@ export async function openNote(id) {
        server — it is the largest thing on the wire and unusable without an
        editor — so `note.body` is `undefined` there and `state.draftBody` is
        declared a string in store.js.
-       Nothing is broken today: edit mode is unreachable read-only (`editable`
-       is False and keys.js's Cmd+E checks it), so the `undefined` never reaches
-       a textarea and hasUnsavedEdit() compares undefined to undefined. That is
-       ACCIDENTALLY correct, not intentionally so, and it is the shape that
-       breaks when something adjacent moves. See hasUnsavedEdit() for the other
-       half — coercing only here would make the comparison `"" !== undefined`,
-       i.e. permanently dirty, so the two coercions are one change. */
+       Since PR #148 round 4 hasUnsavedDraft() is NOT gated on edit mode, so
+       unreachable edit mode no longer keeps a read-only note clean: this
+       coercion and the matching `?? ""` in hasUnsavedDraft() are what do.
+       Drop either one and every read-only note reads as dirty (`"" !==
+       undefined`, or `undefined !== ""`): leaving it raises the discard
+       prompt, and the token notice offers a copy box of nothing.
+       tests/test_ui_browser_draft_safety.py pins both. */
     dispatch({ note, draftBody: note.body ?? "" });
   } catch (error) {
     dispatch({ note: null });
@@ -388,21 +390,9 @@ function configureConfirm({ title, text, okLabel, gateOnTitle }) {
   return { dialog, input, ok };
 }
 
-/* True when the editor holds text that differs from what the server last gave
-   us. The comparison is against `note.body`, NOT against a dirty flag: a user
-   who types and then undoes back to the original has nothing to lose, and
-   prompting them would be the over-reaching form of this guard. */
-function hasUnsavedEdit() {
-  /* `?? ""` on BOTH sides of the comparison — the other half of the coercion in
-     openNote(). A read-only payload omits `body` entirely (T8), so comparing a
-     seeded `""` against `undefined` would report every such note as dirty and
-     prompt on every navigation. Unreachable today, because edit mode is
-     unreachable read-only; written so that it stays correct on purpose rather
-     than by the accident of two undefineds matching. */
-  return Boolean(
-    state.editing && state.note && state.draftBody !== (state.note.body ?? ""),
-  );
-}
+/* hasUnsavedDraft() lives in store.js since PR #148 round 2: api.js asks it too
+   (the token notice offers an unsaved draft in a copy box), and api.js cannot
+   import this module, which imports api.js. */
 
 /* Ask before throwing away an in-progress edit. Resolves true to proceed.
  *
@@ -413,7 +403,7 @@ function hasUnsavedEdit() {
  * it. This is the consent that was missing.
  */
 function confirmDiscardDraft() {
-  if (!hasUnsavedEdit()) return Promise.resolve(true);
+  if (!hasUnsavedDraft()) return Promise.resolve(true);
   const { dialog } = configureConfirm({
     title: "Discard your unsaved changes?",
     text: `"${state.note.title}" has edits that were never saved. Leaving this `

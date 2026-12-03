@@ -27,7 +27,6 @@ import shutil
 import tempfile
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +40,7 @@ from .links import iter_wiki_links_with_spans
 from .paths import assert_within_vault
 from .slug import slugify
 from .sync import SyncReport, sync_one_file
+from .timestamps import frontmatter_timestamp
 
 logger = logging.getLogger(__name__)
 
@@ -644,7 +644,7 @@ def _rewrite_source_frontmatter(text: str, *, new_title: str) -> str:
         ) from e
     fields = dict(fields)
     fields["title"] = new_title
-    fields["updated"] = datetime.now(UTC).isoformat()
+    fields["updated"] = frontmatter_timestamp()
     return dump_frontmatter(fields, body)
 
 

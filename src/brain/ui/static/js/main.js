@@ -103,6 +103,10 @@ function newNote() {
       toast("Created");
     } catch (error) { toast(error.message, "error"); }
   }, { once: true });
+  /* `returnValue` is STICKY: after one Create it stayed "ok", so a later Escape
+     (or the token notice's close()) created a note. Cleared here, as
+     configureConfirm (inspector.js) clears its own. Pre-existing; PR #148. */
+  dialog.returnValue = "";
   dialog.showModal();
   $("new-title").focus();
 }

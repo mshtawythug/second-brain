@@ -157,8 +157,14 @@ def test_saving_a_note_refreshes_all_three_blocks(page: Any) -> None:
 def test_an_unsaved_edit_does_not_refetch_and_other_notes_keep_their_cache(
     page: Any,
 ) -> None:
-    """The cache still works: leaving the editor without saving, and switching
-    notes, fetch nothing new. A save of X drops only X's entries."""
+    """The cache still works: once the discard prompt for the unsaved draft is
+    confirmed, switching notes fetches nothing new. A save of X drops only X's
+    entries.
+
+    PR #148 round 4: a draft held in Preview is unsaved, so leaving it asks
+    first ("Discard your unsaved changes?"). This test confirms "Discard
+    changes" and keeps every cache assertion; it used to rely on the silent
+    discard."""
     _open_settled(page, ROOT_ID)
     page.click(_EDIT)
     page.wait_for_selector(".editor")
@@ -166,7 +172,22 @@ def test_an_unsaved_edit_does_not_refetch_and_other_notes_keep_their_cache(
     page.click('.note-bar button:has-text("Preview")')
     page.wait_for_selector(".note-body")
 
-    _open_settled(page, ALPHA_ID)
+    # Not `start_open`: it awaits openNote, which waits on the prompt.
+    page.evaluate(
+        """(id) => { import("/static/js/inspector.js").then((m) => { m.openNote(id); }); }""",
+        ALPHA_ID,
+    )
+    page.wait_for_selector("#confirm-dialog[open]")
+    assert page.locator("#confirm-title").text_content() == "Discard your unsaved changes?"
+    page.click("#confirm-ok")
+    page.wait_for_function(
+        "(t) => document.querySelector('.note-title')?.textContent === t",
+        arg="Alpha Synthetic Note",
+    )
+    page.wait_for_selector("#inspector > nav.related-rail")
+    page.wait_for_selector("#inspector > figure.local-graph svg")
+    page.wait_for_selector("#inspector > .marginalia .backlinks-rail a")
+    settle(page)
     _open_settled(page, ROOT_ID)
     # A BOUNDED ABSENCE CHECK, not a sleep-to-pass: the assertion below is that
     # no refetch happened, and absence has no event to wait for. This only gives

@@ -50,15 +50,6 @@ def _alias_reason(host: str) -> str:
         return f"{LOOPBACK_ALIAS_REASON}; drop the trailing dot to use localhost"
     return LOOPBACK_ALIAS_REASON
 
-#: Registered as a sub-app with ``invoke_without_command=True`` so ``brain ui``
-#: runs the server directly, while leaving room for ``brain ui open`` later
-#: without a breaking change. Same shape as ``capture_app``.
-ui_app = typer.Typer(
-    help="Serve the local web UI for your brain.",
-    invoke_without_command=True,
-    no_args_is_help=False,
-)
-
 
 def _build_embedder(cfg: Config) -> Any:
     """Build the configured embedder via the ``brain.cli`` patch point."""
@@ -78,8 +69,17 @@ def _panel(
     note_count: int | None,
     lan: bool = False,
     alias_of: str = "",
+    serve_titles: bool = False,
+    agent_enabled: bool = False,
 ) -> None:
-    """Print the startup panel, in the `brain doctor` / `brain setup` style."""
+    """Print the startup panel, in the `brain doctor` / `brain setup` style.
+
+    ``serve_confidential``, ``serve_titles`` and ``agent_enabled`` are the built
+    context's own gates (``serve_confidential_bodies``,
+    ``serve_confidential_titles``, and whether the Agent tab may ask), passed
+    by :func:`_start` rather than re-derived, so the banner cannot drift from
+    ``build_context``. The defaults are the fail-closed values.
+    """
     typer.echo("")
     typer.echo("🧠 brain ui")
     typer.echo("")
@@ -109,12 +109,15 @@ def _panel(
     # A flag that silently widens egress is the one worth printing.
     # Round 16b: a loopback alias is neither "over the network" nor a
     # "non-loopback bind" — it is loopback, guarded like a network bind.
+    # UI-02: where the Agent tab may ask (today a writable loopback server) and
+    # bodies are served, its answers draw on confidential documents.
+    agent = "; the Agent tab answers from them" if agent_enabled and serve_confidential else ""
     if loopback:
-        typer.echo("  Confidential  bodies served (loopback bind)")
+        typer.echo(f"  Confidential  bodies served (loopback bind){agent}")
     elif serve_confidential:
         where = "on a loopback alias" if alias_of else "over the network"
         typer.secho(
-            f"  Confidential  bodies SERVED {where} (--include-confidential)",
+            f"  Confidential  bodies SERVED {where} (--include-confidential){agent}",
             fg="red",
         )
     elif alias_of:
@@ -124,6 +127,7 @@ def _panel(
         )
     else:
         typer.echo("  Confidential  bodies withheld (non-loopback bind)")
+    typer.echo(f"                {_titles_line(serve_titles, serve_confidential)}")
     typer.echo("")
 
     if alias_of:
@@ -147,6 +151,25 @@ def _panel(
     typer.echo("")
 
 
+def _titles_line(serve_titles: bool, bodies_served: bool) -> str:
+    """The panel's second Confidential line: what the titles setting does (UI-02).
+
+    Search and the related-notes rail name a confidential document only when
+    its title may be shown AND its body served (UI-01, ``routes_related``), so
+    with titles on and bodies withheld the line says those two leave them out
+    rather than claim search shows them.
+    """
+    setting = f"BRAIN_UI_SERVE_CONFIDENTIAL_TITLES={'true' if serve_titles else 'false'}"
+    if not serve_titles:
+        return f"titles hidden from listings and search ({setting})"
+    if bodies_served:
+        return f"titles shown in listings and search ({setting})"
+    return (
+        "titles shown in listings; search and related notes leave them out while "
+        f"bodies are withheld ({setting})"
+    )
+
+
 def _describe_db(database_url: str) -> str:
     """``dbname @ host:port`` — never the credentials."""
     from urllib.parse import urlparse
@@ -159,7 +182,6 @@ def _describe_db(database_url: str) -> str:
         return "?"
 
 
-@ui_app.callback()
 def ui(
     ctx: typer.Context,
     # 1 to 65535 (review round 12): bind raised a raw OverflowError past the
@@ -204,9 +226,6 @@ def ui(
     ),
 ) -> None:
     """Serve the local web UI: browse, search, and edit your brain."""
-    if ctx.invoked_subcommand is not None:
-        return
-
     from .ui import lan as lan_mod
     from .ui import server as ui_server
     from .ui.context import HostRefused, address_class, is_loopback_alias, validate_host
@@ -337,6 +356,7 @@ def _start(
 ) -> None:
     """Build the context on the bound port, print the panel, and serve."""
     from .ui import lan as lan_mod
+    from .ui.ask_service import ask_unavailable_reason
     from .ui.context import is_loopback_alias
     from .ui.server import browser_url, build_context, serve
 
@@ -369,6 +389,9 @@ def _start(
         note_count=None,
         lan=lan,
         alias_of=host if is_loopback_alias(host, resolved) else "",
+        # Round 1 (security): the context's own gates, not re-derived here.
+        serve_titles=context.serve_confidential_titles,
+        agent_enabled=ask_unavailable_reason(context) is None,
     )
     serve(
         context,
@@ -380,9 +403,14 @@ def _start(
 
 
 def register_ui_commands(app: typer.Typer) -> None:
-    """Attach the ``ui`` sub-app to ``app``.
+    """Attach ``ui`` to ``app`` as a plain command.
 
     Called from ``cli.py``; Typer lists commands in registration order, so the
     position of that call decides where ``ui`` appears in ``brain --help``.
+
+    A plain command, not a sub-app (UI-09, QA B34): a group with only a callback
+    made ``brain ui --help`` print ``Usage: brain ui [OPTIONS] COMMAND
+    [ARGS]...`` for a command that has no subcommands. The group existed only to
+    leave room for a future ``brain ui open``; that subcommand can bring it back.
     """
-    app.add_typer(ui_app, name="ui")
+    app.command("ui", help="Serve the local web UI for your brain.")(ui)

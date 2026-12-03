@@ -238,7 +238,9 @@ def test_rewrite_tags_bumps_updated_only_when_change_occurs(tmp_path: Path) -> N
         },
         "b\n",
     )
-    before = datetime.now(UTC)
+    # Seconds precision since UI-06 (`frontmatter_timestamp`), so the stamp
+    # can sort before a `before` that still carries microseconds.
+    before = datetime.now(UTC).replace(microsecond=0)
 
     # Exercise (1): a real change.
     changed = rewrite_tags(path, ["different"])

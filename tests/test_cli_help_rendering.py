@@ -17,10 +17,7 @@ tests convert that into a single obvious failure that names the cause.
 
 from __future__ import annotations
 
-import typer
 from typer.testing import CliRunner
-
-from brain.cli_ui import register_ui_commands
 
 runner = CliRunner()
 
@@ -49,8 +46,7 @@ def test_help_output_carries_no_ansi_escapes() -> None:
     stripped-to-nothing output would satisfy an ANSI check while destroying the
     coverage these help tests exist to provide.
     """
-    app = typer.Typer()
-    register_ui_commands(app)
+    from brain.cli import app
 
     result = runner.invoke(app, ["ui", "--help"])
 

@@ -147,6 +147,18 @@ documents.
 bind, network + `--include-confidential`, and loopback alias with and without
 `--include-confidential`, each with titles on and off. No browser test: the panel is terminal output.
 
+**Decision (2026-12-02, PR-D): a third titles wording.** With titles on and bodies withheld (a
+network bind or loopback alias without `--include-confidential`), `titles shown in listings and
+search` would be false after UI-01: search names a confidential document only when titles AND
+bodies are both served, and the related-notes rail applies the same AND (`routes_related.py`). That
+case prints `titles shown in listings; search and related notes leave them out while bodies are
+withheld (BRAIN_UI_SERVE_CONFIDENTIAL_TITLES=true)` (related notes named in PR #148 round 1). The
+other two wordings are as above. Round 1 also has `_start` pass the built context's own gates
+(`serve_confidential_bodies`, `serve_confidential_titles`, and `ask_unavailable_reason(context) is
+None` for the Agent clause) instead of re-deriving them from the bind and the config.
+`docs/configuration.md:715` (the `brain ui` table row) is edited by PR-A, so PR-D states both
+settings and the Agent tab in a paragraph after the table instead of in that row.
+
 ### UI-03. Finished jobs vanish from `/api/jobs` (QA item 3, D18)
 
 **Root cause.** The registry already keeps finished jobs: 50 of them for an hour
@@ -436,6 +448,20 @@ The token is never echoed. The error still propagates to the caller, so nothing 
 **Tests.** Browser tests with a routed API that answers 403 `invalid_token`: no fragment shows the
 first text, a wrong fragment the second, a 200 API shows neither, and a non-token 403 (`read_only`)
 shows neither.
+
+**Decision (2026-12-02, PR #148 rounds 1 to 4): blocking, and an unsaved edit is copied into
+the notice.** The notice blocks the keyboard as well as the pointer: open dialogs close, the
+whole app behind it is `inert`, focus moves into it, and the palette does not open over it. A
+restart that changes the token mid-edit must not strand the user's text. Round 2 kept the live
+editor out of the inert set, but a re-render of `#inspector` (Cmd+E) then created children
+outside it and app buttons became reachable (round-2 security audit and code review). So round
+3 inerts the whole app, and when `hasUnsavedDraft()` (in `store.js`) is true the notice holds
+a `readonly` `<textarea>` filled with the draft through `.value` (never markup, no network
+call), under: "Your edit to this note is not saved. A copy is in the box below: select it and
+copy it out before you reopen brain ui with the right link." Round 4: the check is not gated on
+edit mode, because Cmd+E to Preview keeps the draft (`hasUnsavedEdit()`, which required
+`state.editing`, is replaced). The same check now drives the A7 discard prompt, which skipped a
+draft held in Preview (pre-existing).
 
 ### UI-11. Release-completion spec §9 mislabels BL-57 and BL-58 (follow-up a)
 

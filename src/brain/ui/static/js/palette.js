@@ -30,6 +30,7 @@
  * phase integrator), so the double call is a real path, not a hypothetical.
  */
 
+import { isBlockedByTokenNotice } from "/static/js/api.js";
 import { el } from "/static/js/dom.js";
 import { state } from "/static/js/store.js";
 import { openNote } from "/static/js/inspector.js";
@@ -184,6 +185,7 @@ function onGlobalKeydown(event) {
 }
 
 export function openPalette() {
+  if (isBlockedByTokenNotice()) return;         /* UI-10: nothing opens over it */
   if (!dialog) wirePalette();
   if (dialog.open) return;
   input.value = "";
