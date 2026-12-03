@@ -329,7 +329,24 @@ routed config, is hidden with one, and the submitted body carries the chosen mod
 - While a follow-up is set up the select shows its turn's mode and is disabled, as *Quick answer* is;
   **New question** frees it.
 - `offered_modes` checks the bodies flag first and opens no connection when it withholds them; it
-  probes AGE on every config read (no cache), whether or not asking is enabled.
+  probes AGE on every config read (no cache) while asking is enabled.
+- (PR #150 review) When the server cannot ask (`ask_unavailable_reason` set: `read_only`,
+  `requires_loopback`, `jobs_unavailable`), `offered_modes` opens no connection and returns
+  `["hybrid"]` with a new, documented `graph_modes_reason` value, `ask_unavailable`. Not `null`
+  (the contract reads `null` as "every mode offered") and not `age_unavailable` (nothing was
+  probed, so that would be a false claim); the config's `reason` says why. Order:
+  `confidential_withheld`, then `ask_unavailable`, then the probe. The probe's
+  `except psycopg.Error` is not widened. Found because `test_ui_security`'s pinned-CSP read of
+  `/api/ask/config`, whose connection raises on SQL, got a 500.
+- (PR #150 review) A graph-mode `GraphBackendError` / `GraphTenantError` maps to a new job error,
+  `graph_failed`, whose message is `describe_ask_failure`'s "graph retrieval failed (<class>)",
+  the CLI's and MCP's sentence, instead of `internal_error`. Small and the same wording, so fixed
+  here rather than deferred.
+- (PR #150 review) `ask.js` keeps both mode fallbacks, each now pinned by a browser test:
+  `fillModes` selects `hybrid` wherever the config lists it (the server lists it first, the tab
+  does not rely on that), and a follow-up sends its record's mode, not the select's value (the
+  select is disabled during a follow-up, so the two agree on every user path; the record stays the
+  source of truth, the select only shows it).
 - `ask_connection.HYBRID_MODE` is a local literal, pinned equal to `brain.ask.HYBRID_MODE` by test, so
   `brain.ask` does not gain an import. The CLI's and MCP's AGE-absent text each moves into one helper
   (`_exit_age_unavailable`, `_age_unavailable_error`) shared with `_require_age_or_exit` /
@@ -532,6 +549,10 @@ after UI-01, so it lands after PR-A.
   bug that logs a warning, a titles-off search still reveals one bit, null counts vs 0, for whether a
   confidential document matched; closing it needs the counts recomputed outside the bypassed
   search_fn.
+- Deferred (2026-12-03, PR #150 review, UI-05): after a graph-mode follow-up is sent, the select
+  stays on that mode for the next fresh question rather than returning to `hybrid`; and the job
+  runner does not re-check `require_mode` (the bodies flag is fixed for the server's life, so the
+  submit-time check is the only one that can differ today).
 - **Known residue, deferred 2026-12-02 (found by the PR #147 security audit): the jobs titles lens
   reads a result's sensitivity frozen at job time.** A document reclassified confidential within
   the retention window (one hour) keeps its title and id in `GET /api/jobs/{id}` and in the

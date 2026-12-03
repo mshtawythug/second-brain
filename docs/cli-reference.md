@@ -1909,7 +1909,8 @@ finishes; a cancelled ask records nothing. An ask that runs past
 `timeout`; the other error codes are `chat_unavailable`, `context_overflow`,
 `output_truncated`, `synthesis_failed`, `embedder_unavailable`,
 `graph_unavailable` (a graph mode, and the database no longer has Apache AGE),
-`database_error` and `internal_error`. Answers draw on confidential documents only where the
+`graph_failed` (a graph mode's retrieval failed; the message is the CLI's "graph retrieval
+failed (<class>)"), `database_error` and `internal_error`. Answers draw on confidential documents only where the
 server serves confidential bodies (a loopback bind, or `--include-confidential`),
 and a citation of a confidential or unknown-level document is withheld, with the
 answer, where it does not. `GET /api/jobs` lists an ask only as an anonymous
@@ -1919,8 +1920,10 @@ reports whether asking is available and why not (`read_only`,
 `requires_loopback` or `jobs_unavailable`), the question cap, the follow-up turn
 cap (`max_history_turns`), the `modes` this server can run now (all four when the
 database can provide Apache AGE and the server serves confidential bodies,
-otherwise `["hybrid"]`) and `graph_modes_reason`: `null`, `age_unavailable` or
-`confidential_withheld`. A follow-up sends `history`, a list of
+otherwise `["hybrid"]`) and `graph_modes_reason`: `null`, or why the graph modes are
+missing, checked in this order: `confidential_withheld`; `ask_unavailable` (this server
+cannot ask at all, for the `reason` given; the database is not queried); `age_unavailable`
+(the database cannot provide Apache AGE, or the check failed). A follow-up sends `history`, a list of
 earlier `{question, answer}` turns, oldest first. Each must be non-empty, the
 question at most 2,000 characters and the answer at most 8,000 (otherwise 400
 `invalid_history` or `history_turn_too_long`), and history with `no_loop: true` is
