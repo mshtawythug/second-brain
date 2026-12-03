@@ -185,7 +185,11 @@ to `compare/v0.4.0...HEAD`. -->
   same "Discard your unsaved changes?" prompt as opening another note. **Discard changes** goes
   where the browser went. **Cancel** keeps the note and the edit on screen and puts that note's
   link back in the address bar; any Forward history past it is dropped. A Back or Forward that
-  keeps the same note open (only a filter changed) keeps the edit and does not ask.
+  keeps the same note open (only a filter changed) keeps the edit and does not ask. If "Replace on
+  disk" or "Delete note" is being asked when Back is pressed, that question is cancelled first, so
+  answering the discard prompt can never replace or delete the note. Pressing Back again while the
+  prompt is open uses the same prompt, and a search typed just before Back no longer rewrites the
+  page Back went to.
 
 ### Fixed — the reranker's launchd job no longer refuses long passages (RM-14c)
 

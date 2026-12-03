@@ -502,7 +502,20 @@ and the URL's `id` differs from the shown note's.
 - **Discard changes:** it proceeds as before (read the URL, clear, open the note, re-run the search).
 - **An entry that keeps the same note** is not a "leave": with a draft, the note is not reopened and
   the draft stays, with no prompt. The search and controls still follow the URL.
-- A second Back while the prompt is open waits on the same dialog; one answer settles both.
+- A second Back while the prompt is open gets the same pending prompt: `confirmDiscardDraft`
+  keeps one, returns it to every caller while it is open, and does not rebuild the dialog. One
+  answer settles both.
+- **The confirm dialog is shared** with "Replace on disk" (`overwriteOnDisk`) and "Delete note"
+  (`deleteNote`). If Back arrives while it is open for one of them, that action is closed as a
+  Cancel (`dialog.close("cancel")`), and the discard prompt is built only after its close event,
+  when the action's own listener has already seen "cancel" and returned. Retitling the open dialog
+  instead (as first shipped in this PR, found in its review) left that listener bound, so
+  **Discard changes** ran the stale action: after a 409 it wrote the draft over disk, and on
+  delete it sent a DELETE with an empty typed title.
+- **A pending keystroke URL write is dropped first.** `onPopState` starts with
+  `cancelPendingUrlWrite()` (`store.js`). Typing in the search box schedules a 200 ms
+  `replaceState`; fired while the prompt holds Back, it wrote the shown note's URL over the entry
+  Back moved to, so Discard reopened the same note and went nowhere.
 
 **Decision (2026-12-03): Cancel restores the URL with `history.pushState`.** The browser has already
 moved the URL when `popstate` fires, but `state` still describes what is on screen, so Cancel calls
@@ -521,7 +534,13 @@ draft, then Back raises the prompt; Cancel keeps the note and the draft and the 
 Discard shows the previous note and the draft is gone; the same two from Preview; Forward with a
 draft asks and Cancel restores the URL; no draft means Back navigates with no prompt; a read-only
 note (payload without `body`) raises no prompt; an entry that keeps the same note keeps the draft
-with no prompt; a second Back while the prompt is open ends with the screen and the URL agreeing.
+with no prompt and no re-fetch, and without a draft re-fetches it and leaves the editor; a second
+Back while the prompt is open ends with the screen and the URL agreeing, after Discard or Cancel,
+and a later Back asks afresh; asking twice while the prompt is open returns the same prompt;
+Forward then Discard lands on the Forward target; Back while "Replace on disk" or "Delete note" is
+asked, then Discard, sends no second PUT and no DELETE; typing then Back inside the debounce
+window, then Discard, lands on the Back target. Every Cancel test proves, by a request log and a
+fetch barrier rather than a sleep, that no note was re-fetched.
 
 ## 2. PRs
 
@@ -535,7 +554,7 @@ in if it was started earlier (never a rebase). CHANGELOG lines are the only expe
 | PR-B jobs | UI-03, UI-04 | `routes_jobs.py`, `ask_service.py` (comment), `jobs.js`, `ingest.js`, `ingest_view.js`, `ask.js`, `ask_view.js`, `index.html`, CSS, harness stubs | yes | `Fixed` |
 | PR-C ask modes | UI-05 | new `ask_connection.py`, `cli.py`, `mcp_server.py`, `ask_service.py`, `routes_ask.py`, `ask.js`, `ask_view.js`, `index.html` | yes | `Added` |
 | PR-D small fixes | UI-02, UI-06, UI-09, UI-10 | `cli_ui.py`, new `vault/timestamps.py`, vault and MCP writers, `api.js`, docs | yes (UI-02 confidential wording, UI-10 token path) | `Fixed` |
-| PR-F draft safety | UI-13 | `main.js`, `inspector.js` (export only), new browser test, `ci.yml` roster | n.a. | `Fixed` |
+| PR-F draft safety | UI-13 | `main.js`, `inspector.js`, `store.js`, new browser test, `ci.yml` roster | n.a. | `Fixed` |
 
 UI-02 sits in PR-D, not PR-A, because UI-09 also edits `cli_ui.py`, and its wording describes search
 after UI-01, so it lands after PR-A.
