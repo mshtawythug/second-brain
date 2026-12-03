@@ -63,8 +63,10 @@ CITATION_KEYS = frozenset({
 
 ENABLED: dict[str, Any] = {
     "enabled": True, "reason": None, "max_question_chars": 2000, "max_history_turns": 3,
-    "modes": ["hybrid"],
+    "modes": ["hybrid"], "graph_modes_reason": "age_unavailable",
 }
+#: A server whose database can run every ``brain ask`` mode (UI-05).
+ALL_MODES = ["hybrid", "auto", "fuse", "local"]
 #: The keys ``GET /api/ask/config`` emits, proven against the real route by
 #: ``tests/test_ui_ask_wire_contract.py``.
 CONFIG_KEYS = frozenset(ENABLED)

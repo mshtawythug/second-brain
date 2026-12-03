@@ -99,7 +99,9 @@ def test_config_on_a_loopback_writable_server(
         "reason": None,
         "max_question_chars": MAX_QUESTION_CHARS,
         "max_history_turns": MAX_HISTORY_TURNS,
-        "modes": ["hybrid"],
+        # UI-05: the 5434 test database is the AGE image, so every mode is offered.
+        "modes": ["hybrid", "auto", "fuse", "local"],
+        "graph_modes_reason": None,
     }
 
 
@@ -634,9 +636,9 @@ def test_build_context_wires_the_ask_runtime_and_its_retention(
     assert (ask_unavailable_reason(context) is None) is enabled
 
 
-def test_the_offered_mode_is_asks_hybrid_mode() -> None:
-    # ask_service spells it to keep brain.ask (and httpx) out of brain.ui.app's imports.
-    from brain.ask import HYBRID_MODE
+def test_the_offered_modes_are_asks_modes() -> None:
+    # ask_service spells them to keep brain.ask (and httpx) out of brain.ui.app's imports.
+    from brain.ask import ASK_MODES as CLI_MODES
     from brain.ui.ask_service import ASK_MODES
 
-    assert (HYBRID_MODE,) == ASK_MODES
+    assert set(ASK_MODES) == CLI_MODES
