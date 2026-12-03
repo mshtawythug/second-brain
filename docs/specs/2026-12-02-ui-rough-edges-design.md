@@ -338,8 +338,11 @@ routed config, is hidden with one, and the submitted body carries the chosen mod
   have. Ask again in hybrid mode."
 - Same PR, test-only: six job/ask browser tests stop depending on the poll clock
   (`cancel_linger=None` plus `release()`, a held next poll, a job the test finishes, requests counted
-  in the route handler). The Agent and Ingest harnesses also wait for boot's `/api/health` request
-  before the first tab click: a tab clicked before `main.js` wires it never loads its config.
+  in the route handler). The Agent and Ingest harnesses' static server also gets a listen backlog of
+  128 (stdlib: 5): on a loaded machine a page's burst of about fifty requests overflowed it, the kernel
+  reset a module request, `boot()` never ran, and unrelated tests timed out. The other browser files
+  run their own static servers with the stdlib backlog and can still flake that way under heavy load;
+  left for a follow-up rather than widened into this PR.
 
 ### UI-06. Mixed timestamp formats in note frontmatter (QA item 6, B36)
 
