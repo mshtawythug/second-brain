@@ -167,7 +167,8 @@ def test_no_loop_defaults_to_false(test_db: psycopg.Connection[Any], tmp_path: P
         ({"question": 7}, "invalid_question"),
         ({"question": "x" * (MAX_QUESTION_CHARS + 1)}, "question_too_long"),
         ({"question": "q", "no_loop": "yes"}, "invalid_no_loop"),
-        ({"question": "q", "mode": "fuse"}, "unknown_field"),
+        ({"question": "q", "model": "fuse"}, "unknown_field"),
+        ({"question": "q", "mode": "bogus"}, "invalid_mode"),  # UI-05: "fuse" is a mode now
         ({"question": "q", "history": {}}, "invalid_history"),
         ({"question": "q", "history": ["q"]}, "invalid_history"),
         ({"question": "q", "history": [{"question": "a"}]}, "invalid_history"),
