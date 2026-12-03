@@ -331,6 +331,15 @@
           <input type="checkbox" id="agent-no-loop">
           <label for="agent-no-loop">Quick answer: one search, no planning loop</label>
         </div>
+        <!-- UI-05: brain ask's retrieval modes. js/ask.js fills the options from
+             /api/ask/config's `modes` and shows this only when the server offers
+             more than hybrid. A follow-up keeps its turn's mode. -->
+        <div class="agent-mode" id="agent-mode-field" hidden>
+          <label for="agent-mode">Search mode</label>
+          <select id="agent-mode" aria-describedby="agent-mode-hint"></select>
+          <p class="agent-hint" id="agent-mode-hint">Hybrid searches your notes. The
+             other modes also read the entity graph built from them.</p>
+        </div>
         <p class="agent-error" id="agent-error" role="alert" hidden></p>
         <div class="agent-actions">
           <button class="accent-btn" id="agent-submit" type="submit">Ask</button>

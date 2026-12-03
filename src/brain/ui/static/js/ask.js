@@ -28,6 +28,12 @@
  * after clearFollowUp(); a settled turn is no longer polled, so onGone never
  * drops it), so no follow-up outlives its turn on the page.
  *
+ * MODES (UI-05). The mode select lists `config.modes`, what the server can run
+ * now, and stays hidden when that is hybrid alone. A hybrid ask sends no `mode`
+ * (the server's default), so its body is unchanged; any other sends it. A follow-up
+ * keeps the mode of the turn it follows: the select is set to it and locked while
+ * the follow-up is set up, as Quick answer is.
+ *
  * WAITING FOR AN INGEST (A1, plan doc D4). One worker runs ingest and ask jobs,
  * from a FIFO queue. A snapshot carries no queue position, so while an ask is
  * queued the tab reads `GET /api/jobs` and says "waiting for the ingest job" only
@@ -49,6 +55,15 @@ import {
 } from "/static/js/ask_view.js";
 
 const SCOPE = "ask";
+const HYBRID = "hybrid";
+
+/* The select's wording per mode; a mode the server adds later shows its name. */
+const MODE_LABELS = {
+  hybrid: "Hybrid: notes only",
+  auto: "Auto: the graph router picks",
+  fuse: "Fuse: notes and the entity graph",
+  local: "Local: around the people and topics named",
+};
 
 const UNAVAILABLE = {
   read_only: "This server is read-only, so it cannot run the agent.",
@@ -107,7 +122,28 @@ async function loadConfig() {
     return;
   }
   notice.hidden = true;
+  fillModes(config.modes);
   $("agent-fieldset").disabled = false;
+}
+
+/* The modes the server offers now, as text options; hidden when hybrid is all. */
+function fillModes(modes) {
+  const offered = Array.isArray(modes) ? modes.filter((m) => typeof m === "string") : [];
+  const select = $("agent-mode");
+  select.replaceChildren(...offered.map((mode) => {
+    const option = document.createElement("option");
+    option.value = mode;
+    option.textContent = Object.hasOwn(MODE_LABELS, mode) ? MODE_LABELS[mode] : mode;
+    return option;
+  }));
+  if (offered.includes(HYBRID)) select.value = HYBRID;
+  $("agent-mode-field").hidden = !offered.some((mode) => mode !== HYBRID);
+}
+
+/* The chosen mode; hybrid while the picker is hidden or empty. */
+function chosenMode() {
+  const select = $("agent-mode");
+  return $("agent-mode-field").hidden || !select.value ? HYBRID : select.value;
 }
 
 /* The server's turn cap, never restated here (RM-18c). */
@@ -130,11 +166,12 @@ function fromSnapshot(snapshot) {
   };
 }
 
-function newRecord(snapshot, question, history = []) {
+function newRecord(snapshot, question, history = [], mode = HYBRID) {
   return {
     id: snapshot.id,
     question,
     history,
+    mode,
     createdAt: snapshot.created_at,
     state: snapshot.state,
     cancellable: snapshot.cancellable,
@@ -266,6 +303,9 @@ function syncFollowUp() {
   $("agent-follow-up").hidden = !followUp;
   quick.disabled = Boolean(followUp);
   if (followUp) quick.checked = false;
+  const select = $("agent-mode");
+  select.disabled = Boolean(followUp);
+  if (followUp) select.value = followUp.mode;
 }
 
 function startFollowUp(id) {
@@ -273,7 +313,7 @@ function startFollowUp(id) {
   if (!entry || !canFollowUp(entry.record)) return;
   const history = historyAfter(entry.record);
   if (!history.length) return;
-  followUp = { id, history };
+  followUp = { id, history, mode: entry.record.mode || HYBRID };
   syncFollowUp();
   $("agent-question").focus();
 }
@@ -314,13 +354,15 @@ async function onSubmit(event) {
   submit.disabled = true;
   /* History only after "Follow up" was pressed: a fresh ask's body is unchanged. */
   const history = followUp ? followUp.history : null;
+  const mode = followUp ? followUp.mode : chosenMode();
   const body = { question, no_loop: $("agent-no-loop").checked };
   if (history) body.history = history;
+  if (mode !== HYBRID) body.mode = mode;
   try {
     const snapshot = await submitJob("/api/ask", body, { scope: SCOPE });
     $("agent-question").value = "";
     clearFollowUp();
-    track(newRecord(snapshot, question, history || []), { immediate: false });
+    track(newRecord(snapshot, question, history || [], mode), { immediate: false });
     announce(announcement(turns.get(snapshot.id).record));
   } catch (error) {
     showError(error.message);
