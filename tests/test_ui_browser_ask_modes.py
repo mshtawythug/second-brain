@@ -1,0 +1,98 @@
+"""The Agent tab's mode select (UI-05), EXECUTED in a real browser.
+
+Hermetic: ``/api/ask/config`` and ``/api/ask`` are the routed stubs of
+``tests/ui_ask_harness.py``, whose config keys ``tests/test_ui_ask_wire_contract.py``
+proves equal to the real route's. The select lists what the config offers, stays
+hidden when that is ``hybrid`` alone, and the submitted body carries the chosen
+mode; a follow-up keeps its turn's mode. The harness fixture fails a test on any
+page error, logged error or dialog.
+
+No PII: nonsense words.
+"""
+from __future__ import annotations
+
+import pytest
+
+from tests.ui_ask_harness import (
+    ALL_MODES,
+    SETTLE_MS,
+    AskHarness,
+    _ask_harness_fixture,  # noqa: F401 — registers `ask_harness`
+)
+from tests.ui_ingest_harness import (
+    _browser_fixture,  # noqa: F401 — registers `browser`
+    _static_origin_fixture,  # noqa: F401 — registers `static_origin`
+)
+
+pytestmark = pytest.mark.browser
+
+
+def _offer_all(ask_harness: AskHarness) -> None:
+    ask_harness.fake.config = {
+        **ask_harness.fake.config, "modes": ALL_MODES, "graph_modes_reason": None,
+    }
+
+
+def _ask_and_settle(ask_harness: AskHarness, words: str) -> None:
+    count = len(ask_harness.fake.asks)
+    ask_harness.ask("quick", words=words)
+    ask_harness.page.wait_for_function(
+        "(n) => document.querySelectorAll('#agent-turns > li').length > n",
+        arg=count, timeout=SETTLE_MS)
+    ask_harness.settled()
+
+
+def test_the_select_lists_the_offered_modes_and_sends_the_chosen_one(
+    ask_harness: AskHarness,
+) -> None:
+    page = ask_harness.page
+    _offer_all(ask_harness)
+    ask_harness.open_tab()
+
+    select = page.locator("#agent-mode")
+    assert page.locator("#agent-mode-field").is_visible()
+    values = select.locator("option").evaluate_all("(os) => os.map((o) => o.value)")
+    assert values == ALL_MODES
+    assert select.input_value() == "hybrid"
+    assert page.locator("label[for='agent-mode']").inner_text() == "Search mode"
+
+    select.select_option("fuse")
+    _ask_and_settle(ask_harness, "fused")
+    select.select_option("hybrid")
+    _ask_and_settle(ask_harness, "plain")
+
+    assert [body.get("mode") for body in ask_harness.fake.asks] == ["fuse", None]
+    # A hybrid ask's body is unchanged from before UI-05: no mode key at all.
+    assert set(ask_harness.fake.asks[-1]) == {"question", "no_loop"}
+
+
+def test_the_select_is_hidden_when_only_hybrid_is_offered(ask_harness: AskHarness) -> None:
+    page = ask_harness.page
+    ask_harness.fake.config = {
+        **ask_harness.fake.config, "modes": ["hybrid"], "graph_modes_reason": "age_unavailable",
+    }
+    ask_harness.open_tab()
+
+    assert page.locator("#agent-mode-field").is_hidden()
+    _ask_and_settle(ask_harness, "plain")
+    assert "mode" not in ask_harness.fake.asks[-1]
+
+
+def test_a_follow_up_keeps_the_mode_of_its_turn(ask_harness: AskHarness) -> None:
+    page = ask_harness.page
+    _offer_all(ask_harness)
+    ask_harness.open_tab()
+    select = page.locator("#agent-mode")
+    select.select_option("local")
+    _ask_and_settle(ask_harness, "first")
+    select.select_option("hybrid")
+
+    ask_harness.turn(0).locator("button.turn-follow-up").click()
+    page.locator("#agent-follow-up").wait_for(state="visible")
+    assert select.input_value() == "local"
+    assert select.is_disabled()
+    _ask_and_settle(ask_harness, "second")
+
+    assert [body.get("mode") for body in ask_harness.fake.asks] == ["local", "local"]
+    assert ask_harness.fake.asks[-1]["history"][0]["question"] == "scenario:quick first"
+    assert select.is_enabled()  # the follow-up is spent: the select is free again
