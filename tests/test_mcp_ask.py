@@ -216,3 +216,54 @@ def test_brain_ask_limit_defaults_to_config(
 
     mcp_server.brain_ask(question="synthetic widgets", no_loop=True)
     assert captured["limit"] == 3
+
+
+# ------------------------------------------------- UI-05: the shared seam ----
+
+_AGE_MISSING = (
+    "graphrag: Apache AGE is not available in this database image — "
+    "cut over to the AGE image and run `brain init` first"
+)
+
+
+def test_brain_ask_graph_mode_without_age_keeps_its_message(
+    ask_state: mcp_server._State,  # noqa: ARG001 — installs state
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``GraphModeUnavailable`` from ``brain.ask_connection`` maps to the old error."""
+    from mcp.types import INTERNAL_ERROR
+
+    monkeypatch.setattr("brain.ask_connection.age_extension_available", lambda conn: False)
+    monkeypatch.setattr(chat, "chat_json", _scripted_chat("unused"))
+
+    with pytest.raises(MCPError) as exc_info:
+        mcp_server.brain_ask(question="q", mode="local", no_loop=True)
+
+    assert exc_info.value.error.code == INTERNAL_ERROR
+    assert exc_info.value.error.message == _AGE_MISSING
+
+
+@pytest.mark.parametrize(("mode", "uses_mcp_conn"), [("hybrid", True), ("local", False)])
+def test_brain_ask_uses_the_persistent_connection_for_hybrid_only(
+    ask_state: mcp_server._State,  # noqa: ARG001 — installs state
+    seed_doc: Callable[..., str],
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+    uses_mcp_conn: bool,
+) -> None:
+    """DB-08: hybrid keeps ``_mcp_conn``; a graph mode opens its own connection."""
+    seed_doc(title="Synthetic doc", content="synthetic content body about widgets.")
+    monkeypatch.setattr(chat, "chat_json", _scripted_chat("Widgets [1]."))
+    real = mcp_server._mcp_conn
+    calls: list[object] = []
+
+    def _spy(state: mcp_server._State) -> Any:
+        calls.append(state)
+        return real(state)
+
+    monkeypatch.setattr(mcp_server, "_mcp_conn", _spy)
+
+    payload = mcp_server.brain_ask(question="synthetic widgets", mode=mode, no_loop=True)
+
+    assert payload["answer"]
+    assert bool(calls) is uses_mcp_conn
