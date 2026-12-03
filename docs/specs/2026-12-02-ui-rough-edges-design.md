@@ -485,6 +485,44 @@ pick it up (commits stage files by explicit path regardless). It fails unless HE
 `<remote>/<base>` (remote `origin`, else the repo's only remote, here `second-brain`), fails when that
 ref is missing, and exits 2 on bad usage. Done on 2026-12-02; nothing ships.
 
+### UI-13. Back/Forward discards an unsaved draft without asking (found in PR #148 review)
+
+**Root cause** (lines at master `c42cc477`). `onPopState` (`static/js/main.js:147`) runs `readUrl()`,
+then `dispatch({ note: null })` (`:153`), then `openNote(state.selectedId)` (`:154`). `openNote` asks
+through `confirmDiscardDraft` (`inspector.js:54`, `:405`), which asks only when `hasUnsavedDraft()`
+(`store.js:116-122`) is true, and that needs `state.note`. The clear at `:153` makes it false, so
+browser Back or Forward threw an unsaved draft away without the "Discard your unsaved changes?"
+prompt, in edit mode and in Preview. An entry that kept the same note (only a filter differed)
+reopened it and lost the draft too. Pre-existing; PR #148 fixed the sibling paths and deferred this
+one.
+
+**Fix.** `onPopState` asks first, before `readUrl()` changes the state, through the same
+`confirmDiscardDraft` (now exported); there is no second prompt. It asks only when there is a draft
+and the URL's `id` differs from the shown note's.
+- **Discard changes:** it proceeds as before (read the URL, clear, open the note, re-run the search).
+- **An entry that keeps the same note** is not a "leave": with a draft, the note is not reopened and
+  the draft stays, with no prompt. The search and controls still follow the URL.
+- A second Back while the prompt is open waits on the same dialog; one answer settles both.
+
+**Decision (2026-12-03): Cancel restores the URL with `history.pushState`.** The browser has already
+moved the URL when `popstate` fires, but `state` still describes what is on screen, so Cancel calls
+`syncUrl()`; the ids differ, which makes it a navigation, so it pushes the shown note's URL. The
+note, the draft and the editor mode stay. The address bar then names what is shown, and a Back from
+there asks again. The cost is that the Forward entries past that point are dropped. A
+`history.go()` correction was rejected: the app keeps no history index, so it cannot tell a Back
+from a Forward, nor how many entries the user moved.
+
+**The other `note: null` dispatches are safe.** `inspector.js:74` clears after a failed fetch inside
+`openNote`, after its own prompt has passed. `inspector.js:532` clears after a delete the user
+confirmed by typing the title. `store.js:31` is the initial state.
+
+**Tests.** `tests/test_ui_browser_draft_history.py` (new, in CI's browser roster): an edit-mode
+draft, then Back raises the prompt; Cancel keeps the note and the draft and the URL names that note;
+Discard shows the previous note and the draft is gone; the same two from Preview; Forward with a
+draft asks and Cancel restores the URL; no draft means Back navigates with no prompt; a read-only
+note (payload without `body`) raises no prompt; an entry that keeps the same note keeps the draft
+with no prompt; a second Back while the prompt is open ends with the screen and the URL agreeing.
+
 ## 2. PRs
 
 Ordered; each PR after the first starts from fresh master after the previous merges, or merges master
@@ -497,6 +535,7 @@ in if it was started earlier (never a rebase). CHANGELOG lines are the only expe
 | PR-B jobs | UI-03, UI-04 | `routes_jobs.py`, `ask_service.py` (comment), `jobs.js`, `ingest.js`, `ingest_view.js`, `ask.js`, `ask_view.js`, `index.html`, CSS, harness stubs | yes | `Fixed` |
 | PR-C ask modes | UI-05 | new `ask_connection.py`, `cli.py`, `mcp_server.py`, `ask_service.py`, `routes_ask.py`, `ask.js`, `ask_view.js`, `index.html` | yes | `Added` |
 | PR-D small fixes | UI-02, UI-06, UI-09, UI-10 | `cli_ui.py`, new `vault/timestamps.py`, vault and MCP writers, `api.js`, docs | yes (UI-02 confidential wording, UI-10 token path) | `Fixed` |
+| PR-F draft safety | UI-13 | `main.js`, `inspector.js` (export only), new browser test, `ci.yml` roster | n.a. | `Fixed` |
 
 UI-02 sits in PR-D, not PR-A, because UI-09 also edits `cli_ui.py`, and its wording describes search
 after UI-01, so it lands after PR-A.
