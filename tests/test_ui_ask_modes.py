@@ -20,6 +20,8 @@ import pytest
 from starlette.testclient import TestClient
 
 import brain.ask as ask_module
+from brain.ask_errors import describe_ask_failure
+from brain.errors import GraphBackendError, GraphTenantError
 from brain.graph_rag.backends import AgeBackend
 from brain.ingest import ExtractedDoc, ingest_document
 from brain.ui import ask_service
@@ -141,6 +143,28 @@ def test_hybrid_is_accepted_when_bodies_are_withheld(
     assert response.status_code == 202
 
 
+def test_a_graph_mode_is_accepted_and_run_when_bodies_are_served(
+    test_db: psycopg.Connection[Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Through the route: the bodies flag, not the mode alone, decides (PR #150 review)."""
+    _seed(test_db)
+    calls = _spy_ask(monkeypatch)
+    ctx = _ctx(test_db, tmp_path)
+    assert ctx.serve_confidential_bodies is True
+    assert ctx.jobs is not None
+
+    response = _client(ctx).post(
+        "/api/ask", json={"question": "quillbeam?", "mode": "fuse"}, headers=WRITE_HEADERS
+    )
+
+    assert response.status_code == 202
+    assert ctx.jobs.run_next() is True
+    done = ctx.jobs.get(response.json()["id"])
+    assert done.state == "succeeded", done.error
+    assert [call["mode"] for call in calls] == ["fuse"]
+    assert isinstance(calls[0]["backend"], AgeBackend)
+
+
 # ---------------------------------------------------------------- config --
 
 
@@ -195,6 +219,49 @@ def test_config_withholds_graph_modes_with_bodies(
         ["hybrid"], "confidential_withheld",
     )
     assert probed == []  # no connection is opened to answer it
+
+
+@pytest.mark.parametrize(
+    ("overrides", "reason"),
+    [
+        ({"read_only": True}, "read_only"),
+        ({"ingest_enabled": False}, "requires_loopback"),
+        ({"jobs": None}, "jobs_unavailable"),
+    ],
+)
+def test_config_never_probes_when_the_server_cannot_ask(
+    test_db: psycopg.Connection[Any], tmp_path: Path, overrides: dict[str, Any], reason: str
+) -> None:
+    """No connection is opened to describe modes nobody can use (PR #150 review).
+
+    The pinned-CSP security test reads this route with a connection that raises on
+    any SQL; a probe there was a 500.
+    """
+    opened: list[str] = []
+
+    def _refuse() -> Any:
+        opened.append("connect")
+        raise AssertionError("the config route must not connect when asking is off")
+
+    ctx = _ctx(test_db, tmp_path, conn_factory=_refuse, **overrides)
+
+    response = _client(ctx).get("/api/ask/config")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert (payload["enabled"], payload["reason"]) == (False, reason)
+    assert (payload["modes"], payload["graph_modes_reason"]) == (["hybrid"], "ask_unavailable")
+    assert opened == []
+
+
+def test_withheld_bodies_outrank_a_server_that_cannot_ask(
+    test_db: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    ctx = _ctx(test_db, tmp_path, serve_confidential_bodies=False, jobs=None)
+
+    payload = _client(ctx).get("/api/ask/config").json()
+
+    assert payload["graph_modes_reason"] == "confidential_withheld"
 
 
 # ---------------------------------------------------------------- runner --
@@ -277,3 +344,19 @@ def test_graph_unavailable_never_quotes_the_exception() -> None:
     assert error.code == "graph_unavailable"
     assert "synthetic detail" not in error.message
     assert error.message
+
+
+@pytest.mark.parametrize("exc_type", [GraphBackendError, GraphTenantError])
+def test_a_graph_leg_failure_is_graph_failed_with_the_cli_sentence(
+    exc_type: type[Exception],
+) -> None:
+    """The CLI and MCP say "graph retrieval failed"; the tab says it too (PR #150 review)."""
+    exc = exc_type("synthetic detail that must not be shown")
+
+    error = ask_failure(exc)
+
+    assert error.code == "graph_failed"
+    assert error.message == describe_ask_failure(exc)
+    assert error.message.startswith("graph retrieval failed")
+    assert "synthetic detail" not in error.message
+

@@ -96,3 +96,39 @@ def test_a_follow_up_keeps_the_mode_of_its_turn(ask_harness: AskHarness) -> None
     assert [body.get("mode") for body in ask_harness.fake.asks] == ["local", "local"]
     assert ask_harness.fake.asks[-1]["history"][0]["question"] == "scenario:quick first"
     assert select.is_enabled()  # the follow-up is spent: the select is free again
+
+
+def test_the_select_starts_on_hybrid_wherever_the_config_lists_it(
+    ask_harness: AskHarness,
+) -> None:
+    """The server lists hybrid first, but the tab does not rely on the order."""
+    page = ask_harness.page
+    ask_harness.fake.config = {
+        **ask_harness.fake.config, "modes": ["fuse", "hybrid", "local"],
+        "graph_modes_reason": None,
+    }
+    ask_harness.open_tab()
+
+    assert page.locator("#agent-mode").input_value() == "hybrid"
+    _ask_and_settle(ask_harness, "plain")
+    assert "mode" not in ask_harness.fake.asks[-1]
+
+
+def test_a_follow_up_sends_its_turns_mode_not_the_selects_value(
+    ask_harness: AskHarness,
+) -> None:
+    """The follow-up's mode is the record's, whatever the disabled select now shows."""
+    page = ask_harness.page
+    _offer_all(ask_harness)
+    ask_harness.open_tab()
+    page.locator("#agent-mode").select_option("local")
+    _ask_and_settle(ask_harness, "first")
+
+    ask_harness.turn(0).locator("button.turn-follow-up").click()
+    page.locator("#agent-follow-up").wait_for(state="visible")
+    # Not a user path (the select is disabled): a script moves the widget under
+    # the follow-up, which must not change what is sent.
+    page.evaluate("() => { document.getElementById('agent-mode').value = 'auto'; }")
+    _ask_and_settle(ask_harness, "second")
+
+    assert [body.get("mode") for body in ask_harness.fake.asks] == ["local", "local"]
