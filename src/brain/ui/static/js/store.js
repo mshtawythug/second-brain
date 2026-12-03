@@ -224,6 +224,14 @@ export function syncUrl() {
   }, URL_DEBOUNCE_MS);
 }
 
+/* Drop a pending keystroke write without making it. onPopState calls this
+   first (PR #149 review): while the discard prompt holds Back, `state` still
+   describes the note on screen, so the write would land on the entry Back
+   moved to and Discard would then reopen the same note. */
+export function cancelPendingUrlWrite() {
+  clearTimeout(urlTimer);
+}
+
 export function readUrl() {
   const params = new URLSearchParams(location.search);
   state.q = params.get("q") || "";

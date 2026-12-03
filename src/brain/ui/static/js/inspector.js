@@ -404,9 +404,40 @@ function configureConfirm({ title, text, okLabel, gateOnTitle }) {
  *
  * Exported for main.js's onPopState (UI-13): Back and Forward ask through this
  * same prompt rather than a second copy of it.
+ *
+ * ONE PENDING PROMPT (PR #149 review). A second Back while the prompt is open
+ * gets the SAME promise back, so one answer settles both and the dialog is not
+ * rebuilt under the user. And the dialog is shared: if it is open for another
+ * action ("Replace on disk", "Delete note"), that action is closed as a CANCEL
+ * first, and the prompt waits for its close event. Retitling the open dialog
+ * instead left the old action's close listener bound, so "Discard changes" ran
+ * it: after a 409 it wrote the draft over disk; on delete it sent a DELETE.
  */
+let pendingDiscard = null;
+
 export function confirmDiscardDraft() {
   if (!hasUnsavedDraft()) return Promise.resolve(true);
+  if (pendingDiscard) return pendingDiscard;
+  pendingDiscard = dismissConfirm()
+    .then(askDiscard)
+    .finally(() => { pendingDiscard = null; });
+  return pendingDiscard;
+}
+
+/* Close the shared confirm dialog as a Cancel, if another action holds it.
+   Resolves after its close event, so that action's own listener has already
+   seen "cancel" and returned before configureConfirm reuses the dialog. A
+   listener added before the event fires would otherwise hear it too. */
+function dismissConfirm() {
+  const dialog = $("confirm-dialog");
+  if (!dialog.open) return Promise.resolve();
+  return new Promise((resolve) => {
+    dialog.addEventListener("close", () => resolve(), { once: true });
+    dialog.close("cancel");
+  });
+}
+
+function askDiscard() {
   const { dialog } = configureConfirm({
     title: "Discard your unsaved changes?",
     text: `"${state.note.title}" has edits that were never saved. Leaving this `

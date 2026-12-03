@@ -20,7 +20,7 @@
 import { api } from "/static/js/api.js";
 import { $, toast } from "/static/js/dom.js";
 import {
-  dispatch, hasUnsavedDraft, readUrl, state, subscribe, syncUrl,
+  cancelPendingUrlWrite, dispatch, hasUnsavedDraft, readUrl, state, subscribe, syncUrl,
 } from "/static/js/store.js";
 import {
   loadTree, onTreeKeydown, renderTree, wireIngestedToggle,
@@ -154,10 +154,13 @@ function seedControls() {
    pushed. That drops the Forward entries past this one, the price of the URL
    naming what is shown. An entry that keeps the same note (only a filter
    differs) leaves nothing, so it neither asks nor reopens the note.
-   A second Back while the prompt is open re-enters here and waits on the same
-   dialog; one answer settles both, since a Discard reads the URL as it is
-   after the await and a Cancel writes the state's own URL. */
+   A second Back while the prompt is open re-enters here and gets the same
+   pending prompt; one answer settles both, since a Discard reads the URL as it
+   is after the await and a Cancel writes the state's own URL.
+   A pending keystroke URL write is dropped FIRST: fired during the prompt, it
+   would overwrite the entry Back moved to (store.js, cancelPendingUrlWrite). */
 async function onPopState() {
+  cancelPendingUrlWrite();
   const stays = new URLSearchParams(location.search).get("id") === state.selectedId;
   const dirty = hasUnsavedDraft();
   if (dirty && !stays) {
