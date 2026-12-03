@@ -192,6 +192,8 @@ class FakeJob:
     frame: Frame = field(default_factory=lambda: Frame("queued"))
     cancelled: bool = False
     refuse_cancel: bool = False
+    #: Polls a cancelled running job still answers ``cancelling`` before it ends.
+    linger: int = 0
 
 
 class FakeJobs:
@@ -203,6 +205,16 @@ class FakeJobs:
         self.pastes: list[dict[str, Any]] = []
         self.cancels: list[tuple[str, Any]] = []
         self.gone: set[str] = set()
+        #: How many polls a cancel accepted while running stays ``cancelling`` (UI-04).
+        self.cancel_linger = 0
+        #: False: a winding-down job says ``cancelling`` with ``cancel_requested`` false,
+        #: so the page can only learn it from the state (UI-04's "from the state").
+        self.cancel_flag = True
+        #: What ``GET /api/jobs`` answers (UI-03): set to script it, or leave ``None``
+        #: to list this fake's own jobs, newest first, as the real route would.
+        self.listed: list[dict[str, Any]] | None = None
+        #: ``(status, code, message)`` for ``GET /api/jobs`` to answer instead.
+        self.list_error: tuple[int, str, str] | None = None
         # RM-13: what reached the upload routes, and what they answer next.
         self.uploads: list[dict[str, Any]] = []
         self.discards: list[tuple[str, Any]] = []
@@ -220,18 +232,37 @@ class FakeJobs:
 
     def snapshot(self, job: FakeJob, after: int = 0) -> dict[str, Any]:
         frame = job.frame
+        winding_down = job.cancelled and frame.state == "running"
         return {
-            "id": job.id, "kind": job.kind, "state": frame.state,
+            "id": job.id, "kind": job.kind,
+            # ``routes_jobs.wire_state``: a running job with a cancel accepted (UI-04).
+            "state": "cancelling" if winding_down else frame.state,
             "cancellable": frame.cancellable and frame.state in ("queued", "running"),
-            "cancel_requested": job.cancelled and frame.state == "running",
+            "cancel_requested": winding_down and self.cancel_flag,
             "created_at": STAMP, "started_at": None, "finished_at": None,
             "error": frame.error,
             "result": frame.result,
             "events": [e for e in job.events if e["seq"] > after],
         }
 
+    def listed_entry(self, job: FakeJob) -> dict[str, Any]:
+        """One ``GET /api/jobs`` entry for ``job``: ``routes_jobs._listed``'s keys."""
+        snap = self.snapshot(job)
+        result = snap.pop("result") or {}
+        del snap["events"]
+        return {**snap, "title": result.get("title"), "document_id": result.get("document_id"),
+                "title_withheld": bool(result.get("title_withheld"))}
+
+    def listing(self) -> list[dict[str, Any]]:
+        if self.listed is not None:
+            return self.listed
+        return [self.listed_entry(job) for job in reversed(list(self.jobs.values()))]
+
     def _advance(self, job: FakeJob) -> None:
         if job.cancelled and job.frame.cancellable:
+            if job.linger > 0:  # still winding down: this poll reads "cancelling"
+                job.linger -= 1
+                return
             job.frame = Frame("cancelled", cancellable=False)
             return
         job.frame = job.script[min(job.polls, len(job.script) - 1)]
@@ -266,6 +297,13 @@ class FakeJobs:
         if path == "/api/ingest/inbox":
             self._inbox_route(route)
             return True
+        if path == "/api/jobs" and request.method == "GET":
+            if self.list_error is not None:
+                status, code, message = self.list_error
+                _json(route, status, {"error": {"code": code, "message": message}})
+                return True
+            _json(route, 200, {"jobs": self.listing()})
+            return True
         match = re.fullmatch(r"/api/jobs/([0-9a-f]+)(/cancel)?", path)
         if not match:
             return False
@@ -289,6 +327,7 @@ class FakeJobs:
                 _json(route, 200, self.snapshot(job))
                 return True
             job.cancelled = True
+            job.linger = self.cancel_linger
             _json(route, 202, self.snapshot(job))
             return True
         self._advance(job)

@@ -30,18 +30,19 @@
  *
  * WAITING FOR AN INGEST (A1, plan doc D4). One worker runs ingest and ask jobs,
  * from a FIFO queue. A snapshot carries no queue position, so while an ask is
- * queued the tab reads `GET /api/jobs`, which lists ingest jobs and never asks
- * (A10), and says "waiting for the ingest job" only when one is AHEAD: running,
- * or queued with an earlier `created_at` than the ask's own. An ingest queued
- * after the ask runs after it.
+ * queued the tab reads `GET /api/jobs` and says "waiting for the ingest job" only
+ * when an INGEST is AHEAD: running (or cancelling, UI-04), or queued with an
+ * earlier `created_at` than the ask's own. An ingest queued after the ask runs
+ * after it. The list also carries asks, anonymously (A10, UI-03: no id, nothing
+ * named), and those are skipped: an earlier ask is not an ingest.
  */
 
 import { $, toast } from "/static/js/dom.js";
 import { api } from "/static/js/api.js";
 import { openNote } from "/static/js/inspector.js";
 import {
-  MAX_REMEMBERED, cancelJob, forget, markSettled, pollJob, rememberedJobs, submitJob,
-  wasSettled,
+  ASK_KIND, MAX_REMEMBERED, cancelJob, forget, isActive, markSettled, nextState, pollJob,
+  rememberedJobs, submitJob, wasSettled,
 } from "/static/js/jobs.js";
 import {
   UUID_RE, announcement, canFollowUp, createTurn, isSettled, updateTurn,
@@ -160,6 +161,8 @@ function apply(id, change) {
   const record = {
     ...before,
     ...fields,
+    /* Sticky, as in ingest.js: a stale poll never moves "cancelling" back (UI-04). */
+    state: "state" in fields ? nextState(before.state, fields.state) : before.state,
     cancelRequested: before.cancelRequested || Boolean(fields.cancelRequested),
     quiet: before.quiet && !("state" in fields),
     events: [...before.events, ...newEvents.filter((e) => !seen.has(e.seq))],
@@ -184,7 +187,8 @@ function earlier(stamp, than) {
   return Number.isFinite(a) && Number.isFinite(b) && a < b;
 }
 
-/* D4: is an ingest job ahead of this queued ask? The queue is FIFO
+/* D4: is an ingest job ahead of this queued ask? Asks in the list never count
+   (UI-03), whatever their state. The queue is FIFO
    (`JobRegistry.run_next` pops its left end), so a queued job counts only when it
    was submitted first. Best effort: on any failure the turn keeps the plain
    "queued" line. */
@@ -196,8 +200,8 @@ async function checkIngestAhead(id) {
     return;
   }
   const asked = turns.has(id) ? turns.get(id).record.createdAt : undefined;
-  const ahead = (listing.jobs || []).some((job) => job.state === "running"
-    || (job.state === "queued" && earlier(job.created_at, asked)));
+  const ahead = (listing.jobs || []).some((job) => job.kind !== ASK_KIND
+    && (isActive(job.state) || (job.state === "queued" && earlier(job.created_at, asked))));
   const entry = turns.get(id);
   if (entry && entry.record.state === "queued" && entry.record.waitingOnIngest !== ahead) {
     apply(id, { waitingOnIngest: ahead });

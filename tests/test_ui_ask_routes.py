@@ -25,6 +25,7 @@ from brain.ui.context import UiContext
 from brain.ui.jobs import JobHandle, JobRegistry
 from brain.ui.routes_jobs import lens_ask_result
 from tests.conftest import FakeEmbedder
+from tests.ui_ask_harness import LISTED_KEYS
 from tests.ui_ingest_support import ORIGIN, WRITE_HEADERS, make_context, make_registry, make_vault
 
 pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
@@ -484,21 +485,81 @@ def test_the_lens_passes_none_through() -> None:
 # --------------------------------------------------- listing and retention --
 
 
-def test_ask_jobs_are_left_out_of_the_job_list(
+def test_an_ask_is_listed_anonymously(
     test_db: psycopg.Connection[Any], tmp_path: Path
 ) -> None:
+    """UI-03, keeping A10: an ask is in the list, but never with the id that reads it."""
     ctx = _ctx(test_db, tmp_path)
     client = _client(ctx)
-    ask_id = _ask(client, {"question": "q"}).json()["id"]
+    ask = _ask(client, {"question": "q"}).json()
     paste = client.post(
         "/api/ingest/paste", json={"title": "T", "body": "b", "enrich": False},
         headers=WRITE_HEADERS,
     ).json()
 
-    listed = [j["id"] for j in client.get("/api/jobs").json()["jobs"]]
+    listing = client.get("/api/jobs")
+    newest, oldest = listing.json()["jobs"]
 
-    assert listed == [paste["id"]]
-    assert client.get(f"/api/jobs/{ask_id}").status_code == 200  # readable by id
+    assert (newest["id"], newest["kind"]) == (paste["id"], "ingest.paste")
+    assert oldest == {
+        "id": None, "kind": ASK_KIND, "state": "queued", "cancellable": True,
+        "cancel_requested": False, "created_at": ask["created_at"], "started_at": None,
+        "finished_at": None, "error": None,
+        "title": None, "document_id": None, "title_withheld": False,
+    }
+    assert ask["id"] not in listing.text  # A10: the list never discloses it
+    assert client.get(f"/api/jobs/{ask['id']}").status_code == 200  # readable by id
+
+
+#: Distinctive synthetic markers, so "absent from the listing" cannot pass by luck.
+#: The question must retrieve the seeded note (its body says "quillbeam"), and a
+#: second term would make the full-text leg AND it away.
+_QUESTION = "quillbeam"
+_ANSWER = "The zentrafin-answer is here [1]."
+_CITED_TITLE = "Gorblesnatch ledger"
+
+
+def test_a_finished_ask_is_listed_with_nothing_it_said_or_cited(
+    test_db: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    """A10 under UI-03: a SUCCEEDED and a FAILED ask are listed as bare anonymous entries.
+
+    Neither the id that reads the result, nor the question, the answer or any part
+    of a citation (title, snippet, document id) may reach ``GET /api/jobs``.
+    """
+    cited = _seed(test_db, _CITED_TITLE, "normal")
+    # One scripted answer: the first ask succeeds, the second finds the chat empty and fails.
+    ctx = _ctx(test_db, tmp_path, chat=_Chat([{"answer": _ANSWER}]))
+    client = _client(ctx)
+    assert ctx.jobs is not None
+    succeeded_id = _ask(client, {"question": _QUESTION, "no_loop": True}).json()["id"]
+    assert ctx.jobs.run_next()
+    failed_id = _ask(client, {"question": _QUESTION, "no_loop": True}).json()["id"]
+    assert ctx.jobs.run_next()
+    by_id = {i: client.get(f"/api/jobs/{i}").json() for i in (succeeded_id, failed_id)}
+    citation = by_id[succeeded_id]["result"]["citations"][0]
+    # Anti-vacuity: every marker IS in the result readable by id, so it could leak.
+    assert (by_id[succeeded_id]["state"], by_id[failed_id]["state"]) == ("succeeded", "failed")
+    assert (citation["document_id"], citation["title"]) == (cited, _CITED_TITLE)
+    assert citation["snippet"] and by_id[succeeded_id]["result"]["answer"] == _ANSWER
+
+    listing = client.get("/api/jobs")
+    entries = listing.json()["jobs"]
+
+    assert [set(entry) for entry in entries] == [LISTED_KEYS, LISTED_KEYS]
+    for entry, job_id in zip(entries, (failed_id, succeeded_id), strict=True):
+        full = by_id[job_id]
+        assert entry == {
+            "id": None, "kind": ASK_KIND, "state": full["state"],
+            "cancellable": False, "cancel_requested": False,
+            "created_at": full["created_at"], "started_at": full["started_at"],
+            "finished_at": full["finished_at"], "error": full["error"],
+            "title": None, "document_id": None, "title_withheld": False,
+        }
+    assert entries[0]["error"] is not None  # the failed one carries only its fixed error
+    for secret in (succeeded_id, failed_id, _QUESTION, "zentrafin-answer", _CITED_TITLE,
+                   citation["snippet"], cited, cited.replace("-", "")):
+        assert secret not in listing.text, secret
 
 
 def test_an_ask_is_gone_by_id_after_its_retention_while_ingest_stays(
@@ -521,6 +582,31 @@ def test_an_ask_is_gone_by_id_after_its_retention_while_ingest_stays(
     assert gone.status_code == 404
     assert gone.json()["error"]["code"] == "job_unknown"
     assert client.get(f"/api/jobs/{other.id}").status_code == 200
+
+
+def test_an_ask_leaves_the_list_after_its_retention_while_ingest_stays(
+    test_db: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    """UI-03: the listing's bound is the registry's retention; no new knob."""
+    clock = _Clock()
+    registry = make_registry(clock=clock, retain_for_by_kind={ASK_KIND: ASK_RETAIN_FOR})
+    ctx = _ctx(test_db, tmp_path, chat=_Chat([{"answer": "None."}]), registry=registry)
+    client = _client(ctx)
+    _ask(client, {"question": "q", "no_loop": True})
+    registry.run_next()  # the ask finishes at the clock's start
+    clock.now += timedelta(seconds=1)  # so the ingest is the newer of the two
+    other = registry.submit("ingest.paste", lambda handle: {})
+    registry.run_next()
+
+    def kinds() -> list[str]:
+        return [j["kind"] for j in client.get("/api/jobs").json()["jobs"]]
+
+    clock.now += ASK_RETAIN_FOR - timedelta(seconds=2)
+    assert kinds() == ["ingest.paste", ASK_KIND]
+    clock.now += timedelta(seconds=2)
+
+    assert kinds() == ["ingest.paste"]
+    assert client.get("/api/jobs").json()["jobs"][0]["id"] == other.id
 
 
 @pytest.mark.parametrize(("host", "enabled"), [("127.0.0.1", True), ("192.0.2.10", False)])

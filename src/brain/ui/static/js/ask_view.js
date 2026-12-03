@@ -34,7 +34,7 @@
  */
 
 import { el } from "/static/js/dom.js";
-import { isTerminal } from "/static/js/jobs.js";
+import { CANCELLING, isActive, isTerminal, timeLabel } from "/static/js/jobs.js";
 
 /* Canonical, as Postgres prints a uuid. Anchored: nothing else may ride along. */
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -132,7 +132,8 @@ export function stepText(event) {
 
 function phaseText(record) {
   if (isSettled(record)) return "";
-  if (record.cancelRequested) return "Cancelling…";
+  /* From the state (UI-04), with the flag as the fallback a 202 always carried. */
+  if (record.state === CANCELLING || record.cancelRequested) return "Cancelling…";
   if (record.state === "queued") return record.waitingOnIngest ? WAITING_ON_INGEST : QUEUED;
   const step = lastStep(record);
   return step ? stepText(step) : "Starting";
@@ -151,13 +152,9 @@ export function announcement(record) {
   if (record.state === "succeeded") return "Agent: answer ready.";
   if (record.state === "failed") return "Agent: the question failed.";
   if (record.state === "cancelled") return "Agent: cancelled.";
-  if (record.state === "running") return "Agent: working on it.";
+  if (record.state === CANCELLING) return "Agent: cancelling.";
+  if (isActive(record.state)) return "Agent: working on it.";
   return "Agent: question queued.";
-}
-
-function timeLabel(stamp) {
-  const when = new Date(stamp);
-  return stamp && !Number.isNaN(when.getTime()) ? when.toLocaleTimeString() : "";
 }
 
 export function createTurn(record) {
@@ -209,7 +206,7 @@ function syncSteps(row, record) {
 
 function syncProgress(row, record, settled) {
   let bar = row.querySelector("progress");
-  if (settled || record.state !== "running") {
+  if (settled || !isActive(record.state)) {
     if (bar) bar.remove();
     return;
   }
@@ -223,7 +220,8 @@ function syncProgress(row, record, settled) {
 
 function syncCancel(row, record, settled) {
   let button = row.querySelector("button.turn-cancel");
-  const offered = !settled && record.cancellable && !record.cancelRequested;
+  const offered = !settled && record.cancellable && !record.cancelRequested
+    && record.state !== CANCELLING;
   if (!offered) {
     if (button) {
       const hadFocus = document.activeElement === button;

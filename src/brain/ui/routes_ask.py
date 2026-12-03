@@ -4,8 +4,8 @@ Thin: gate → capped read → validate → submit. A follow-up's ``history`` is
 untrusted: this module checks its SHAPE only, and ``brain.ask.ask`` applies the
 3-turn, 2,000-token cap itself (``brain.ask_history``), so no caller reaches the
 plan prompt with more. Status and cancel reuse
-``/api/jobs/{id}`` and ``/api/jobs/{id}/cancel`` (``routes_jobs``); an ask job is
-never listed there (A10).
+``/api/jobs/{id}`` and ``/api/jobs/{id}/cancel`` (``routes_jobs``); ``GET /api/jobs``
+lists an ask only anonymously, without its id (A10, UI-03).
 """
 from __future__ import annotations
 

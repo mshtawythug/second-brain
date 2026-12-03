@@ -280,6 +280,15 @@
       <p class="ingest-empty" id="ingest-jobs-empty">Nothing ingested from this tab yet.</p>
       <ol class="job-list" id="ingest-jobs"></ol>
     </section>
+    <!-- RECENT JOBS (UI-03): the server's own history, GET /api/jobs, drawn by
+         js/ingest_history.js on show and when a job above settles; never polled.
+         Not a live region, for the job list's reason. An ask is listed with no
+         id and no title (A10), so its row links nowhere. -->
+    <section class="ingest-history" aria-labelledby="ingest-history-heading">
+      <h3 id="ingest-history-heading">Recent jobs</h3>
+      <p class="ingest-empty" id="ingest-history-empty">No recent jobs on this server.</p>
+      <ol class="history-list" id="ingest-history"></ol>
+    </section>
     <p class="ingest-announce" id="ingest-announce" role="status" aria-live="polite"></p>
   </div>
 </section>

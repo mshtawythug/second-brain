@@ -167,11 +167,16 @@ def test_the_job_listing_has_the_stubs_keys_and_comparable_times(
     ingest = ctx.jobs.submit("ingest.paste", lambda handle: {})
     ask = client.post("/api/ask", json={"question": "q"}, headers=WRITE_HEADERS).json()
 
-    (listed,) = client.get("/api/jobs").json()["jobs"]   # the ask is never listed
+    # Newest first; the ask is listed anonymously (UI-03, A10).
+    listed_ask, listed = client.get("/api/jobs").json()["jobs"]
 
     assert set(listed) == LISTED_KEYS
+    assert set(listed_ask) == LISTED_KEYS  # one listed shape for every kind
     assert set(listed_job("queued", BEFORE)) == LISTED_KEYS
+    assert set(listed_job("queued", BEFORE, kind="ask")) == LISTED_KEYS
     assert (listed["id"], listed["state"]) == (ingest.id, "queued")
+    assert (listed_ask["id"], listed_ask["kind"]) == (None, "ask")
+    assert listed_job("queued", BEFORE, kind="ask")["id"] is None
     # The tab compares the two with Date.parse. Same ISO form, same clock: the
     # ingest submitted first is earlier, exactly as BEFORE/AFTER bracket STAMP.
     when = datetime.fromisoformat(listed["created_at"])

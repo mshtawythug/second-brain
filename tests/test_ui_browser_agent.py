@@ -14,6 +14,7 @@ No PII: nonsense words and synthetic UUIDs.
 """
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -182,6 +183,74 @@ def test_cancel_ends_the_ask_and_the_button_goes(ask_harness: AskHarness) -> Non
     assert page.locator("#agent-submit").is_enabled()
 
 
+@pytest.mark.parametrize("flag", [True, False], ids=["with-flag", "state-only"])
+def test_a_cancelling_ask_says_so_until_it_ends(ask_harness: AskHarness, flag: bool) -> None:
+    """UI-04: the server answers ``cancelling`` for a few polls; the turn keeps polling.
+
+    ``state-only``: ``cancel_requested`` stays false, so only the state can say it.
+    """
+    page = ask_harness.page
+    ask_harness.fake.cancel_linger = 3
+    ask_harness.fake.cancel_flag = flag
+    ask_harness.open_tab()
+    ask_harness.ask("hold")
+    # Running, not queued: a queued ask's cancel goes straight to "cancelled".
+    page.wait_for_selector("#agent-turns .turn-state[data-state='running']", timeout=SETTLE_MS)
+    ask_harness.turn().locator("button.turn-cancel").click()
+    page.wait_for_selector("#agent-turns .turn-state[data-state='cancelling']",
+                           timeout=SETTLE_MS)
+    turn = ask_harness.turn()
+
+    assert turn.locator(".turn-state").text_content() == "cancelling"
+    assert turn.locator(".turn-phase").inner_text() == "Cancelling…"
+    assert turn.locator("button.turn-cancel").count() == 0
+    assert turn.locator("progress").count() == 1  # still running: the bar stays
+    assert page.locator("#agent-submit").is_disabled()  # not settled: one at a time
+    turn = ask_harness.settled()
+    assert turn.locator(".turn-outcome").inner_text() == "Cancelled."
+    assert ask_harness.announced()[-2:] == ["Agent: cancelling.", "Agent: cancelled."]
+    assert ask_harness.announced().count("Agent: working on it.") == 1
+
+
+def test_a_stale_running_poll_cannot_undo_a_cancelling_ask(ask_harness: AskHarness) -> None:
+    """UI-04: a poll sent before the cancel answers ``running`` after the 202."""
+    page = ask_harness.page
+    ask_harness.fake.cancel_linger = 3
+    ask_harness.open_tab()
+    ask_harness.ask("hold")
+    page.wait_for_selector("#agent-turns .turn-state[data-state='running']", timeout=SETTLE_MS)
+    job = next(iter(ask_harness.fake.jobs.values()))
+    stale = ask_harness.fake.snapshot(job, after=10**6)  # running, cancel not yet requested
+    assert stale["state"] == "running"
+    held: list[Any] = []
+
+    def hold_next_poll(route: Any) -> None:
+        if route.request.method == "GET" and not held:
+            held.append(route)
+            return
+        route.fallback()
+
+    page.route("**/api/jobs/**", hold_next_poll)
+    for _ in range(SETTLE_MS // 100):
+        if held:
+            break
+        page.wait_for_timeout(100)
+    assert held, "the next poll was never sent"
+
+    ask_harness.turn().locator("button.turn-cancel").click()
+    page.wait_for_selector("#agent-turns .turn-state[data-state='cancelling']")
+    held[0].fulfill(status=200, content_type="application/json", body=json.dumps(stale))
+    page.wait_for_timeout(300)  # an absence: the stale answer is applied, and ignored
+    turn = ask_harness.turn()
+
+    # The next real poll is a second away (and lingers as "cancelling" anyway).
+    assert turn.locator(".turn-state").text_content() == "cancelling"
+    assert turn.locator(".turn-phase").inner_text() == "Cancelling…"
+    assert turn.locator("button.turn-cancel").count() == 0
+    ask_harness.settled()
+    assert ask_harness.announced().count("Agent: working on it.") == 1
+
+
 def test_a_queued_ask_says_it_waits_for_the_ingest_job(ask_harness: AskHarness) -> None:
     page = ask_harness.page
     ask_harness.fake.listed = [listed_job("running", BEFORE)]
@@ -208,20 +277,24 @@ _QUEUED = "Queued: waiting for the job runner"
 
 
 @pytest.mark.parametrize(
-    ("state", "created_at", "ahead"),
+    ("state", "created_at", "kind", "ahead"),
     [
-        ("queued", BEFORE, True),    # queued first: FIFO runs it first
-        ("queued", AFTER, False),    # queued after the ask: it is BEHIND the ask
-        ("running", AFTER, True),    # running holds the worker, whatever its age
-        ("succeeded", BEFORE, False),
+        ("queued", BEFORE, "ingest.paste", True),    # queued first: FIFO runs it first
+        ("queued", AFTER, "ingest.paste", False),    # queued after the ask: BEHIND it
+        ("running", AFTER, "ingest.paste", True),    # running holds the worker, any age
+        ("cancelling", AFTER, "ingest.paste", True),  # still running (UI-04)
+        ("succeeded", BEFORE, "ingest.paste", False),
+        # UI-03: asks are listed too (anonymously). An earlier ask is not an ingest.
+        ("running", BEFORE, "ask", False),
+        ("queued", BEFORE, "ask", False),
     ],
 )
 def test_only_an_ingest_ahead_of_the_ask_is_waited_for(
-    ask_harness: AskHarness, state: str, created_at: str, ahead: bool
+    ask_harness: AskHarness, state: str, created_at: str, kind: str, ahead: bool
 ) -> None:
     """The queue is FIFO (``JobRegistry.run_next`` pops the left end)."""
     page = ask_harness.page
-    ask_harness.fake.listed = [listed_job(state, created_at)]
+    ask_harness.fake.listed = [listed_job(state, created_at, kind=kind)]
     ask_harness.open_tab()
     ask_harness.ask("queue")
     expected = _WAITING if ahead else _QUEUED

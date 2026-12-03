@@ -1766,13 +1766,20 @@ chunks`, with a progress bar), then the outcome: **Added** with an *Open in
 Notes* link, **Already in your brain** for a body you pasted before, or the
 reason it failed. It also shows the summary and graph status, any credential-like
 strings the secret guard found (masked), and a note when a confidential paste
-was kept off a hosted embedder. **Cancel** works until writing starts. The panel
+was kept off a hosted embedder. **Cancel** works until writing starts; the job
+reads *Cancelling…* until it stops at its next checkpoint. The panel
 remembers the jobs this browser tab submitted, so after a reload it shows how
 they ended; if the server restarted in between, it says the outcome is unknown
-and that re-submitting is safe. A confidential document's title is shown only
-when `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES` is on; otherwise the panel says the
-title is withheld and offers no link. On a `--read-only` or `--host` / `--lan`
-server the tab is disabled and says why.
+and that re-submitting is safe. Below it, **Recent jobs** lists every job the
+server still keeps (finished ingest jobs for an hour, at most 50; questions for
+10 minutes), whichever tab submitted it, newest first, at most 20: the kind, the
+state, when it finished, the title and *Open in Notes*. A question from the
+Agent tab appears as *Agent question*, with no title and no link. The list is
+read when you open the tab and when one of your jobs finishes; it does not poll.
+A confidential document's title is shown only
+when `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES` is on; otherwise the panel and the
+list say the title is withheld and offer no link. On a `--read-only` or
+`--host` / `--lan` server the tab is disabled and says why.
 
 **Uploading a file.** Switch the tab to **Upload a file**, then choose a file or
 drop one on the zone (the zone is a button, so the keyboard works too). One
@@ -1825,9 +1832,19 @@ answers 409 `not_cancellable`. Pasting the same body again is a no-op that names
 the existing document. A result whose document is confidential (or whose level is
 unknown) has its title, vault path and document id withheld
 (`title_withheld: true`) unless `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES` is on, as in
-the tree. Jobs run one at a time, at most four wait (a fifth gets
-429), and they live in memory only, so after a restart re-submitting is the
-recovery. `GET /api/ingest/config` reports whether ingest is available and why
+the tree. A job's `state` is `queued`, `running`, `cancelling`, `succeeded`,
+`failed` or `cancelled`. Cancelling a queued job answers 200 `cancelled`;
+cancelling a running one answers 202 `cancelling`, and the job reads `cancelling`
+(with `cancel_requested: true`) until it stops at its next checkpoint.
+`cancelling` is not final: the job then ends `cancelled`, or `succeeded` with a
+`cancel_too_late` event if it finished first. `GET /api/jobs` lists every job the
+server keeps, newest first, without events or results; each entry has `id`,
+`kind`, `state`, `cancellable`, `cancel_requested`, `created_at`, `started_at`,
+`finished_at`, `error`, `title`, `document_id` and `title_withheld`. `title` and
+`document_id` come from the job's result through the same lens as
+`GET /api/jobs/{id}`, and are null while it has none. Jobs run one at a time, at
+most four wait (a fifth gets 429), and they live in memory only, so after a
+restart re-submitting is the recovery. `GET /api/ingest/config` reports whether ingest is available and why
 not (`read_only`, `requires_loopback` or `jobs_unavailable`), the uploadable
 `extensions` and their per-type caps (`limits.upload_bytes`). Ingest is never
 offered over `--host` / `--lan`: from another device, use `+ New` or
@@ -1886,8 +1903,9 @@ finishes; a cancelled ask records nothing. An ask that runs past
 and `internal_error`. Answers draw on confidential documents only where the
 server serves confidential bodies (a loopback bind, or `--include-confidential`),
 and a citation of a confidential or unknown-level document is withheld, with the
-answer, where it does not. Ask jobs are never listed by `GET /api/jobs`; a result
-is readable only by its id, and only for 10 minutes. `GET /api/ask/config`
+answer, where it does not. `GET /api/jobs` lists an ask only as an anonymous
+entry (`id`, `title` and `document_id` null), so a result is readable only by the
+id its submitter holds, and only for 10 minutes. `GET /api/ask/config`
 reports whether asking is available and why not (`read_only`,
 `requires_loopback` or `jobs_unavailable`), the question cap, the follow-up turn
 cap (`max_history_turns`) and the modes. A follow-up sends `history`, a list of

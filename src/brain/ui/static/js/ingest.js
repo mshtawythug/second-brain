@@ -15,14 +15,19 @@
  * mode's staging and drop zone are ingest_file.js; inbox mode's list is
  * ingest_inbox.js (RM-40). Tags, sensitivity and the summary switch are shared by
  * every mode. Every server string reaches the page as text.
+ *
+ * TWO LISTS (UI-03). The job panel is the jobs THIS browser tab submitted (its
+ * remembered ids, polled); "Recent jobs" below it is the server's history,
+ * `GET /api/jobs`, drawn by ingest_history.js. This module refreshes it when the
+ * tab is shown and when a job it tracks settles; it never polls the list.
  */
 
 import { $, el, toast } from "/static/js/dom.js";
 import { api } from "/static/js/api.js";
 import { openNote } from "/static/js/inspector.js";
 import {
-  MAX_REMEMBERED, cancelJob, forget, markSettled, pollJob, rememberedJobs, submitJob,
-  wasSettled,
+  MAX_REMEMBERED, cancelJob, forget, markSettled, nextState, pollJob, rememberedJobs,
+  submitJob, wasSettled,
 } from "/static/js/jobs.js";
 import {
   announcement, createJobRow, isSettled, updateJobRow,
@@ -33,6 +38,7 @@ import {
 import {
   inboxProblem, showInbox, submitInboxFile, wireInboxMode,
 } from "/static/js/ingest_inbox.js";
+import { refreshHistory } from "/static/js/ingest_history.js";
 
 const UNAVAILABLE = {
   read_only: "This server is read-only.",
@@ -208,7 +214,9 @@ function apply(id, change) {
   const record = {
     ...before,
     ...fields,
-    /* Sticky for the same reason: a poll sent before the cancel still says false. */
+    /* Sticky for the same reason: a poll sent before the cancel still says false,
+       and still says "running" (UI-04). */
+    state: "state" in fields ? nextState(before.state, fields.state) : before.state,
     cancelRequested: before.cancelRequested || Boolean(fields.cancelRequested),
     /* Only a real snapshot restores the row; an "unreachable" note does not. */
     quiet: before.quiet && !("state" in fields),
@@ -219,6 +227,7 @@ function apply(id, change) {
   if (isSettled(record)) {
     entry.stop();
     if (!record.gone) markSettled(id);
+    refreshHistory();
   }
   /* A job resumed after a reload is not news: its first answer only restores
      the row, so it is drawn and not announced. */
@@ -364,12 +373,15 @@ function onJobsClick(event) {
 
 function onTabShown() {
   if (!loading) loading = loadConfig().then(resumeRemembered);
+  refreshHistory();
 }
 
 export function wireIngest() {
   document.querySelector('.tab[data-tab="ingest"]').addEventListener("click", onTabShown);
   $("ingest-form").addEventListener("submit", onSubmit);
   $("ingest-jobs").addEventListener("click", onJobsClick);
+  /* Its rows hold only "Open in Notes" links, handled exactly as a job row's. */
+  $("ingest-history").addEventListener("click", onJobsClick);
   $("ingest-mode").addEventListener("change", onModeChange);
   wireFileMode({ config: () => config, showError, announce });
   wireInboxMode({ showError, announce });

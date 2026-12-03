@@ -127,7 +127,8 @@ def lens_ask_result(
     fail-closed) has :data:`_CITATION_NAMING_KEYS` withheld and ``withheld: true``;
     if any is, ``answer`` and ``sub_queries`` are withheld too, since both can
     paraphrase it. Keyed on the BODIES flag, not the titles one: an ask is a
-    requested surface, unlisted and read only by its id (A7, A10; plan doc D1).
+    requested surface, listed only anonymously and read only by its id (A7, A10,
+    UI-03; plan doc D1).
     With bodies withheld, retrieval already excluded confidential documents, so
     this is the second, fail-closed layer. It cannot be the only one: the answer
     can paraphrase a retrieved document it does not cite, which no citation lens
@@ -153,6 +154,22 @@ def lens_ask_result(
     return payload
 
 
+#: The one wire state that is not a :data:`~brain.ui.jobs.JobState` (UI-04).
+CANCELLING = "cancelling"
+
+
+def wire_state(snap: JobSnapshot) -> str:
+    """The ``state`` a client sees: ``cancelling`` while an accepted cancel winds down.
+
+    Derived HERE ONLY: the registry's state machine is unchanged, and its job is
+    still ``running`` until the runner reaches its next checkpoint. Not terminal:
+    the job ends ``cancelled``, or ``succeeded`` with a ``cancel_too_late`` event.
+    """
+    if snap.state == "running" and snap.cancel_requested:
+        return CANCELLING
+    return snap.state
+
+
 def snapshot_payload(
     snap: JobSnapshot,
     *,
@@ -162,16 +179,17 @@ def snapshot_payload(
 ) -> dict[str, Any]:
     """The wire shape of a :class:`JobSnapshot`, with the result lensed.
 
-    ``listing`` drops the event log and the result: the list only reports which
-    jobs exist and their state. A client reads a result by id, and that result
-    passes the confidential-titles lens (:func:`lensed_result`) like every other.
-    Pinned by ``tests/test_ui_confidential_titles_gate.py``, which discovers both
-    GET routes.
+    ``listing`` drops the event log and the result: the list reports which jobs
+    exist, their state, and what an ingest named, in one shape for every kind
+    (:func:`_listed`). A client reads a result by id, and that result passes the
+    confidential-titles lens (:func:`lensed_result`) like every other. Pinned by
+    ``tests/test_ui_confidential_titles_gate.py``, which discovers both GET routes.
+    ``state`` is :func:`wire_state`.
     """
     payload: dict[str, Any] = {
         "id": snap.id,
         "kind": snap.kind,
-        "state": snap.state,
+        "state": wire_state(snap),
         "cancellable": snap.cancellable,
         "cancel_requested": snap.cancel_requested,
         "created_at": _iso(snap.created_at),
@@ -184,7 +202,7 @@ def snapshot_payload(
         ),
     }
     if listing:
-        return payload
+        return _listed(payload, snap, serve_confidential_titles=serve_confidential_titles)
     if snap.kind == ASK_KIND:
         # Fail-closed default: a caller that does not say bodies are served gets
         # every non-normal citation withheld.
@@ -209,6 +227,31 @@ def snapshot_payload(
     return payload
 
 
+#: What a listed entry adds to the snapshot's own keys (UI-03): what an ingest named.
+_LISTED_NAMING_KEYS = ("title", "document_id")
+
+
+def _listed(
+    payload: dict[str, Any], snap: JobSnapshot, *, serve_confidential_titles: bool
+) -> dict[str, Any]:
+    """One ``GET /api/jobs`` entry: the same keys for every kind (UI-03).
+
+    An ingest entry takes ``title``, ``document_id`` and ``title_withheld`` from its
+    result through :func:`lensed_result`, so the list withholds exactly what
+    ``GET /api/jobs/{id}`` withholds. An ASK entry is anonymous (A10): ``id`` is
+    null and it names nothing, so an ask's result stays readable only by the id
+    its submitter holds; its state, times and fixed error are what the list shows.
+    """
+    named = dict.fromkeys(_LISTED_NAMING_KEYS)
+    if snap.kind == ASK_KIND:
+        return {**payload, "id": None, **named, "title_withheld": False}
+    lensed = lensed_result(snap.result, serve_confidential_titles=serve_confidential_titles)
+    if lensed is None:  # no result yet: nothing named, nothing withheld
+        return {**payload, **named, "title_withheld": False}
+    named = {key: lensed.get(key) for key in _LISTED_NAMING_KEYS}
+    return {**payload, **named, "title_withheld": lensed["title_withheld"]}
+
+
 def _unknown() -> UiNotFound:
     return UiNotFound(
         "no such job; its outcome is unknown. Re-submitting is safe "
@@ -231,9 +274,11 @@ def _after(request: Request) -> int:
 
 
 async def list_jobs(request: Request) -> JSONResponse:
-    """Recent jobs, newest first, without their event logs or results.
+    """Every retained job, newest first, without its event log or result (UI-03).
 
-    Ask jobs are left out (A10): a client reads an ask only by the id it submitted.
+    Bounded by the registry's own retention (50 finished jobs, an hour; an ask ten
+    minutes). Asks are listed as ANONYMOUS entries (A10): ``id`` null, nothing
+    named, so a client still reads an ask only by the id it submitted.
     """
     ctx = context_of(request)
     jobs = require_jobs(ctx)
@@ -243,7 +288,6 @@ async def list_jobs(request: Request) -> JSONResponse:
             "jobs": [
                 snapshot_payload(s, serve_confidential_titles=titles, listing=True)
                 for s in jobs.list_recent()
-                if s.kind != ASK_KIND
             ]
         }
     )
@@ -262,7 +306,11 @@ async def get_job(request: Request) -> JSONResponse:
 
 
 async def cancel_job(request: Request) -> JSONResponse:
-    """200 when cancelled or already terminal; 202 while a running job winds down."""
+    """200 when cancelled or already terminal; 202 while a running job winds down.
+
+    The status follows the INTERNAL state (``running``); the body's ``state`` is
+    the wire one, so a 202 reads ``cancelling`` (UI-04).
+    """
     ctx = context_of(request)
     jobs, _runtime = require_ingest(ctx)
     await json_body(request)  # the middleware requires a JSON body; `{}` is expected

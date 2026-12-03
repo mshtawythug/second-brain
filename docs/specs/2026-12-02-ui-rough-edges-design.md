@@ -511,3 +511,11 @@ after UI-01, so it lands after PR-A.
   bug that logs a warning, a titles-off search still reveals one bit, null counts vs 0, for whether a
   confidential document matched; closing it needs the counts recomputed outside the bypassed
   search_fn.
+- **Known residue, deferred 2026-12-02 (found by the PR #147 security audit): the jobs titles lens
+  reads a result's sensitivity frozen at job time.** A document reclassified confidential within
+  the retention window (one hour) keeps its title and id in `GET /api/jobs/{id}` and in the
+  Recent jobs list (`GET /api/jobs`), because `lensed_result` (`routes_jobs.py`) consults only the
+  `sensitivity` the job recorded. It predates UI-03, which only adds the list as a second reader of
+  the same lens. The reclassification paths are `src/brain/queries.py:662`
+  (`set_document_sensitivity`'s `UPDATE documents SET sensitivity`) and
+  `src/brain/vault/sync.py:1492` (a vault sync rewriting `sensitivity`).

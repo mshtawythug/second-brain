@@ -51,10 +51,11 @@ RESULT_KEYS = frozenset({
     "elapsed_ms", "title_withheld",
 })
 #: What ``GET /api/jobs`` gives per job (``snapshot_payload(..., listing=True)``):
-#: no result and no events. Proven against the real route by the wire-contract test.
+#: no result and no events, but what an ingest named, in ONE shape for every kind
+#: (UI-03). Proven against the real route by the wire-contract test.
 LISTED_KEYS = frozenset({
     "id", "kind", "state", "cancellable", "cancel_requested", "created_at",
-    "started_at", "finished_at", "error",
+    "started_at", "finished_at", "error", "title", "document_id", "title_withheld",
 })
 CITATION_KEYS = frozenset({
     "ref", "document_id", "title", "source_kind", "snippet", "sensitivity", "withheld",
@@ -89,11 +90,16 @@ AFTER = "2026-03-01T10:00:05+00:00"
 
 
 def listed_job(state: str, created_at: str, kind: str = "ingest.paste") -> dict[str, Any]:
-    """One ``GET /api/jobs`` entry, with every key the real listing emits."""
+    """One ``GET /api/jobs`` entry, with every key the real listing emits.
+
+    An ask is listed anonymously (UI-03, A10): ``id`` null, and nothing it named.
+    """
     return {
-        "id": "f" * 32, "kind": kind, "state": state,
-        "cancellable": state in ("queued", "running"), "cancel_requested": False,
+        "id": None if kind == "ask" else "f" * 32, "kind": kind, "state": state,
+        "cancellable": state in ("queued", "running", "cancelling"),
+        "cancel_requested": state == "cancelling",
         "created_at": created_at, "started_at": None, "finished_at": None, "error": None,
+        "title": None, "document_id": None, "title_withheld": False,
     }
 
 
@@ -189,6 +195,8 @@ class FakeJob:
     events: list[dict[str, Any]] = field(default_factory=list)
     frame: Frame = field(default_factory=lambda: Frame("queued"))
     cancelled: bool = False
+    #: Polls a cancelled running ask still answers ``cancelling`` before it ends.
+    linger: int = 0
 
 
 class FakeAsk:
@@ -199,15 +207,23 @@ class FakeAsk:
         self.jobs: dict[str, FakeJob] = {}
         self.asks: list[Any] = []
         self.cancels: list[tuple[str, Any]] = []
-        #: What ``GET /api/jobs`` lists (ingest jobs only; asks are never listed).
+        #: What ``GET /api/jobs`` lists (asks included, anonymously: UI-03).
         self.listed: list[dict[str, Any]] = []
+        #: How many polls a cancel accepted while running stays ``cancelling`` (UI-04).
+        self.cancel_linger = 0
+        #: False: a winding-down job says ``cancelling`` with ``cancel_requested`` false,
+        #: so the page can only learn it from the state (UI-04's "from the state").
+        self.cancel_flag = True
 
     def snapshot(self, job: FakeJob, after: int = 0) -> dict[str, Any]:
         frame = job.frame
+        winding_down = job.cancelled and frame.state == "running"
         return {
-            "id": job.id, "kind": "ask", "state": frame.state,
+            "id": job.id, "kind": "ask",
+            # ``routes_jobs.wire_state``: a running job with a cancel accepted (UI-04).
+            "state": "cancelling" if winding_down else frame.state,
             "cancellable": frame.cancellable and frame.state in ("queued", "running"),
-            "cancel_requested": job.cancelled and frame.state == "running",
+            "cancel_requested": winding_down and self.cancel_flag,
             "created_at": STAMP, "started_at": None, "finished_at": None,
             "error": frame.error, "result": frame.result,
             "events": [e for e in job.events if e["seq"] > after],
@@ -215,6 +231,9 @@ class FakeAsk:
 
     def _advance(self, job: FakeJob) -> None:
         if job.cancelled and job.frame.state in ("queued", "running"):
+            if job.linger > 0:  # still winding down: this poll reads "cancelling"
+                job.linger -= 1
+                return
             job.frame = Frame("cancelled", cancellable=False)
             return
         job.frame = job.script[min(job.polls, len(job.script) - 1)]
@@ -263,7 +282,8 @@ class FakeAsk:
                 _json(route, 200, self.snapshot(job))
                 return True
             job.cancelled = True
-            _json(route, 202, {**self.snapshot(job), "cancel_requested": True})
+            job.linger = self.cancel_linger
+            _json(route, 202, self.snapshot(job))
             return True
         self._advance(job)
         after = int(parse_qs(split.query).get("after", ["0"])[0])

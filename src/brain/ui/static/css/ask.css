@@ -197,7 +197,9 @@
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
-.agent-pane .turn-state[data-state="running"]   { color: var(--accent); border-color: var(--accent); }
+/* "cancelling" is still running (UI-04): it styles as running. */
+.agent-pane .turn-state[data-state="running"],
+.agent-pane .turn-state[data-state="cancelling"] { color: var(--accent); border-color: var(--accent); }
 .agent-pane .turn-state[data-state="succeeded"] { color: var(--flag-ok); border-color: var(--flag-ok); }
 .agent-pane .turn-state[data-state="failed"]    { color: var(--flag-danger); border-color: var(--flag-danger); }
 .agent-pane .turn-state[data-state="unknown"]   { color: var(--flag-draft); border-color: var(--flag-draft); }
