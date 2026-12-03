@@ -32,6 +32,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from tests.ui_ingest_harness import ENABLED_CONFIG as INGEST_CONFIG
+from tests.ui_ingest_harness import hold_next, wait_until
 
 SETTLE_MS = 15_000
 _NETWORK_NOISE = "Failed to load resource"
@@ -197,8 +198,9 @@ class FakeJob:
     events: list[dict[str, Any]] = field(default_factory=list)
     frame: Frame = field(default_factory=lambda: Frame("queued"))
     cancelled: bool = False
-    #: Polls a cancelled running ask still answers ``cancelling`` before it ends.
-    linger: int = 0
+    #: Polls a cancelled running ask still answers ``cancelling`` before it ends;
+    #: ``None``: until the test calls :meth:`FakeAsk.release`.
+    linger: int | None = 0
 
 
 class FakeAsk:
@@ -212,7 +214,8 @@ class FakeAsk:
         #: What ``GET /api/jobs`` lists (asks included, anonymously: UI-03).
         self.listed: list[dict[str, Any]] = []
         #: How many polls a cancel accepted while running stays ``cancelling`` (UI-04).
-        self.cancel_linger = 0
+        #: ``None``: it stays ``cancelling`` until :meth:`release`.
+        self.cancel_linger: int | None = 0
         #: False: a winding-down job says ``cancelling`` with ``cancel_requested`` false,
         #: so the page can only learn it from the state (UI-04's "from the state").
         self.cancel_flag = True
@@ -231,8 +234,16 @@ class FakeAsk:
             "events": [e for e in job.events if e["seq"] > after],
         }
 
+    def release(self) -> None:
+        """End every winding-down ask held by ``cancel_linger = None`` at its next poll."""
+        for job in self.jobs.values():
+            if job.linger is None:
+                job.linger = 0
+
     def _advance(self, job: FakeJob) -> None:
         if job.cancelled and job.frame.state in ("queued", "running"):
+            if job.linger is None:  # held winding down until release()
+                return
             if job.linger > 0:  # still winding down: this poll reads "cancelling"
                 job.linger -= 1
                 return
@@ -334,6 +345,16 @@ class AskHarness:
 
     def turn(self, index: int = 0) -> Any:
         return self.page.locator("#agent-turns > li").nth(index)
+
+    def hold(self, method: str) -> list[Any]:
+        """Hold the NEXT ``/api/jobs/...`` request of ``method``; let every other through."""
+        return hold_next(self.page, method)
+
+    def wait_until(self, condition: Any, what: str) -> None:
+        wait_until(self.page, condition, what)
+
+    def polls(self) -> int:
+        return sum(1 for r in self.requests if r.startswith("GET /api/jobs/"))
 
     def settled(self, index: int = 0) -> Any:
         row = self.turn(index)
