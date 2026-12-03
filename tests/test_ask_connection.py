@@ -81,9 +81,10 @@ def test_a_graph_mode_yields_a_bootstrapped_backend_on_its_own_opener(
         same = conn is graph.opened[0]
         bootstrapped = _graph_exists(conn)
         # LOAD 'age' ran on this session: a cypher call needs it.
+        # (A constant identifier: cypher() takes the graph name as a literal.)
         conn.execute(
-            "SELECT * FROM ag_catalog.cypher(%s, $$ RETURN 1 $$) AS (n ag_catalog.agtype)",
-            (DEFAULT_GRAPH_NAME,),
+            f"SELECT * FROM ag_catalog.cypher('{DEFAULT_GRAPH_NAME}', $$ RETURN 1 $$)"
+            " AS (n ag_catalog.agtype)"
         ).fetchall()
 
     # Assert
