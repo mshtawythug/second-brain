@@ -431,10 +431,22 @@ NOTE: dict[str, Any] = {
 }
 
 
+class _StaticServer(ThreadingHTTPServer):
+    """The static tree's server, with a listen backlog the page's burst fits in.
+
+    A page load asks for about fifty modules, sheets and fonts at once. The
+    stdlib's backlog is 5, so on a loaded machine the kernel resets the overflow
+    (``net::ERR_CONNECTION_RESET``), a module fails to load, ``boot()`` never
+    runs, and a test times out waiting for a tab that was never wired.
+    """
+
+    request_queue_size = 128
+
+
 @pytest.fixture(scope="module", name="static_origin")
 def _static_origin_fixture() -> Iterator[str]:
     handler = partial(SimpleHTTPRequestHandler, directory=str(static_dir().parent))
-    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    server = _StaticServer(("127.0.0.1", 0), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         yield f"http://127.0.0.1:{server.server_port}"
