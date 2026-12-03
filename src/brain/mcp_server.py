@@ -277,6 +277,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import date as date_cls
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -3162,6 +3163,7 @@ def brain_ask(
     """
     from .ask import ASK_MODES, HYBRID_MODE
     from .ask import ask as run_ask
+    from .ask_connection import GraphModeUnavailable, ask_connection
     from .ask_deadline import AskTimedOut, Deadline, deadline_on_step
     from .ask_errors import ASK_FAILURES, describe_ask_failure
     from .chat import chat_json
@@ -3198,46 +3200,30 @@ def brain_ask(
         on_step = deadline_on_step(Deadline(time.monotonic, state.call_timeout_s))
 
     try:
-        if mode == HYBRID_MODE:
-            with _mcp_conn(state) as conn:
-                conn.autocommit = True
-                result = run_ask(
-                    conn,
-                    state.cfg,
-                    embedder=state.embedder,
-                    chat=chat_json,
-                    question=question,
-                    mode=mode,
-                    no_loop=no_loop,
-                    limit=resolved_limit,
-                    max_iterations=resolved_max_iter,
-                    exclude_confidential=not include_confidential,
-                    on_step=on_step,
-                )
-                _log_ask_interactions_mcp(conn, result)
-        else:
-            from .graph_rag.backends import AgeBackend
-
-            with connect_age(state.cfg.database_url) as conn:
-                conn.autocommit = True
-                _require_age_or_mcp_error(conn)
-                backend = AgeBackend()
-                backend.bootstrap(conn)
-                result = run_ask(
-                    conn,
-                    state.cfg,
-                    embedder=state.embedder,
-                    chat=chat_json,
-                    question=question,
-                    mode=mode,
-                    no_loop=no_loop,
-                    limit=resolved_limit,
-                    max_iterations=resolved_max_iter,
-                    backend=backend,
-                    exclude_confidential=not include_confidential,
-                    on_step=on_step,
-                )
-                _log_ask_interactions_mcp(conn, result)
+        # UI-05: hybrid keeps the persistent DB-08 connection (never LOAD 'age' on
+        # it); a graph mode opens a fresh one. One seam with the CLI and the UI.
+        with ask_connection(
+            mode,
+            open_hybrid=partial(_mcp_conn, state),
+            open_graph=partial(connect, state.cfg.database_url),
+        ) as (conn, backend):
+            result = run_ask(
+                conn,
+                state.cfg,
+                embedder=state.embedder,
+                chat=chat_json,
+                question=question,
+                mode=mode,
+                no_loop=no_loop,
+                limit=resolved_limit,
+                max_iterations=resolved_max_iter,
+                backend=backend,
+                exclude_confidential=not include_confidential,
+                on_step=on_step,
+            )
+            _log_ask_interactions_mcp(conn, result)
+    except GraphModeUnavailable:
+        raise _age_unavailable_error() from None
     except AskTimedOut:
         raise _mcp_error(INTERNAL_ERROR, "brain_ask passed this server's call deadline") from None
     except ASK_FAILURES as exc:
@@ -3395,11 +3381,16 @@ def _require_age_or_mcp_error(conn: psycopg.Connection[Any]) -> None:
     other tools surface unavailable subsystems (DB / embedder failures).
     """
     if not age_extension_available(conn):
-        raise _mcp_error(
-            INTERNAL_ERROR,
-            "graphrag: Apache AGE is not available in this database image — "
-            "cut over to the AGE image and run `brain init` first",
-        )
+        raise _age_unavailable_error()
+
+
+def _age_unavailable_error() -> Exception:
+    """The AGE-absent ``INTERNAL_ERROR`` (graphrag tools and a graph-mode ``brain_ask``)."""
+    return _mcp_error(
+        INTERNAL_ERROR,
+        "graphrag: Apache AGE is not available in this database image — "
+        "cut over to the AGE image and run `brain init` first",
+    )
 
 
 def _graphrag_reconcile_config(
