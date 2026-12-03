@@ -401,8 +401,11 @@ function configureConfirm({ title, text, okLabel, gateOnTitle }) {
  * interface offers, so the advice destroyed the work. Measured, not assumed:
  * the text survives the conflict and survives retries; reopening is what kills
  * it. This is the consent that was missing.
+ *
+ * Exported for main.js's onPopState (UI-13): Back and Forward ask through this
+ * same prompt rather than a second copy of it.
  */
-function confirmDiscardDraft() {
+export function confirmDiscardDraft() {
   if (!hasUnsavedDraft()) return Promise.resolve(true);
   const { dialog } = configureConfirm({
     title: "Discard your unsaved changes?",

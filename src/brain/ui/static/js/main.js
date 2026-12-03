@@ -19,12 +19,14 @@
 
 import { api } from "/static/js/api.js";
 import { $, toast } from "/static/js/dom.js";
-import { dispatch, readUrl, state, subscribe, syncUrl } from "/static/js/store.js";
+import {
+  dispatch, hasUnsavedDraft, readUrl, state, subscribe, syncUrl,
+} from "/static/js/store.js";
 import {
   loadTree, onTreeKeydown, renderTree, wireIngestedToggle,
 } from "/static/js/tree.js";
 import { renderResults, runSearch, scheduleSearch, wirePager } from "/static/js/results.js";
-import { openNote, renderInspector } from "/static/js/inspector.js";
+import { confirmDiscardDraft, openNote, renderInspector } from "/static/js/inspector.js";
 import { wireKeys } from "/static/js/keys.js";
 /* palette.js registers its OWN ⌘P listener and builds its own <dialog>, so this
    import plus the wirePalette() call in boot() is the whole integration — there
@@ -143,15 +145,35 @@ function seedControls() {
    stack of its own — one authority, and the browser already owns it.
    `openNote` calls syncUrl(), which finds the URL it would write is the one
    already showing and does nothing, so restoring a note cannot push a new
-   entry and trap the user going backwards. */
-function onPopState() {
+   entry and trap the user going backwards.
+
+   UI-13: an unsaved draft is ASKED ABOUT FIRST, before readUrl() touches the
+   state. The browser has already moved the URL, but `state` still describes
+   what is on screen, so a Cancel restores the address bar with syncUrl(): the
+   shown note's id differs from the URL's, which makes it a navigation, so it is
+   pushed. That drops the Forward entries past this one, the price of the URL
+   naming what is shown. An entry that keeps the same note (only a filter
+   differs) leaves nothing, so it neither asks nor reopens the note.
+   A second Back while the prompt is open re-enters here and waits on the same
+   dialog; one answer settles both, since a Discard reads the URL as it is
+   after the await and a Cancel writes the state's own URL. */
+async function onPopState() {
+  const stays = new URLSearchParams(location.search).get("id") === state.selectedId;
+  const dirty = hasUnsavedDraft();
+  if (dirty && !stays) {
+    const discard = await confirmDiscardDraft();
+    if (!discard) { syncUrl(); return; }
+  }
   readUrl();
   seedControls();
   /* Clear first. The outgoing note must not sit on screen while the incoming
      one is fetched — that is the "Back appeared to do nothing" bug, and with a
-     slow request it is a long, convincing one. */
-  dispatch({ note: null });
-  if (state.selectedId) openNote(state.selectedId);
+     slow request it is a long, convincing one. This dispatch is what makes the
+     openNote below skip its own prompt; the draft was asked about above. */
+  if (!(stays && dirty)) {
+    dispatch({ note: null });
+    if (state.selectedId) openNote(state.selectedId);
+  }
   /* UNCONDITIONAL, and the missing `if (state.q)` was a real bug caught in
      review. runSearch() already clears the ledger and returns to `idle` when
      the query is empty (results.js, `runSearch`'s first line: an empty `state.q`
