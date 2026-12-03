@@ -10,9 +10,13 @@ is offered only when the database can run it and this server serves confidential
 bodies (:func:`offered_modes`); the graph is derived from every document.
 
 **Not a mutator.** Ask writes nothing to the corpus, so the Ingest spec's
-two-mutator rule (§1.3) is unchanged. The only rows it causes are ``interactions``
-rows, written through :func:`brain.ui.telemetry.record_ui_open` like every other UI
-open, and only after the last cancel point.
+two-mutator rule (§1.3) is unchanged. The rows it causes are ``interactions`` rows,
+written through :func:`brain.ui.telemetry.record_ui_open` like every other UI open,
+and only after the last cancel point. A graph mode can also run DDL, as ``brain ask
+--mode`` does (UI-05): ``AgeBackend.bootstrap`` creates whatever of the AGE extension,
+the graph, its labels and their property indexes is absent, which is all of them on
+an image that has AGE where ``brain init`` never created it. That DDL touches the
+graph catalog only, never the corpus tables.
 
 **Cancel** is cooperative (A4): at every step boundary (``ask``'s ``on_step``),
 before every chat call and before every embed. ``enter_commit()`` is never called,
@@ -49,6 +53,8 @@ from ..errors import (
     ChatOutputTruncated,
     EmbedError,
     EnrichmentError,
+    GraphBackendError,
+    GraphTenantError,
     OllamaContextOverflow,
     OllamaUnavailable,
 )
@@ -233,7 +239,10 @@ def ask_failure(exc: Exception) -> JobError:
         # The image may have changed since the tab read /api/ask/config (UI-05).
         return JobError("graph_unavailable", _GRAPH_UNAVAILABLE_MESSAGE)
     code: str | None = None
-    if isinstance(exc, OllamaUnavailable):
+    if isinstance(exc, (GraphBackendError, GraphTenantError)):
+        # The CLI's and MCP's "graph retrieval failed (<class>)" (PR #150 review).
+        code = "graph_failed"
+    elif isinstance(exc, OllamaUnavailable):
         code = "chat_unavailable"
     elif isinstance(exc, OllamaContextOverflow):
         code = "context_overflow"
@@ -383,12 +392,18 @@ def offered_modes(ctx: UiContext) -> tuple[list[str], str | None]:
     """The modes this server can run now, and why the graph modes are not among them.
 
     ``confidential_withheld`` when confidential bodies are not served (MCP's rule:
-    the graph is derived from every document), else ``age_unavailable`` when the
+    the graph is derived from every document); else ``ask_unavailable`` when this
+    server cannot ask at all (:func:`ask_unavailable_reason`, which the config's
+    ``reason`` names), with no connection opened; else ``age_unavailable`` when the
     database cannot provide Apache AGE, probed on one short connection. A failed
     probe is ``age_unavailable`` too: the config route never fails on it.
     """
     if not ctx.serve_confidential_bodies:
         return [HYBRID_MODE], "confidential_withheld"
+    if ask_unavailable_reason(ctx) is not None:
+        # No probe for modes nobody can use here (PR #150 review): a read-only or
+        # remote bind must not open a connection per config read for them.
+        return [HYBRID_MODE], "ask_unavailable"
     try:
         with ctx.connect() as conn:
             installable = age_extension_available(conn)
