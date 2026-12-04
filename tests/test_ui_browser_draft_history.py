@@ -276,11 +276,15 @@ def test_a_second_ask_while_the_discard_prompt_is_open_is_refused(page: Any) -> 
     page.go_back()
     _wait_for_prompt(page)
 
+    # A refusal resolves in microtasks, before any timer; a pending prompt
+    # (round 1's reuse) loses the race to a zero-delay timer instead of hanging.
     second = page.evaluate(
-        "async () => (await import('/static/js/inspector.js')).confirmDiscardDraft()"
+        "async () => { const m = await import('/static/js/inspector.js'); "
+        "return Promise.race([m.confirmDiscardDraft(), "
+        "new Promise((resolve) => setTimeout(() => resolve('pending'), 0))]); }"
     )
 
-    assert second is False, "a second ask was not refused"
+    assert second is False, f"a second ask was not refused: {second!r}"
     assert _prompt_open(page) and _title(page) == DISCARD_TITLE
     _cancel(page)
     assert not _prompt_open(page)
