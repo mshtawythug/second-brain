@@ -47,7 +47,9 @@ _STUBS: dict[str, Any] = {
     "/api/health": {"status": "ok", "read_only": False, "notices": []},
     "/api/tree": {"count": 0, "name": "", "path": "", "empty_hint": "none",
                   "children": [], "notes": []},
-    "/api/facets": {"sources": [], "content_types": [], "tags": []},
+    # One source bucket, so a filled dropdown says boot() got past its facets.
+    "/api/facets": {"sources": [{"value": "manual", "count": 1}],
+                    "content_types": [], "tags": []},
     "/api/search": {"results": [], "total_documents": 0,
                     "timing_ms": {"total": 1, "embed": 0, "sql": 1},
                     "session_id": "s-synthetic"},
@@ -168,6 +170,18 @@ def _page_fixture(
             pg.route("**/api/**", route_api)
             pg.goto(f"{static_origin}/static/index.html")
             pg.wait_for_selector("#inspector", timeout=8000)
+            # #inspector is static markup, so it says nothing about boot().
+            # boot() ends with loadTree and loadFacets, then reopens the URL's
+            # note; a test's openNote before that raced it (subscribers not yet
+            # wired, or a second open of the same note). Both loaded, in a
+            # later task than their dispatches, means boot() has finished
+            # (the stub tree's empty hint is "none").
+            pg.wait_for_function(
+                "() => [...document.querySelectorAll('p.empty')]"
+                ".some((p) => p.textContent === 'none')"
+                " && document.getElementById('f-source').options.length > 1",
+                timeout=30000,
+            )
             yield pg
             assert errors == [], f"uncaught page errors: {errors}"
         finally:
