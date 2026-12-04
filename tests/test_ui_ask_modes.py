@@ -116,6 +116,22 @@ def test_the_route_answers_400_invalid_mode(
     assert ctx.jobs is not None and ctx.jobs.run_next() is False
 
 
+def test_an_invalid_mode_is_never_echoed_back(
+    test_db: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    """The 400 names the allowed modes, never the submitted value (PR #150 round 3)."""
+    sentinel = "zq-echo-sentinel-7731"
+    ctx = _ctx(test_db, tmp_path)
+
+    response = _client(ctx).post(
+        "/api/ask", json={"question": "quillbeam?", "mode": sentinel}, headers=WRITE_HEADERS
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_mode"
+    assert sentinel not in response.text
+
+
 @pytest.mark.parametrize("mode", GRAPH_MODES)
 def test_a_graph_mode_is_refused_when_bodies_are_withheld(
     test_db: psycopg.Connection[Any], tmp_path: Path, mode: str
@@ -125,6 +141,24 @@ def test_a_graph_mode_is_refused_when_bodies_are_withheld(
     response = _client(ctx).post(
         "/api/ask", json={"question": "quillbeam?", "mode": mode}, headers=WRITE_HEADERS
     )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "mode_unavailable"
+    assert ctx.jobs is not None and ctx.jobs.run_next() is False
+
+
+@pytest.mark.parametrize("mode", GRAPH_MODES)
+def test_a_graph_mode_follow_up_is_refused_when_bodies_are_withheld(
+    test_db: psycopg.Connection[Any], tmp_path: Path, mode: str
+) -> None:
+    """A follow-up (``history`` present) gets the same refusal as a fresh ask."""
+    ctx = _ctx(test_db, tmp_path, serve_confidential_bodies=False)
+    body = {
+        "question": "and quillbeam?", "mode": mode,
+        "history": [{"question": "quillbeam?", "answer": "Quillbeam is covered [1]."}],
+    }
+
+    response = _client(ctx).post("/api/ask", json=body, headers=WRITE_HEADERS)
 
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "mode_unavailable"

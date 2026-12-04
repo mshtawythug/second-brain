@@ -378,6 +378,7 @@ def test_a_server_that_cannot_ask_says_why(
     notice.wait_for(state="visible", timeout=SETTLE_MS)
 
     assert says in notice.inner_text()
+    assert page.locator("#agent-mode-field").is_hidden()  # UI-05: no modes to pick
     assert page.locator("#agent-fieldset").get_attribute("disabled") is not None
     assert page.locator("#agent-question").is_disabled()
     assert page.locator("#agent-submit").is_disabled()

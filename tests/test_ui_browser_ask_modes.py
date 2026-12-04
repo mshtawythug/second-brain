@@ -11,6 +11,8 @@ No PII: nonsense words.
 """
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from tests.ui_ask_harness import (
@@ -55,6 +57,8 @@ def test_the_select_lists_the_offered_modes_and_sends_the_chosen_one(
     assert values == ALL_MODES
     assert select.input_value() == "hybrid"
     assert page.locator("label[for='agent-mode']").inner_text() == "Search mode"
+    assert select.get_attribute("aria-describedby") == "agent-mode-hint"
+    assert "entity graph" in page.locator("#agent-mode-hint").inner_text()
 
     select.select_option("fuse")
     _ask_and_settle(ask_harness, "fused")
@@ -132,3 +136,69 @@ def test_a_follow_up_sends_its_turns_mode_not_the_selects_value(
     _ask_and_settle(ask_harness, "second")
 
     assert [body.get("mode") for body in ask_harness.fake.asks] == ["local", "local"]
+
+
+def _set_modes(ask_harness: AskHarness, modes: Any, *, drop: bool = False) -> None:
+    config = {**ask_harness.fake.config, "modes": modes, "graph_modes_reason": None}
+    if drop:
+        del config["modes"]
+    ask_harness.fake.config = config
+
+
+def test_a_failed_config_load_leaves_the_select_hidden(ask_harness: AskHarness) -> None:
+    """A 500 from /api/ask/config: the notice says so, and no mode field appears."""
+    page = ask_harness.page
+    page.route("**/api/ask/config", lambda route: route.fulfill(
+        status=500, content_type="application/json",
+        body='{"error": {"code": "internal_error", "message": "synthetic"}}'))
+    page.click('.tab[data-tab="agent"]')
+    notice = page.locator("#agent-unavailable")
+    notice.wait_for(state="visible", timeout=SETTLE_MS)
+
+    assert "Could not load the agent settings" in notice.inner_text()
+    assert page.locator("#agent-mode-field").is_hidden()
+    assert page.locator("#agent-fieldset").get_attribute("disabled") is not None
+
+
+def test_an_unknown_mode_is_offered_under_its_own_name(ask_harness: AskHarness) -> None:
+    """A mode the server adds later, with no label in ask.js, shows its name."""
+    page = ask_harness.page
+    _set_modes(ask_harness, ["hybrid", "global"])
+    ask_harness.open_tab()
+
+    assert page.locator("#agent-mode-field").is_visible()
+    labels = page.locator("#agent-mode option").evaluate_all(
+        "(os) => os.map((o) => [o.value, o.textContent])")
+    assert labels == [["hybrid", "Hybrid: notes only"], ["global", "global"]]
+    page.locator("#agent-mode").select_option("global")
+    _ask_and_settle(ask_harness, "globed")
+    assert ask_harness.fake.asks[-1]["mode"] == "global"
+
+
+@pytest.mark.parametrize(
+    ("modes", "drop"),
+    [("hybrid,fuse", False), ({"0": "fuse"}, False), (None, False), (7, False), (None, True)],
+    ids=["string", "object", "null", "number", "missing"],
+)
+def test_modes_that_are_not_a_list_fall_back_to_hybrid(
+    ask_harness: AskHarness, modes: Any, drop: bool
+) -> None:
+    """No page error (the harness fails on one), no field, and a hybrid ask works."""
+    page = ask_harness.page
+    _set_modes(ask_harness, modes, drop=drop)
+    ask_harness.open_tab()
+
+    assert page.locator("#agent-mode-field").is_hidden()
+    assert page.locator("#agent-mode option").count() == 0
+    _ask_and_settle(ask_harness, "plain")
+    assert set(ask_harness.fake.asks[-1]) == {"question", "no_loop"}
+
+
+def test_only_string_modes_become_options(ask_harness: AskHarness) -> None:
+    page = ask_harness.page
+    _set_modes(ask_harness, ["hybrid", "global", 7, None])
+    ask_harness.open_tab()
+
+    values = page.locator("#agent-mode option").evaluate_all("(os) => os.map((o) => o.value)")
+    assert values == ["hybrid", "global"]
+    assert page.locator("#agent-mode").input_value() == "hybrid"
