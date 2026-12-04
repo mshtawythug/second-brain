@@ -2,8 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use team-driven-development to implement this plan task-by-task.
 
-**Spec:** `docs/specs/2026-12-02-ui-rough-edges-design.md` (tickets UI-01..UI-12).
-**Goal:** fix the ten UI rough edges from the 0.4.0 QA re-test, plus two doc follow-ups, in five PRs.
+**Spec:** `docs/specs/2026-12-02-ui-rough-edges-design.md` (tickets UI-01..UI-13).
+**Goal:** fix the ten UI rough edges from the 0.4.0 QA re-test, plus two doc follow-ups,
+in five PRs, and a pre-existing draft-safety bug found in review (UI-13) in a sixth, PR-F.
 **Release:** 0.4.0 stays on hold. Never tag or release.
 
 ## Rules for every task
@@ -110,6 +111,20 @@
   `readResponse`; docs.
 - [ ] D5. CHANGELOG.
 - [ ] D6. Checks, PR, CI, rule-14 loop with the security audit.
+
+## PR-F: draft safety on Back/Forward (UI-13)
+
+- [ ] F1. `tests/test_ui_browser_draft_history.py` (new; `test_ui_browser_api.py` is near the
+  ceiling): edit-mode and Preview drafts, Back raises the prompt, Cancel keeps the draft and the URL
+  names the shown note, Discard navigates and drops it; Forward with Cancel; no draft and a read-only
+  note raise no prompt; an entry that keeps the same note keeps the draft; a second Back while the
+  prompt is open. Add it to `ci.yml`'s browser roster in byte order. See it fail on master.
+- [ ] F2. Fix `onPopState` (`main.js`): ask through the exported `confirmDiscardDraft` before
+  `readUrl()`; Cancel calls `syncUrl()` (a push); an entry that keeps the same note is not reopened
+  while it holds a draft. List every other `note: null` dispatch and why it is safe.
+- [ ] F3. Prove each guard by mutation in a scratch copy; the table goes in the PR body.
+- [ ] F4. Spec UI-13 and the §2 row; CHANGELOG `### Fixed —` under 0.4.0, named as pre-existing.
+- [ ] F5. Checks, PR, CI, rule-14 loop (no security audit).
 
 ## After the last merge
 
