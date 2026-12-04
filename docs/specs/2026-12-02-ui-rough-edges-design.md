@@ -502,43 +502,55 @@ and the URL's `id` differs from the shown note's.
 - **Discard changes:** it proceeds as before (read the URL, clear, open the note, re-run the search).
 - **An entry that keeps the same note** is not a "leave": with a draft, the note is not reopened and
   the draft stays, with no prompt. The search and controls still follow the URL.
-- A second Back while the prompt is open gets the same pending prompt: `confirmDiscardDraft`
-  keeps one, returns it to every caller while it is open, and does not rebuild the dialog. One
-  answer settles both.
-- **The confirm dialog is shared** with "Replace on disk" (`overwriteOnDisk`) and "Delete note"
-  (`deleteNote`). If Back arrives while it is open for one of them, that action is closed as a
-  Cancel (`dialog.close("cancel")`), and the discard prompt is built only after its close event,
-  when the action's own listener has already seen "cancel" and returned. Retitling the open dialog
-  instead (as first shipped in this PR, found in its review) left that listener bound, so
-  **Discard changes** ran the stale action: after a 409 it wrote the draft over disk, and on
-  delete it sent a DELETE with an empty typed title.
 - **A pending keystroke URL write is dropped first.** `onPopState` starts with
   `cancelPendingUrlWrite()` (`store.js`). Typing in the search box schedules a 200 ms
   `replaceState`; fired while the prompt holds Back, it wrote the shown note's URL over the entry
-  Back moved to, so Discard reopened the same note and went nowhere.
-- **"Replace on disk" re-checks after its GET (PR #149 review round 2, R2-1 and R2-2; also on
-  master).** `overwriteOnDisk` opens its dialog only after a GET for the fresh `body_hash`, a round
-  trip with nothing modal up. Opening it regardless took over Back's discard prompt with both close
-  listeners bound, so **Replace on disk** wrote the draft and also discarded it (the draft was lost
-  on a 409), and a click as the title changed turned a Discard into a write. It also opened for a
-  note no longer shown, and its PUT sent that note's draft to the old id. After the GET it now:
-  1. waits for a pending discard prompt and abandons on **Discard** (openNote's Discard keeps the
-     old note in `state` until the new one arrives, so only the answer says the draft is gone);
-     after **Cancel** the Replace is asked next;
-  2. abandons unless `replaceStillWanted`: the dialog is not open for another action (a Delete
-     started during the GET, a second Replace), `state.note` is the same object the click started
-     on, and `hasUnsavedDraft()` holds (a draft typed back to the saved text would write that older
-     text over the newer version on disk);
-  3. only then configures and shows the dialog.
-  The PUT still reads `state.draftBody` when **Replace on disk** is clicked, so text typed during
-  the GET is saved, but first re-checks `state.note === note` and abandons with a toast. A late
-  `openNote` response can swap the note under the open dialog (see §3), and the body would then be
-  the other note's. Decision (2026-12-03): the reviewer's suggestion, adopted as given; capturing
-  the body at click time was rejected, as it drops typing made during the GET (the
-  `test_typing_DURING_the_overwrite_round_trip_is_not_discarded` defect). The button carries
-  `aria-busy` while the GET is out. `deleteNote` has no late open of its own: it shows its dialog
-  in the click's own task, with no await before `showModal`. A Replace GET still out when Delete
-  opens is the exposure, and guard 2 covers it.
+  Back moved to, so Discard reopened the same note and went nowhere (review round 1, F2; kept under
+  ruling 6).
+
+**Review round 2 (R2-1, R2-2) and the team lead's binding rulings (2026-12-03).** "Replace on disk"
+(`overwriteOnDisk`) opens its confirm only after a GET for the fresh `body_hash`, a round trip with
+nothing modal up. Round 1 had Back close an open Replace or Delete as a Cancel and reuse one pending
+discard prompt. Round 2 found the late Replace dialog then took over the discard prompt with both
+close listeners bound (**Replace on disk** wrote the draft and discarded it; the draft was lost on a
+409), or opened for a note no longer shown and sent that note's draft to the old id. The reviewer
+suggested re-checking after the GET; the rulings below replace that, and the round-1 dismiss-and-
+reuse behaviour with it. Both races were on master too.
+1. **The shared confirm dialog owns its listener lifecycle.** Every open goes through `openConfirm`
+   (`askConfirm` for a promise of the answer): its own `AbortController`, every listener bound to
+   its signal, and the close aborts it, so a stale Replace, Delete or discard handler can never fire
+   under another label. The discard prompt, `overwriteOnDisk` and `deleteNote` all use it. While a
+   dialog is open (until its queued close event has run), a new open is **refused**, never merged,
+   relabelled or reused; a refused ask answers false, so nothing proceeds on a question not asked.
+   Reading taken: refused rather than queued, the more conservative of the two.
+2. **A popstate while any confirm dialog is open is a no-op that restores the URL** with
+   `restoreUrl()` (`store.js`, an immediate `pushState` of the shown note's URL). It never touches
+   the open dialog, which still works. A second Back while the discard prompt is open is the same
+   no-op, so `onPopState` captures the entry it moved to before asking, and a Discard puts that
+   entry back (`replaceState`) before reading it. Reading taken: "any confirm dialog" is
+   `#confirm-dialog`; the New-note dialog and the palette are not confirms and are unchanged.
+3. **`overwriteOnDisk` snapshots `{ noteId, body }` at the click**, and the PUT sends only that
+   snapshot; it never reads `state.draftBody` later. If the open note's id is no longer the
+   snapshot's, it aborts with a toast and no PUT; it checks before the confirm opens and again
+   before the PUT. Reading taken: the base `body_hash` is not in the snapshot, because the PUT must
+   carry the fresh one from the GET (the base is the hash the server just refused). Text typed
+   after the click is neither sent nor lost: see 5.
+4. **A Replace in flight makes the app busy**, from the click through the GET and the confirm to the
+   PUT's answer (`replaceIsInFlight()`). A popstate while busy only restores the URL, as in 2.
+   Reading taken (conservative): opening another note (`openNote`) and Delete are refused while
+   busy, with a toast, and a second Replace click is ignored, so the note being replaced cannot
+   change or vanish under it. The button carries `aria-busy` for the whole flight.
+5. **The draft is cleared only after the PUT succeeds.** On failure it stays and the error shows.
+   On success it is cleared only when it still equals the snapshot; otherwise the editor keeps the
+   newer text marked unsaved, and the toast says the clicked-time text was saved. This replaces the
+   phase-4 read at PUT time, which kept late keystrokes but sent whichever note's draft was open;
+   `test_typing_DURING_the_overwrite_round_trip_is_kept_and_not_reported_saved`
+   (`tests/test_ui_browser.py`) pins the new contract.
+6. **The pending debounced search-query `replaceState` is still cancelled on popstate**, held or not.
+
+`deleteNote` has no late open of its own (it opens in the click's task, with no await before
+`showModal`); its exposures were a Replace GET still out when it opened, now refused under 4, and
+its listeners outliving a cancel, now aborted under 1.
 
 **Decision (2026-12-03): Cancel restores the URL with `history.pushState`.** The browser has already
 moved the URL when `popstate` fires, but `state` still describes what is on screen, so Cancel calls
@@ -555,20 +567,22 @@ typing the title. `store.js`'s initial `state` is the third.
 **Tests.** `tests/test_ui_browser_draft_history.py` (new, in CI's browser roster): an edit-mode
 draft, then Back raises the prompt; Cancel keeps the note and the draft and the URL names that note;
 Discard shows the previous note and the draft is gone; the same two from Preview; Forward with a
-draft asks and Cancel restores the URL; no draft means Back navigates with no prompt; a read-only
-note (payload without `body`) raises no prompt; an entry that keeps the same note keeps the draft
-with no prompt and no re-fetch, and without a draft re-fetches it and leaves the editor; a second
-Back while the prompt is open ends with the screen and the URL agreeing, after Discard or Cancel,
-and a later Back asks afresh; asking twice while the prompt is open returns the same prompt;
-Forward then Discard lands on the Forward target; Back while "Replace on disk" or "Delete note" is
-asked, then Discard, sends no second PUT and no DELETE; typing then Back inside the debounce
-window, then Discard, lands on the Back target. Every Cancel test proves, by a request log and a
-fetch barrier rather than a sleep, that no note was re-fetched. Round 2 holds the Replace GET at the
-route and releases it on cue, then waits for the button's `aria-busy="false"`: released while Back's
-prompt is open, Discard writes nothing and Cancel asks Replace next and writes that note's draft;
-the same through opening another note; released after Discard and a draft on the new note, or after
-the edit was typed back to the saved text, or while Delete is asked, no Replace opens; and a late
-`openNote` that swaps the note under an open Replace dialog writes nothing.
+draft asks and Cancel restores the URL, and Discard lands on the Forward target; no draft means Back
+navigates with no prompt; a read-only note (payload without `body`) raises no prompt; an entry that
+keeps the same note keeps the draft with no prompt and no re-fetch, and without a draft re-fetches
+it and leaves the editor (A1); a second Back while the prompt is open only restores the URL, then
+Discard lands on the first Back's target, or Cancel keeps the note and a later Back asks afresh; a
+second ask while the prompt is open is refused; Back during the Replace or the Delete dialog sends
+nothing, restores the URL, and the dialog still works; a cancelled Delete never fires under a later
+dialog; typing then Back inside the debounce window, then Discard, lands on the Back target (F2).
+`tests/test_ui_browser_draft_replace.py` (new, in the roster) holds the Replace GET or PUT at the
+route and releases it on cue: Back during a loading Replace or while its PUT is out only restores
+the URL, with no navigation and no draft loss, and the Replace still asks; a failed PUT keeps the
+draft; a late `openNote` that changes the note during the GET or under the open dialog gets no
+dialog and no PUT; Delete and opening a note are refused during the flight; a second click is
+ignored. The shared harness is `tests/ui_draft_harness.py`. Every "nothing was sent" is a count
+after a fetch barrier, and every answer and Back waits for its `close` or `popstate` event, not a
+sleep.
 
 ## 2. PRs
 
@@ -582,7 +596,7 @@ in if it was started earlier (never a rebase). CHANGELOG lines are the only expe
 | PR-B jobs | UI-03, UI-04 | `routes_jobs.py`, `ask_service.py` (comment), `jobs.js`, `ingest.js`, `ingest_view.js`, `ask.js`, `ask_view.js`, `index.html`, CSS, harness stubs | yes | `Fixed` |
 | PR-C ask modes | UI-05 | new `ask_connection.py`, `cli.py`, `mcp_server.py`, `ask_service.py`, `routes_ask.py`, `ask.js`, `ask_view.js`, `index.html` | yes | `Added` |
 | PR-D small fixes | UI-02, UI-06, UI-09, UI-10 | `cli_ui.py`, new `vault/timestamps.py`, vault and MCP writers, `api.js`, docs | yes (UI-02 confidential wording, UI-10 token path) | `Fixed` |
-| PR-F draft safety | UI-13 | `main.js`, `inspector.js`, `store.js`, new browser test, `ci.yml` roster | n.a. | `Fixed` |
+| PR-F draft safety | UI-13 | `main.js`, `inspector.js`, `store.js`, new browser tests and harness, `ci.yml` roster | n.a. | `Fixed` |
 
 UI-02 sits in PR-D, not PR-A, because UI-09 also edits `cli_ui.py`, and its wording describes search
 after UI-01, so it lands after PR-A.
@@ -607,8 +621,8 @@ after UI-01, so it lands after PR-A.
   `src/brain/vault/sync.py:1492` (a vault sync rewriting `sensitivity`).
 - **Deferred 2026-12-03 (PR #149 review round 2):** `openNote` has no guard against a late response.
   Two opens in flight resolve in network order, so an older one can land last and replace the note
-  the user opened after it, draft included. It predates PR #149; the Replace PUT re-checks the note
-  so this cannot write one note's text over another.
+  the user opened after it, draft included. It predates PR #149; the Replace snapshot check (ruling
+  3) means it cannot make a Replace write one note's text over another.
 - **Deferred 2026-12-03 (PR #149 review round 2):** the browser helper `_settle` (and the other
-  4-second waits in `tests/test_ui_browser_draft_history.py`) times out at load averages of 75 and
-  above, so a setup step fails; the same test passes when rerun alone.
+  4-second waits in `tests/ui_draft_harness.py`) times out at load averages of 75 and above, so a
+  setup step fails; the same test passes when rerun alone.
