@@ -29,11 +29,8 @@ so it cannot overwrite the entry Back moved to. Every routed request is logged
 in ``api_log``, and ``_barrier`` makes "no request was sent" a deterministic
 check rather than a sleep.
 
-Found in PR #149 review round 2: "Replace on disk" opens its dialog only after a
-GET, and a dialog that arrived late took over the discard prompt or the Delete
-dialog, or opened for a note that was no longer shown. ``held`` holds that GET
-and releases it on cue; the button's ``aria-busy="false"`` says the response
-was read, so every "it did not open" is checked after a positive wait.
+PR #149 review round 2: ``held`` holds the "Replace on disk" GET to open its
+dialog late; the button's ``aria-busy="false"`` says the response was read.
 """
 from __future__ import annotations
 
@@ -280,12 +277,23 @@ def _note_reads(log: list[tuple[str, str]]) -> list[str]:
             if method == "GET" and re.fullmatch(r"/api/notes/[^/]+", path)]
 
 
+def _answer(page: Any, button: str) -> None:
+    """Click a confirm button and return after the dialog's ``close`` event. It
+    is queued, not fired in the click; the app's listeners, added earlier, have
+    run by the time this one does, so a barrier after it sees their requests."""
+    page.evaluate("() => { window.__closed = new Promise((resolve) => document"
+                  ".getElementById('confirm-dialog').addEventListener("
+                  "'close', () => resolve(true), { once: true })); }")
+    page.click(button)
+    page.evaluate("() => window.__closed")
+
+
 def _cancel(page: Any) -> None:
-    page.click('#confirm-dialog button[value="cancel"]')
+    _answer(page, '#confirm-dialog button[value="cancel"]')
 
 
 def _confirm(page: Any) -> None:
-    page.click("#confirm-ok")
+    _answer(page, "#confirm-ok")
 
 
 def _cancel_and_check_nothing_reopened(
@@ -610,8 +618,7 @@ def test_typing_then_back_inside_the_debounce_then_discard_lands_on_the_back_tar
 
 
 def _replace_with_its_get_held(page: Any, held: _Held, api_log: list[tuple[str, str]]) -> Any:
-    """BRAVO with a draft, a refused save, then "Replace on disk" clicked with
-    its GET held. Returns the button, which reports when the GET was read."""
+    """BRAVO's draft, a refused save, then "Replace on disk" with its GET held."""
     _open(page, ALPHA)
     _open(page, BRAVO)
     _draft(page, preview=False)
@@ -627,8 +634,7 @@ def _replace_with_its_get_held(page: Any, held: _Held, api_log: list[tuple[str, 
 
 
 def _release_the_replace_get(page: Any, held: _Held, button: Any) -> None:
-    """Release the held GET and wait, positively, until it was read: the button
-    reports ``aria-busy="false"``, or (the unguarded code) Replace has opened."""
+    """Release it; wait until it was read (or, unguarded, Replace opened)."""
     held.release()
     page.wait_for_function(
         "([b, t]) => b.getAttribute('aria-busy') === 'false'"
@@ -734,8 +740,7 @@ def test_a_late_replace_for_a_note_no_longer_shown_never_opens(
 def test_a_late_replace_after_the_edit_was_undone_never_opens(
     page: Any, api_log: list[tuple[str, str]], held: _Held,
 ) -> None:
-    """Typed back to the saved text while the GET was out: nothing is unsaved,
-    and replacing would write the old text over the newer version on disk."""
+    """Typed back to the saved text during the GET: there is nothing to replace."""
     button = _replace_with_its_get_held(page, held, api_log)
     page.fill(".editor", SAVED_BODY)
 
@@ -749,8 +754,7 @@ def test_a_late_replace_after_the_edit_was_undone_never_opens(
 def test_a_late_replace_never_takes_over_the_delete_dialog(
     page: Any, api_log: list[tuple[str, str]], held: _Held,
 ) -> None:
-    """``deleteNote`` opens at once, but a Replace GET still out when it opened
-    retitled the Delete dialog and left delete's listener bound beside it."""
+    """A Replace GET still out when Delete opened took over the Delete dialog."""
     button = _replace_with_its_get_held(page, held, api_log)
     page.click('.note-bar button:has-text("Delete")')
     _wait_for_dialog(page, DELETE_TITLE)
@@ -791,6 +795,4 @@ def test_replace_never_writes_a_note_that_changed_under_its_dialog(
     _confirm(page)
     _barrier(page)
 
-    assert _sent(api_log, "PUT", f"/api/notes/{ALPHA}") == 1, (
-        f"Replace wrote {BRAVO!r}'s text over {ALPHA!r}"
-    )
+    assert _sent(api_log, "PUT", f"/api/notes/{ALPHA}") == 1, "wrote BRAVO's text over ALPHA"
