@@ -572,8 +572,9 @@ navigates with no prompt; a read-only note (payload without `body`) raises no pr
 keeps the same note keeps the draft with no prompt and no re-fetch, and without a draft re-fetches
 it and leaves the editor (A1); a second Back while the prompt is open only restores the URL, then
 Discard lands on the first Back's target, or Cancel keeps the note and a later Back asks afresh; a
-second ask while the prompt is open is refused; Back during the Replace or the Delete dialog sends
-nothing, restores the URL, and the dialog still works; a cancelled Delete never fires under a later
+second ask while the prompt is open is refused; Back during the Replace or the Delete dialog (the
+Delete one on a note with and without a draft) sends nothing, restores the URL, and the dialog still
+works; a cancelled Delete never fires under a later
 dialog; typing then Back inside the debounce window, then Discard, lands on the Back target (F2).
 `tests/test_ui_browser_draft_replace.py` (new, in the roster) holds the Replace GET or PUT at the
 route and releases it on cue: Back during a loading Replace or while its PUT is out only restores
