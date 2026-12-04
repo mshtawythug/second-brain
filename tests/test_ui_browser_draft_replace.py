@@ -218,8 +218,9 @@ def test_opening_a_note_during_a_loading_replace_is_refused(
     _click_with_the_get_held(page, held, button)
     sent_before = len(api_log)
 
+    # Not awaited: refused, it returns at once; unguarded, it waits on a prompt.
     page.evaluate("async () => { const m = await import('/static/js/inspector.js'); "
-                  f"await m.openNote('{CHARLIE}'); }}")
+                  f"m.openNote('{CHARLIE}'); }}")
     _barrier(page)
 
     assert _note_reads(api_log[sent_before:]) == [], "a note was opened during the flight"
