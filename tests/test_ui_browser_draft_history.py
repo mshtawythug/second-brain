@@ -324,22 +324,29 @@ def test_back_while_replace_on_disk_is_asked_only_restores_the_url(
     assert _shown_title(page) == TITLES[BRAVO]
 
 
+@pytest.mark.parametrize("dirty", [True, False], ids=["draft", "clean"])
 def test_back_while_delete_is_asked_only_restores_the_url(
-    page: Any, api_log: list[tuple[str, str]],
+    page: Any, api_log: list[tuple[str, str]], dirty: bool,
 ) -> None:
     """Ruling 2: Back during the Delete dialog sends no DELETE, puts the URL
-    back, and the dialog, typed-title gate included, still works."""
+    back, and the dialog, typed-title gate included, still works. With no
+    draft there is no discard prompt to refuse, so only the open-dialog hold
+    keeps Back from navigating behind the dialog."""
     _open(page, ALPHA)
     _open(page, BRAVO)
-    _draft(page, preview=False)
+    if dirty:
+        _draft(page, preview=False)
     page.click('.note-bar button:has-text("Delete")')
     _wait_for_dialog(page, DELETE_TITLE)
     assert _title(page) == DELETE_TITLE, "setup"
+    sent_before = len(api_log)
 
     _back(page)
     _barrier(page)
     assert _url_id(page) == BRAVO, "Back during the Delete dialog was not undone"
     assert _sent(api_log, "DELETE", f"/api/notes/{BRAVO}") == 0, "Back sent a DELETE"
+    assert _note_reads(api_log[sent_before:]) == [], "Back navigated behind the dialog"
+    assert _shown_title(page) == TITLES[BRAVO]
     assert _prompt_open(page) and _title(page) == DELETE_TITLE, "Back touched the dialog"
 
     page.fill("#confirm-input", TITLES[BRAVO])

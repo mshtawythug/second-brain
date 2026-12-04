@@ -1225,6 +1225,7 @@ def test_typing_DURING_the_overwrite_round_trip_is_kept_and_not_reported_saved(
         "?.getAttribute('aria-busy') === 'false'"
     )
 
+    assert len(seen["puts"]) == 2, "the Replace PUT was not sent, or not answered"
     assert seen["puts"][-1]["body"] == _TYPED, (
         "the overwrite did not send the text as it was when Replace was clicked"
     )
