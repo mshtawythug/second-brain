@@ -190,6 +190,12 @@ to `compare/v0.4.0...HEAD`. -->
   answering the discard prompt can never replace or delete the note. Pressing Back again while the
   prompt is open uses the same prompt, and a search typed just before Back no longer rewrites the
   page Back went to.
+- "Replace on disk" opens its question only after it fetches the version on disk. If Back, opening
+  another note, Delete or undoing the edit happened in that moment, the question used to open anyway:
+  it could take over the discard prompt (so **Discard changes** could write the draft, or lose it
+  when the write failed) or ask to replace a note no longer shown and save the open note's text
+  over it. It now waits for the discard prompt's answer, asks only if the same note is still open
+  with an unsaved edit and no other question is up, and the save checks the note again.
 
 ### Fixed — the reranker's launchd job no longer refuses long passages (RM-14c)
 
