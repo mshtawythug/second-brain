@@ -3,7 +3,8 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use team-driven-development to implement this plan task-by-task.
 
 **Spec:** `docs/specs/2026-12-02-ui-rough-edges-design.md` (tickets UI-01..UI-12).
-**Goal:** fix the ten UI rough edges from the 0.4.0 QA re-test, plus two doc follow-ups, in five PRs.
+**Goal:** fix the ten UI rough edges from the 0.4.0 QA re-test, plus two doc follow-ups, in five PRs, plus
+PR-G (test infrastructure, spec §2.1).
 **Release:** 0.4.0 stays on hold. Never tag or release.
 
 ## Rules for every task
@@ -110,6 +111,20 @@
   `readResponse`; docs.
 - [ ] D5. CHANGELOG.
 - [ ] D6. Checks, PR, CI, rule-14 loop with the security audit.
+
+## PR-G: shared static test server (spec §2.1)
+
+- [ ] G1. `tests/test_ui_static_server.py` (default suite): 64 connects queued before the first
+  `accept()` all establish and are served; bind does no `getfqdn`. See both fail against a plain
+  `ThreadingHTTPServer`.
+- [ ] G2. `tests/ui_static_server.py` (`StaticServer`, `LISTEN_BACKLOG = 128`, `serve_static_tree()`).
+- [ ] G3. Move every `static_origin` fixture onto it; re-derive the set with
+  `grep -ln "ThreadingHTTPServer" tests/`, which then names only the helper and its test.
+- [ ] G4. After #149 and #150 merge: merge master in (never a rebase), move
+  `test_ui_browser_draft_history.py` and `ui_ingest_harness.py`'s `_StaticServer` onto the helper,
+  re-run G3's grep.
+- [ ] G5. Checks: `ruff check`, `mypy src/`, the new test, the full `tests/test_ui_browser*.py` run;
+  no CHANGELOG line (test infrastructure only). PR, CI, rule-14 loop (no security audit).
 
 ## After the last merge
 
