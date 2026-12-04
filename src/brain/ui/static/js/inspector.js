@@ -461,8 +461,15 @@ function askDiscard() {
  * the user's body with the NEW hash is the whole operation; refreshing the hash
  * without re-sending the body would silently save nothing while reporting
  * success.
+ *
+ * THE DIALOG OPENS LATE, so it re-checks first (PR #149 review 2). The GET is a
+ * round trip with nothing modal up: the user can press Back, answer the discard
+ * prompt, open another note, start a Delete or undo the edit. Opening the
+ * dialog regardless took over the discard prompt or the Delete dialog with both
+ * close listeners bound (a Discard could write the draft over disk), or asked
+ * to replace a note that was no longer shown. See `replaceStillWanted`.
  */
-async function overwriteOnDisk() {
+async function overwriteOnDisk(button) {
   const note = state.note;
   /* `state.draftBody` is read at PUT TIME, deliberately, and NOT captured here.
      Between this click and the modal appearing there is a real network round
@@ -474,6 +481,10 @@ async function overwriteOnDisk() {
      The HASH is different and must stay captured from the GET — a fresh body
      with a stale hash is the 409 all over again. */
   let fresh;
+  /* `aria-busy` while the GET is out: assistive tech hears the wait, and the
+     browser tests read "false" as "the response was read" before checking
+     that no dialog opened. */
+  button.setAttribute("aria-busy", "true");
   try {
     /* Carries `session_id` like `openNote` — without it this read is
        unattributed in telemetry, and it is a read the user genuinely made. */
@@ -483,7 +494,17 @@ async function overwriteOnDisk() {
   } catch (error) {
     toast(error.message, "error");
     return;
+  } finally {
+    button.setAttribute("aria-busy", "false");
   }
+
+  /* A discard prompt raised during the GET owns the dialog: wait for its
+     answer. Discard means the draft is gone; abandon. openNote's Discard keeps
+     the old note in `state` until the new one arrives, so the answer is the
+     only thing that says so. Cancel keeps the note and the draft, so the
+     Replace the user asked for is asked next. */
+  if (pendingDiscard && await pendingDiscard) return;
+  if (!replaceStillWanted(note)) return;
 
   const where = fresh.vault_path || note.vault_path || "the stored copy";
   const { dialog } = configureConfirm({
@@ -506,6 +527,13 @@ async function overwriteOnDisk() {
 
   dialog.addEventListener("close", async () => {
     if (dialog.returnValue !== "ok") return;
+    /* `state.draftBody` is the OPEN note's draft. A late openNote response
+       (pre-existing, deferred) can swap the note under this dialog, and the
+       PUT would then write that note's text over this one. */
+    if (state.note !== note) {
+      toast(`Not saved: "${note.title}" is no longer the open note`, "error");
+      return;
+    }
     try {
       /* Read HERE, not at click time — see the note at the top of this
          function. Anything typed while the GET was in flight is included. */
@@ -529,6 +557,17 @@ async function overwriteOnDisk() {
   dialog.showModal();
 }
 
+/* Whether "Replace on disk" may still ask, after its GET. The shared dialog
+   is not open for another action (Delete, a second Replace); the note the
+   click started on is still the open one (the same object: a reopen is a new
+   one); and it still holds a draft, since a draft undone back to the saved
+   text would write that older text over the newer version on disk. */
+function replaceStillWanted(note) {
+  if ($("confirm-dialog").open) return false;
+  if (state.note !== note) return false;
+  return hasUnsavedDraft();
+}
+
 /* Offer the way out, WITHOUT a dispatch — the user is still holding text and a
    rebuild would take their caret. Injected next to the save indicator rather
    than rendered by renderInspector for exactly that reason. */
@@ -537,7 +576,7 @@ function showConflictAction() {
   if (!bar || bar.querySelector(".conflict-action")) return;
   const button = el("button", "ghost-btn conflict-action", "⟳ Replace on disk");
   button.type = "button";
-  button.addEventListener("click", overwriteOnDisk);
+  button.addEventListener("click", () => overwriteOnDisk(button));
   bar.appendChild(button);
 }
 
