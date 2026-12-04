@@ -32,17 +32,14 @@ from __future__ import annotations
 
 import json
 import re
-import threading
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from brain.ui.app import static_dir
+from tests.ui_static_server import serve_static_tree
 
 #: Long enough for a scripted job of a few frames at one poll a second.
 SETTLE_MS = 12_000
@@ -417,14 +414,8 @@ NOTE: dict[str, Any] = {
 
 @pytest.fixture(scope="module", name="static_origin")
 def _static_origin_fixture() -> Iterator[str]:
-    handler = partial(SimpleHTTPRequestHandler, directory=str(static_dir().parent))
-    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        yield f"http://127.0.0.1:{server.server_port}"
-    finally:
-        server.shutdown()
-        server.server_close()
+    with serve_static_tree() as origin:
+        yield origin
 
 
 @pytest.fixture(scope="module", name="browser")
