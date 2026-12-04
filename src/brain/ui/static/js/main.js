@@ -20,13 +20,16 @@
 import { api } from "/static/js/api.js";
 import { $, toast } from "/static/js/dom.js";
 import {
-  cancelPendingUrlWrite, dispatch, hasUnsavedDraft, readUrl, state, subscribe, syncUrl,
+  cancelPendingUrlWrite, dispatch, hasUnsavedDraft, readUrl, restoreUrl, state, subscribe,
+  syncUrl,
 } from "/static/js/store.js";
 import {
   loadTree, onTreeKeydown, renderTree, wireIngestedToggle,
 } from "/static/js/tree.js";
 import { renderResults, runSearch, scheduleSearch, wirePager } from "/static/js/results.js";
-import { confirmDiscardDraft, openNote, renderInspector } from "/static/js/inspector.js";
+import {
+  confirmDiscardDraft, confirmIsOpen, openNote, renderInspector, replaceIsInFlight,
+} from "/static/js/inspector.js";
 import { wireKeys } from "/static/js/keys.js";
 /* palette.js registers its OWN ⌘P listener and builds its own <dialog>, so this
    import plus the wirePalette() call in boot() is the whole integration — there
@@ -154,18 +157,28 @@ function seedControls() {
    pushed. That drops the Forward entries past this one, the price of the URL
    naming what is shown. An entry that keeps the same note (only a filter
    differs) leaves nothing, so it neither asks nor reopens the note.
-   A second Back while the prompt is open re-enters here and gets the same
-   pending prompt; one answer settles both, since a Discard reads the URL as it
-   is after the await and a Cancel writes the state's own URL.
-   A pending keystroke URL write is dropped FIRST: fired during the prompt, it
-   would overwrite the entry Back moved to (store.js, cancelPendingUrlWrite). */
+   HELD (PR #149 rulings 2 and 4): while any confirm dialog is open (the
+   discard prompt itself, Replace, Delete) or a "Replace on disk" is in flight,
+   a Back or Forward does nothing but put the shown note's URL back with
+   restoreUrl() (a push). It never touches or reuses the open dialog, which
+   still works afterwards. The entry this handler moved to is captured first:
+   a second Back while the prompt is open restores the URL, so a Discard puts
+   the captured entry back (replaceState) before reading it.
+   A pending keystroke URL write is dropped FIRST, held or not: fired during
+   the prompt, it would overwrite the entry Back moved to (store.js,
+   cancelPendingUrlWrite). */
 async function onPopState() {
   cancelPendingUrlWrite();
+  if (confirmIsOpen() || replaceIsInFlight()) { restoreUrl(); return; }
+  const target = location.pathname + location.search;
   const stays = new URLSearchParams(location.search).get("id") === state.selectedId;
   const dirty = hasUnsavedDraft();
   if (dirty && !stays) {
     const discard = await confirmDiscardDraft();
     if (!discard) { syncUrl(); return; }
+    if (location.pathname + location.search !== target) {
+      history.replaceState(null, "", target);
+    }
   }
   readUrl();
   seedControls();
