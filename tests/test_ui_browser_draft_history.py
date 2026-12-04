@@ -676,7 +676,9 @@ def test_a_late_replace_waits_for_the_discard_prompt_and_asks_after_cancel(
     _release_the_replace_get(page, held, button)
     _cancel(page)
     _wait_for_dialog(page, REPLACE_TITLE)
-    assert _title(page) == REPLACE_TITLE, "Cancel dropped the Replace the user asked for"
+    assert _prompt_open(page) and _title(page) == REPLACE_TITLE, (
+        "Cancel dropped the Replace the user asked for"
+    )
     _confirm(page)
     _barrier(page)
 
