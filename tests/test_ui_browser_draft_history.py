@@ -28,6 +28,12 @@ the same prompt; and a pending keystroke URL write is dropped when Back fires,
 so it cannot overwrite the entry Back moved to. Every routed request is logged
 in ``api_log``, and ``_barrier`` makes "no request was sent" a deterministic
 check rather than a sleep.
+
+Found in PR #149 review round 2: "Replace on disk" opens its dialog only after a
+GET, and a dialog that arrived late took over the discard prompt or the Delete
+dialog, or opened for a note that was no longer shown. ``held`` holds that GET
+and releases it on cue; the button's ``aria-busy="false"`` says the response
+was read, so every "it did not open" is checked after a positive wait.
 """
 from __future__ import annotations
 
@@ -103,12 +109,40 @@ def api_log() -> list[tuple[str, str]]:
 
 
 @pytest.fixture
-def page(static_origin: str, api_log: list[tuple[str, str]]) -> Iterator[Any]:
+def put_log() -> list[tuple[str, Any]]:
+    """Every note ``PUT`` as ``(path, json body)``: what was written, and where."""
+    return []
+
+
+class _Held:
+    """Note GETs held at the route until the test releases them, in order."""
+
+    def __init__(self) -> None:
+        self.armed: set[str] = set()
+        self.routes: list[tuple[Any, str]] = []
+
+    def release(self) -> None:
+        route, note_id = self.routes.pop(0)
+        route.fulfill(status=200, body=json.dumps(_note(note_id)),
+                      content_type="application/json")
+
+
+@pytest.fixture
+def held() -> _Held:
+    return _Held()
+
+
+@pytest.fixture
+def page(
+    static_origin: str, api_log: list[tuple[str, str]],
+    put_log: list[tuple[str, Any]], held: _Held,
+) -> Iterator[Any]:
     """A booted app, every API call routed; uncaught errors fail the test.
 
     A note ``PUT`` always answers 409 ``stale_write``, so a Save raises the
     "Replace on disk" exit; a ``DELETE`` answers 200. Both are logged, which is
-    what the stale-action tests count.
+    what the stale-action tests count. The next GET of a note id in
+    ``held.armed`` is held until ``held.release()``.
     """
     sync_api = pytest.importorskip(
         "playwright.sync_api",
@@ -122,8 +156,13 @@ def page(static_origin: str, api_log: list[tuple[str, str]]) -> Iterator[Any]:
         method = route.request.method
         api_log.append((method, path))
         if note and method == "PUT":
+            put_log.append((path, json.loads(route.request.post_data or "null")))
             route.fulfill(status=409, content_type="application/json", body=json.dumps(
                 {"error": {"code": "stale_write", "message": "synthetic conflict"}}))
+            return
+        if note and method == "GET" and note.group("id") in held.armed:
+            held.armed.discard(note.group("id"))
+            held.routes.append((route, note.group("id")))
             return
         if note and method == "DELETE":
             route.fulfill(status=200, content_type="application/json", body="{}")
@@ -568,3 +607,188 @@ def test_typing_then_back_inside_the_debounce_then_discard_lands_on_the_back_tar
     assert _shown_title(page) == TITLES[ALPHA], "Discard did not go where Back went"
     assert _url_id(page) == ALPHA
     assert _draft_body(page) == SAVED_BODY
+
+
+def _replace_with_its_get_held(page: Any, held: _Held, api_log: list[tuple[str, str]]) -> Any:
+    """BRAVO with a draft, a refused save, then "Replace on disk" clicked with
+    its GET held. Returns the button, which reports when the GET was read."""
+    _open(page, ALPHA)
+    _open(page, BRAVO)
+    _draft(page, preview=False)
+    page.click('.note-bar button:has-text("Save")')
+    page.wait_for_selector(".conflict-action")
+    button = page.query_selector(".conflict-action")
+    held.armed.add(BRAVO)
+    button.click()
+    _barrier(page)
+    assert len(held.routes) == 1 and not _prompt_open(page), "setup: the GET is not held"
+    assert _sent(api_log, "PUT", f"/api/notes/{BRAVO}") == 1, "setup: the refused save"
+    return button
+
+
+def _release_the_replace_get(page: Any, held: _Held, button: Any) -> None:
+    """Release the held GET and wait, positively, until it was read: the button
+    reports ``aria-busy="false"``, or (the unguarded code) Replace has opened."""
+    held.release()
+    page.wait_for_function(
+        "([b, t]) => b.getAttribute('aria-busy') === 'false'"
+        " || (document.getElementById('confirm-dialog').open"
+        "     && document.getElementById('confirm-title').textContent === t)",
+        arg=[button, REPLACE_TITLE],
+    )
+
+
+def _title(page: Any) -> str | None:
+    return page.locator("#confirm-title").text_content()
+
+
+def test_a_late_replace_never_takes_over_the_discard_prompt_back_then_discard(
+    page: Any, api_log: list[tuple[str, str]], held: _Held,
+) -> None:
+    """Regression (PR #149 review 2, R2-1): the Replace GET returned while
+    Back's discard prompt was open, and the Replace dialog took the prompt
+    over with both listeners bound. "Replace on disk" then wrote the draft AND
+    discarded it; a click as the title changed turned a Discard into a write."""
+    button = _replace_with_its_get_held(page, held, api_log)
+    page.go_back()
+    _wait_for_prompt(page)
+
+    _release_the_replace_get(page, held, button)
+    assert _title(page) == DISCARD_TITLE, "the late Replace took over the discard prompt"
+    _confirm(page)
+    _settle(page, TITLES[ALPHA])
+    _barrier(page)
+
+    assert _sent(api_log, "PUT", f"/api/notes/{BRAVO}") == 1, "Discard wrote the draft"
+    assert not _prompt_open(page), "Replace opened after the draft was discarded"
+    assert _shown_title(page) == TITLES[ALPHA]
+
+
+def test_a_late_replace_waits_for_the_discard_prompt_and_asks_after_cancel(
+    page: Any, api_log: list[tuple[str, str]], put_log: list[tuple[str, Any]], held: _Held,
+) -> None:
+    """Cancel keeps the note and its draft, so the Replace the user asked for
+    is asked after the prompt, and it writes that note's draft."""
+    button = _replace_with_its_get_held(page, held, api_log)
+    page.go_back()
+    _wait_for_prompt(page)
+
+    _release_the_replace_get(page, held, button)
+    _cancel(page)
+    _wait_for_dialog(page, REPLACE_TITLE)
+    assert _title(page) == REPLACE_TITLE, "Cancel dropped the Replace the user asked for"
+    _confirm(page)
+    _barrier(page)
+
+    assert put_log[-1] == (f"/api/notes/{BRAVO}", {"body_hash": "sha256:x", "body": DRAFT})
+    assert len(put_log) == 2
+
+
+def test_a_late_replace_after_discard_from_opening_another_note_never_opens(
+    page: Any, api_log: list[tuple[str, str]], held: _Held,
+) -> None:
+    """R2-1 through openNote: its Discard keeps the old note in `state` until
+    the new one arrives, so only the prompt's answer says the draft is gone."""
+    button = _replace_with_its_get_held(page, held, api_log)
+    held.armed.add(CHARLIE)
+    page.evaluate("async () => { const m = await import('/static/js/inspector.js'); "
+                  "m.openNote('n-charlie'); }")
+    _wait_for_prompt(page)
+
+    _release_the_replace_get(page, held, button)
+    assert _title(page) == DISCARD_TITLE, "the late Replace took over the discard prompt"
+    _confirm(page)
+    _barrier(page)
+    assert len(held.routes) == 1, "setup: CHARLIE's GET is not held"
+    assert not _prompt_open(page), "Replace opened after the draft was discarded"
+    held.release()
+    _settle(page, TITLES[CHARLIE])
+
+    assert _sent(api_log, "PUT", f"/api/notes/{BRAVO}") == 1, "Discard wrote the draft"
+    assert _shown_title(page) == TITLES[CHARLIE]
+
+
+def test_a_late_replace_for_a_note_no_longer_shown_never_opens(
+    page: Any, api_log: list[tuple[str, str]], held: _Held,
+) -> None:
+    """Regression (PR #149 review 2, R2-2): Back, Discard, and another note
+    opened; the late Replace dialog for the OLD note then opened over it, and
+    confirming it sent ``PUT /api/notes/<old id>`` with the NEW note's draft."""
+    button = _replace_with_its_get_held(page, held, api_log)
+    page.go_back()
+    _wait_for_prompt(page)
+    _confirm(page)
+    _settle(page, TITLES[ALPHA])
+    assert _shown_title(page) == TITLES[ALPHA], "setup"
+    _draft(page, preview=False)  # the NEW note has a draft of its own
+
+    _release_the_replace_get(page, held, button)
+    _barrier(page)
+
+    assert not _prompt_open(page), f"Replace for {BRAVO!r} opened over {ALPHA!r}"
+    assert _sent(api_log, "PUT", f"/api/notes/{BRAVO}") == 1
+
+
+def test_a_late_replace_after_the_edit_was_undone_never_opens(
+    page: Any, api_log: list[tuple[str, str]], held: _Held,
+) -> None:
+    """Typed back to the saved text while the GET was out: nothing is unsaved,
+    and replacing would write the old text over the newer version on disk."""
+    button = _replace_with_its_get_held(page, held, api_log)
+    page.fill(".editor", SAVED_BODY)
+
+    _release_the_replace_get(page, held, button)
+    _barrier(page)
+
+    assert not _prompt_open(page), "Replace asked with nothing unsaved"
+    assert _sent(api_log, "PUT", f"/api/notes/{BRAVO}") == 1
+
+
+def test_a_late_replace_never_takes_over_the_delete_dialog(
+    page: Any, api_log: list[tuple[str, str]], held: _Held,
+) -> None:
+    """``deleteNote`` opens at once, but a Replace GET still out when it opened
+    retitled the Delete dialog and left delete's listener bound beside it."""
+    button = _replace_with_its_get_held(page, held, api_log)
+    page.click('.note-bar button:has-text("Delete")')
+    _wait_for_dialog(page, DELETE_TITLE)
+    assert _title(page) == DELETE_TITLE, "setup"
+
+    _release_the_replace_get(page, held, button)
+    assert _title(page) == DELETE_TITLE, "the late Replace took over the Delete dialog"
+    _cancel(page)
+    _barrier(page)
+
+    assert _sent(api_log, "PUT", f"/api/notes/{BRAVO}") == 1
+    assert _sent(api_log, "DELETE", f"/api/notes/{BRAVO}") == 0
+    assert not _prompt_open(page)
+
+
+def test_replace_never_writes_a_note_that_changed_under_its_dialog(
+    page: Any, api_log: list[tuple[str, str]], held: _Held,
+) -> None:
+    """The PUT re-checks the note: a late openNote response (pre-existing,
+    deferred) swapped the note under the open Replace dialog, and confirming
+    it wrote the new note's text over the old one."""
+    _open(page, ALPHA)
+    held.armed.add(BRAVO)
+    page.evaluate("async () => { const m = await import('/static/js/inspector.js'); "
+                  "m.openNote('n-bravo'); }")
+    _barrier(page)
+    assert len(held.routes) == 1 and _shown_title(page) == TITLES[ALPHA], "setup"
+    _draft(page, preview=False)
+    page.click('.note-bar button:has-text("Save")')
+    page.wait_for_selector(".conflict-action")
+    page.click(".conflict-action")
+    _wait_for_dialog(page, REPLACE_TITLE)
+    assert _title(page) == REPLACE_TITLE, "setup"
+
+    held.release()
+    _settle(page, TITLES[BRAVO])
+    assert _shown_title(page) == TITLES[BRAVO], "setup: the late openNote did not land"
+    _confirm(page)
+    _barrier(page)
+
+    assert _sent(api_log, "PUT", f"/api/notes/{ALPHA}") == 1, (
+        f"Replace wrote {BRAVO!r}'s text over {ALPHA!r}"
+    )
