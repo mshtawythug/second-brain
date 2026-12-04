@@ -1173,45 +1173,30 @@ def test_replace_on_disk_sends_the_users_text_with_a_fresh_hash(page: Any) -> No
     assert "Saved" in page.locator(".save-state").inner_text()
 
 
-def test_typing_DURING_the_overwrite_round_trip_is_not_discarded(page: Any) -> None:
-    """F2: the fix reproducing its own defect — an interface reporting success
-    while destroying work.
+def test_typing_DURING_the_overwrite_round_trip_is_kept_and_not_reported_saved(
+    page: Any,
+) -> None:
+    """F2, under PR #149 ruling 3: the PUT sends the click-time snapshot, and
+    text typed after the click is neither lost nor reported as saved.
 
-    `overwriteOnDisk` used to capture ``const mine = state.draftBody`` **before**
-    ``await api(GET)``. No modal is open across that round trip, so the textarea
-    is live and the user can keep typing — and every keystroke made in that
-    window was sent as the PRE-GET text, saved, and reported as "Saved". The fix
-    moved the read to PUT time, inside the close handler after the
-    ``returnValue !== "ok"`` guard.
+    Round 1 of F2 found the original defect: ``const mine = state.draftBody``
+    captured before the GET sent the pre-GET text and reported "Saved",
+    destroying every keystroke made during the round trip. Phase 4 then read
+    the body lazily at PUT time, which PR #149 review round 2 showed sends
+    whichever note's draft is open by then. Ruling 3 snapshots the note id and
+    draft at the click and sends only that; ruling 5 clears the draft only
+    when it still equals the snapshot. So the later keystrokes stay in the
+    editor, marked unsaved, and the save indicator does not say "Saved".
 
-    **WHY THE TYPING IS DONE IN ONE `page.evaluate` AND NOT WITH `fill()`.**
-    Doing both in one evaluated function puts them in the SAME synchronous task.
-    `overwriteOnDisk` is async and has suspended at its ``await``; nothing after
-    that ``await`` — including ``showModal()`` — has run yet. The window is
-    entered **by construction**, with no race to lose.
+    **The typing is done in one `page.evaluate`**, in the click's own task:
+    `overwriteOnDisk` has suspended at its GET and no modal exists yet, so the
+    window is entered by construction, with no race to lose. ``dialogOpen`` is
+    asserted for that reason: if the modal ever opened synchronously the window
+    would stop existing and this test would measure nothing.
 
-    A `fill()` issued after `click()` is instead a second round trip into the
-    browser, and whether it lands before the GET resolves is a RACE between the
-    driver and the stubbed response. **MEASURED, and the result was not the one
-    predicted:** with the fix reverted, the `fill()` variant on this machine ALSO
-    went red — the route stub is slow enough here that the window stayed open
-    long enough for `fill()` to land inside it. So the honest claim is not "the
-    naive version passes against unfixed code"; it is that the naive version's
-    verdict **depends on machine timing**, and a test whose correctness rests on
-    losing a race is one that reports a pass on a faster box. That failure mode
-    has already cost this phase a run. The evaluate has no race to lose, which
-    is the reason to prefer it — not a measured difference in verdict on THIS
-    box.
-
-    ``dialogOpen`` is returned and asserted for that reason. If a future change
-    ever opens the modal synchronously the window stops existing, and this test
-    must fail loudly rather than keep passing while measuring nothing.
-
-    MUTATION THAT MUST GO RED: hoist ``const mine = state.draftBody`` back above
-    the ``await``. The PUT then carries `_TYPED` instead of `_LATE` and the
-    **body** assertion fails — not a status, not the save indicator, both of
-    which say "Saved" in the broken version too. That is the defect's signature:
-    everything the user can see reports success.
+    MUTATIONS THAT MUST GO RED: read ``state.draftBody`` at PUT time (the PUT
+    carries `_LATE`), or clear the draft unconditionally on success (the editor
+    closes and `_LATE` is gone while the indicator says "Saved").
     """
     seen = _editor_in_conflict(page)
     seen["conflict"] = False
@@ -1229,20 +1214,25 @@ def test_typing_DURING_the_overwrite_round_trip_is_not_discarded(page: Any) -> N
 
     assert window["dialogOpen"] is False, (
         "the confirm modal was already open when the keystrokes landed — the "
-        "textarea was inert, so this measured a window in which the defect "
-        "cannot occur and would pass against unfixed code"
+        "textarea was inert, so this measured a window that cannot occur"
     )
     assert window["typed"] == _LATE, "the late keystrokes never reached the editor"
 
     page.wait_for_selector("#confirm-dialog[open]")
     page.locator("#confirm-dialog button[value='ok']").click()
-    page.wait_for_selector("textarea.editor", state="detached")
+    page.wait_for_function(
+        "() => document.querySelector('button.conflict-action')"
+        "?.getAttribute('aria-busy') === 'false'"
+    )
 
-    last = seen["puts"][-1]
-    assert last["body"] == _LATE, (
-        "the overwrite sent the PRE-GET text: everything typed while the GET "
-        "was in flight was silently discarded, and the UI reported 'Saved'. "
-        f"Sent {last['body']!r}, expected {_LATE!r}"
+    assert seen["puts"][-1]["body"] == _TYPED, (
+        "the overwrite did not send the text as it was when Replace was clicked"
+    )
+    assert page.locator("textarea.editor").input_value() == _LATE, (
+        "the text typed during the round trip was discarded"
+    )
+    assert "Saved" not in page.locator(".save-state").inner_text(), (
+        "the text typed during the round trip was reported as saved"
     )
 
 
