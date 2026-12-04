@@ -89,7 +89,7 @@ def test_the_backlog_is_a_named_constant_well_over_the_stdlib_default() -> None:
 
 def test_a_burst_queued_before_the_first_accept_is_held_then_served(tree: Path) -> None:
     server = static_server(tree)
-    socks = list(_connect_burst(server.server_address[:2]))
+    socks = list(_connect_burst(("127.0.0.1", server.server_port)))
     try:
         outcomes = _settle(socks)
         assert outcomes == {"ok": BURST}, f"the backlog dropped part of the burst: {outcomes}"
