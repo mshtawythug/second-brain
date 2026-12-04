@@ -3,12 +3,20 @@
 Roadmap spec RM-18, decisions A1–A10. An ask runs on the Ingest tab's one worker as
 job kind ``"ask"`` (A1): this machine cannot hold two chat-model runs and an embed
 at once. The runner calls :func:`brain.ask.ask`, the function ``brain ask`` and MCP
-``brain_ask`` call, in ``hybrid`` mode only (A9).
+``brain_ask`` call, in any of its four modes (UI-05; v1 offered only ``hybrid``, A9).
+The connection comes from :func:`brain.ask_connection.ask_connection`, the seam the
+CLI and MCP share, so a graph mode gets the same AGE bootstrap they do. A graph mode
+is offered only when the database can run it and this server serves confidential
+bodies (:func:`offered_modes`); the graph is derived from every document.
 
 **Not a mutator.** Ask writes nothing to the corpus, so the Ingest spec's
-two-mutator rule (§1.3) is unchanged. The only rows it causes are ``interactions``
-rows, written through :func:`brain.ui.telemetry.record_ui_open` like every other UI
-open, and only after the last cancel point.
+two-mutator rule (§1.3) is unchanged. The rows it causes are ``interactions`` rows,
+written through :func:`brain.ui.telemetry.record_ui_open` like every other UI open,
+and only after the last cancel point. A graph mode can also run DDL, as ``brain ask
+--mode`` does (UI-05): ``AgeBackend.bootstrap`` creates whatever of the AGE extension,
+the graph, its labels and their property indexes is absent, which is all of them on
+an image that has AGE where ``brain init`` never created it. That DDL touches the
+graph catalog only, never the corpus tables.
 
 **Cancel** is cooperative (A4): at every step boundary (``ask``'s ``on_step``),
 before every chat call and before every embed. ``enter_commit()`` is never called,
@@ -36,18 +44,22 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 import psycopg
 
+from ..ask_connection import HYBRID_MODE, GraphModeUnavailable, ask_connection
 from ..ask_deadline import AskTimedOut, Deadline
 from ..ask_errors import describe_ask_failure
 from ..ask_history import AskTurn
+from ..db import age_extension_available
 from ..errors import (
     ChatOutputTruncated,
     EmbedError,
     EnrichmentError,
+    GraphBackendError,
+    GraphTenantError,
     OllamaContextOverflow,
     OllamaUnavailable,
 )
 from ..ingest import Embedder
-from .errors import UiForbidden, UiUnavailable
+from .errors import UiBadRequest, UiForbidden, UiUnavailable
 from .ingest_service import IngestRuntime
 from .jobs import JobError, JobHandle, JobRegistry, JobSnapshot
 from .telemetry import record_ui_open
@@ -73,10 +85,16 @@ MAX_QUESTION_CHARS = 2_000
 #: Chat calls per iteration the deadline allows for: plan, reflect, synthesize.
 _CHAT_CALLS_PER_ITERATION = 3
 
-#: The one mode v1 offers (A9, RM-18a.D1): ``brain.ask.HYBRID_MODE``, spelled here
-#: because importing ``brain.ask`` loads ``brain.chat`` and with it ``httpx``, which
-#: ``brain.ui.app`` must not (``tests/test_import_cycles.py``). A test pins the two equal.
-ASK_MODES: tuple[str, ...] = ("hybrid",)
+#: ``brain ask``'s four modes, ``hybrid`` first (UI-05): ``brain.ask.ASK_MODES``,
+#: spelled here because importing ``brain.ask`` loads ``brain.chat`` and with it
+#: ``httpx``, which ``brain.ui.app`` must not (``tests/test_import_cycles.py``). A
+#: test pins the two equal as sets.
+ASK_MODES: tuple[str, ...] = (HYBRID_MODE, "auto", "fuse", "local")
+
+_GRAPH_UNAVAILABLE_MESSAGE = (
+    "The graph modes need Apache AGE, which this database does not have. "
+    "Ask again in hybrid mode."
+)
 
 _TIMEOUT_MESSAGE = (
     "The question took longer than the agent's time limit. Ask a narrower question, "
@@ -92,6 +110,8 @@ class AskSpec:
     no_loop: bool
     #: A follow-up's earlier turns, oldest first (RM-18c); empty for a fresh ask.
     history: tuple[AskTurn, ...] = ()
+    #: One of :data:`ASK_MODES` (UI-05), checked by the route.
+    mode: str = HYBRID_MODE
 
 
 @dataclass(frozen=True)
@@ -215,8 +235,14 @@ def ask_failure(exc: Exception) -> JobError:
     """
     if isinstance(exc, AskTimedOut):
         return JobError("timeout", _TIMEOUT_MESSAGE)
+    if isinstance(exc, GraphModeUnavailable):
+        # The image may have changed since the tab read /api/ask/config (UI-05).
+        return JobError("graph_unavailable", _GRAPH_UNAVAILABLE_MESSAGE)
     code: str | None = None
-    if isinstance(exc, OllamaUnavailable):
+    if isinstance(exc, (GraphBackendError, GraphTenantError)):
+        # The CLI's and MCP's "graph retrieval failed (<class>)" (PR #150 review).
+        code = "graph_failed"
+    elif isinstance(exc, OllamaUnavailable):
         code = "chat_unavailable"
     elif isinstance(exc, OllamaContextOverflow):
         code = "context_overflow"
@@ -285,16 +311,21 @@ def _ask_and_record(
 ) -> tuple[AskResult, dict[str, str]]:
     """Run the ask, read the cited levels back, then (past the last cancel point) record."""
     # Here, not at module level: see ASK_MODES.
-    from ..ask import HYBRID_MODE, ask
+    from ..ask import ask
 
-    with ctx.connect() as conn:
+    # UI-05: the seam the CLI and MCP share. ``ctx.connect`` is already autocommit.
+    with ask_connection(spec.mode, open_hybrid=ctx.connect, open_graph=ctx.connect) as (
+        conn,
+        backend,
+    ):
         result = ask(
             conn,
             ctx.cfg,
             embedder=embedder,
             chat=chat,
             question=spec.question,
-            mode=HYBRID_MODE,
+            mode=spec.mode,
+            backend=backend,
             no_loop=spec.no_loop,
             limit=ctx.cfg.ask_docs_per_iter,
             max_iterations=ctx.cfg.ask_max_iterations,
@@ -355,6 +386,42 @@ def _payload(
     ]
     payload["elapsed_ms"] = elapsed_ms
     return payload
+
+
+def offered_modes(ctx: UiContext) -> tuple[list[str], str | None]:
+    """The modes this server can run now, and why the graph modes are not among them.
+
+    ``confidential_withheld`` when confidential bodies are not served (MCP's rule:
+    the graph is derived from every document); else ``ask_unavailable`` when this
+    server cannot ask at all (:func:`ask_unavailable_reason`, which the config's
+    ``reason`` names), with no connection opened; else ``age_unavailable`` when the
+    database cannot provide Apache AGE, probed on one short connection. A failed
+    probe is ``age_unavailable`` too: the config route never fails on it.
+    """
+    if not ctx.serve_confidential_bodies:
+        return [HYBRID_MODE], "confidential_withheld"
+    if ask_unavailable_reason(ctx) is not None:
+        # No probe for modes nobody can use here (PR #150 review): a read-only or
+        # remote bind must not open a connection per config read for them.
+        return [HYBRID_MODE], "ask_unavailable"
+    try:
+        with ctx.connect() as conn:
+            installable = age_extension_available(conn)
+    except psycopg.Error as exc:
+        logger.warning("ui ask config: the AGE probe failed (%s)", type(exc).__name__)
+        installable = False
+    if not installable:
+        return [HYBRID_MODE], "age_unavailable"
+    return list(ASK_MODES), None
+
+
+def require_mode(ctx: UiContext, spec: AskSpec) -> None:
+    """400 ``mode_unavailable`` for a graph mode while confidential bodies are withheld."""
+    if spec.mode != HYBRID_MODE and not ctx.serve_confidential_bodies:
+        raise UiBadRequest(
+            "the graph modes are not offered while confidential notes are withheld",
+            code="mode_unavailable",
+        )
 
 
 def ask_unavailable_reason(ctx: UiContext) -> str | None:

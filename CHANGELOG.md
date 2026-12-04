@@ -122,6 +122,24 @@ to `compare/v0.4.0...HEAD`. -->
   treat `cancelling` the same way. Both tabs show *Cancelling…* from the state and never put a
   cancelling job back to running on a late poll.
 
+### Added — the `brain ui` Agent tab runs every `brain ask` mode (UI-05)
+
+- The Agent tab has a **Search mode** picker: *Hybrid* (the default), *Auto*, *Fuse* and *Local*,
+  the same four modes as `brain ask --mode`. It appears only when the server can run the graph
+  modes: the database has Apache AGE and the server serves confidential bodies, since the graph is
+  built from every note. A follow-up keeps the mode of the answer it follows.
+- `POST /api/ask` takes an optional `mode` (default `hybrid`). An unknown mode is 400
+  `invalid_mode` (it was `unknown_field`), and a graph mode on a server that withholds
+  confidential bodies is 400 `mode_unavailable`. A graph-mode job on a database that has lost AGE
+  fails with `graph_unavailable`, and one whose graph retrieval fails with `graph_failed` ("graph
+  retrieval failed", as the CLI and MCP say).
+- `GET /api/ask/config`'s `modes` now lists what the server can run now, not the vocabulary, and
+  a new `graph_modes_reason` says why the graph modes are missing (`confidential_withheld`,
+  `ask_unavailable` when the server cannot ask at all, or `age_unavailable`), or is `null`. A
+  server that cannot ask does not query the database to answer it.
+- `brain ask`, MCP `brain_ask` and the Agent tab open their connection through one shared seam,
+  `brain.ask_connection`. The CLI's and MCP's behaviour and messages are unchanged.
+
 ### Fixed — `brain uninstall --remove-vault` deletes the configured vault, and only once you type its path (F16, F41)
 
 - `--remove-vault` always deleted `~/brain-vault`, whatever `BRAIN_VAULT_PATH` said, so a vault

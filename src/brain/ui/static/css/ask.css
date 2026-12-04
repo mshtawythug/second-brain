@@ -111,6 +111,19 @@
   font-size: var(--t-ui);
 }
 .agent-pane input[type="checkbox"] { accent-color: var(--accent); }
+/* UI-05: the mode picker. No `display` on .agent-mode: ask.js hides it with the
+   bare `hidden` attribute when the server offers hybrid only. */
+.agent-pane .agent-mode { font-size: var(--t-ui); }
+.agent-pane .agent-mode label { margin-right: var(--s-2); }
+.agent-pane .agent-mode select {
+  border: var(--hair);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
+  padding: var(--s-1) var(--s-2);
+}
+.agent-pane .agent-mode select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.agent-pane .agent-mode .agent-hint { margin-top: var(--s-1); }
 .agent-pane .agent-error {
   margin: 0;
   padding: var(--s-2) var(--s-3);

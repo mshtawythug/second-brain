@@ -192,8 +192,9 @@ class FakeJob:
     frame: Frame = field(default_factory=lambda: Frame("queued"))
     cancelled: bool = False
     refuse_cancel: bool = False
-    #: Polls a cancelled running job still answers ``cancelling`` before it ends.
-    linger: int = 0
+    #: Polls a cancelled running job still answers ``cancelling`` before it ends;
+    #: ``None``: until the test calls :meth:`FakeJobs.release`.
+    linger: int | None = 0
 
 
 class FakeJobs:
@@ -206,7 +207,9 @@ class FakeJobs:
         self.cancels: list[tuple[str, Any]] = []
         self.gone: set[str] = set()
         #: How many polls a cancel accepted while running stays ``cancelling`` (UI-04).
-        self.cancel_linger = 0
+        #: ``None``: it stays ``cancelling`` until :meth:`release`, so a test never
+        #: races the poll clock.
+        self.cancel_linger: int | None = 0
         #: False: a winding-down job says ``cancelling`` with ``cancel_requested`` false,
         #: so the page can only learn it from the state (UI-04's "from the state").
         self.cancel_flag = True
@@ -258,8 +261,21 @@ class FakeJobs:
             return self.listed
         return [self.listed_entry(job) for job in reversed(list(self.jobs.values()))]
 
+    def release(self) -> None:
+        """End every winding-down job held by ``cancel_linger = None`` at its next poll."""
+        for job in self.jobs.values():
+            if job.linger is None:
+                job.linger = 0
+
+    def finish(self, job: FakeJob, scenario: str = "added") -> None:
+        """Answer ``job``'s next poll with ``scenario``'s final frame: the test ends it."""
+        job.script = [SCRIPTS[scenario][-1]]
+        job.polls = 0
+
     def _advance(self, job: FakeJob) -> None:
         if job.cancelled and job.frame.cancellable:
+            if job.linger is None:  # held winding down until release()
+                return
             if job.linger > 0:  # still winding down: this poll reads "cancelling"
                 job.linger -= 1
                 return
@@ -415,10 +431,22 @@ NOTE: dict[str, Any] = {
 }
 
 
+class _StaticServer(ThreadingHTTPServer):
+    """The static tree's server, with a listen backlog the page's burst fits in.
+
+    A page load asks for about fifty modules, sheets and fonts at once. The
+    stdlib's backlog is 5, so on a loaded machine the kernel resets the overflow
+    (``net::ERR_CONNECTION_RESET``), a module fails to load, ``boot()`` never
+    runs, and a test times out waiting for a tab that was never wired.
+    """
+
+    request_queue_size = 128
+
+
 @pytest.fixture(scope="module", name="static_origin")
 def _static_origin_fixture() -> Iterator[str]:
     handler = partial(SimpleHTTPRequestHandler, directory=str(static_dir().parent))
-    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    server = _StaticServer(("127.0.0.1", 0), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         yield f"http://127.0.0.1:{server.server_port}"
@@ -439,6 +467,37 @@ def _browser_fixture() -> Iterator[Any]:
             yield instance
         finally:
             instance.close()
+
+
+def hold_next(page: Any, method: str) -> list[Any]:
+    """Hold the NEXT ``/api/jobs/...`` request of ``method``; let every other through.
+
+    Registered last, so it is asked first: a second call holds the request after
+    the one the first call holds.
+    """
+    held: list[Any] = []
+
+    def handler(route: Any) -> None:
+        if route.request.method == method and not held:
+            held.append(route)
+            return
+        route.fallback()
+
+    page.route("**/api/jobs/**", handler)
+    return held
+
+
+def wait_until(page: Any, condition: Any, what: str) -> None:
+    """A bounded wait on a condition only Python can see (a held route, a count).
+
+    The short waits only let the driver deliver route events; the condition, not
+    the clock, ends the wait.
+    """
+    for _ in range(SETTLE_MS // 100):
+        if condition():
+            return
+        page.wait_for_timeout(100)
+    raise AssertionError(f"timed out waiting for {what}")
 
 
 @dataclass
@@ -470,24 +529,11 @@ class Harness:
 
     def hold(self, method: str) -> list[Any]:
         """Hold the NEXT ``/api/jobs/...`` request of ``method``; let every other through."""
-        held: list[Any] = []
-
-        def handler(route: Any) -> None:
-            if route.request.method == method and not held:
-                held.append(route)
-                return
-            route.fallback()
-
-        self.page.route("**/api/jobs/**", handler)
-        return held
+        return hold_next(self.page, method)
 
     def wait_until(self, condition: Any, what: str) -> None:
         """A bounded wait on a condition only Python can see (a held route)."""
-        for _ in range(SETTLE_MS // 100):
-            if condition():
-                return
-            self.page.wait_for_timeout(100)
-        raise AssertionError(f"timed out waiting for {what}")
+        wait_until(self.page, condition, what)
 
     def row(self, index: int = 0) -> Any:
         return self.page.locator("#ingest-jobs > li").nth(index)

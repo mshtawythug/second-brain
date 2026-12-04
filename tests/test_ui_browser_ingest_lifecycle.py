@@ -282,12 +282,13 @@ def test_a_resume_that_first_fails_to_reach_the_server_announces_nothing(
 def test_a_cancelling_job_shows_it_offers_no_cancel_and_keeps_polling(
     harness: Harness, flag: bool
 ) -> None:
-    """The server says ``cancelling`` for a few polls; the row says so, then ends.
+    """The server says ``cancelling`` until the test ends it; the row says so, then ends.
 
     ``state-only``: the snapshots say ``cancelling`` with ``cancel_requested`` false,
     so "Cancelling…" and the missing Cancel button can come only from the state.
+    Deterministic: the job winds down until :meth:`FakeJobs.release`, never on a clock.
     """
-    harness.jobs.cancel_linger = 3
+    harness.jobs.cancel_linger = None
     harness.jobs.cancel_flag = flag
     harness.open_tab()
     harness.paste("hold")
@@ -307,8 +308,10 @@ def test_a_cancelling_job_shows_it_offers_no_cancel_and_keeps_polling(
     assert row.locator("progress").count() == 1  # still running: the bar stays
     assert row.locator(".job-hint").inner_text() == (
         "Ingesting: search may be slower until this finishes.")
+    harness.wait_until(lambda: harness.polls() > polls, "a poll while cancelling")
+    assert row.locator(".job-state").text_content() == "cancelling"  # not terminal
+    harness.jobs.release()
     row = harness.settled()
-    assert harness.polls() > polls  # not terminal: polling carried on
     assert row.locator(".job-outcome").inner_text() == "Cancelled. Nothing was written."
     assert harness.announced() == [
         "Paste job queued.", "Paste job running.", "Paste job cancelling.",
@@ -317,8 +320,12 @@ def test_a_cancelling_job_shows_it_offers_no_cancel_and_keeps_polling(
 
 
 def test_a_stale_running_poll_cannot_undo_cancelling(harness: Harness) -> None:
-    """A poll sent before the cancel answers ``running`` after the 202's ``cancelling``."""
-    harness.jobs.cancel_linger = 3
+    """A poll sent before the cancel answers ``running`` after the 202's ``cancelling``.
+
+    Deterministic: the poller sends its next poll only after it applied the stale
+    answer, so holding that next poll freezes the page right after the stale apply.
+    """
+    harness.jobs.cancel_linger = None
     harness.open_tab()
     harness.paste("hold")
     harness.page.wait_for_selector("#ingest-jobs .job-phase:text('Embedding 1 of 4 chunks')",
@@ -331,14 +338,17 @@ def test_a_stale_running_poll_cannot_undo_cancelling(harness: Harness) -> None:
 
     harness.row().locator("button.job-cancel").click()
     harness.page.wait_for_selector("#ingest-jobs .job-state[data-state='cancelling']")
+    after = harness.hold("GET")
     held[0].fulfill(status=200, content_type="application/json", body=json.dumps(stale))
-    harness.page.wait_for_timeout(300)  # an absence: the stale answer is applied, and ignored
+    harness.wait_until(lambda: after, "the poll after the stale answer")
     row = harness.row()
 
-    # The next real poll is a second away (and lingers as "cancelling" anyway).
+    # The stale answer is applied (its successor was sent) and ignored.
     assert row.locator(".job-state").text_content() == "cancelling"
     assert row.locator(".job-phase").inner_text() == "Cancelling…"
     assert row.locator("button.job-cancel").count() == 0
+    after[0].fallback()
+    harness.jobs.release()
     harness.settled()
     assert harness.announced().count("Paste job running.") == 1
     assert harness.page.evaluate("() => window.__cancelAdds") == 1

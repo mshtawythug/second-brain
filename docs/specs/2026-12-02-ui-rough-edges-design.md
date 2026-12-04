@@ -299,9 +299,11 @@ the UI inherits that behaviour rather than adding a second rule.
   that flag is always true, so this is defence in depth.
 - `GET /api/ask/config` already returns `modes` (`routes_ask.py:58`); its meaning changes from "the
   vocabulary" to "what this server offers now": all four when AGE is installable in the database and
-  bodies may be served, else `["hybrid"]`. A new key `graph_modes_reason` is `null`, `age_unavailable`
-  or `confidential_withheld`. The probe is `age_extension_available` on one short connection; a probe
-  failure reports `["hybrid"]` with `age_unavailable` rather than failing the route.
+  bodies may be served, else `["hybrid"]`. A new key `graph_modes_reason` is `null`, `age_unavailable`,
+  `confidential_withheld` or `ask_unavailable` (the fourth value and the order they are checked in
+  were added by the PR #150 review; see Decisions below). The probe is `age_extension_available` on
+  one short connection; a probe failure reports `["hybrid"]` with `age_unavailable` rather than
+  failing the route.
   `tests/ui_ask_harness.py:65-69` (`CONFIG_KEYS`) gains the key.
 - The runner opens its connection with `ask_connection(spec.mode, open_hybrid=ctx.connect,
   open_graph=ctx.connect)` and passes `mode` and `backend` to `ask`. `GraphModeUnavailable` maps to job
@@ -322,6 +324,44 @@ uses `_mcp_conn`. UI: `parse_ask` accepts each mode and rejects `"bogus"`; a gra
 withheld is 400; the config route's three `graph_modes_reason` values; a `fuse` job passes `mode="fuse"`
 and a backend to `ask`; `graph_unavailable`. A browser test: the select appears with four modes from a
 routed config, is hidden with one, and the submitted body carries the chosen mode.
+
+**Decisions (2026-12-03, PR-C; "fix all, stop asking", the conservative option each time).**
+- A hybrid ask sends no `mode` key; only a graph mode is sent. The body of a hybrid ask stays what
+  RM-18b sent, which `test_a_fresh_ask_sends_no_history` pins.
+- While a follow-up is set up the select shows its turn's mode and is disabled, as *Quick answer* is;
+  **New question** frees it.
+- `offered_modes` checks the bodies flag first and opens no connection when it withholds them; it
+  probes AGE on every config read (no cache) while asking is enabled.
+- (PR #150 review) When the server cannot ask (`ask_unavailable_reason` set: `read_only`,
+  `requires_loopback`, `jobs_unavailable`), `offered_modes` opens no connection and returns
+  `["hybrid"]` with a new, documented `graph_modes_reason` value, `ask_unavailable`. Not `null`
+  (the contract reads `null` as "every mode offered") and not `age_unavailable` (nothing was
+  probed, so that would be a false claim); the config's `reason` says why. Order:
+  `confidential_withheld`, then `ask_unavailable`, then the probe. The probe's
+  `except psycopg.Error` is not widened. Found because `test_ui_security`'s pinned-CSP read of
+  `/api/ask/config`, whose connection raises on SQL, got a 500.
+- (PR #150 review) A graph-mode `GraphBackendError` / `GraphTenantError` maps to a new job error,
+  `graph_failed`, whose message is `describe_ask_failure`'s "graph retrieval failed (<class>)",
+  the CLI's and MCP's sentence, instead of `internal_error`. Small and the same wording, so fixed
+  here rather than deferred.
+- (PR #150 review) `ask.js` keeps both mode fallbacks, each now pinned by a browser test:
+  `fillModes` selects `hybrid` wherever the config lists it (the server lists it first, the tab
+  does not rely on that), and a follow-up sends its record's mode, not the select's value (the
+  select is disabled during a follow-up, so the two agree on every user path; the record stays the
+  source of truth, the select only shows it).
+- `ask_connection.HYBRID_MODE` is a local literal, pinned equal to `brain.ask.HYBRID_MODE` by test, so
+  `brain.ask` does not gain an import. The CLI's and MCP's AGE-absent text each moves into one helper
+  (`_exit_age_unavailable`, `_age_unavailable_error`) shared with `_require_age_or_exit` /
+  `_require_age_or_mcp_error`, so the text exists once per surface.
+- `graph_unavailable`'s fixed message: "The graph modes need Apache AGE, which this database does not
+  have. Ask again in hybrid mode."
+- Same PR, test-only: six job/ask browser tests stop depending on the poll clock
+  (`cancel_linger=None` plus `release()`, a held next poll, a job the test finishes, requests counted
+  in the route handler). The Agent and Ingest harnesses' static server also gets a listen backlog of
+  128 (stdlib: 5): on a loaded machine a page's burst of about fifty requests overflowed it, the kernel
+  reset a module request, `boot()` never ran, and unrelated tests timed out. The other browser files
+  run their own static servers with the stdlib backlog and can still flake that way under heavy load;
+  left for a follow-up rather than widened into this PR.
 
 ### UI-06. Mixed timestamp formats in note frontmatter (QA item 6, B36)
 
@@ -511,6 +551,25 @@ after UI-01, so it lands after PR-A.
   bug that logs a warning, a titles-off search still reveals one bit, null counts vs 0, for whether a
   confidential document matched; closing it needs the counts recomputed outside the bypassed
   search_fn.
+- Deferred (2026-12-03, PR #150 review, UI-05): after a graph-mode follow-up is sent, the select
+  stays on that mode for the next fresh question rather than returning to `hybrid`; and the job
+  runner does not re-check `require_mode` (the bodies flag is fixed for the server's life, so the
+  submit-time check is the only one that can differ today).
+- Deferred (2026-12-03, PR #150 round 3 review, UI-05), each with its reason:
+  - A UI graph job whose `load_age` raises `AgeBootstrapError` maps to job error `internal_error`,
+    not `graph_unavailable`. Reaching it takes a race: `/api/ask/config` already hides the graph
+    modes when AGE is unavailable, so the image would have to lose AGE between the config read and
+    the job.
+  - A runner-side `require_mode` re-check, as defence in depth (restating the bullet above). The
+    context the runner reads is frozen (the bodies flag is fixed for the server's life), so the
+    submit-time check cannot be contradicted today.
+  - `unknown_field` (`parse_ask` in `routes_ask.py`, and `ingest_schemas.py`) echoes the client-sent
+    key names in its JSON message. Pre-existing; it reflects the client's own input back in JSON,
+    never HTML, so the risk is low. Backlog.
+  - `brain.errors.GraphModeUnavailable` (old, never raised) shares its name with the new
+    `brain.ask_connection.GraphModeUnavailable`. Rename or remove the old one in a follow-up.
+  - Pinning `aria-describedby="agent-mode-hint"` in a browser assertion: not deferred after all;
+    round 3 added it to `test_the_select_lists_the_offered_modes_and_sends_the_chosen_one`.
 - **Known residue, deferred 2026-12-02 (found by the PR #147 security audit): the jobs titles lens
   reads a result's sensitivity frozen at job time.** A document reclassified confidential within
   the retention window (one hour) keeps its title and id in `GET /api/jobs/{id}` and in the
