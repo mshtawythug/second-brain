@@ -299,9 +299,11 @@ the UI inherits that behaviour rather than adding a second rule.
   that flag is always true, so this is defence in depth.
 - `GET /api/ask/config` already returns `modes` (`routes_ask.py:58`); its meaning changes from "the
   vocabulary" to "what this server offers now": all four when AGE is installable in the database and
-  bodies may be served, else `["hybrid"]`. A new key `graph_modes_reason` is `null`, `age_unavailable`
-  or `confidential_withheld`. The probe is `age_extension_available` on one short connection; a probe
-  failure reports `["hybrid"]` with `age_unavailable` rather than failing the route.
+  bodies may be served, else `["hybrid"]`. A new key `graph_modes_reason` is `null`, `age_unavailable`,
+  `confidential_withheld` or `ask_unavailable` (the fourth value and the order they are checked in
+  were added by the PR #150 review; see Decisions below). The probe is `age_extension_available` on
+  one short connection; a probe failure reports `["hybrid"]` with `age_unavailable` rather than
+  failing the route.
   `tests/ui_ask_harness.py:65-69` (`CONFIG_KEYS`) gains the key.
 - The runner opens its connection with `ask_connection(spec.mode, open_hybrid=ctx.connect,
   open_graph=ctx.connect)` and passes `mode` and `backend` to `ask`. `GraphModeUnavailable` maps to job
@@ -553,6 +555,21 @@ after UI-01, so it lands after PR-A.
   stays on that mode for the next fresh question rather than returning to `hybrid`; and the job
   runner does not re-check `require_mode` (the bodies flag is fixed for the server's life, so the
   submit-time check is the only one that can differ today).
+- Deferred (2026-12-03, PR #150 round 3 review, UI-05), each with its reason:
+  - A UI graph job whose `load_age` raises `AgeBootstrapError` maps to job error `internal_error`,
+    not `graph_unavailable`. Reaching it takes a race: `/api/ask/config` already hides the graph
+    modes when AGE is unavailable, so the image would have to lose AGE between the config read and
+    the job.
+  - A runner-side `require_mode` re-check, as defence in depth (restating the bullet above). The
+    context the runner reads is frozen (the bodies flag is fixed for the server's life), so the
+    submit-time check cannot be contradicted today.
+  - `unknown_field` (`parse_ask` in `routes_ask.py`, and `ingest_schemas.py`) echoes the client-sent
+    key names in its JSON message. Pre-existing; it reflects the client's own input back in JSON,
+    never HTML, so the risk is low. Backlog.
+  - `brain.errors.GraphModeUnavailable` (old, never raised) shares its name with the new
+    `brain.ask_connection.GraphModeUnavailable`. Rename or remove the old one in a follow-up.
+  - Pinning `aria-describedby="agent-mode-hint"` in a browser assertion: not deferred after all;
+    round 3 added it to `test_the_select_lists_the_offered_modes_and_sends_the_chosen_one`.
 - **Known residue, deferred 2026-12-02 (found by the PR #147 security audit): the jobs titles lens
   reads a result's sensitivity frozen at job time.** A document reclassified confidential within
   the retention window (one hour) keeps its title and id in `GET /api/jobs/{id}` and in the
