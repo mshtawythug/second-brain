@@ -386,6 +386,8 @@ jobs:
           tests/test_ui_browser_ask_modes.py
           tests/test_ui_browser_copy_path.py
           tests/test_ui_browser_discovery.py
+          tests/test_ui_browser_draft_history.py
+          tests/test_ui_browser_draft_replace.py
           tests/test_ui_browser_draft_safety.py
           tests/test_ui_browser_fonts.py
           tests/test_ui_browser_graph.py

@@ -50,7 +50,9 @@ export async function openNote(id) {
   /* A7: ask BEFORE the dispatch below, which is what destroys the draft.
      Only when there is something to lose — a guard that prompted on every
      reopen would make the app unusable and would be the over-reaching form of
-     this fix. */
+     this fix. Refused while a "Replace on disk" is in flight (ruling 4): the
+     note it is replacing must stay the open one. */
+  if (refuseWhileReplacing()) return;
   if (!(await confirmDiscardDraft())) return;
   dispatch({ selectedId: id, editing: false, saveStatus: "saved" });
   syncUrl();
@@ -394,6 +396,48 @@ function configureConfirm({ title, text, okLabel, gateOnTitle }) {
    (the token notice offers an unsaved draft in a copy box), and api.js cannot
    import this module, which imports api.js. */
 
+/* ONE OPEN AT A TIME, AND EACH OPEN OWNS ITS LISTENERS (PR #149 ruling 1).
+ *
+ * Every use of `#confirm-dialog` goes through here. Each open gets its own
+ * AbortController; every listener the open adds is bound to its signal, and the
+ * close aborts it, so a handler from an earlier open can never fire under a
+ * later label. While a dialog is open, a new open is REFUSED (null), never
+ * merged into, relabelled or reused. Round 2 of the review found what reuse
+ * did: a Back that retitled an open Replace or Delete left that action bound,
+ * and "Discard changes" then wrote the draft over disk or sent a DELETE.
+ *
+ * `onClose(ok)` runs once, after the abort. `confirmOpen` stays set until the
+ * close event, which is queued, so the gap between a click and its close
+ * still counts as open.
+ */
+let confirmOpen = null;
+
+export function confirmIsOpen() {
+  return confirmOpen !== null || $("confirm-dialog").open;
+}
+
+function openConfirm(fields, onClose) {
+  if (confirmIsOpen()) return null;
+  const parts = configureConfirm(fields);
+  const controller = new AbortController();
+  confirmOpen = controller;
+  parts.dialog.addEventListener("close", () => {
+    controller.abort();
+    confirmOpen = null;
+    onClose(parts.dialog.returnValue === "ok");
+  }, { signal: controller.signal });
+  parts.dialog.showModal();
+  return { ...parts, signal: controller.signal };
+}
+
+/* The same, as a promise of the answer. A refused open answers false: the
+   question was not asked, so nothing proceeds on it. */
+function askConfirm(fields) {
+  return new Promise((resolve) => {
+    if (!openConfirm(fields, resolve)) resolve(false);
+  });
+}
+
 /* Ask before throwing away an in-progress edit. Resolves true to proceed.
  *
  * A7. Opening another note calls `dispatch({ note, draftBody: note.body })`,
@@ -401,22 +445,37 @@ function configureConfirm({ title, text, okLabel, gateOnTitle }) {
  * interface offers, so the advice destroyed the work. Measured, not assumed:
  * the text survives the conflict and survives retries; reopening is what kills
  * it. This is the consent that was missing.
+ *
+ * Exported for main.js's onPopState (UI-13): Back and Forward ask through this
+ * same prompt rather than a second copy of it. Asked while another prompt is
+ * open, it is refused and resolves false (ruling 1).
  */
-function confirmDiscardDraft() {
+export function confirmDiscardDraft() {
   if (!hasUnsavedDraft()) return Promise.resolve(true);
-  const { dialog } = configureConfirm({
+  return askConfirm({
     title: "Discard your unsaved changes?",
     text: `"${state.note.title}" has edits that were never saved. Leaving this `
       + `note discards them; there is no undo.`,
     okLabel: "Discard changes",
     gateOnTitle: false,
   });
-  return new Promise((resolve) => {
-    dialog.addEventListener(
-      "close", () => resolve(dialog.returnValue === "ok"), { once: true },
-    );
-    dialog.showModal();
-  });
+}
+
+/* A "Replace on disk" is in flight from its click, through its GET and its
+   confirm, to the PUT's answer (ruling 4). Back and Forward restore the URL
+   and do nothing else while it is (main.js); opening another note and Delete
+   are refused, the conservative reading, so the note being replaced cannot
+   change or vanish under it. */
+let replaceInFlight = false;
+
+export function replaceIsInFlight() {
+  return replaceInFlight;
+}
+
+function refuseWhileReplacing() {
+  if (!replaceInFlight) return false;
+  toast("Replace on disk is still in progress", "error");
+  return true;
 }
 
 /* B: re-save the user's text over a version that moved underneath them.
@@ -427,32 +486,60 @@ function confirmDiscardDraft() {
  * the user's body with the NEW hash is the whole operation; refreshing the hash
  * without re-sending the body would silently save nothing while reporting
  * success.
+ *
+ * SNAPSHOT AT CLICK TIME (PR #149 ruling 3). The note's id and the draft are
+ * taken when the button is clicked, and the PUT sends only that snapshot; it
+ * never reads `state.draftBody` later. Read lazily, the body came from
+ * whichever note was open at PUT time: after Back, Discard and another note,
+ * the PUT wrote the new note's text over the old one. The base `body_hash` is
+ * NOT in the snapshot: the PUT must carry the fresh one from the GET, and the
+ * base is the one the server just refused.
+ *
+ * Text typed after the click is not lost and not reported as saved: the PUT
+ * saves the snapshot, and the draft is cleared only when it still equals the
+ * snapshot (ruling 5). Otherwise the editor keeps the newer text, unsaved.
  */
-async function overwriteOnDisk() {
+async function overwriteOnDisk(button) {
+  if (replaceInFlight || confirmIsOpen()) return;
   const note = state.note;
-  /* `state.draftBody` is read at PUT TIME, deliberately, and NOT captured here.
-     Between this click and the modal appearing there is a real network round
-     trip with no dialog up — the textarea is live and the user can keep typing.
-     Capturing the body at click time sent the PRE-GET text and reported
-     "Saved", destroying every keystroke made during the GET.
-     That is this fix reproducing, at a smaller scale, the exact defect it was
-     written to close: an interface reporting success while discarding work.
-     The HASH is different and must stay captured from the GET — a fresh body
-     with a stale hash is the 409 all over again. */
+  const snapshot = { noteId: note.id, body: state.draftBody };
+  replaceInFlight = true;
+  /* `aria-busy` for the whole flight: assistive tech hears the wait, and the
+     browser tests read "false" as "the flight is over". */
+  button.setAttribute("aria-busy", "true");
+  try {
+    await replaceOnDisk(note, snapshot);
+  } finally {
+    replaceInFlight = false;
+    button.setAttribute("aria-busy", "false");
+  }
+}
+
+/* The open note is still the one the snapshot was taken from. Checked before
+   the confirm opens and again before the PUT; a late openNote response
+   (pre-existing, deferred) is the route that can change it. */
+function snapshotStillOpen(snapshot, note) {
+  if (state.note && state.note.id === snapshot.noteId) return true;
+  toast(`Not saved: "${note.title}" is no longer the open note`, "error");
+  return false;
+}
+
+async function replaceOnDisk(note, snapshot) {
   let fresh;
   try {
     /* Carries `session_id` like `openNote` — without it this read is
        unattributed in telemetry, and it is a read the user genuinely made. */
     const query = state.sessionId
       ? `?session_id=${encodeURIComponent(state.sessionId)}` : "";
-    fresh = await api(`/api/notes/${encodeURIComponent(note.id)}${query}`);
+    fresh = await api(`/api/notes/${encodeURIComponent(snapshot.noteId)}${query}`);
   } catch (error) {
     toast(error.message, "error");
     return;
   }
+  if (!snapshotStillOpen(snapshot, note)) return;
 
   const where = fresh.vault_path || note.vault_path || "the stored copy";
-  const { dialog } = configureConfirm({
+  const ok = await askConfirm({
     title: "Replace the version on disk?",
     /* Names the file, and says what is lost rather than asking "are you sure?".
        The other version is not junk — it is usually the watcher or brain-mcp
@@ -469,30 +556,30 @@ async function overwriteOnDisk() {
        gate would push users off the safe path onto the unsafe one. */
     gateOnTitle: false,
   });
+  if (!ok || !snapshotStillOpen(snapshot, note)) return;
 
-  dialog.addEventListener("close", async () => {
-    if (dialog.returnValue !== "ok") return;
-    try {
-      /* Read HERE, not at click time — see the note at the top of this
-         function. Anything typed while the GET was in flight is included. */
-      const mine = state.draftBody;
-      const result = await api(`/api/notes/${encodeURIComponent(note.id)}`, {
-        method: "PUT",
-        body: { body_hash: fresh.body_hash, body: mine },
-      });
-      note.body = mine;
-      note.body_hash = result.body_hash;
-      note.html = result.html;
-      /* The other successful save — same bump, same reason as saveNote. */
-      bumpNoteRevision(note.id);
+  try {
+    const result = await api(`/api/notes/${encodeURIComponent(snapshot.noteId)}`, {
+      method: "PUT",
+      body: { body_hash: fresh.body_hash, body: snapshot.body },
+    });
+    note.body = snapshot.body;
+    note.body_hash = result.body_hash;
+    note.html = result.html;
+    /* The other successful save — same bump, same reason as saveNote. */
+    bumpNoteRevision(note.id);
+    if (state.note === note && state.draftBody === snapshot.body) {
       dispatch({ saveStatus: "saved", editing: false });
       toast("Saved — the version on disk was replaced");
-    } catch (error) {
-      setSaveStatus("conflict");
-      toast(error.message, "error");
+    } else {
+      setSaveStatus("dirty");
+      toast("Saved the text from when you clicked Replace; later edits are unsaved");
     }
-  }, { once: true });
-  dialog.showModal();
+  } catch (error) {
+    /* The draft stays exactly as it is (ruling 5). */
+    setSaveStatus("conflict");
+    toast(error.message, "error");
+  }
 }
 
 /* Offer the way out, WITHOUT a dispatch — the user is still holding text and a
@@ -503,27 +590,20 @@ function showConflictAction() {
   if (!bar || bar.querySelector(".conflict-action")) return;
   const button = el("button", "ghost-btn conflict-action", "⟳ Replace on disk");
   button.type = "button";
-  button.addEventListener("click", overwriteOnDisk);
+  button.addEventListener("click", () => overwriteOnDisk(button));
   bar.appendChild(button);
 }
 
 function deleteNote() {
+  if (refuseWhileReplacing()) return;
   const note = state.note;
-  const { dialog, input, ok } = configureConfirm({
+  const opened = openConfirm({
     title: "Delete note",
     text: `This permanently deletes "${note.title}", its chunks, and its vault file.`,
     okLabel: "Delete",
     gateOnTitle: true,
-  });
-
-  /* The confirm button stays disabled until the typed title matches. The
-     server checks it again — this is the convenience layer, not the control. */
-  const onInput = () => { ok.disabled = input.value !== note.title; };
-  input.addEventListener("input", onInput);
-
-  dialog.addEventListener("close", async () => {
-    input.removeEventListener("input", onInput);
-    if (dialog.returnValue !== "ok") return;
+  }, async (ok) => {
+    if (!ok) return;
     try {
       await api(`/api/notes/${encodeURIComponent(note.id)}`, {
         method: "DELETE",
@@ -533,8 +613,13 @@ function deleteNote() {
       loadTree();
       toast("Deleted");
     } catch (error) { toast(error.message, "error"); }
-  }, { once: true });
+  });
+  if (!opened) return;
+  const { input, ok, signal } = opened;
 
-  dialog.showModal();
+  /* The confirm button stays disabled until the typed title matches. The
+     server checks it again — this is the convenience layer, not the control.
+     Bound to this open's signal, so the close removes it. */
+  input.addEventListener("input", () => { ok.disabled = input.value !== note.title; }, { signal });
   input.focus();
 }
