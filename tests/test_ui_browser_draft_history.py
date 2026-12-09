@@ -403,3 +403,64 @@ def test_typing_then_back_inside_the_debounce_then_discard_lands_on_the_back_tar
     assert _shown_title(page) == TITLES[ALPHA], "Discard did not go where Back went"
     assert _url_id(page) == ALPHA
     assert _draft_body(page) == SAVED_BODY
+
+
+def test_after_a_held_back_the_next_back_goes_where_the_held_back_went(
+    page: Any,
+) -> None:
+    """Ruling 2: a held Back puts the shown note's URL back as a NEW entry
+    (``restoreUrl``, a push). A replace would overwrite the entry Back moved
+    to, and the next Back would skip that note."""
+    _open(page, ALPHA)
+    _open(page, BRAVO)
+    page.click('.note-bar button:has-text("Delete")')
+    _wait_for_dialog(page, DELETE_TITLE)
+    assert _title(page) == DELETE_TITLE, "setup"
+    _back(page)
+    assert _url_id(page) == BRAVO, "setup: the held Back did not restore the URL"
+    _cancel(page)
+
+    page.go_back()
+    _settle(page, TITLES[ALPHA])
+
+    assert _url_id(page) == ALPHA, "the held Back overwrote the entry it moved to"
+    assert _shown_title(page) == TITLES[ALPHA]
+    assert not _prompt_open(page)
+
+
+def test_back_between_a_close_and_its_close_event_is_held(
+    page: Any, api_log: list[tuple[str, str]],
+) -> None:
+    """Ruling 1: a dialog counts as open from its close() until its queued
+    ``close`` event has run. A Back in that gap must not open the discard
+    prompt over the answered dialog: that reset its answer, so a confirmed
+    Delete never ran and a listener-less prompt was left on screen."""
+    _open(page, ALPHA)
+    _open(page, BRAVO)
+    _draft(page, preview=False)
+    page.click('.note-bar button:has-text("Delete")')
+    _wait_for_dialog(page, DELETE_TITLE)
+    page.fill("#confirm-input", TITLES[BRAVO])
+
+    # One task: answer "ok" (what the form's submit does), then a Back to
+    # ALPHA's entry, before the queued close event can fire.
+    seen = page.evaluate(
+        "() => { const d = document.getElementById('confirm-dialog'); let fired = false;"
+        " window.__closed = new Promise((resolve) => d.addEventListener('close',"
+        " () => { fired = true; resolve(true); }, { once: true }));"
+        " d.close('ok'); const openAfterClose = d.open;"
+        f" history.pushState(null, '', '?id={ALPHA}');"
+        " dispatchEvent(new PopStateEvent('popstate'));"
+        " return { openAfterClose, firedBeforeBack: fired, dialogOpen: d.open,"
+        " urlId: new URLSearchParams(location.search).get('id') }; }"
+    )
+    page.evaluate("() => window.__closed")
+    _barrier(page)
+
+    assert seen["openAfterClose"] is False and seen["firedBeforeBack"] is False, (
+        f"setup: the Back did not land between the close and its event: {seen}"
+    )
+    assert seen["dialogOpen"] is False, "the Back opened a prompt over the answered dialog"
+    assert seen["urlId"] == BRAVO, "the Back in the gap was not held"
+    assert _sent(api_log, "DELETE", f"/api/notes/{BRAVO}") == 1, "the confirmed Delete never ran"
+    assert not _prompt_open(page), "a prompt was left open"
