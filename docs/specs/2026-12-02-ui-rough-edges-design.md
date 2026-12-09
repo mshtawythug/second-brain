@@ -653,8 +653,9 @@ On a loaded machine the server thread is slow to `accept()`, the kernel resets t
 (`net::ERR_CONNECTION_RESET`, once `ERR_SOCKET_NOT_CONNECTED`), a module never loads, `boot()` never
 runs, and the test times out in setup.
 
-**Measured (2026-12-09, master `77772b33` against PR-G merged with it, a 10-core macOS host at a
-1-minute load average of 18 to 37 from unrelated work).** Five tests a reviewer found timing out at page
+**Measured (2026-12-09, master `77772b33` against PR-G merged with it at `d7e2d9b5`, a draft that still
+carried the reverse-DNS bind skip dropped below; a 10-core macOS host at a 1-minute load average of 18
+to 37 from unrelated work).** Five tests a reviewer found timing out at page
 boot even when run alone, each run alone in its own pytest process, in four alternating master/PR-G
 pairs:
 
@@ -667,9 +668,13 @@ pairs:
 | `test_ui_browser_reading.py::test_the_rail_shows_the_document_title_not_the_authored_link_text` | 1/4 | 0/4 |
 | **Total** | **9/20** | **0/20** |
 
+Re-measured at PR-G's head `980ae108` (without the bind skip) by the PR's reviewer: the same five tests,
+two alternating pairs at a load average of 11 to 28, counting every parameter case: master failed 7 of 26
+runs, PR-G 0 of 26.
+
 The cause, from instrumented runs (server accept and serve times, every page request and failure, and
 the page state at the timeout): every one of 10 failing master runs had at least one static request
-fail within about 100 ms of `goto`, before any wait (`ERR_CONNECTION_RESET` in 9, `ERR_SOCKET_NOT_CONNECTED`
+fail 55 to 169 ms after `goto` started, before any wait (`ERR_CONNECTION_RESET` in 9, `ERR_SOCKET_NOT_CONNECTED`
 in 1); every passing run had none. The page then sat with an empty tree for the whole 8 s (or 5 s)
 wait: the fixed waits were not too tight, the boot was dead. Passing runs boot in well under a second.
 Every request the server accepted was served in under 10 ms, so neither the handler nor the `boot()`
@@ -689,8 +694,11 @@ fetch burst is slow once accepted.
   `ThreadingHTTPServer` on macOS 59 of the 64 connects are reset.
 - One boot wait, `tests/ui_boot.py`'s `wait_for_boot()`: the tree rail has drawn and the source filter
   has more than its placeholder, which `boot()` reaches only after `loadTree` and `loadFacets`. The
-  draft harness (#149) had it inline; `tests/test_ui_browser_tabs.py` waited for `networkidle` and
-  clicked a tab `boot()` might not have wired yet, so its pane assertion could fail. Both now call it;
+  draft harness (#149) had it inline; `tests/test_ui_browser_tabs.py` waited for `networkidle`. The tabs
+  are wired synchronously when `main.js` evaluates, before the `load` event `goto()` already waits for,
+  so its failure (the Ingest tab still showing `tab-notes`) was a module fetch reset by the listen
+  backlog: `main.js` never ran. The wait does not make the clicks work; it turns a dead boot into a
+  clear boot timeout instead of a misleading pane assertion. Both now call it;
   the stubs carry one source bucket so the filter can grow.
 - Out of the move: `tests/test_ui_browser_fonts.py` serves the real app under uvicorn, and
   `tests/test_brief_delivery.py`'s `HTTPServer` is a one-request webhook sink; neither serves a page's

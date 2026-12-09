@@ -1,9 +1,12 @@
 """Wait until the real ``index.html``'s ``boot()`` has finished, not just loaded (PR-G).
 
 ``networkidle`` and static markup such as ``#inspector`` say nothing about
-``boot()``: a click that lands before it has wired the page does nothing, and
-the assertion after it fails (the tabs suite saw the Ingest tab still showing
-``tab-notes``). ``boot()`` ends with ``await Promise.all([loadTree(),
+``boot()``. The tabs are wired synchronously when ``main.js`` evaluates, before
+the ``load`` event ``goto()`` waits for, so the wait is not what makes a click
+work. A page whose module fetch was reset never runs ``main.js`` at all (the
+tabs suite then saw the Ingest tab still showing ``tab-notes``); this wait turns
+that dead boot into a clear boot timeout instead of a misleading assertion.
+``boot()`` ends with ``await Promise.all([loadTree(),
 loadFacets()])``, then reopens the URL's note. Both have drawn when the tree rail
 has a child (a ``treeitem`` or its empty hint; the markup ships it empty) and the
 source filter holds more than its placeholder option. They draw in a later task

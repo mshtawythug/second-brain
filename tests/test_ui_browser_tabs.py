@@ -73,8 +73,9 @@ def test_every_tab_switches_and_the_page_raises_nothing(static_origin: str) -> N
             ))
             pg.route("**/api/**", _route_api)
             pg.goto(f"{static_origin}/static/index.html")
-            # Not networkidle: a click before boot() has wired the tabs does
-            # nothing, and the pane assertion below then fails.
+            # Not networkidle: a boot that never finishes (a module whose fetch
+            # was reset) fails here as a clear boot timeout, not as a confusing
+            # pane assertion after the first click.
             wait_for_boot(pg)
 
             buttons = pg.eval_on_selector_all(".tab", "els => els.map(e => e.dataset.tab)")
