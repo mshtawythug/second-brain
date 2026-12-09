@@ -195,18 +195,20 @@ class GroupingError(BrainError):
 
 
 class GraphModeUnavailable(BrainError):
-    """Raised when an explicit graph retrieval mode is not available in this wave.
+    """Raised when a graph mode was asked for and cannot run in this database.
 
-    Specifically, an explicit ``--mode global`` (CLI) / ``mode='global'`` (MCP)
-    request: global community-summary retrieval lands in G3, so the G2 core
-    **REJECTS** it (never degrades — only the *auto* router degrades
-    global→local; spec §17b decision 4). Raised by
-    :func:`brain.graph_rag.router.route` (and surfaced through
-    :func:`brain.graph_rag.retrieve.graph_rag_search`). The CLI maps it to
-    ``typer.BadParameter`` (exit 2) and the MCP server to
-    ``McpError(INVALID_PARAMS, ...)`` (waves G2-h/i). Inherits
-    :class:`BrainError` so those layers map it without a framework-specific
-    import.
+    Today (UI-05, PR-H): :func:`brain.ask_connection.ask_connection` raises it when
+    a graph ask mode needs Apache AGE and the image does not ship it. ``brain ask``
+    maps it to its "AGE unavailable" exit, MCP ``brain_ask`` to its AGE error, and
+    the ``brain ui`` Agent tab to job error ``graph_unavailable``. None of them
+    shows the class name or the message.
+
+    History: G2 raised it from :func:`brain.graph_rag.router.route` for an explicit
+    ``--mode global`` before global retrieval landed (spec §17b decision 4); G3-e
+    stopped that and kept the class defined (spec §17c Q6). PR-H made it the one
+    class of this name: the seam's own namesake was deleted. The name has no
+    ``Error`` suffix; ``tests/log_privacy_rules.py`` lists it in
+    ``EXCEPTION_CLASS_NAMES`` so the annotation rule still sees it.
     """
 
 

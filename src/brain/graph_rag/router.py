@@ -34,7 +34,9 @@ The rule set (spec §17b decision 3; §17c Q6 — the G3-e flip; §17d Q1 — fu
 :class:`RoutingDecision` ``degraded_from`` / ``degradation_reason`` fields, and
 :class:`~brain.errors.GraphModeUnavailable` all **stay defined** for wire
 stability, but G3 **never populates / raises** them — every path below leaves the
-degradation fields ``None`` and no path raises ``GraphModeUnavailable``.
+degradation fields ``None`` and no path raises ``GraphModeUnavailable``. (The
+exception is raised elsewhere now: :mod:`brain.ask_connection` raises it when a
+graph ask mode needs Apache AGE and the image lacks it — UI-05, PR-H.)
 """
 from __future__ import annotations
 
