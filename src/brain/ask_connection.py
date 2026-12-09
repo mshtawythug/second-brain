@@ -21,19 +21,19 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 
 from .db import age_extension_available, load_age
-from .errors import BrainError
+from .errors import GraphModeUnavailable
 
 if TYPE_CHECKING:  # pragma: no cover — typing only
     from .graph_rag.backends.base import GraphBackend
+
+# ``GraphModeUnavailable`` is re-exported: this seam raises it, and its callers (CLI, MCP,
+# the UI) import it from here. It is ``brain.errors``' class, the only one of that name (PR-H).
+__all__ = ["HYBRID_MODE", "GraphModeUnavailable", "Opener", "ask_connection"]
 
 #: The one mode that needs no graph; equal to ``brain.ask.HYBRID_MODE`` (a test pins it).
 HYBRID_MODE = "hybrid"
 
 Opener = Callable[[], AbstractContextManager[psycopg.Connection[Any]]]
-
-
-class GraphModeUnavailable(BrainError):
-    """A graph mode was asked for, and Apache AGE is not in this database image."""
 
 
 @contextmanager
@@ -44,7 +44,7 @@ def ask_connection(
 
     ``hybrid`` uses ``open_hybrid`` and touches nothing AGE. Any other mode uses
     ``open_graph``, loads AGE on that session, and raises
-    :class:`GraphModeUnavailable` when the image cannot provide it; otherwise it
+    :class:`~brain.errors.GraphModeUnavailable` when the image cannot provide it; otherwise it
     bootstraps an :class:`~brain.graph_rag.backends.AgeBackend` (idempotent).
     ``load_age`` rolls back its probe, so autocommit can be set after it.
     """

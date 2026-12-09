@@ -18,7 +18,7 @@ import pytest
 
 from brain import ask_connection as seam
 from brain.db import DEFAULT_GRAPH_NAME, connect
-from brain.errors import BrainError
+from brain.errors import BrainError, GraphModeUnavailable
 from brain.graph_rag.backends import AgeBackend
 
 from .conftest import TEST_DATABASE_URL
@@ -107,7 +107,7 @@ def test_a_graph_mode_without_age_raises_graph_mode_unavailable(
 
     # Act
     with (
-        pytest.raises(seam.GraphModeUnavailable) as excinfo,
+        pytest.raises(GraphModeUnavailable) as excinfo,
         seam.ask_connection("fuse", open_hybrid=hybrid, open_graph=graph),
     ):
         entered = True
@@ -117,6 +117,12 @@ def test_a_graph_mode_without_age_raises_graph_mode_unavailable(
     assert isinstance(excinfo.value, BrainError)
     assert graph.opened[0].closed
     assert hybrid.calls == 0
+
+
+def test_the_seam_raises_brain_errors_graph_mode_unavailable() -> None:
+    """PR-H: the seam re-exports ``brain.errors``' class; it defines no namesake of its own."""
+    assert seam.GraphModeUnavailable is GraphModeUnavailable
+    assert "GraphModeUnavailable" in seam.__all__
 
 
 def test_hybrid_never_probes_age(
