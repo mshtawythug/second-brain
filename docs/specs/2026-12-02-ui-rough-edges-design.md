@@ -669,8 +669,8 @@ pairs:
 | **Total** | **9/20** | **0/20** |
 
 Re-measured at PR-G's head `980ae108` (without the bind skip) by the PR's reviewer: the same five tests,
-two alternating pairs at a load average of 11 to 28, counting every parameter case: master failed 7 of 26
-runs, PR-G 0 of 26.
+two alternating pairs at a load average of 11 to 28, counting every parameter case: master failed 7 of 30
+runs, PR-G 0 of 30 (the five ids collect 15 cases; two pairs make 30 runs a side).
 
 The cause, from instrumented runs (server accept and serve times, every page request and failure, and
 the page state at the timeout): every one of 10 failing master runs had at least one static request

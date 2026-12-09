@@ -168,8 +168,8 @@ def _page_fixture(
             pg.on("pageerror", lambda error: errors.append(str(error)))
             pg.route("**/api/**", route_api)
             pg.goto(f"{static_origin}/static/index.html")
-            # A test's openNote before boot() finished raced it (subscribers
-            # not yet wired, or a second open of the same note).
+            # A test's openNote before boot() finished raced boot()'s own
+            # reopen of the URL's note, which runs after loadTree/loadFacets.
             wait_for_boot(pg)
             yield pg
             assert errors == [], f"uncaught page errors: {errors}"
