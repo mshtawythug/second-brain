@@ -25,12 +25,15 @@ from tests.ui_draft_harness import (
     ALPHA,
     BRAVO,
     CHARLIE,
+    DISCARD_TITLE,
     DRAFT,
+    FAILED_MESSAGE,
     REPLACE_TITLE,
     TITLES,
     _api_log_fixture,  # noqa: F401 — registers `api_log`
     _back,
     _barrier,
+    _cancel,
     _confirm,
     _draft,
     _draft_body,
@@ -240,3 +243,54 @@ def test_a_second_replace_click_during_the_flight_is_ignored(
     _barrier(page)
 
     assert _note_reads(api_log[sent_before:]) == [], "a second Replace started"
+
+
+def _a_later_back_asks(page: Any) -> None:
+    """The flight is over, so Back is no longer held: it asks about the draft."""
+    _back(page)
+    _wait_for_dialog(page, DISCARD_TITLE)
+    assert _prompt_open(page) and _title(page) == DISCARD_TITLE, (
+        "a Back after the flight was still held"
+    )
+    assert _url_id(page) == ALPHA
+
+
+def test_cancel_on_the_replace_dialog_sends_nothing_and_ends_the_flight(
+    page: Any, api_log: Log, put_log: list[tuple[str, Any]],
+) -> None:
+    """Cancel is a no: the only PUT is the Save that hit the conflict, and the
+    flight ends, so Back behaves normally afterwards."""
+    button = _conflict(page)
+    assert _sent(api_log, "PUT", f"/api/notes/{BRAVO}") == 1, "setup: the Save's PUT"
+    button.click()
+    _wait_for_dialog(page, REPLACE_TITLE)
+    assert _title(page) == REPLACE_TITLE, "setup"
+
+    _cancel(page)
+    _flight_over(page, button)
+    _barrier(page)
+
+    assert _sent(api_log, "PUT", f"/api/notes/{BRAVO}") == 1, "Cancel wrote over disk"
+    assert len(put_log) == 1
+    assert _draft_body(page) == DRAFT, "Cancel dropped the draft"
+    _a_later_back_asks(page)
+
+
+def test_a_failed_replace_get_ends_the_flight_and_keeps_the_draft(
+    page: Any, api_log: Log, held: _Held,
+) -> None:
+    """The GET for the fresh hash fails: no dialog, no PUT, the error shows,
+    the draft stays, and the flight ends."""
+    button = _conflict(page)
+    _click_with_the_get_held(page, held, button)
+
+    held.release(fail=True)
+    _flight_over(page, button)
+    _barrier(page)
+
+    assert not _prompt_open(page), "a failed GET still asked"
+    assert _sent(api_log, "PUT", f"/api/notes/{BRAVO}") == 1, "a failed GET still wrote"
+    assert _toast(page) == FAILED_MESSAGE, "the error was not shown"
+    assert _draft_body(page) == DRAFT, "the failed GET dropped the draft"
+    assert page.input_value(".editor") == DRAFT
+    _a_later_back_asks(page)

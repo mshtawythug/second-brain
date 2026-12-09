@@ -94,6 +94,8 @@ def _put_log_fixture() -> list[tuple[str, Any]]:
 
 
 _STALE = json.dumps({"error": {"code": "stale_write", "message": "synthetic conflict"}})
+FAILED_MESSAGE = "synthetic server failure"
+_FAILED = json.dumps({"error": {"code": "internal", "message": FAILED_MESSAGE}})
 
 
 class _Held:
@@ -101,14 +103,18 @@ class _Held:
 
     Arm with ``(method, note id)``; the next such request is held. A released
     GET answers the note, a released PUT answers 409 like an unheld one.
+    ``release(fail=True)`` answers 500 with ``FAILED_MESSAGE`` instead.
     """
 
     def __init__(self) -> None:
         self.armed: set[tuple[str, str]] = set()
         self.routes: list[tuple[Any, str, str]] = []
 
-    def release(self) -> None:
+    def release(self, *, fail: bool = False) -> None:
         route, method, note_id = self.routes.pop(0)
+        if fail:
+            route.fulfill(status=500, content_type="application/json", body=_FAILED)
+            return
         if method == "PUT":
             route.fulfill(status=409, content_type="application/json", body=_STALE)
             return
