@@ -81,6 +81,7 @@ from __future__ import annotations
 import ast
 import builtins
 import re
+from collections import defaultdict
 from collections.abc import Iterator
 
 from tests.log_privacy_allowlists import RAW_ALLOWLIST, STORE_ALLOWLIST, TRACEBACK_ALLOWLIST
@@ -499,3 +500,19 @@ def exception_class_names(sources: list[str]) -> set[str]:
                 found.add(name)
                 grew = True
     return found
+
+
+def exception_class_sites(sources: dict[str, str]) -> dict[str, list[str]]:
+    """Each exception class name in ``sources`` (module -> text), with every module defining it.
+
+    The exception set is :func:`exception_class_names` over ALL the sources, so a base
+    imported from another module still counts. A module that defines the name twice is
+    listed twice.
+    """
+    names = exception_class_names(list(sources.values()))
+    sites: defaultdict[str, list[str]] = defaultdict(list)
+    for module, source in sources.items():
+        for node in ast.walk(ast.parse(source)):
+            if isinstance(node, ast.ClassDef) and node.name in names:
+                sites[node.name].append(module)
+    return dict(sites)

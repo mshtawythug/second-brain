@@ -1817,7 +1817,12 @@ asking about, while the answer itself is written only from what the searches fin
 now. Those turns come from the cards on the page and are never stored, so a reload
 ends the conversation and a card restored after one offers no **Follow up**. A
 follow-up always plans, so *Quick answer* is off for it; **New question** drops
-the context. On a `--read-only` or `--host` / `--lan` server the tab is
+the context. **Search mode** picks `brain ask`'s retrieval mode: *Hybrid* (your
+notes only, the default), *Auto*, *Fuse* or *Local*, the three that also read the
+entity graph. The picker appears only when the server can run the graph modes: the
+database has Apache AGE, and the server serves confidential bodies (the graph is
+built from every note). A follow-up keeps the mode of the answer it follows. On a
+`--read-only` or `--host` / `--lan` server the tab is
 disabled and says why: use `brain ask` from a terminal.
 
 The tab sits on these routes. On a
@@ -1889,9 +1894,12 @@ If the result cannot be read back after the commit, the job still succeeds, with
 
 The Agent tab's backend asks a question as a job
 on the same worker, one at a time with ingest. `POST /api/ask` with JSON
-`{question, no_loop?, history?}` (a question of at most 2,000 characters; `no_loop`
-defaults to false) answers 202 with a job of kind `ask`, which runs `brain ask`'s
-plan, retrieve, reflect and synthesize loop in `hybrid` mode. Poll it with
+`{question, no_loop?, history?, mode?}` (a question of at most 2,000 characters;
+`no_loop` defaults to false) answers 202 with a job of kind `ask`, which runs
+`brain ask`'s plan, retrieve, reflect and synthesize loop. `mode` is one of
+`hybrid` (the default), `auto`, `fuse` and `local`, as for `brain ask --mode`;
+anything else is 400 `invalid_mode`, and a graph mode on a server that withholds
+confidential bodies is 400 `mode_unavailable`. Poll it with
 `GET /api/jobs/{id}?after=<seq>`: each step is an event (`plan`, `retrieve`,
 `reflect`, `synthesize`, with the iteration as `done`), and the result is
 `brain ask --json`'s shape plus each citation's `sensitivity` and `withheld`, and
@@ -1899,8 +1907,10 @@ plan, retrieve, reflect and synthesize loop in `hybrid` mode. Poll it with
 finishes; a cancelled ask records nothing. An ask that runs past
 `BRAIN_ASK_MAX_ITERATIONS` × 3 × `BRAIN_ASK_TIMEOUT_SECONDS` fails with
 `timeout`; the other error codes are `chat_unavailable`, `context_overflow`,
-`output_truncated`, `synthesis_failed`, `embedder_unavailable`, `database_error`
-and `internal_error`. Answers draw on confidential documents only where the
+`output_truncated`, `synthesis_failed`, `embedder_unavailable`,
+`graph_unavailable` (a graph mode, and the database no longer has Apache AGE),
+`graph_failed` (a graph mode's retrieval failed; the message is the CLI's "graph retrieval
+failed (<class>)"), `database_error` and `internal_error`. Answers draw on confidential documents only where the
 server serves confidential bodies (a loopback bind, or `--include-confidential`),
 and a citation of a confidential or unknown-level document is withheld, with the
 answer, where it does not. `GET /api/jobs` lists an ask only as an anonymous
@@ -1908,7 +1918,12 @@ entry (`id`, `title` and `document_id` null), so a result is readable only by th
 id its submitter holds, and only for 10 minutes. `GET /api/ask/config`
 reports whether asking is available and why not (`read_only`,
 `requires_loopback` or `jobs_unavailable`), the question cap, the follow-up turn
-cap (`max_history_turns`) and the modes. A follow-up sends `history`, a list of
+cap (`max_history_turns`), the `modes` this server can run now (all four when the
+database can provide Apache AGE and the server serves confidential bodies,
+otherwise `["hybrid"]`) and `graph_modes_reason`: `null`, or why the graph modes are
+missing, checked in this order: `confidential_withheld`; `ask_unavailable` (this server
+cannot ask at all, for the `reason` given; the database is not queried); `age_unavailable`
+(the database cannot provide Apache AGE, or the check failed). A follow-up sends `history`, a list of
 earlier `{question, answer}` turns, oldest first. Each must be non-empty, the
 question at most 2,000 characters and the answer at most 8,000 (otherwise 400
 `invalid_history` or `history_turn_too_long`), and history with `no_loop: true` is

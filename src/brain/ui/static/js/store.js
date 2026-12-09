@@ -224,6 +224,25 @@ export function syncUrl() {
   }, URL_DEBOUNCE_MS);
 }
 
+/* Drop a pending keystroke write without making it. onPopState calls this
+   first (PR #149 review): while the discard prompt holds Back, `state` still
+   describes the note on screen, so the write would land on the entry Back
+   moved to and Discard would then reopen the same note. */
+export function cancelPendingUrlWrite() {
+  clearTimeout(urlTimer);
+}
+
+/* Put the URL of what is shown back, now, as a new entry. onPopState calls
+   this when Back or Forward is held (PR #149 rulings 2 and 4): the browser has
+   moved the URL but nothing on screen changed. A push even when only a filter
+   differs, unlike syncUrl's debounced replace, so the address bar is right
+   before the next event. */
+export function restoreUrl() {
+  clearTimeout(urlTimer);
+  const query = targetQuery();
+  if (query !== currentQuery()) history.pushState(null, "", href(query));
+}
+
 export function readUrl() {
   const params = new URLSearchParams(location.search);
   state.q = params.get("q") || "";

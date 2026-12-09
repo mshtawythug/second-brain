@@ -122,6 +122,24 @@ to `compare/v0.4.0...HEAD`. -->
   treat `cancelling` the same way. Both tabs show *Cancelling…* from the state and never put a
   cancelling job back to running on a late poll.
 
+### Added — the `brain ui` Agent tab runs every `brain ask` mode (UI-05)
+
+- The Agent tab has a **Search mode** picker: *Hybrid* (the default), *Auto*, *Fuse* and *Local*,
+  the same four modes as `brain ask --mode`. It appears only when the server can run the graph
+  modes: the database has Apache AGE and the server serves confidential bodies, since the graph is
+  built from every note. A follow-up keeps the mode of the answer it follows.
+- `POST /api/ask` takes an optional `mode` (default `hybrid`). An unknown mode is 400
+  `invalid_mode` (it was `unknown_field`), and a graph mode on a server that withholds
+  confidential bodies is 400 `mode_unavailable`. A graph-mode job on a database that has lost AGE
+  fails with `graph_unavailable`, and one whose graph retrieval fails with `graph_failed` ("graph
+  retrieval failed", as the CLI and MCP say).
+- `GET /api/ask/config`'s `modes` now lists what the server can run now, not the vocabulary, and
+  a new `graph_modes_reason` says why the graph modes are missing (`confidential_withheld`,
+  `ask_unavailable` when the server cannot ask at all, or `age_unavailable`), or is `null`. A
+  server that cannot ask does not query the database to answer it.
+- `brain ask`, MCP `brain_ask` and the Agent tab open their connection through one shared seam,
+  `brain.ask_connection`. The CLI's and MCP's behaviour and messages are unchanged.
+
 ### Fixed — `brain uninstall --remove-vault` deletes the configured vault, and only once you type its path (F16, F41)
 
 - `--remove-vault` always deleted `~/brain-vault`, whatever `BRAIN_VAULT_PATH` said, so a vault
@@ -177,6 +195,25 @@ to `compare/v0.4.0...HEAD`. -->
 - Pre-existing, found in review: opening another note from Preview discarded an unsaved draft
   without asking. The "Discard your unsaved changes?" prompt only checked drafts while the editor
   was open, but switching to Preview (Cmd+E) keeps the draft. It now asks in both modes.
+
+### Fixed — `brain ui`: Back and Forward ask before discarding an unsaved edit (UI-13)
+
+- Pre-existing, found in review: the browser's Back or Forward button threw away an unsaved edit
+  without asking, whether the note was in the editor or switched to Preview. It now raises the
+  same "Discard your unsaved changes?" prompt as opening another note. **Discard changes** goes
+  where the browser went. **Cancel** keeps the note and the edit on screen and puts that note's
+  link back in the address bar; any Forward history past it is dropped. A Back or Forward that
+  keeps the same note open (only a filter changed) keeps the edit and does not ask. A search typed
+  just before Back no longer rewrites the page Back went to.
+- While a question is open ("Discard your unsaved changes?", "Replace on disk", "Delete note"),
+  Back and Forward only put the address back; the question stays as it was and still works, and a
+  second question is never merged into it. Pre-existing: a Back during "Replace on disk" or "Delete
+  note" could turn **Discard changes** into a write or a delete.
+- "Replace on disk" saves the text as it was when you clicked it, to the note you clicked it on.
+  Until its save answers, Back and Forward only put the address back, and opening another note or
+  Delete waits. Pre-existing: a reply that came back late could ask over another question, or
+  save the open note's text over a different one. A failed save keeps your edit, and text typed
+  after the click stays in the editor, unsaved.
 
 ### Fixed — the reranker's launchd job no longer refuses long passages (RM-14c)
 

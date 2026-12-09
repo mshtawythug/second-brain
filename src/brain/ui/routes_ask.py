@@ -23,7 +23,9 @@ from .ask_service import (
     MAX_QUESTION_CHARS,
     AskSpec,
     ask_unavailable_reason,
+    offered_modes,
     require_ask,
+    require_mode,
     submit_ask,
 )
 from .errors import UiBadRequest
@@ -40,22 +42,30 @@ MAX_ASK_WIRE_BYTES = (
     + 2048
 )
 
-#: The fields an ask request may carry. Anything else is a 400, so a client that
-#: believes it chose a mode is told it did not.
-_ASK_FIELDS = frozenset({"question", "no_loop", "history"})
+#: The fields an ask request may carry. Anything else is a 400 ``unknown_field``,
+#: so a client that believes it set an option is told it did not. ``mode`` is
+#: optional (``hybrid``) and checked against :data:`ASK_MODES` (UI-05).
+_ASK_FIELDS = frozenset({"question", "no_loop", "history", "mode"})
 _TURN_FIELDS = frozenset({"question", "answer"})
 
 
 async def ask_config(request: Request) -> JSONResponse:
-    """What the tab renders from: whether it may ask, why not, and the limits."""
-    reason = ask_unavailable_reason(context_of(request))
+    """What the tab renders from: whether it may ask, why not, the limits and modes.
+
+    ``modes`` is what this server can run NOW (UI-05), and ``graph_modes_reason``
+    says why the graph modes are missing from it, or is null.
+    """
+    ctx = context_of(request)
+    reason = ask_unavailable_reason(ctx)
+    modes, graph_reason = offered_modes(ctx)
     return ok(
         {
             "enabled": reason is None,
             "reason": reason,
             "max_question_chars": MAX_QUESTION_CHARS,
             "max_history_turns": MAX_HISTORY_TURNS,
-            "modes": list(ASK_MODES),
+            "modes": modes,
+            "graph_modes_reason": graph_reason,
         }
     )
 
@@ -66,6 +76,7 @@ async def submit(request: Request) -> JSONResponse:
     jobs = require_ask(ctx)
     raw = await read_body_capped(request, MAX_ASK_WIRE_BYTES)
     spec = parse_ask(parse_json_object(raw))
+    require_mode(ctx, spec)
     with queue_errors():
         snap = submit_ask(ctx, jobs, spec)
     return ok(job_payload(ctx, snap), status=202)
@@ -88,6 +99,11 @@ def parse_ask(payload: Mapping[str, Any]) -> AskSpec:
     no_loop = payload.get("no_loop", False)
     if not isinstance(no_loop, bool):
         raise UiBadRequest("no_loop must be true or false", code="invalid_no_loop")
+    mode = payload.get("mode", ASK_MODES[0])
+    if not isinstance(mode, str) or mode not in ASK_MODES:
+        raise UiBadRequest(
+            f"mode must be one of: {', '.join(ASK_MODES)}", code="invalid_mode"
+        )
     history = parse_history(payload.get("history", []))
     if no_loop and history:
         # ask_no_loop has no plan step, the only step that reads history (RM-18c).
@@ -95,7 +111,7 @@ def parse_ask(payload: Mapping[str, Any]) -> AskSpec:
             "a follow-up needs the planning loop; send no_loop false",
             code="history_requires_loop",
         )
-    return AskSpec(question=question, no_loop=no_loop, history=history)
+    return AskSpec(question=question, no_loop=no_loop, history=history, mode=mode)
 
 
 def parse_history(raw: Any) -> tuple[AskTurn, ...]:

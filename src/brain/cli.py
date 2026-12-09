@@ -130,10 +130,11 @@ import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime
 from datetime import date as date_cls
+from functools import partial
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _dist_version
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 import httpx
 import psycopg
@@ -2343,14 +2344,19 @@ def _require_age_or_exit(conn: psycopg.Connection[Any]) -> None:
     cut-over (consistent with ``brain init``'s probe + ``brain doctor``'s WARN).
     """
     if not age_extension_available(conn):
-        typer.secho(
-            "graphrag: Apache AGE is not available in this database image — "
-            "cut over to the AGE image and run `brain init` first "
-            f"(see {_AGE_IMAGE_SPEC})",
-            fg="red",
-            err=True,
-        )
-        raise typer.Exit(code=1)
+        _exit_age_unavailable()
+
+
+def _exit_age_unavailable() -> NoReturn:
+    """The AGE-absent sentence and exit 1 (graphrag commands and a graph-mode ask)."""
+    typer.secho(
+        "graphrag: Apache AGE is not available in this database image — "
+        "cut over to the AGE image and run `brain init` first "
+        f"(see {_AGE_IMAGE_SPEC})",
+        fg="red",
+        err=True,
+    )
+    raise typer.Exit(code=1)
 
 
 @graphrag_app.command("build")
@@ -5077,8 +5083,9 @@ def ask(
     answer). If only the embedder is down, retrieval is text-only and stderr
     says so. Document snippets only are sent to the LLM — never full bodies.
     """
-    from .ask import ASK_MODES, HYBRID_MODE
+    from .ask import ASK_MODES
     from .ask import ask as run_ask
+    from .ask_connection import GraphModeUnavailable, ask_connection
     from .ask_errors import ASK_FAILURES, describe_ask_failure
 
     if mode not in ASK_MODES:
@@ -5092,43 +5099,25 @@ def ask(
     max_iterations = max_iter if max_iter is not None else cfg.ask_max_iterations
     effective_limit = limit if limit is not None else cfg.ask_docs_per_iter
 
+    _open = partial(connect, cfg.database_url)
     try:
-        if mode == HYBRID_MODE:
-            with connect(cfg.database_url) as conn:
-                conn.autocommit = True
-                result = run_ask(
-                    conn,
-                    cfg,
-                    embedder=embedder,
-                    chat=chat,
-                    question=question,
-                    mode=mode,
-                    no_loop=no_loop,
-                    limit=effective_limit,
-                    max_iterations=max_iterations,
-                )
-                _log_ask_interactions(conn, result, source="cli")
-        else:
-            from .graph_rag.backends import AgeBackend
-
-            with connect_age(cfg.database_url) as conn:
-                conn.autocommit = True
-                _require_age_or_exit(conn)
-                backend = AgeBackend()
-                backend.bootstrap(conn)
-                result = run_ask(
-                    conn,
-                    cfg,
-                    embedder=embedder,
-                    chat=chat,
-                    question=question,
-                    mode=mode,
-                    no_loop=no_loop,
-                    limit=effective_limit,
-                    max_iterations=max_iterations,
-                    backend=backend,
-                )
-                _log_ask_interactions(conn, result, source="cli")
+        # UI-05: one seam for the graph-mode bootstrap, shared with MCP and the UI.
+        with ask_connection(mode, open_hybrid=_open, open_graph=_open) as (conn, backend):
+            result = run_ask(
+                conn,
+                cfg,
+                embedder=embedder,
+                chat=chat,
+                question=question,
+                mode=mode,
+                no_loop=no_loop,
+                limit=effective_limit,
+                max_iterations=max_iterations,
+                backend=backend,
+            )
+            _log_ask_interactions(conn, result, source="cli")
+    except GraphModeUnavailable:
+        _exit_age_unavailable()
     except ASK_FAILURES as exc:
         # One fixed, class-only sentence per family (RM-02): never ``{exc}``.
         typer.secho(f"ask: {describe_ask_failure(exc)}", fg="red", err=True)

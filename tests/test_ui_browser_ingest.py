@@ -499,15 +499,21 @@ def test_recent_jobs_shows_the_submit_time_of_an_unfinished_job(harness: Harness
 
 
 def test_recent_jobs_keeps_focus_on_its_link_across_a_refresh(harness: Harness) -> None:
-    """A refresh rebuilds the rows; keyboard focus stays on the same note's link."""
+    """A refresh rebuilds the rows; keyboard focus stays on the same note's link.
+
+    Deterministic: the tracked job runs until the test ends it, which it does only
+    once the link holds focus, so the rebuild can never come first.
+    """
     page = harness.page
     harness.jobs.listed = [_entry(title="Quarkle digest", document_id=DOC_ID)]
     harness.open_tab()
     page.wait_for_selector("#ingest-history a.history-open", timeout=SETTLE_MS)
-    harness.paste("added")
+    harness.paste("hold")
+    harness.row().locator("button.job-cancel").wait_for(timeout=SETTLE_MS)
     page.focus("#ingest-history a.history-open")
     page.evaluate("() => { window.__oldLink = document.activeElement; }")
     listings = harness.requests.count("GET /api/jobs")
+    harness.jobs.finish(next(iter(harness.jobs.jobs.values())))
 
     harness.settled()  # a tracked job settles: the list is read again and rebuilt
     harness.wait_until(lambda: harness.requests.count("GET /api/jobs") > listings,
@@ -544,18 +550,26 @@ def test_recent_jobs_says_when_it_cannot_load_and_recovers(
 
 
 def test_recent_jobs_coalesces_refreshes_while_one_is_in_flight(harness: Harness) -> None:
-    """Two refreshes during a held request cost ONE more request, and the later answer wins."""
+    """Two refreshes during a held request cost ONE more request, and the later answer wins.
+
+    Requests are counted in the route handler, where each one is seen exactly once.
+    An absence is checked behind a barrier: a ``fetch`` the page sends AFTER the
+    clicks and awaits, so a listing the clicks had sent would already be counted.
+    """
     page = harness.page
     sent: list[str] = []
     held: list[Any] = []
-    page.on("request", lambda r: sent.append(r.url) if r.method == "GET"
-            and r.url.endswith("/api/jobs") else None)
 
     def hold_first(route: Any) -> None:
+        if route.request.method == "GET":
+            sent.append(route.request.url)
         if not held:
             held.append(route)
             return
         route.fallback()
+
+    def barrier() -> None:
+        page.evaluate("() => fetch('/api/health').then((r) => r.status)")
 
     page.route("**/api/jobs", hold_first)
     harness.jobs.listed = [_entry(title="Later answer", document_id=DOC_ID)]
@@ -563,7 +577,7 @@ def test_recent_jobs_coalesces_refreshes_while_one_is_in_flight(harness: Harness
     harness.wait_until(lambda: held, "the first listing")
     _reshow(harness)
     _reshow(harness)
-    page.wait_for_timeout(500)  # an ABSENCE: nothing else is sent while one is in flight
+    barrier()  # an ABSENCE: nothing else is sent while one is in flight
     assert len(sent) == 1
 
     stale = [_entry(title="Earlier answer", document_id=DOC_ID)]
@@ -572,7 +586,7 @@ def test_recent_jobs_coalesces_refreshes_while_one_is_in_flight(harness: Harness
     page.wait_for_function(
         "() => document.querySelector('#ingest-history .history-title')?.textContent"
         " === 'Later answer'", timeout=SETTLE_MS)
-    page.wait_for_timeout(500)  # an ABSENCE: no third request follows
+    barrier()  # an ABSENCE: no third request follows
 
     assert len(sent) == 2
     assert _history(harness).count() == 1

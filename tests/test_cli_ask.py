@@ -304,3 +304,22 @@ def test_cli_eval_answer_embed_failure_exits_cleanly(
     assert "eval --answer: the embedder failed" in result.output
     assert type(error).__name__ in result.output
     assert advice in result.output
+
+
+def test_cli_ask_graph_mode_without_age_keeps_its_message(
+    test_db: psycopg.Connection,  # noqa: ARG001 — schema reset
+    patch_embedder: Callable[[object], None],
+    fake_embedder: object,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """UI-05: ``GraphModeUnavailable`` from the shared seam keeps the old exit and text."""
+    patch_embedder(fake_embedder)
+    monkeypatch.setattr(cli, "_build_chat", lambda cfg: _fake_chat_factory("unused"))
+    monkeypatch.setattr("brain.ask_connection.age_extension_available", lambda conn: False)
+
+    result = runner.invoke(cli.app, ["ask", "q", "--no-loop", "--mode", "fuse"])
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert "graphrag: Apache AGE is not available in this database image" in result.stderr
+    assert "docs/specs/2026-05-20-graphrag-age-image.md" in result.stderr

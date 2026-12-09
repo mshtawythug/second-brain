@@ -185,12 +185,13 @@ def test_cancel_ends_the_ask_and_the_button_goes(ask_harness: AskHarness) -> Non
 
 @pytest.mark.parametrize("flag", [True, False], ids=["with-flag", "state-only"])
 def test_a_cancelling_ask_says_so_until_it_ends(ask_harness: AskHarness, flag: bool) -> None:
-    """UI-04: the server answers ``cancelling`` for a few polls; the turn keeps polling.
+    """UI-04: the server answers ``cancelling`` until the test ends it; the turn keeps polling.
 
     ``state-only``: ``cancel_requested`` stays false, so only the state can say it.
+    Deterministic: the ask winds down until :meth:`FakeAsk.release`, never on a clock.
     """
     page = ask_harness.page
-    ask_harness.fake.cancel_linger = 3
+    ask_harness.fake.cancel_linger = None
     ask_harness.fake.cancel_flag = flag
     ask_harness.open_tab()
     ask_harness.ask("hold")
@@ -206,6 +207,10 @@ def test_a_cancelling_ask_says_so_until_it_ends(ask_harness: AskHarness, flag: b
     assert turn.locator("button.turn-cancel").count() == 0
     assert turn.locator("progress").count() == 1  # still running: the bar stays
     assert page.locator("#agent-submit").is_disabled()  # not settled: one at a time
+    polls = ask_harness.polls()
+    ask_harness.wait_until(lambda: ask_harness.polls() > polls, "a poll while cancelling")
+    assert turn.locator(".turn-state").text_content() == "cancelling"  # not terminal
+    ask_harness.fake.release()
     turn = ask_harness.settled()
     assert turn.locator(".turn-outcome").inner_text() == "Cancelled."
     assert ask_harness.announced()[-2:] == ["Agent: cancelling.", "Agent: cancelled."]
@@ -213,40 +218,35 @@ def test_a_cancelling_ask_says_so_until_it_ends(ask_harness: AskHarness, flag: b
 
 
 def test_a_stale_running_poll_cannot_undo_a_cancelling_ask(ask_harness: AskHarness) -> None:
-    """UI-04: a poll sent before the cancel answers ``running`` after the 202."""
+    """UI-04: a poll sent before the cancel answers ``running`` after the 202.
+
+    Deterministic: the poller sends its next poll only after it applied the stale
+    answer, so holding that next poll freezes the page right after the stale apply.
+    """
     page = ask_harness.page
-    ask_harness.fake.cancel_linger = 3
+    ask_harness.fake.cancel_linger = None
     ask_harness.open_tab()
     ask_harness.ask("hold")
     page.wait_for_selector("#agent-turns .turn-state[data-state='running']", timeout=SETTLE_MS)
     job = next(iter(ask_harness.fake.jobs.values()))
     stale = ask_harness.fake.snapshot(job, after=10**6)  # running, cancel not yet requested
     assert stale["state"] == "running"
-    held: list[Any] = []
-
-    def hold_next_poll(route: Any) -> None:
-        if route.request.method == "GET" and not held:
-            held.append(route)
-            return
-        route.fallback()
-
-    page.route("**/api/jobs/**", hold_next_poll)
-    for _ in range(SETTLE_MS // 100):
-        if held:
-            break
-        page.wait_for_timeout(100)
-    assert held, "the next poll was never sent"
+    held = ask_harness.hold("GET")
+    ask_harness.wait_until(lambda: held, "the next poll")
 
     ask_harness.turn().locator("button.turn-cancel").click()
     page.wait_for_selector("#agent-turns .turn-state[data-state='cancelling']")
+    after = ask_harness.hold("GET")
     held[0].fulfill(status=200, content_type="application/json", body=json.dumps(stale))
-    page.wait_for_timeout(300)  # an absence: the stale answer is applied, and ignored
+    ask_harness.wait_until(lambda: after, "the poll after the stale answer")
     turn = ask_harness.turn()
 
-    # The next real poll is a second away (and lingers as "cancelling" anyway).
+    # The stale answer is applied (its successor was sent) and ignored.
     assert turn.locator(".turn-state").text_content() == "cancelling"
     assert turn.locator(".turn-phase").inner_text() == "Cancelling…"
     assert turn.locator("button.turn-cancel").count() == 0
+    after[0].fallback()
+    ask_harness.fake.release()
     ask_harness.settled()
     assert ask_harness.announced().count("Agent: working on it.") == 1
 
@@ -378,6 +378,7 @@ def test_a_server_that_cannot_ask_says_why(
     notice.wait_for(state="visible", timeout=SETTLE_MS)
 
     assert says in notice.inner_text()
+    assert page.locator("#agent-mode-field").is_hidden()  # UI-05: no modes to pick
     assert page.locator("#agent-fieldset").get_attribute("disabled") is not None
     assert page.locator("#agent-question").is_disabled()
     assert page.locator("#agent-submit").is_disabled()
