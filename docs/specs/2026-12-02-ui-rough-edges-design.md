@@ -566,10 +566,30 @@ after UI-01, so it lands after PR-A.
   - `unknown_field` (`parse_ask` in `routes_ask.py`, and `ingest_schemas.py`) echoes the client-sent
     key names in its JSON message. Pre-existing; it reflects the client's own input back in JSON,
     never HTML, so the risk is low. Backlog.
-  - `brain.errors.GraphModeUnavailable` (old, never raised) shares its name with the new
-    `brain.ask_connection.GraphModeUnavailable`. Rename or remove the old one in a follow-up.
+  - Done in PR-H (2026-12-09), no longer deferred: `brain.errors.GraphModeUnavailable` (old, never
+    raised) shared its name with the new `brain.ask_connection.GraphModeUnavailable`. See the PR-H
+    note below.
   - Pinning `aria-describedby="agent-mode-hint"` in a browser assertion: not deferred after all;
     round 3 added it to `test_the_select_lists_the_offered_modes_and_sends_the_chosen_one`.
+- **PR-H (2026-12-09): one `GraphModeUnavailable` class.** The two classes meant the same thing,
+  "this graph mode cannot run here": G2 raised the old one for an explicit `global` before global
+  retrieval landed, and UI-05 raises the new one when a graph ask mode needs Apache AGE and the image
+  lacks it. So the seam's class was deleted and `brain.errors.GraphModeUnavailable` is the one
+  class, now raised by `brain.ask_connection`. `ask_connection` re-exports it in `__all__`, so the
+  CLI, MCP and UI imports are unchanged and `cli.py` and `mcp_server.py`, both over the 800-line
+  ceiling, do not grow. No wire-visible name changed: every caller maps the error to fixed text or
+  job code `graph_unavailable` and never prints the class name, so there is no CHANGELOG entry. The
+  name has no `Error` suffix; the naming rule (`tests/log_privacy_rules.py`) already lists it in
+  `EXCEPTION_CLASS_NAMES`, so the log-privacy annotation rule still sees it, and the legacy name is
+  kept because `brain.errors` and `router.py` keep it defined for wire stability (spec §17c Q6 of
+  the GraphRAG design). A new guard, N1 in `tests/test_log_privacy_rules.py`, fails when two
+  `src/brain` exception classes share a name.
+- **Known residue, deferred 2026-12-09 (found by PR-H's N1 guard): two `ImageTooLargeError`
+  classes.** `brain.ingest.image.ImageTooLargeError` (an `ImageError`, a `ValueError`) and
+  `brain.ingest.pdf_image_scan.ImageTooLargeError` (an `OcrError`) are unrelated. Both names reach
+  output (`brain ingest-folder` prints `rejected <file> (ImageTooLargeError…`, and the PDF OCR skip
+  logs the class name), so renaming either is user-visible and needs its own ticket. N1 records the
+  name in `SHARED_EXCEPTION_NAMES` with this reason and fails once the names stop being shared.
 - **Known residue, deferred 2026-12-02 (found by the PR #147 security audit): the jobs titles lens
   reads a result's sensitivity frozen at job time.** A document reclassified confidential within
   the retention window (one hour) keeps its title and id in `GET /api/jobs/{id}` and in the
