@@ -20,15 +20,13 @@ from __future__ import annotations
 import contextlib
 import json
 import re
-import threading
 from collections.abc import Iterator
-from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 import pytest
 
-from brain.ui.app import static_dir
+from tests.ui_boot import wait_for_boot
+from tests.ui_static_server import serve_static_tree
 
 #: id -> title. ``n-readonly``'s payload omits ``body``, as a read-only server
 #: sends it (T8).
@@ -47,7 +45,8 @@ _STUBS: dict[str, Any] = {
     "/api/health": {"status": "ok", "read_only": False, "notices": []},
     "/api/tree": {"count": 0, "name": "", "path": "", "empty_hint": "none",
                   "children": [], "notes": []},
-    # One source bucket, so a filled dropdown says boot() got past its facets.
+    # One source bucket, so a filled dropdown says boot() got past its facets
+    # (tests/ui_boot.py).
     "/api/facets": {"sources": [{"value": "manual", "count": 1}],
                     "content_types": [], "tags": []},
     "/api/search": {"results": [], "total_documents": 0,
@@ -71,14 +70,8 @@ def _note(note_id: str) -> dict[str, Any]:
 
 @pytest.fixture(scope="module", name="static_origin")
 def _static_origin_fixture() -> Iterator[str]:
-    handler = partial(SimpleHTTPRequestHandler, directory=str(static_dir().parent))
-    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        yield f"http://127.0.0.1:{server.server_port}"
-    finally:
-        server.shutdown()
-        server.server_close()
+    with serve_static_tree() as origin:
+        yield origin
 
 
 @pytest.fixture(name="api_log")
@@ -175,19 +168,9 @@ def _page_fixture(
             pg.on("pageerror", lambda error: errors.append(str(error)))
             pg.route("**/api/**", route_api)
             pg.goto(f"{static_origin}/static/index.html")
-            pg.wait_for_selector("#inspector", timeout=8000)
-            # #inspector is static markup, so it says nothing about boot().
-            # boot() ends with loadTree and loadFacets, then reopens the URL's
-            # note; a test's openNote before that raced it (subscribers not yet
-            # wired, or a second open of the same note). Both loaded, in a
-            # later task than their dispatches, means boot() has finished
-            # (the stub tree's empty hint is "none").
-            pg.wait_for_function(
-                "() => [...document.querySelectorAll('p.empty')]"
-                ".some((p) => p.textContent === 'none')"
-                " && document.getElementById('f-source').options.length > 1",
-                timeout=30000,
-            )
+            # A test's openNote before boot() finished raced it (subscribers
+            # not yet wired, or a second open of the same note).
+            wait_for_boot(pg)
             yield pg
             assert errors == [], f"uncaught page errors: {errors}"
         finally:

@@ -17,16 +17,19 @@ from typing import Any
 
 import pytest
 
+from tests.ui_boot import wait_for_boot
 from tests.ui_static_server import serve_static_tree
 
 pytestmark = pytest.mark.browser
 
-#: Just enough of a boot for the page to load cleanly (``test_ui_browser_api``'s set).
+#: Just enough of a boot for the page to load cleanly (``test_ui_browser_api``'s set),
+#: plus one source bucket, so ``wait_for_boot`` can see the facets land.
 _STUBS: dict[str, Any] = {
     "/api/health": {"status": "ok", "read_only": False, "notices": []},
     "/api/tree": {"count": 0, "name": "", "path": "", "empty_hint": "none",
                   "children": [], "notes": []},
-    "/api/facets": {"sources": [], "content_types": [], "tags": []},
+    "/api/facets": {"sources": [{"value": "manual", "count": 1}],
+                    "content_types": [], "tags": []},
 }
 
 #: Chromium logs every non-2xx fetch as a console error; that is the network, not the app.
@@ -70,7 +73,9 @@ def test_every_tab_switches_and_the_page_raises_nothing(static_origin: str) -> N
             ))
             pg.route("**/api/**", _route_api)
             pg.goto(f"{static_origin}/static/index.html")
-            pg.wait_for_load_state("networkidle")
+            # Not networkidle: a click before boot() has wired the tabs does
+            # nothing, and the pane assertion below then fails.
+            wait_for_boot(pg)
 
             buttons = pg.eval_on_selector_all(".tab", "els => els.map(e => e.dataset.tab)")
             for name in [*_TABS[1:], _TABS[0]]:  # away from Notes, then back to it

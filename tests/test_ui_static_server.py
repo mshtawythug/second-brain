@@ -104,24 +104,6 @@ def test_a_burst_queued_before_the_first_accept_is_held_then_served(tree: Path) 
     assert all(reply.endswith(PROBE) for reply in replies)
 
 
-def test_binding_does_no_reverse_dns_lookup(
-    tree: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The stdlib ``HTTPServer`` resolves its own address with ``getfqdn`` on bind.
-
-    On a loaded macOS host that reverse lookup of 127.0.0.1 was measured to hang
-    for 20 s and more, inside a fixture's setup.
-    """
-    def _no_lookup(*_args: object) -> str:
-        raise AssertionError("the static server asked DNS for its own name")
-
-    monkeypatch.setattr(socket, "getfqdn", _no_lookup)
-    server = static_server(tree)
-    server.server_close()
-
-    assert server.server_name == "127.0.0.1"
-
-
 def test_serve_static_tree_serves_the_directory_and_stops(tree: Path) -> None:
     with serve_static_tree(tree) as origin:
         port = int(origin.rsplit(":", 1)[1])

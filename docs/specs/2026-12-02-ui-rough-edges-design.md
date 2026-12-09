@@ -638,7 +638,7 @@ in if it was started earlier (never a rebase). CHANGELOG lines are the only expe
 | PR-C ask modes | UI-05 | new `ask_connection.py`, `cli.py`, `mcp_server.py`, `ask_service.py`, `routes_ask.py`, `ask.js`, `ask.css`, `index.html` | yes | `Added` |
 | PR-D small fixes | UI-02, UI-06, UI-09, UI-10 | `cli_ui.py`, new `vault/timestamps.py`, vault and MCP writers, `api.js`, docs | yes (UI-02 confidential wording, UI-10 token path) | `Fixed` |
 | PR-F draft safety | UI-13 | `main.js`, `inspector.js`, `store.js`, new browser tests and harness, `ci.yml` roster | n.a. | `Fixed` |
-| PR-G test server | none (test infrastructure, §2.1) | new `tests/ui_static_server.py`, every browser suite's and harness's `static_origin` fixture | n.a. | none |
+| PR-G test server | none (test infrastructure, §2.1) | new `tests/ui_static_server.py` and `tests/ui_boot.py`, every browser suite's and harness's `static_origin` fixture, the tabs suite's boot wait | n.a. | none |
 
 UI-02 sits in PR-D, not PR-A, because UI-09 also edits `cli_ui.py`, and its wording describes search
 after UI-01, so it lands after PR-A.
@@ -650,25 +650,56 @@ local browser runs unreliable under load (listen queue 5). A page boot asks for 
 sheets and fonts at once, and every browser suite and harness built its own
 `ThreadingHTTPServer(("127.0.0.1", 0), ...)` for the static UI with the stdlib's listen backlog of 5.
 On a loaded machine the server thread is slow to `accept()`, the kernel resets the overflow
-(`net::ERR_CONNECTION_RESET`), a module never loads, `boot()` never runs, and the test times out in
-setup.
+(`net::ERR_CONNECTION_RESET`, once `ERR_SOCKET_NOT_CONNECTED`), a module never loads, `boot()` never
+runs, and the test times out in setup.
+
+**Measured (2026-12-09, master `77772b33` against PR-G merged with it, a 10-core macOS host at a
+1-minute load average of 18 to 37 from unrelated work).** Five tests a reviewer found timing out at page
+boot even when run alone, each run alone in its own pytest process, in four alternating master/PR-G
+pairs:
+
+| Test (run alone) | master failed | PR-G failed |
+|---|---|---|
+| `test_ui_browser_copy_path.py::test_a_clipboard_failure_is_reported_in_the_status` | 1/4 | 0/4 |
+| `test_ui_browser_watcher.py::test_a_failed_check_keeps_the_last_answer` | 2/4 | 0/4 |
+| `test_ui_browser_graph_labels.py::test_a_label_is_cut_at_the_cap_by_whole_characters[astral-native]` | 3/4 | 0/4 |
+| `test_ui_browser_inspector_blocks.py::test_blocks_keep_one_order_whatever_order_their_fetches_land[related-graph-links]` | 2/4 | 0/4 |
+| `test_ui_browser_reading.py::test_the_rail_shows_the_document_title_not_the_authored_link_text` | 1/4 | 0/4 |
+| **Total** | **9/20** | **0/20** |
+
+The cause, from instrumented runs (server accept and serve times, every page request and failure, and
+the page state at the timeout): every one of 10 failing master runs had at least one static request
+fail within about 100 ms of `goto`, before any wait (`ERR_CONNECTION_RESET` in 9, `ERR_SOCKET_NOT_CONNECTED`
+in 1); every passing run had none. The page then sat with an empty tree for the whole 8 s (or 5 s)
+wait: the fixed waits were not too tight, the boot was dead. Passing runs boot in well under a second.
+Every request the server accepted was served in under 10 ms, so neither the handler nor the `boot()`
+fetch burst is slow once accepted.
 
 - One helper, `tests/ui_static_server.py`: `StaticServer` (a `ThreadingHTTPServer` with
   `request_queue_size = LISTEN_BACKLOG = 128`, macOS's default `kern.ipc.somaxconn` clamp) and
   `serve_static_tree()`, which every `static_origin` fixture now uses. Same directory, handler, port 0,
   daemon thread and shutdown as the copies it replaces.
-- `StaticServer.server_bind` also skips `HTTPServer`'s `socket.getfqdn()` of 127.0.0.1. That reverse
-  lookup was measured hanging 20 s per call on a loaded macOS host (2026-12-03), inside fixture setup;
-  `server_name` is read only by CGI handlers.
+- **Dropped: skipping `HTTPServer`'s `socket.getfqdn()` on bind.** An earlier draft of PR-G overrode
+  `server_bind` on a recorded 20 s reverse-DNS hang. It could not be reproduced: `server_bind` took
+  0.004 to 0.016 s in all 15 instrumented master runs, failing ones included, a reviewer timed it at
+  0.00 to 0.02 s in every failing run, and 50 calls of `getfqdn("127.0.0.1")` took at most 13 ms, all
+  under the load above. No measurement justifies it, so the override and its test are gone.
 - Regression tests, default suite, no browser: `tests/test_ui_static_server.py` queues 64 connects
-  before the first `accept()` and needs all 64 established, then served; and the bind must not call
-  `getfqdn`. Against a plain `ThreadingHTTPServer` on macOS 59 of the 64 connects are reset.
+  before the first `accept()` and needs all 64 established, then served. Against a plain
+  `ThreadingHTTPServer` on macOS 59 of the 64 connects are reset.
+- One boot wait, `tests/ui_boot.py`'s `wait_for_boot()`: the tree rail has drawn and the source filter
+  has more than its placeholder, which `boot()` reaches only after `loadTree` and `loadFacets`. The
+  draft harness (#149) had it inline; `tests/test_ui_browser_tabs.py` waited for `networkidle` and
+  clicked a tab `boot()` might not have wired yet, so its pane assertion could fail. Both now call it;
+  the stubs carry one source bucket so the filter can grow.
 - Out of the move: `tests/test_ui_browser_fonts.py` serves the real app under uvicorn, and
   `tests/test_brief_delivery.py`'s `HTTPServer` is a one-request webhook sink; neither serves a page's
   static burst.
-- Two open PRs carry their own copy of the server. `tests/test_ui_browser_draft_history.py` (new in
-  #149) and #150's `_StaticServer` in `tests/ui_ingest_harness.py` are folded in after those merge, by
-  merging master into PR-G's branch and moving them onto `serve_static_tree()`.
+- #149's `tests/ui_draft_harness.py` (which serves `test_ui_browser_draft_history.py` and
+  `test_ui_browser_draft_replace.py`) and #150's `_StaticServer` in `tests/ui_ingest_harness.py` carried
+  their own copy; master was merged into PR-G's branch and both moved onto `serve_static_tree()`.
+  `grep -ln "ThreadingHTTPServer\|HTTPServer(" tests/` now names only the helper, its test and
+  `test_brief_delivery.py`.
 
 ## 3. Out of scope
 

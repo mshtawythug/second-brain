@@ -130,14 +130,17 @@ PR-G (test infrastructure, spec §2.1).
 ## PR-G: shared static test server (spec §2.1)
 
 - [ ] G1. `tests/test_ui_static_server.py` (default suite): 64 connects queued before the first
-  `accept()` all establish and are served; bind does no `getfqdn`. See both fail against a plain
-  `ThreadingHTTPServer`.
+  `accept()` all establish and are served. See it fail against a plain `ThreadingHTTPServer`.
 - [ ] G2. `tests/ui_static_server.py` (`StaticServer`, `LISTEN_BACKLOG = 128`, `serve_static_tree()`).
 - [ ] G3. Move every `static_origin` fixture onto it; re-derive the set with
   `grep -ln "ThreadingHTTPServer" tests/`, which then names only the helper and its test.
-- [ ] G4. After #149 and #150 merge: merge master in (never a rebase), move
-  `test_ui_browser_draft_history.py` and `ui_ingest_harness.py`'s `_StaticServer` onto the helper,
-  re-run G3's grep.
+- [ ] G4. After #149 and #150 merge: merge master in (never a rebase), move `ui_draft_harness.py`
+  and `ui_ingest_harness.py`'s `_StaticServer` onto the helper, re-run G3's grep.
+- [ ] G4a. `tests/ui_boot.py`'s `wait_for_boot()`, from the draft harness's inline wait; the tabs
+  suite uses it instead of `networkidle`.
+- [ ] G4b. Measure before opening: the five boot-timeout tests alone, alternating master/PR-G pairs,
+  instrumented for the cause. Keep the `getfqdn` skip only if a measurement justifies it (it did not:
+  dropped). The spec §2.1 claim states what was measured.
 - [ ] G5. Checks: `ruff check`, `mypy src/`, the new test, the full `tests/test_ui_browser*.py` run;
   no CHANGELOG line (test infrastructure only). PR, CI, rule-14 loop (no security audit).
 
