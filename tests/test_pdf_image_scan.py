@@ -19,6 +19,8 @@ from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
 from brain.errors import describe_failure
+from brain.ingest import image as image_mod
+from brain.ingest.ocr import OcrError
 from brain.ingest.pdf import PageTooLargeError, extract_pdf, render_page_png
 from brain.ingest.pdf_image_scan import (
     MAX_IMAGE_PIXELS,
@@ -401,3 +403,30 @@ def test_a_shallow_image_within_the_bound_renders(tmp_path: Path) -> None:
     path = _nested_forms_pdf(tmp_path / "shallow.pdf", 3, image_side=100)
 
     assert _render_first_page(path, max_image_pixels=MAX_IMAGE_PIXELS).startswith(b"\x89PNG")
+
+
+# ---------------------------------------------------------------------------
+# PR-I: one ImageTooLargeError for the image extractor and the PDF pre-scan
+# ---------------------------------------------------------------------------
+
+
+def test_the_image_extractor_and_the_pdf_pre_scan_raise_one_class(tmp_path: Path) -> None:
+    """PR-I: both raise sites raise the same class object, so one ``except`` catches both.
+
+    The unified class keeps both former contracts: an ``ImageError`` (a ``ValueError``, which
+    ``brain ingest-folder`` rejects) and an ``OcrError`` (a ``BrainError``).
+    """
+    image = tmp_path / "shot.png"
+    image.write_bytes(b"\x89PNG\r\n\x1a\n")  # never decoded: the file-size cap refuses it first
+    pdf = _smask_pdf(tmp_path / "doc.pdf", SMALL_SIDE)
+
+    with pytest.raises(image_mod.ImageError) as from_image:
+        image_mod.extract_image(image, ocr=_setup(_Engine([])), max_file_bytes=0)
+    with pytest.raises(OcrError) as from_scan:
+        scan_document_images(PdfReader(str(pdf)), max_objects=1)
+
+    assert type(from_image.value) is type(from_scan.value) is ImageTooLargeError
+    assert image_mod.ImageTooLargeError is ImageTooLargeError
+    assert issubclass(ImageTooLargeError, image_mod.ImageError)
+    assert issubclass(ImageTooLargeError, ValueError)
+    assert issubclass(ImageTooLargeError, OcrError)

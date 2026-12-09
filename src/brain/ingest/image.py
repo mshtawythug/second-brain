@@ -64,8 +64,14 @@ class ImageError(ValueError):
     """An image could not be turned into text. The message never carries content."""
 
 
-class ImageTooLargeError(ImageError):
-    """The file, its declared pixel count or a side is over the bound."""
+class ImageTooLargeError(OcrError, ImageError):
+    """The file, its declared pixel count or a side is over the bound.
+
+    The one class for both image bounds (PR-I): this extractor's, and the PDF image pre-scan's
+    (:mod:`brain.ingest.pdf_image_scan` imports it). It keeps both former contracts: an
+    :class:`ImageError` (a ``ValueError``) and an :class:`~brain.ingest.ocr.OcrError`, as the
+    pre-scan's own class was. ``OcrError`` comes first so its ``__init__`` sets ``log_detail``.
+    """
 
 
 class UnreadableImageError(ImageError):
