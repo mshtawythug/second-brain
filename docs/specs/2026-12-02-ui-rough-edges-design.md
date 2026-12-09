@@ -256,7 +256,8 @@ AGE check and a bootstrapped `AgeBackend` (whose `bootstrap` requires autocommit
 and a graph backend for an ask in this mode":
 
 ```python
-class GraphModeUnavailable(BrainError): ...   # AGE is not in this database image
+from brain.errors import GraphModeUnavailable  # AGE is not in this database image
+# (PR-H: the seam defines no class of its own; it raises and re-exports this one)
 
 @contextmanager
 def ask_connection(
@@ -685,12 +686,28 @@ after UI-01, so it lands after PR-A.
   kept because `brain.errors` and `router.py` keep it defined for wire stability (spec §17c Q6 of
   the GraphRAG design). A new guard, N1 in `tests/test_log_privacy_rules.py`, fails when two
   `src/brain` exception classes share a name.
-- **Known residue, deferred 2026-12-09 (found by PR-H's N1 guard): two `ImageTooLargeError`
+- **Residue found 2026-12-09 by PR-H's N1 guard, done in PR-I: two `ImageTooLargeError`
   classes.** `brain.ingest.image.ImageTooLargeError` (an `ImageError`, a `ValueError`) and
-  `brain.ingest.pdf_image_scan.ImageTooLargeError` (an `OcrError`) are unrelated. Both names reach
+  `brain.ingest.pdf_image_scan.ImageTooLargeError` (an `OcrError`) were unrelated. Both names reach
   output (`brain ingest-folder` prints `rejected <file> (ImageTooLargeError…`, and the PDF OCR skip
-  logs the class name), so renaming either is user-visible and needs its own ticket. N1 records the
-  name in `SHARED_EXCEPTION_NAMES` with this reason and fails once the names stop being shared.
+  logs the class name), so renaming either would have been user-visible. PR-I unified them instead
+  of renaming; see the PR-I note below.
+- **PR-I (2026-12-09): one `ImageTooLargeError` class.** The two definitions were compatible: both
+  take one fixed, content-free message, carry no attribute of their own (no raise site passes
+  `log_detail`), and mean "an image is over the decode bound, or cannot be sized". So the class is
+  defined once, in `brain/ingest/image.py`, as `ImageTooLargeError(OcrError, ImageError)`;
+  `pdf_image_scan.py` and `pdf.py` import it from there. Keeping both bases keeps every former `isinstance` true, and the
+  catch sites were audited for the bases each side gains: the pre-scan's error is caught by name
+  in `pdf.py` (`_ocr_fallback`) before it can reach any `ValueError` handler, and inside the scan
+  `except ImageTooLargeError: raise` precedes the `ValueError` handler; every caller of
+  `extract_image` (`cli_ingest_folder`, `cli_extract`, the attachment worker, the UI ingest service,
+  `cli_ingest`) catches `ImageError`, `ValueError` or `Exception` before or alongside any `BrainError`
+  handler, so no failure changes route. `OcrError` comes first in the bases so its `__init__` sets
+  `log_detail` (empty, so `describe_failure` still prints the bare class name). No output changes,
+  so there is no CHANGELOG entry. N1's `SHARED_EXCEPTION_NAMES` allowlist was removed with its only
+  entry: N1's self-check builds its own fixture and never needed it, so N1 now asserts that no name
+  is shared. Regression test:
+  `tests/test_pdf_image_scan.py::test_the_image_extractor_and_the_pdf_pre_scan_raise_one_class`.
 - **Known residue, deferred 2026-12-02 (found by the PR #147 security audit): the jobs titles lens
   reads a result's sensitivity frozen at job time.** A document reclassified confidential within
   the retention window (one hour) keeps its title and id in `GET /api/jobs/{id}` and in the
