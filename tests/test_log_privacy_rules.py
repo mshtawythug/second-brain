@@ -40,19 +40,6 @@ pytestmark = pytest.mark.nodb
 
 _SRC = Path(__file__).resolve().parent.parent / "src" / "brain"
 
-#: N1's known residue: exception class names that two ``src/brain`` modules define, each
-#: with its reason. A new shared name fails N1; so does an entry no longer shared.
-SHARED_EXCEPTION_NAMES: dict[str, str] = {
-    "ImageTooLargeError": (
-        "ingest/image.py (an ImageError, a ValueError) and ingest/pdf_image_scan.py (an"
-        " OcrError) are unrelated classes, and both names reach output: `brain"
-        " ingest-folder` prints 'rejected <file> (ImageTooLargeError' and the PDF OCR skip"
-        " logs it. Renaming either changes that text, so it is out of PR-H's scope"
-        " (recorded in docs/specs/2026-12-02-ui-rough-edges-design.md section 3)."
-    ),
-}
-
-
 def test_no_src_brain_logger_call_carries_an_exception_message() -> None:
     """G1: the guard over every module in ``src/brain``, and no stale allowlist entry."""
     hits: list[str] = []
@@ -76,15 +63,15 @@ def test_every_src_exception_class_is_visible_to_the_annotation_rule() -> None:
 
 
 def test_no_two_src_exception_classes_share_a_name() -> None:
-    """N1 (PR-H): one class per exception name in ``src/brain``, bar the recorded residue."""
+    """N1 (PR-H): one class per exception name in ``src/brain``.
+
+    No allowlist: PR-I unified its one entry, ``ImageTooLargeError``, and N1's self-check
+    below needs none.
+    """
     sources = {p.relative_to(_SRC).as_posix(): p.read_text() for p in sorted(_SRC.rglob("*.py"))}
     shared = {n: m for n, m in exception_class_sites(sources).items() if len(m) > 1}
 
-    unrecorded = {n: m for n, m in shared.items() if n not in SHARED_EXCEPTION_NAMES}
-    assert unrecorded == {}, f"exception classes that share a name: {unrecorded}"
-    stale = SHARED_EXCEPTION_NAMES.keys() - shared.keys()
-    assert stale == set(), f"remove these from SHARED_EXCEPTION_NAMES: {stale}"
-    assert all(reason.strip() for reason in SHARED_EXCEPTION_NAMES.values())
+    assert shared == {}, f"exception classes that share a name: {shared}"
 
 
 def test_n1_flags_a_shared_exception_name_even_through_an_imported_base() -> None:

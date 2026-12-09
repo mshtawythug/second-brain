@@ -44,7 +44,7 @@ from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 from pypdf.generic import IndirectObject, StreamObject
 
-from .ocr import OcrError
+from .image import ImageTooLargeError  # PR-I: one class for both image bounds
 
 #: The most native pixels any one embedded image may declare: 4x the page cap
 #: (``brain.ingest.pdf.MAX_PIXELS``), headroom for a real scan's one page-sized image. The
@@ -59,10 +59,6 @@ MAX_SCAN_BYTES = 512 * 1024 * 1024
 MAX_SCAN_SECONDS = 10.0
 
 Clock = Callable[[], float]
-
-
-class ImageTooLargeError(OcrError):
-    """A PDF declares an image over the decode bound, or one the scan cannot size or finish."""
 
 
 def _resolved(value: Any) -> Any:

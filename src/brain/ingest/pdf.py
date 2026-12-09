@@ -31,8 +31,9 @@ from pypdf import PdfReader
 from brain.errors import describe_failure
 
 from . import ExtractedDoc
+from .image import ImageTooLargeError
 from .ocr import PAGE_TIMEOUT_S, RENDER_DPI, OcrEngine, OcrError, OcrSetup, resolve_ocr
-from .pdf_image_scan import MAX_IMAGE_PIXELS, ImageTooLargeError, scan_document_images
+from .pdf_image_scan import MAX_IMAGE_PIXELS, scan_document_images
 
 logger = logging.getLogger(__name__)
 
