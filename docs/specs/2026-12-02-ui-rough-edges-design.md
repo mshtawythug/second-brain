@@ -648,7 +648,7 @@ after UI-01, so it lands after PR-A.
 **Decision (2026-12-03, team lead): PR-G belongs in this program, not the deferred list.** Reason:
 local browser runs unreliable under load (listen queue 5). A page boot asks for about fifty modules,
 sheets and fonts at once, and every browser suite and harness built its own
-`ThreadingHTTPServer(("127.0.0.1", 0), ...)` for the static UI with the stdlib's listen backlog of 5.
+`ThreadingHTTPServer(("127.0.0.1", 0), ...)` for the static UI with the stdlib's listen backlog of 5 (on Python 3.11, which CI uses).
 On a loaded machine the server thread is slow to `accept()`, the kernel resets the overflow
 (`net::ERR_CONNECTION_RESET`, once `ERR_SOCKET_NOT_CONNECTED`), a module never loads, `boot()` never
 runs, and the test times out in setup.
@@ -677,7 +677,7 @@ the page state at the timeout): every one of 10 failing master runs had at least
 fail 55 to 169 ms after `goto` started, before any wait (`ERR_CONNECTION_RESET` in 9, `ERR_SOCKET_NOT_CONNECTED`
 in 1); every passing run had none. The page then sat with an empty tree for the whole 8 s (or 5 s)
 wait: the fixed waits were not too tight, the boot was dead. Passing runs boot in well under a second.
-Every request the server accepted was served in under 10 ms, so neither the handler nor the `boot()`
+Every request the server accepted was served in at most 11 ms, so neither the handler nor the `boot()`
 fetch burst is slow once accepted.
 
 - One helper, `tests/ui_static_server.py`: `StaticServer` (a `ThreadingHTTPServer` with

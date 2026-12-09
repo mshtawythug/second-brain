@@ -6,11 +6,15 @@ the ``load`` event ``goto()`` waits for, so the wait is not what makes a click
 work. A page whose module fetch was reset never runs ``main.js`` at all (the
 tabs suite then saw the Ingest tab still showing ``tab-notes``); this wait turns
 that dead boot into a clear boot timeout instead of a misleading assertion.
-``boot()`` ends with ``await Promise.all([loadTree(),
-loadFacets()])``, then reopens the URL's note. Both have drawn when the tree rail
-has a child (a ``treeitem`` or its empty hint; the markup ships it empty) and the
-source filter holds more than its placeholder option. They draw in a later task
-than their dispatches, so once both show, ``boot()`` has finished.
+``boot()`` awaits ``Promise.all([loadTree(), loadFacets()])``, then runs the
+URL's search, reopens the URL's note and dispatches once more, with no further
+``await``. ``loadTree`` draws the tree rail inside its own dispatch (the store
+calls its listeners synchronously) and ``loadFacets`` fills the source filter
+directly, so the tree rail has a child (a ``treeitem`` or its empty hint; the
+markup ships it empty) and the source filter holds more than its placeholder
+option only once both have resolved. The check below runs in its own task, after
+the microtasks that resume ``boot()``, so when it sees both, ``boot()`` has run
+to its end (a search or note fetch it started may still be in flight).
 
 The caller's ``/api/facets`` stub must therefore carry at least one source bucket,
 or the filter never grows and the wait times out.
