@@ -8,6 +8,8 @@ allowlists, each entry with its reason, in ``tests/log_privacy_allowlists.py``.
 - **G1** is the guard: an AST scan of ``src/brain``. It also fails on an
   allowlist entry that no site matches (S7), and on a ``src/brain`` exception
   class the annotation rule cannot see.
+- **N1** (PR-H): no two ``src/brain`` exception classes share a name. Code that
+  catches one class silently misses its namesake.
 - **G2/G3** prove the scan can fail, and what it lets through.
 - **T1-T3** (RM-28) do the same for the three blind spots PR #58 recorded: an
   alias logged after its handler, an attribute store, a nested ``def``/``lambda``.
@@ -28,6 +30,7 @@ from tests.log_privacy_allowlists import RAW_ALLOWLIST, STORE_ALLOWLIST, TRACEBA
 from tests.log_privacy_rules import (
     EXCEPTION_CLASS_NAMES,
     exception_class_names,
+    exception_class_sites,
     log_privacy_violations,
     scan,
     stale_entries,
@@ -36,6 +39,18 @@ from tests.log_privacy_rules import (
 pytestmark = pytest.mark.nodb
 
 _SRC = Path(__file__).resolve().parent.parent / "src" / "brain"
+
+#: N1's known residue: exception class names that two ``src/brain`` modules define, each
+#: with its reason. A new shared name fails N1; so does an entry no longer shared.
+SHARED_EXCEPTION_NAMES: dict[str, str] = {
+    "ImageTooLargeError": (
+        "ingest/image.py (an ImageError, a ValueError) and ingest/pdf_image_scan.py (an"
+        " OcrError) are unrelated classes, and both names reach output: `brain"
+        " ingest-folder` prints 'rejected <file> (ImageTooLargeError' and the PDF OCR skip"
+        " logs it. Renaming either changes that text, so it is out of PR-H's scope"
+        " (recorded in docs/specs/2026-12-02-ui-rough-edges-design.md section 3)."
+    ),
+}
 
 
 def test_no_src_brain_logger_call_carries_an_exception_message() -> None:
@@ -58,6 +73,33 @@ def test_every_src_exception_class_is_visible_to_the_annotation_rule() -> None:
 
     assert unseen - EXCEPTION_CLASS_NAMES == set(), "add these to EXCEPTION_CLASS_NAMES"
     assert EXCEPTION_CLASS_NAMES - derived == set(), "remove these from EXCEPTION_CLASS_NAMES"
+
+
+def test_no_two_src_exception_classes_share_a_name() -> None:
+    """N1 (PR-H): one class per exception name in ``src/brain``, bar the recorded residue."""
+    sources = {p.relative_to(_SRC).as_posix(): p.read_text() for p in sorted(_SRC.rglob("*.py"))}
+    shared = {n: m for n, m in exception_class_sites(sources).items() if len(m) > 1}
+
+    unrecorded = {n: m for n, m in shared.items() if n not in SHARED_EXCEPTION_NAMES}
+    assert unrecorded == {}, f"exception classes that share a name: {unrecorded}"
+    stale = SHARED_EXCEPTION_NAMES.keys() - shared.keys()
+    assert stale == set(), f"remove these from SHARED_EXCEPTION_NAMES: {stale}"
+    assert all(reason.strip() for reason in SHARED_EXCEPTION_NAMES.values())
+
+
+def test_n1_flags_a_shared_exception_name_even_through_an_imported_base() -> None:
+    """N1 can fail: two modules define one name, one of them off a base from a third module."""
+    sources = {
+        "errors.py": "class BrainError(Exception): ...\nclass ModeUnavailable(BrainError): ...\n",
+        "seam.py": "from .errors import Base\nclass ModeUnavailable(Base): ...\n",
+        "base.py": "class Base(ValueError): ...\nclass NotAnError: ...\n",
+        "other.py": "class NotAnError: ...\n",
+    }
+
+    sites = exception_class_sites(sources)
+
+    assert sites["ModeUnavailable"] == ["errors.py", "seam.py"]
+    assert "NotAnError" not in sites
 
 
 @pytest.mark.parametrize(
