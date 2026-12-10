@@ -12,24 +12,24 @@ console-error assertion sees it, so this module collects both, the way
 from __future__ import annotations
 
 import json
-import threading
 from collections.abc import Iterator
-from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 import pytest
 
-from brain.ui.app import static_dir
+from tests.ui_boot import wait_for_boot
+from tests.ui_static_server import serve_static_tree
 
 pytestmark = pytest.mark.browser
 
-#: Just enough of a boot for the page to load cleanly (``test_ui_browser_api``'s set).
+#: Just enough of a boot for the page to load cleanly (``test_ui_browser_api``'s set),
+#: plus one source bucket, so ``wait_for_boot`` can see the facets land.
 _STUBS: dict[str, Any] = {
     "/api/health": {"status": "ok", "read_only": False, "notices": []},
     "/api/tree": {"count": 0, "name": "", "path": "", "empty_hint": "none",
                   "children": [], "notes": []},
-    "/api/facets": {"sources": [], "content_types": [], "tags": []},
+    "/api/facets": {"sources": [{"value": "manual", "count": 1}],
+                    "content_types": [], "tags": []},
 }
 
 #: Chromium logs every non-2xx fetch as a console error; that is the network, not the app.
@@ -40,14 +40,8 @@ _TABS = ("notes", "ingest", "agent")
 
 @pytest.fixture(scope="module", name="static_origin")
 def _static_origin_fixture() -> Iterator[str]:
-    handler = partial(SimpleHTTPRequestHandler, directory=str(static_dir().parent))
-    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        yield f"http://127.0.0.1:{server.server_port}"
-    finally:
-        server.shutdown()
-        server.server_close()
+    with serve_static_tree() as origin:
+        yield origin
 
 
 def _route_api(route: Any) -> None:
@@ -79,7 +73,10 @@ def test_every_tab_switches_and_the_page_raises_nothing(static_origin: str) -> N
             ))
             pg.route("**/api/**", _route_api)
             pg.goto(f"{static_origin}/static/index.html")
-            pg.wait_for_load_state("networkidle")
+            # Not networkidle: a boot that never finishes (a module whose fetch
+            # was reset) fails here as a clear boot timeout, not as a confusing
+            # pane assertion after the first click.
+            wait_for_boot(pg)
 
             buttons = pg.eval_on_selector_all(".tab", "els => els.map(e => e.dataset.tab)")
             for name in [*_TABS[1:], _TABS[0]]:  # away from Notes, then back to it

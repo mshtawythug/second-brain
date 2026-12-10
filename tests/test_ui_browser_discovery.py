@@ -33,15 +33,12 @@ from __future__ import annotations
 
 import json
 import re
-import threading
 from collections.abc import Iterator
-from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 import pytest
 
-from brain.ui.app import static_dir
+from tests.ui_static_server import serve_static_tree
 
 pytestmark = pytest.mark.browser
 
@@ -114,15 +111,8 @@ def static_origin() -> Iterator[str]:
     not ``static/``, because index.html references its assets as absolute
     ``/static/...`` paths.
     """
-    handler = partial(SimpleHTTPRequestHandler, directory=str(static_dir().parent))
-    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_port}"
-    finally:
-        server.shutdown()
-        server.server_close()
+    with serve_static_tree() as origin:
+        yield origin
 
 
 @pytest.fixture
