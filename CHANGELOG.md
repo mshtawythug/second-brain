@@ -215,6 +215,24 @@ to `compare/v0.4.0...HEAD`. -->
   save the open note's text over a different one. A failed save keeps your edit, and text typed
   after the click stays in the editor, unsaved.
 
+### Changed — internal: one class per error name, and steadier browser tests and CI
+
+No command's output, message or exit code changes.
+
+- `GraphModeUnavailable` is one class, `brain.errors.GraphModeUnavailable`; `brain.ask_connection`
+  raises it and re-exports it (PR #151). `ImageTooLargeError` is one class, defined in
+  `brain.ingest.image` as both an `OcrError` and an `ImageError`; `brain.ingest.pdf_image_scan` and
+  `brain.ingest.pdf` import it from there, so every earlier `isinstance` check still holds
+  (PR #152). A test now fails when two exception classes under `src/brain` share a name.
+- The browser tests serve `brain ui`'s static files from one shared test server with a listen
+  backlog of 128 (PR #153). The standard library's backlog of 5 (Python 3.11) reset some of the
+  module requests a page boot makes when the machine was busy, so the page never booted and the
+  test failed for a reason unrelated to what it checked.
+- `brain ingest-calendar` measures its "at most 14 days ahead" limit from one function,
+  `calendar_today()`, which the tests pin (PR #154). A test run that crossed midnight UTC could
+  fail before; the limits themselves are unchanged. CI's browser job may now run for 35 minutes
+  instead of 20: its system-package install cannot be cached and has taken 11 to 13 minutes.
+
 ### Fixed — the reranker's launchd job no longer refuses long passages (RM-14c)
 
 - The `com.brain.reranker` template now starts `llama-server` with `--batch-size 2048
