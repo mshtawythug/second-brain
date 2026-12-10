@@ -3,10 +3,9 @@
 The ``gws`` runner is the synthetic ``FakeGws`` (``tests/calendar_fixtures.py``),
 swapped in with ``monkeypatch.setattr`` (a standard test double, rule 13). No
 real calendar is ever read. The window passed on the command line is relative
-to ``_TODAY``, a fixed date that the autouse ``_pinned_today`` fixture also gives
-the command's clock (``calendar_today``), because the scope rules are relative
-to today; the canned events carry fixed dates, which the fake runner returns
-whatever the window.
+to ``_TODAY``, a fixed day the autouse ``_pinned_today`` also gives the command's
+clock (PR-J; the only growth of this over-800 file); the canned events carry
+fixed dates, which the fake runner returns whatever the window.
 """
 from __future__ import annotations
 
@@ -28,11 +27,11 @@ from tests import calendar_fixtures as fx
 from tests.conftest import CountingEmbedder
 from tests.secret_fixtures import SYNTHETIC_AWS_KEY
 
-#: Fixed, so every window below is checked against the same day the command sees.
 _TODAY = date(2026, 10, 30)
 _WINDOW = ["--since", str(_TODAY - timedelta(days=60)), "--until", str(_TODAY + timedelta(days=1))]
 
 
+# Growth past 800 (PR-J): the pin is autouse here, beside every test that runs the command.
 @pytest.fixture(autouse=True)
 def _pinned_today(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("brain.cli_ingest_calendar.calendar_today", lambda: _TODAY)
