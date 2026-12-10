@@ -211,7 +211,7 @@ to `compare/v0.4.0...HEAD`. -->
   note" could turn **Discard changes** into a write or a delete.
 - "Replace on disk" saves the text as it was when you clicked it, to the note you clicked it on.
   Until its save answers, Back and Forward only put the address back, and opening another note or
-  Delete waits. Pre-existing: a reply that came back late could ask over another question, or
+  Delete is refused with the notice "Replace on disk is still in progress". Pre-existing: a reply that came back late could ask over another question, or
   save the open note's text over a different one. A failed save keeps your edit, and text typed
   after the click stays in the editor, unsaved.
 
@@ -231,7 +231,7 @@ No command's output, message or exit code changes.
 - `brain ingest-calendar` measures its "at most 14 days ahead" limit from one function,
   `calendar_today()`, which the tests pin (PR #154). A test run that crossed midnight UTC could
   fail before; the limits themselves are unchanged. CI's browser job may now run for 35 minutes
-  instead of 20: its system-package install cannot be cached and has taken 11 to 13 minutes.
+  instead of 20: its system-package install cannot be cached and has at times taken 11 to 13 minutes.
 
 ### Fixed — the reranker's launchd job no longer refuses long passages (RM-14c)
 

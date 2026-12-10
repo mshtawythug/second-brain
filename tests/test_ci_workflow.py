@@ -764,7 +764,7 @@ def test_ci_browser_job_starts_no_database() -> None:
 
 
 #: The `browser` job's floor. The apt install-deps step is not covered by the
-#: chromium cache and has taken ~11 min on a runner; at 20 the job was cancelled.
+#: chromium cache and has at times taken 11 to 13 min on a runner; at 20 the job was cancelled.
 BROWSER_JOB_MIN_TIMEOUT = 35
 
 
