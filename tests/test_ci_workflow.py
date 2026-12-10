@@ -761,3 +761,19 @@ def test_ci_browser_job_starts_no_database() -> None:
         f"the {BROWSER_JOB!r} job declares env {env_keys} — it needs no "
         "DATABASE_URL, and one here would point the harness at a real database"
     )
+
+
+#: The `browser` job's floor. The apt install-deps step is not covered by the
+#: chromium cache and has taken ~11 min on a runner; at 20 the job was cancelled.
+BROWSER_JOB_MIN_TIMEOUT = 35
+
+
+def test_ci_browser_job_timeout_leaves_room_for_the_uncached_install() -> None:
+    """The `browser` job's timeout-minutes stays at or above the floor."""
+    job = _jobs(load_workflow("ci.yml"))[BROWSER_JOB]
+
+    timeout = job.get("timeout-minutes")
+    assert isinstance(timeout, int) and timeout >= BROWSER_JOB_MIN_TIMEOUT, (
+        f"the {BROWSER_JOB!r} job's timeout-minutes is {timeout!r}; it must be at "
+        f"least {BROWSER_JOB_MIN_TIMEOUT}, or a slow apt install-deps cancels the run"
+    )

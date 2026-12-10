@@ -708,6 +708,27 @@ after UI-01, so it lands after PR-A.
   entry: N1's self-check builds its own fixture and never needed it, so N1 now asserts that no name
   is shared. Regression test:
   `tests/test_pdf_image_scan.py::test_the_image_extractor_and_the_pdf_pre_scan_raise_one_class`.
+- **PR-J (2026-12-09): test-infrastructure follow-ups.** No output changes, so there is no
+  CHANGELOG entry.
+  - CI: the `browser` job's `timeout-minutes` goes from 20 to 35. The chromium cache already
+    existed, but it holds only the binaries, so the apt `playwright install-deps` step runs on
+    every job (it has taken ~11 min); 20 was cancelled twice. `tests/test_ci_workflow.py` now pins
+    the floor at 35.
+  - Ctrl+P after `networkidle` (`_load_against`, `tests/test_ui_browser_api.py:314`): no change.
+    The palette's keydown listener is added in `wirePalette()` (`palette.js:230`), which `boot()`
+    calls at `main.js:245`, before its first `await` (`main.js:288`); `boot()` runs during module
+    evaluation (`main.js:306`) and no module in `js/` has a top-level `await`, so the listener
+    exists before `load`, which `goto()` waits for. The wait stays because `_INSPECT` reads the
+    page after boot's own API calls; the file is at 798 lines and must not grow. Residue, deferred:
+    if `boot()` throws before `main.js:245`, Ctrl+P opens nothing, so `palette_open is False` still
+    passes.
+  - Calendar midnight bug: `brain.cli_ingest_calendar.calendar_today()` is now the command's one
+    clock, replaced in tests like `calendar_gws_runner`. `tests/test_cli_ingest_calendar.py` fixes
+    `_TODAY` at 2026-10-30 and an autouse fixture gives the command the same day, so `_WINDOW` and
+    the 14-day check agree by construction. Regression tests:
+    `tests/test_cli_ingest_calendar_clock.py`, which fail if the command reads the wall clock.
+  - `tests/ui_draft_harness.py`: its four mypy `no-any-return` errors are fixed by annotating the
+    value before it is returned, as `_url_id` already did. Type-only.
 - **Known residue, deferred 2026-12-02 (found by the PR #147 security audit): the jobs titles lens
   reads a result's sensitivity frozen at job time.** A document reclassified confidential within
   the retention window (one hour) keeps its title and id in `GET /api/jobs/{id}` and in the
