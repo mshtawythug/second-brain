@@ -6752,16 +6752,16 @@ def vault_relink_derived() -> None:
         # ``_participant_keys`` backfill), and step 2 (Calendar/Contacts
         # refresh) all feed the person resolver, so a doc's graph people roster
         # can go stale after a relink even when its own row was untouched.
-        # Reconciling the full linkable set (the same ids the linker iterates)
-        # is correct + cheap: the per-aspect ``graph_index_state`` watermark
-        # skips any doc whose resolved persons + config didn't actually change.
-        # Best-effort / never-raises; a no-op when graph sync is disabled or
-        # AGE is absent. Runs post-commit on the autocommit ``conn``.
+        # The watermark skips any doc whose persons + config didn't change. ONE
+        # batch (GP-02): the tenant CO_OCCURS refresh runs once, not per doc; a
+        # per-doc failure is counted. Crash window: a Ctrl-C mid-batch leaves the
+        # derived layers stale (a rerun all-skips); it prints the repair first.
         if corpus_ids:
             typer.echo("Reconciling graph...")
-            for doc_id in sorted(corpus_ids):
-                graph_syncer.reconcile(conn, doc_id)
-            typer.echo(f"  - Graph docs reconciled: {len(corpus_ids)}")
+            graph = graph_syncer.reconcile_many(
+                conn, sorted(corpus_ids), progress=typer.echo
+            )
+            typer.echo(graph.summary_line())
 
         # Step 6: Rich summary — directory by source + derived_links by rule.
         directory_counts = _directory_counts_by_source(conn)

@@ -47,7 +47,7 @@ from .reconcile_plan import DocumentNotFound
 from .schema import GraphEntity
 from .write_lock import acquire_graph_write_lock
 
-__all__ = ["BuildResult", "ProgressCallback", "build_graph"]
+__all__ = ["BuildResult", "ErrorCallback", "ProgressCallback", "build_graph"]
 
 
 @dataclass(frozen=True)
@@ -58,8 +58,10 @@ class BuildResult:
     by ``limit``); ``reconciled`` is how many did graph work; ``skipped`` is how
     many short-circuited on an unchanged watermark; ``skipped_deleted`` is how
     many no longer existed when the build reached them (RM-27, residual 2:
-    deleted between the id enumeration and the document's read phase), so
-    ``reconciled + skipped + skipped_deleted == processed``;
+    deleted between the id enumeration and the document's read phase);
+    ``failed`` is how many raised and were handed to ``on_error`` (always 0
+    without one, because the first failure then stops the build), so
+    ``reconciled + skipped + skipped_deleted + failed == processed``;
     ``orphans_removed`` is the total zero-mention entity vertices
     GC'd across the run; ``relationship_count`` is the number of tenant
     ``graph_relationships`` edges materialized by the post-loop refresh (0 when no
@@ -74,13 +76,20 @@ class BuildResult:
     reconciled: int = 0
     skipped: int = 0
     skipped_deleted: int = 0
+    failed: int = 0
     orphans_removed: int = 0
     relationship_count: int = 0
 
 
 # Invoked after each document with ``(processed_count, document_id, result)`` so
 # a CLI caller can throttle progress output without this module owning any I/O.
+# A document handed to ``on_error`` reports a placeholder ``skipped`` result.
 ProgressCallback = Callable[[int, str, ReconcileResult], None]
+
+# Invoked with ``(document_id, exc)`` when one document's reconcile raises. Its
+# presence is what makes the build continue past a failure (GP-02): the caller
+# owns the logging policy, this module only counts.
+ErrorCallback = Callable[[str, Exception], None]
 
 
 def build_graph(
@@ -93,6 +102,8 @@ def build_graph(
     progress: ProgressCallback | None = None,
     extractor: EntityExtractor | None = None,
     force: bool = False,
+    on_error: ErrorCallback | None = None,
+    before_refresh: Callable[[], None] | None = None,
 ) -> BuildResult:
     """Reconcile each document's people aspect into the graph (batch backfill).
 
@@ -171,6 +182,18 @@ def build_graph(
     nonzero: a concurrent edit, or a delete after a document's read phase, makes
     its plan stale, ``is_current`` drops it, and the result counts as
     ``skipped``. So ``reconciled + skipped + skipped_deleted == processed``.
+
+    ``on_error`` (GP-02) turns a per-document failure from fatal into counted:
+    without it, any reconcile error other than a vanished document stops the
+    build (the ``brain graphrag build`` contract). With it, the error is handed
+    to the callback, the document counts as ``failed``, and the loop goes on.
+    ``reconcile_document`` writes inside one transaction, so a failed document
+    left nothing half-written; the tenant refresh still runs once at the end if
+    any OTHER document did work. :meth:`brain.graph_rag.sync.GraphSyncer.reconcile_many`
+    passes it, to keep the sync hook's never-raises contract per document.
+    ``before_refresh`` (when given) is called just before the single post-loop
+    tenant refresh, and only when that refresh runs, so a caller can announce
+    the one slow step without re-deriving this function's gate.
 
     ``force`` is incompatible with ``limit`` (a clear-then-partial-rebuild would
     permanently lose the un-rebuilt remainder) — passing both raises
@@ -251,6 +274,7 @@ def build_graph(
     reconciled = 0
     skipped = 0
     skipped_deleted = 0
+    failed = 0
     orphans_removed = 0
     for document_id in document_ids:
         if limit is not None and processed >= limit:
@@ -276,6 +300,17 @@ def build_graph(
                 document_id=document_id, tenant_id=config.tenant_id, skipped=True
             )
             skipped_deleted += 1
+        except Exception as exc:  # noqa: BLE001 -- counted via on_error, else re-raised
+            # GP-02: only a caller that supplied ``on_error`` opted into
+            # continuing past a failure; without one the build stops as before.
+            # ``on_error`` may itself raise to stop the batch (a dead connection).
+            if on_error is None:
+                raise
+            on_error(document_id, exc)
+            result = ReconcileResult(
+                document_id=document_id, tenant_id=config.tenant_id, skipped=True
+            )
+            failed += 1
         else:
             if result.skipped:
                 skipped += 1
@@ -315,6 +350,8 @@ def build_graph(
     # The relational source-of-truth stays correct throughout.
     relationship_count = 0
     if reconciled > 0:
+        if before_refresh is not None:
+            before_refresh()
         refresh = refresh_aggregates(conn, backend=backend, config=config)
         relationship_count = refresh.relationship_count
         orphans_removed += refresh.orphans_removed
@@ -323,6 +360,7 @@ def build_graph(
         reconciled=reconciled,
         skipped=skipped,
         skipped_deleted=skipped_deleted,
+        failed=failed,
         orphans_removed=orphans_removed,
         relationship_count=relationship_count,
     )
