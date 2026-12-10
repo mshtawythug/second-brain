@@ -4,7 +4,8 @@
 
 **Spec:** `docs/specs/2026-12-02-ui-rough-edges-design.md` (tickets UI-01..UI-13).
 **Goal:** fix the ten UI rough edges from the 0.4.0 QA re-test, plus two doc follow-ups,
-in five PRs, and a pre-existing draft-safety bug found in review (UI-13) in a sixth, PR-F.
+in five PRs, and a pre-existing draft-safety bug found in review (UI-13) in a sixth, PR-F, plus
+PR-G (test infrastructure, spec §2.1).
 **Release:** 0.4.0 stays on hold. Never tag or release.
 
 ## Rules for every task
@@ -125,6 +126,23 @@ in five PRs, and a pre-existing draft-safety bug found in review (UI-13) in a si
 - [ ] F3. Prove each guard by mutation in a scratch copy; the table goes in the PR body.
 - [ ] F4. Spec UI-13 and the §2 row; CHANGELOG `### Fixed —` under 0.4.0, named as pre-existing.
 - [ ] F5. Checks, PR, CI, rule-14 loop (no security audit).
+
+## PR-G: shared static test server (spec §2.1)
+
+- [ ] G1. `tests/test_ui_static_server.py` (default suite): 64 connects queued before the first
+  `accept()` all establish and are served. See it fail against a plain `ThreadingHTTPServer`.
+- [ ] G2. `tests/ui_static_server.py` (`StaticServer`, `LISTEN_BACKLOG = 128`, `serve_static_tree()`).
+- [ ] G3. Move every `static_origin` fixture onto it; re-derive the set with
+  `grep -ln "ThreadingHTTPServer" tests/`, which then names only the helper and its test.
+- [ ] G4. After #149 and #150 merge: merge master in (never a rebase), move `ui_draft_harness.py`
+  and `ui_ingest_harness.py`'s `_StaticServer` onto the helper, re-run G3's grep.
+- [ ] G4a. `tests/ui_boot.py`'s `wait_for_boot()`, from the draft harness's inline wait; the tabs
+  suite uses it instead of `networkidle`.
+- [ ] G4b. Measure before opening: the five boot-timeout tests alone, alternating master/PR-G pairs,
+  instrumented for the cause. Keep the `getfqdn` skip only if a measurement justifies it (it did not:
+  dropped). The spec §2.1 claim states what was measured.
+- [ ] G5. Checks: `ruff check`, `mypy src/`, the new test, the full `tests/test_ui_browser*.py` run;
+  no CHANGELOG line (test infrastructure only). PR, CI, rule-14 loop (no security audit).
 
 ## After the last merge
 
