@@ -639,7 +639,7 @@ in if it was started earlier (never a rebase). CHANGELOG lines are the only expe
 | PR-C ask modes | UI-05 | new `ask_connection.py`, `cli.py`, `mcp_server.py`, `ask_service.py`, `routes_ask.py`, `ask.js`, `ask.css`, `index.html` | yes | `Added` |
 | PR-D small fixes | UI-02, UI-06, UI-09, UI-10 | `cli_ui.py`, new `vault/timestamps.py`, vault and MCP writers, `api.js`, docs | yes (UI-02 confidential wording, UI-10 token path) | `Fixed` |
 | PR-F draft safety | UI-13 | `main.js`, `inspector.js`, `store.js`, new browser tests and harness, `ci.yml` roster | n.a. | `Fixed` |
-| PR-G test server | none (test infrastructure, §2.1) | new `tests/ui_static_server.py` and `tests/ui_boot.py`, every browser suite's and harness's `static_origin` fixture, the tabs suite's boot wait | n.a. | none |
+| PR-G test server | none (test infrastructure, §2.1) | new `tests/ui_static_server.py` and `tests/ui_boot.py`, every browser suite's and harness's `static_origin` fixture, the tabs suite's boot wait | n.a. | `Changed — internal` (added 2026-12-10) |
 
 UI-02 sits in PR-D, not PR-A, because UI-09 also edits `cli_ui.py`, and its wording describes search
 after UI-01, so it lands after PR-A.
@@ -747,7 +747,8 @@ fetch burst is slow once accepted.
   class, now raised by `brain.ask_connection`. `ask_connection` re-exports it in `__all__`, so the
   CLI, MCP and UI imports are unchanged and `cli.py` and `mcp_server.py`, both over the 800-line
   ceiling, do not grow. No wire-visible name changed: every caller maps the error to fixed text or
-  job code `graph_unavailable` and never prints the class name, so there is no CHANGELOG entry. The
+  job code `graph_unavailable` and never prints the class name; it is noted in the CHANGELOG's
+  0.4.0 "Changed — internal" entry (added 2026-12-10). The
   name has no `Error` suffix; the naming rule (`tests/log_privacy_rules.py`) already lists it in
   `EXCEPTION_CLASS_NAMES`, so the log-privacy annotation rule still sees it, and the legacy name is
   kept because `brain.errors` and `router.py` keep it defined for wire stability (spec §17c Q6 of
@@ -770,16 +771,17 @@ fetch burst is slow once accepted.
   `extract_image` (`cli_ingest_folder`, `cli_extract`, the attachment worker, the UI ingest service,
   `cli_ingest`) catches `ImageError`, `ValueError` or `Exception` before or alongside any `BrainError`
   handler, so no failure changes route. `OcrError` comes first in the bases so its `__init__` sets
-  `log_detail` (empty, so `describe_failure` still prints the bare class name). No output changes,
-  so there is no CHANGELOG entry. N1's `SHARED_EXCEPTION_NAMES` allowlist was removed with its only
+  `log_detail` (empty, so `describe_failure` still prints the bare class name). No output changes;
+  it is noted in the CHANGELOG's 0.4.0 "Changed — internal" entry (added 2026-12-10). N1's
+  `SHARED_EXCEPTION_NAMES` allowlist was removed with its only
   entry: N1's self-check builds its own fixture and never needed it, so N1 now asserts that no name
   is shared. Regression test:
   `tests/test_pdf_image_scan.py::test_the_image_extractor_and_the_pdf_pre_scan_raise_one_class`.
-- **PR-J (2026-12-09): test-infrastructure follow-ups.** No output changes, so there is no
-  CHANGELOG entry.
+- **PR-J (2026-12-09): test-infrastructure follow-ups.** No output changes; it is noted in
+  the CHANGELOG's 0.4.0 "Changed — internal" entry (added 2026-12-10).
   - CI: the `browser` job's `timeout-minutes` goes from 20 to 35. The chromium cache already
     existed, but it holds only the binaries, so the apt `playwright install-deps` step runs on
-    every job (it has taken ~11 min); 20 was cancelled twice. `tests/test_ci_workflow.py` now pins
+    every job (it has at times taken 11 to 13 min); 20 was cancelled twice. `tests/test_ci_workflow.py` now pins
     the floor at 35.
   - Ctrl+P after `networkidle` (`_load_against`, `tests/test_ui_browser_api.py:305-307`): no change.
     The palette's keydown listener is added in `wirePalette()` (`palette.js:230`), which `boot()`
