@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use team-driven-development to implement this plan task-by-task.
 
-**Spec:** `docs/specs/2026-12-10-ui-owner-round-2-design.md` (tickets U2-01 … U2-33, the graph in §2,
+**Spec:** `docs/specs/2026-12-10-ui-owner-round-2-design.md` (tickets U2-01 … U2-34, the graph in §2,
 the quality gates in §0.3, PRs in §3).
 **Goal:** the owner's identity back (logo, wordmark, favicon); a three-column-plus-rail layout like the
 old site's; a graph at full parity with v0.3.0; and every display defect from the owner's review fixed.
@@ -59,6 +59,8 @@ parallel feature PRs, then two sequential graph follow-ons.
 
 - [ ] K1 This spec and plan, with task 0's U2-19+ tickets; bidi/control-character scan; PII review.
 - [ ] K2 Rule-14 loop on docs (review + audit) until clean; open the PR when the coordinator says.
+- [ ] K3 Draft 7 (2026-12-24): the third round's audit, security and review findings; the owner approval
+      gate (spec §0.4); the owner's U2-34 (note body fills the window), assigned to PR-N.
 
 ## PR-L — vendored static (`feat/vendor-static`): U2-02 §2.9
 
@@ -108,27 +110,36 @@ parallel feature PRs, then two sequential graph follow-ons.
       offset text anywhere.
 - [ ] M9 U2-17: remove `results.js:109`, `discovery.js:115`; truncation-only `title`; static guard on
       id-valued titles; update `tests/test_ui_browser.py:962`.
-- [ ] M10 Server shared pieces: core `brain/generated_pages.py` (parenthesised fragment on
-      `d.vault_path`, `%%` doubling) used by `_DISCOVERABLE` (related candidates adopt it in PR-O);
-      `brain/snippet_text.py` `plain_snippet` + `tests/test_snippet_text.py` (95%); the newest-brief read
-      (literal `d.draft = FALSE`, two frozen variants; tests skip a newer draft and a newer confidential
-      brief, shipped as a `brief` field on `/api/recent` in PR-P); the fragment in the shared base
-      `_DISCOVERABLE_ANY_SENSITIVITY`; `content_type` on discovery rows; `vault_path` and `draft` on
-      `BacklinkRow` and `GraphNode`, filled for authored and derived rows (+ `vault/graph.py` growth
-      record and trail hop); `doc_date` on `fetch_document`'s row (+ `brain/queries.py` growth record
-      and trail hop); F6 audit rows; fix the `brief.py:340-342` docstring.
+- [ ] M10 Server shared pieces: core `brain/generated_pages.py` (parenthesised fragment on `d.vault_path`,
+      `%%` doubling) used by the shared base `_DISCOVERABLE_ANY_SENSITIVITY`, so `_DISCOVERABLE` and every
+      permissive variant inherit it (related candidates adopt it in PR-O); `brain/snippet_text.py`
+      `plain_snippet` + `tests/test_snippet_text.py` (95%); the newest-brief read (literal `d.draft = FALSE`,
+      two frozen variants; tests skip a newer draft and a newer confidential brief, shipped as a `brief` field
+      on `/api/recent` in PR-P); `content_type` on discovery rows; `vault_path` and `draft` on `BacklinkRow`
+      and `GraphNode`, both `= None` (never defaulting to "not a draft"), filled for authored and derived rows
+      (+ `vault/graph.py` growth record and trail hop); tests: no `backlinks_for` row has `draft` `None`, and
+      `graph_format.to_json`'s node keys stay `id`, `title`, `kind`; `doc_date` on `fetch_document`'s row (+
+      `brain/queries.py` growth record and trail hop); F6 audit rows; fix the `brief.py:340-342` docstring.
 - [ ] M11 Spacing `px` guard over new CSS.
 - [ ] M12 Commit `scripts/ui_screens.py`; capture gate-2 screenshots; CHANGELOG "Fixed".
 - [ ] M13 Security audit + four-verdict loop.
 
-## PR-N — layout shell (`feat/ui-layout-shell`): U2-12 shell, U2-06, U2-19, U2-21, U2-22, U2-27
+## PR-N — layout shell (`feat/ui-layout-shell`): U2-12 shell, U2-06, U2-19, U2-21, U2-22, U2-27, U2-34
 
 - [ ] N1 Browser tests (`test_ui_browser_layout.py`): column counts/positions at the eight widths;
       rail-above-the-fold at 1280/1440/1920/2560; overflow at all widths, all tabs, both themes (fail).
 - [ ] N2 Split `components.css` into `tree.css`, `ledger.css`, `note.css` (pure move; `CSS_ORDER` and
       `<link>`s together; screenshots before/after identical in layout).
-- [ ] N3 Grid areas and breakpoints (1600 / 1280 / 780); `--measure` 60ch; note column `minmax(0,1fr)`
-      and centred; overflow-wrap on title/body/frontmatter/cards; `.result` minmax.
+- [ ] N3 Grid areas and breakpoints (1600 / 1280 / 780); note column `minmax(0,1fr)`; overflow-wrap on
+      title/body/frontmatter/cards; `.result` minmax.
+- [ ] N3b U2-34 (owner, 2026-12-24): the note view fills its column. Tests first (fail today): browser
+      (`test_ui_browser_layout.py`) at 1440 and 2560, `.note-body` and `.note-head` widths equal
+      `#inspector`'s content width (clientWidth minus computed padding) within 1 px, rail shown and
+      hidden, hidden wider; static: no `max-width` other than `100%`/`none` on `.note-body`, `.note-head`,
+      `.lede`, `.withheld`, `.frontmatter` (proven to fail on `components.css:266`). Then remove the
+      caps (`components.css:266`, `:430`; `reading.css:72`) and any centring; update the table comment
+      (`components.css:284`); `--measure` stays 48ch for Ingest and Agent. `scripts/ui_screens.py` records
+      both widths at 1440 and 2560 on the demo sandbox; the PR body quotes them.
 - [ ] N4 `<aside class="note-aside">`; `placeInspectorBlock` host = aside; split `marginalia.js` into the
       TOC block and a new `js/backlinks.js` (today both live in one `aside.marginalia`,
       `marginalia.js:120-126,150-152`), behaviour unchanged; `INSPECTOR_BLOCKS` = Graph view, TOC,
@@ -138,7 +149,9 @@ parallel feature PRs, then two sequential graph follow-ons.
       (U2-06).
 - [ ] N6 Rail toggle button beside the theme toggle + `⌘\` / `Ctrl+\`; `brain-ui-aside` persistence;
       `aria-pressed`; drawer below 1280 with focus return; ⌘B hides the tree at every width
-      (`brain-ui-tree`). Shortcut-clash static test.
+      (`brain-ui-tree`). Tests: shortcut-clash static test; browser (U2-12): the toggle and `⌘\` hide and
+      show the rail, the state survives a reload, `aria-pressed` follows it, below 1280 they open and close
+      the drawer and focus returns to the toggle, ⌘B hides and shows the tree at 1920, 1440 and 1024.
 - [ ] N7 `breaks: True` in `build_renderer` (render test); thread-filter moved into `.note-head`.
 - [ ] N8 Seams (spec §3): `#filter-row` container in `index.html`; `js/filters.js` and `js/landing.js`
       extracted from `main.js` (behaviour unchanged, tests prove it); `store.js` `folder` param,
@@ -168,12 +181,17 @@ parallel feature PRs, then two sequential graph follow-ons.
 
 - [ ] O1 TOC card (U2-13): disclosure, single rail line, monotone indentation, fit-content highlight,
       current-section observer, focus to heading; breadcrumbs out of the outline. Port the reading
-      suite's TOC cases.
+      suite's TOC cases. Tests (browser, U2-13): the highlight is no wider than its link text plus
+      padding; the current section changes on scroll, one at a time; the disclosure collapses and
+      `aria-expanded` follows; a click scrolls the body and focuses the heading; indentation is
+      monotone in level.
 - [ ] O2 Related candidates exclude generated pages (`brain/generated_pages.py`) in SQL (MCP and CLI
       Related change with it, deliberately); candidate-SQL tests (strict and permissive); `brain connect`
       is out of scope (spec §4).
 - [ ] O3 `compute_related` keeps its 240-char slice and adds `snippet_truncated`; `routes_related` applies
-      `plain_snippet` and shows "…" when either cut; update `test_ui_routes_related.py:295`;
+      `plain_snippet` and shows "…" when either cut; route tests: the snippet is plain (no markdown syntax,
+      no wikilink path) and flagged truncated when either cut, not flagged when neither did; update
+      `test_ui_routes_related.py:295`;
       `test_related_compute.py` and the MCP test unchanged (MCP lists its fields explicitly).
 - [ ] O4 Compact related rows (icon, display title, 2-line clamp, 32vh list, 10 rows). Tests (browser):
       2-line clamp, icon per source, no overflow at the 1280 rail width.
@@ -186,22 +204,30 @@ parallel feature PRs, then two sequential graph follow-ons.
 
 - [ ] P1 Tag picker configuration through `picker.js`'s API (filter input, counts, facets refill,
       one-offs); `picker.js` itself is not edited. Tests (browser, U2-08): picker opens from the Tag
-      control and from `requestUi("tag-picker")`, filters as typed, shows counts, keyboard-operable.
+      control and from `requestUi("tag-picker")`, filters as typed, shows counts sorted by count,
+      keyboard-operable, its list scrolls inside the popover (scroll containment).
 - [ ] P2 `js/date_range.js` (presets, typed From/To, APG date-grid dialog), node + browser tests.
 - [ ] P3 Filter row (`filters.js`): Source / Type / Tag pickers + Date; active-filter chips; one row at
-      ≥21rem; URL params round-trip; delete the date inputs' `u2-native-ok` marker in `filters.js`.
+      ≥21rem; URL params round-trip; delete the date inputs' `u2-native-ok` marker in `filters.js`. Tests
+      (browser, U2-08/U2-09): one row at 1280 and 1920, the `tag`, `after` and `before` URL params
+      round-trip, no `input[type=date]` in the DOM.
 - [ ] P4 Tag picker refills from search facets; fix the `routes_meta.py:127-130` docstring; one-off
-      toggle and the `brain tags suggest-merges` hint (U2-18). Tests (browser, U2-18): one-offs hidden
-      by default behind "Show N more", the hint shown.
+      toggle and the `brain tags suggest-merges` hint (U2-18). Tests (browser): after a search the picker's
+      counts are the response's facets, not the corpus counts (U2-08); one-offs hidden by default behind
+      "Show N tags used once", the hint shown (U2-18).
 - [ ] P5 Recent rows (U2-14): type icons, display titles, `formatDay`; the pinned newest-brief row (the
-      `brief` field on `/api/recent`, `routes_discovery.py`) and "All briefs".
+      `brief` field on `/api/recent`, `routes_discovery.py`) and "All briefs". Tests: route, the `brief`
+      field is the newest browseable brief (a newer draft brief never; a newer confidential brief not
+      under the strict lens) and no generated page is among the rows; browser, at most one brief row,
+      icons vary by type, no file extension in any title, "All briefs" opens the `daily/` folder view.
 - [ ] P6 `js/folder_view.js`: the ledger folder view driven by `state.folder` (gated tree data, drafts
       badged, "No notes in this folder" when empty); answer `onUiRequest("tag-picker")`.
 - [ ] P7 Top tags (15, two weights, counts) + "All tags…"; caption removed. Tests (browser, U2-16):
       15 tags at most, counts visible, no caption.
 - [ ] P8 Designed states (skeleton, empty, no results with chips + Clear, error + Retry);
       `scroll-padding-top` from `--search-head-h`; `.disc-row` separator selector fix. Tests (browser,
-      U2-08/U2-16): each state rendered; a focused row is never under the sticky bar.
+      U2-08/U2-16): each state rendered; a focused row is never under the sticky bar; recent rows have
+      separators.
 - [ ] P9 Search ledger snippets through `plain_snippet` (closes Q16).
 - [ ] P9b U2-24: `routes_search` replaces the `fallback_json` spread with `fallback` + `fallback_code`
       (route test: code on transient and permanent failures, `fallback_reason`/`fallback_note` absent, no
@@ -225,7 +251,8 @@ parallel feature PRs, then two sequential graph follow-ons.
 
 - [ ] R1 Move the existing link code from `render.py` into `ui/render_links.py` (frees room; `render.py`
       is at 799): `classify_link_kind`, `LINK_KIND_ATTR`, `_render_link_open`, `_scheme_is_allowed`,
-      `_is_tag_url`, `_starts_with_any` and the prefix constants (no import cycle); classify `//host`
+      `_is_tag_url`, `_starts_with_any` and the prefix constants (`render_links` imports nothing from
+      `render`); classify `//host`
       targets as external; add folder / tag-index / tag kinds with
       percent-encoded, HTML-escaped hrefs, only for scheme-less, non-`//` targets that passed
       `_scheme_is_allowed`; folders never resolved server-side. Tests: `"`, `<`, `&`, `#`, `?`, `%`, `..`,
@@ -244,12 +271,16 @@ parallel feature PRs, then two sequential graph follow-ons.
 - [ ] R5 Card CSS in `note.css` (container-query 1/2/3, stretched link, static cards inert).
 - [ ] R6 U2-11 header in a new `js/note_header.js`: folder breadcrumb, meta line with `date = coalesce(doc_date, ingested_at)` (payload
       field added in `notes_service.py`), tag chips → filter, Draft switch; update
-      `test_ui_browser_copy_path.py:307`.
+      `test_ui_browser_copy_path.py:307`. Tests (browser, U2-11): the meta text for a vault note and an
+      ingested note (source shown only when it differs from the tier); a tag chip click sets the tag
+      filter; the Draft switch has `role="switch"`, `aria-checked` and its hint when on;
+      `test_ui_note_source_kind.py` stays green unchanged.
 - [ ] R7 U2-11 Move dialog in a new `js/move_dialog.js` replaces the bare `prompt(`; delete its
       `u2-native-ok` marker in `inspector.js`. Tests: pick and move, focus return, Escape without a
       request, a 4xx keeps the dialog open, no `prompt` call.
 - [ ] R7b U2-26 edit keeps reading position (nearest heading), save state only in edit, copy failure
-      toast; U2-28 h4-h6. Tests: U2-26 position kept across edit and back; U2-28 h1→h4 sizes strictly
+      toast; U2-28 h4-h6. Tests: U2-26 position kept across edit and back, no save state in read mode,
+      a failed copy shows the toast text and the button row does not shift; U2-28 h1→h4 sizes strictly
       decreasing, h5/h6 uppercase 0.8rem, margins from `--s-*`.
 - [ ] R8 Screenshots; CHANGELOG "Added"; security audit + four-verdict loop.
 
@@ -259,13 +290,18 @@ parallel feature PRs, then two sequential graph follow-ons.
       trail hop; F6 audit row, with the permissive variant's titles-lens reason.
 - [ ] S2 New `ui/queries_graph.py`: `graph_node_attributes` (literal `d.draft = FALSE` in both frozen
       variants, `sensitivity` server-side only), `corpus_flags` (corpus-level gated `EXISTS`, both
-      endpoints gated), `root_state` (`(sensitivity, draft)`, one statement); `ui/queries.py` untouched;
+      endpoints gated), `root_state` (`(sensitivity, draft)`, one statement), `graph_snapshot` (REPEATABLE READ, READ ONLY on
+      the autocommit connection via `conn.transaction()` + `SET TRANSACTION` first); `ui/queries.py`
+      untouched;
       amend the layering docstring in `ui/__init__.py`; F6 rows; tests (an isolated note still reports
-      `corpus_linked` true when the vault has links).
+      `corpus_linked` true when the vault has links; links only between withheld documents report
+      `corpus_linked` false under the strict lens; `current_setting('transaction_isolation')` is
+      `repeatable read` inside `graph_snapshot` and autocommit is restored after).
 - [ ] S3 `ui/graph_payload.py` (dedupe, direction, degree for cap order, distance, folder, caps, the G14
       evidence allowlist, evidence dropped on a confidential endpoint unless bodies are served, reachability
       recomputed after the attribute drop) with `test_ui_graph_payload.py`, including the mutation-checked
-      evidence test and the withheld-bridge test.
+      evidence test and the withheld-bridge test; route test: no `sensitivity` key or value anywhere in
+      either response, at every depth, under both lenses.
 - [ ] S4 `GET /api/graph` + `?depth=` on the rooted route (new shape only when `depth` is present; the
       ring's old shape otherwise until PR-U; 400 `invalid_depth`, 403 `graph_draft`; `exclude_drafts=True`
       and the draft-root 403 on both shapes; all reads in one REPEATABLE READ transaction);
@@ -281,7 +317,10 @@ parallel feature PRs, then two sequential graph follow-ons.
       modes Global / Local / Plain; toolbar, chips, legend, tooltip, search, visited, ⌘G, Escape, list
       view, degraded states (§2.12), refetch on `corpusRevision()`.
 - [ ] S8 `tests/test_ui_browser_graph_tab.py` covering the parity rows marked BT, and every 2.11a row
-      marked Ported or Superseded that belongs to these modes.
+      marked Ported or Superseded that belongs to these modes; including the G14 tooltip: one line per
+      derived relation in the §2.14 wording for each rule ("Same email thread · 1.00", "Same day with a
+      shared participant · 0.70", "3 shared participants · 0.40"), and under titles shown with bodies
+      withheld the rule name alone for an edge with a confidential endpoint.
 - [ ] S9 `scripts/measure_graph_view.py`; record the §2.13 numbers in the PR body; CI fps floor test.
 - [ ] S10 Screenshots; CHANGELOG "Added"; security audit + four-verdict loop.
 
