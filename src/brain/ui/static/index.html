@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>brain</title>
+<title>Second Brain</title>
+<link rel="icon" href="/static/favicon.ico" sizes="48x48">
+<link rel="icon" href="/static/brain-logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/icon.png">
 <!--
   NO inline <script> and NO inline <style> anywhere in this file. That is not a
   style preference: it is what lets the Content-Security-Policy stay at
@@ -70,7 +73,14 @@
 <header class="topbar">
   <button class="icon-btn rail-toggle" id="rail-toggle" type="button"
           aria-label="Show or hide the vault (Cmd+B)">☰</button>
-  <span class="brand">brain</span>
+  <!-- U2-01: the owner's logo and the "Second Brain" wordmark, linking home. Both
+       PNGs ship and CSS shows one per theme (components.css, "the brand"); the
+       click goes through the draft-safety guard in js/main.js (goHome). -->
+  <a class="brand" href="/">
+    <img class="brand-logo brand-logo-light" src="/static/brain-logo-light.png" width="32" height="32" alt="" aria-hidden="true">
+    <img class="brand-logo brand-logo-dark" src="/static/brain-logo-dark.png" width="32" height="32" alt="" aria-hidden="true">
+    <span class="brand-word">Second Brain</span>
+  </a>
   <nav class="tabs" aria-label="Sections">
     <button class="tab is-active" data-tab="notes" type="button" aria-current="page">Notes</button>
     <button class="tab" data-tab="ingest" type="button">Ingest</button>

@@ -388,6 +388,8 @@ jobs:
           tests/test_ui_browser_agent.py
           tests/test_ui_browser_api.py
           tests/test_ui_browser_ask_modes.py
+          tests/test_ui_browser_brand.py
+          tests/test_ui_browser_brand_guard.py
           tests/test_ui_browser_copy_path.py
           tests/test_ui_browser_discovery.py
           tests/test_ui_browser_draft_history.py
@@ -406,6 +408,7 @@ jobs:
           tests/test_ui_browser_inspector_blocks.py
           tests/test_ui_browser_lede.py
           tests/test_ui_browser_nav.py
+          tests/test_ui_browser_note_fill.py
           tests/test_ui_browser_pager.py
           tests/test_ui_browser_reading.py
           tests/test_ui_browser_refresh.py

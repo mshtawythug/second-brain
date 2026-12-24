@@ -60,6 +60,10 @@ export async function openNote(id) {
   try {
     const query = state.sessionId ? `?session_id=${encodeURIComponent(state.sessionId)}` : "";
     const note = await api(`/api/notes/${encodeURIComponent(id)}${query}`);
+    /* Stale: the user moved on while this was out (another note, or the brand
+       link home, U2-01). Showing it now would put a note under a URL that does
+       not name it. */
+    if (state.selectedId !== id) return;
     /* `?? ""` because T8 made `body` OMITTED rather than nulled on a read-only
        server — it is the largest thing on the wire and unusable without an
        editor — so `note.body` is `undefined` there and `state.draftBody` is
@@ -73,6 +77,7 @@ export async function openNote(id) {
        tests/test_ui_browser_draft_safety.py pins both. */
     dispatch({ note, draftBody: note.body ?? "" });
   } catch (error) {
+    if (state.selectedId !== id) return;
     dispatch({ note: null });
     toast(error.message, "error");
   }
@@ -472,9 +477,12 @@ export function replaceIsInFlight() {
   return replaceInFlight;
 }
 
+/* Exported for the brand link (main.js, goHome), which is held the same way. */
+export const REPLACE_IN_PROGRESS = "Replace on disk is still in progress";
+
 function refuseWhileReplacing() {
   if (!replaceInFlight) return false;
-  toast("Replace on disk is still in progress", "error");
+  toast(REPLACE_IN_PROGRESS, "error");
   return true;
 }
 
