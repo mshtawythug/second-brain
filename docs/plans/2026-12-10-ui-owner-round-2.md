@@ -102,8 +102,12 @@ parallel feature PRs, then two sequential graph follow-ons.
       test (one click flips; the icon is `sun` while dark shows and `moon` while light does; the label
       names the action); U2-23 `--rule-strong` on control borders and the three flag inks on every flag
       text (`components.css:61,76,253,254,257,409`, `ingest.css:294-296,370-371`, `ask.css:216-218`),
-      plus the static test (control borders use `--rule-strong`; no `color:` takes a bare `--flag-*`,
-      `.dot-draft` allowlisted; proven to fail on `components.css:254`); U2-29 hover/focus/active for
+      plus the static test (control borders use `--rule-strong`; dividers keep `--rule`: `--hair`
+      still `var(--rule)` in all three scopes and `--rule-strong` only in control-border declarations,
+      proven to fail on a sample divider using it; no declaration whose property is exactly `color`
+      takes a bare `--flag-*`, `.dot-draft` allowlisted, a `border-color: var(--flag-ok)` fixture
+      passes, proven to fail on `components.css:254`) and the browser check that a rail card's and a
+      recent-row separator's computed border colour is `--rule`'s; U2-29 hover/focus/active for
       every button family + the search focus ring, with the three-state static test and the browser
       check that `.search-box:focus-within` shows the 2 px ring; U2-32 every transition moved into a `no-preference` block in its own file
       (`discovery.css`, `ingest.css`, `graph.css`, `marginalia.css`, `related.css`), the undo-only
@@ -173,7 +177,7 @@ parallel feature PRs, then two sequential graph follow-ons.
 - [ ] N8c U2-19 drawers (inert when closed, Escape, `aria-expanded`, scrim, close on pick, full width
       ≤780, toggles hidden off their tab); U2-21 `data-view="list"` at boot + back label by origin;
       U2-22 the coarse-width block for shared chrome; U2-27 new-note dialog. Tests: U2-19 closed drawer
-      out of the tab order, Escape closes and returns focus, scrim click closes; U2-21 boot view is the
+      out of the tab order, Escape closes and returns focus, scrim click closes; U2-21 at 320, 375 and 768 the boot view is the
       list at ≤780 and the back label names the origin; U2-22 the gate-1 target sizes for shared chrome (≥44 px at 375/768/1024 and at 1280 with a coarse
       pointer; ≥24×24 at 1280 with a fine pointer);
       U2-19 at 375/768/1024 choosing a note closes the tree drawer and `aria-expanded` follows the
@@ -249,10 +253,16 @@ parallel feature PRs, then two sequential graph follow-ons.
       separators.
 - [ ] P9 Search ledger snippets through `plain_snippet` (closes Q16).
 - [ ] P9b U2-24: `routes_search` replaces the `fallback_json` spread with `fallback` + `fallback_code`
-      (route test: code on transient and permanent failures, `fallback_reason`/`fallback_note` absent, no
-      class name in the JSON); plain copy, the meta line exactly the count with no timings (browser test); `plain_snippet` replaces `snippet`
-      in place before `_redact` (test: confidential hit under titles-shown/bodies-withheld keeps an empty
-      snippet). U2-31 tag view heading (browser: `h2` with tag and count; back button ≥44 px at 375/1024).
+      and drops `timing_ms` from `meta` (no `timing_with_stages` call); delete `timing_with_stages`
+      (`format_search.py:349-368`) and its three tests (`test_format_search_stages.py:59-78`); rewrite the
+      UI tests in `test_rerank_surfaces.py`, `test_engagement_surfaces.py`, `test_doc_leg_surfaces.py`
+      to keep their ranking assertions and assert no `timing_ms`; `results.js` stops reading timings.
+      Route tests: code on transient and permanent failures, `fallback_reason`/`fallback_note` absent, no
+      class name in the JSON, no `timing_ms` or phase-timing key at any depth with a stage on and off.
+      Browser: plain notice copy, the meta line exactly the count with no timings. `plain_snippet`
+      replaces `snippet` in place before `_redact` (test: confidential hit under titles-shown/bodies-
+      withheld keeps an empty snippet). U2-31 tag view heading (browser: `h2` with tag and count; back
+      button ≥44 px at 375/1024).
 - [ ] P10 Screenshots; CHANGELOG "Changed"; four-verdict loop.
 
 ## PR-Q — tree (`feat/ui-tree`): U2-10
@@ -353,8 +363,8 @@ parallel feature PRs, then two sequential graph follow-ons.
 
 - [ ] V1 Browser tests: Ingest layout at 1440/1920/2560 (Recent jobs directly under Jobs; pane width
       ≤ 80rem, equal at 1920/2560, centred), the Agent pane 46rem and centred, 44 px targets, the Agent
-      failure copy (`<code>`, no raw code), the Inbox empty-state sentence (names `drop-folders.toml` and
-      the guide, no TOML keys), disabled Ingest without a selection, job time format (no seconds today,
+      failure copy (`<code>`, no raw code), the Inbox empty-state sentence (the spec's exact text:
+      names `drop-folders.toml` and the guide, no `kind =` or `auto =`), disabled Ingest without a selection, job time format (no seconds today,
       `formatDay` beyond), the model-down notice persists until an ask succeeds (fail).
 - [ ] V2 U2-25 layout (`ingest.css`, `ask.css`); U2-22 coarse block in both sheets.
 - [ ] V3 U2-30: backticks → `<code>` nodes, no raw codes, the persistent model-down notice; inbox empty

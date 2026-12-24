@@ -6,7 +6,8 @@ Draft 7, 2026-12-24: the third round's completion-audit, security and spec-revie
 approval gate (§0.4) and the owner's new request U2-34 (the note body fills the window). Draft 8,
 2026-12-24: the fourth round's findings (U2-34 widths, acceptance for U2-20 … U2-32, test coverage).
 Draft 9, 2026-12-24: every flag colour used as text gets a text-safe ink (U2-23); every acceptance
-clause of U2-20 … U2-32 has a named test.
+clause of U2-20 … U2-32 has a named test. Draft 10, 2026-12-24: the UI search route stops sending phase
+timings (U2-24); the remaining coverage gaps (U2-21, U2-23 dividers, U2-30 copy).
 **Source:** the owner's review of `brain ui`, relayed by the coordinator: one-line ideas, screenshots of
 the live UI and of the old Quartz site, and direct questions. The owner's screenshots show real
 people and documents; **every example in this spec is synthetic** (rule 15). The owner's standing
@@ -963,7 +964,8 @@ clips the ledger; "← Results" says Results even when the note was opened from 
 "← Recent", "← Home", else "← Back").
 **Acceptance.** At ≤780 px the first load shows the list only, with no strip of the note pane; the back
 control names where the note was opened from.
-**Tests.** Browser at 375: boot shows the list only; back label per origin.
+**Tests.** Browser at 320, 375 and 768: boot shows the list only (no part of the note pane in the
+viewport); back label per origin.
 **Rulings.** Start in the list view on narrow screens: the owner's first action on a phone is finding a note.
 **PR.** PR-N.
 
@@ -1015,9 +1017,15 @@ and dark; dividers keep the quieter `--rule`.
 **Tests.** Browser (the `test_ui_browser.py:646` method), light and dark: `--rule-strong` ≥3:1 on
 `--paper` and `--paper-raised`; `--flag-draft-ink`, `--flag-ok-ink` and `--flag-danger-ink` each ≥4.5:1
 on `--paper`, `--paper-raised` and `--paper-sunk`. Static, over every stylesheet: control borders use
-`--rule-strong`; no `color:` declaration takes a bare `--flag-draft`, `--flag-ok` or `--flag-danger`
-(only their `-ink` forms), with `.dot-draft` allowlisted by name as a non-text glyph; proven to fail on
-today's `components.css:254`.
+`--rule-strong`; dividers keep `--rule` (`--hair` still resolves to `var(--rule)` in all three theme
+scopes, `tokens.css:84,124`, and `--rule-strong` appears only in border declarations of the control
+selectors, so a divider such as a rail card's border or a list separator that takes it fails; proven to
+fail on a sample divider rule using it); no declaration whose property is exactly `color` takes a bare
+`--flag-draft`, `--flag-ok` or `--flag-danger` (only their `-ink` forms), with `.dot-draft` allowlisted
+by name as a non-text glyph. The property is matched exactly, so `border-color: var(--flag-ok)` (kept at
+`ingest.css:294-296`, `ask.css:216-218`) and `background: var(--flag-danger)` pass: a fixture with
+`border-color: var(--flag-ok)` passes, and the check is proven to fail on today's `components.css:254`.
+Browser: the computed border colour of a rail card and a recent-row separator equals `--rule`'s.
 **PR.** PR-M.
 
 ### U2-24. Search notices and meta leak internals
@@ -1033,14 +1041,31 @@ ConnectError); showing text-only (FTS) matches…", and the meta line shows debu
 `fallback.transient`, through a route-local projection (the CLI and MCP keep `fallback_json` unchanged;
 no exception names reach the browser); `results.js` maps the code to plain copy: "Showing keyword matches — the local embedding model
 isn't running, so meaning-based ranking is off." No exception names. The meta line shows only the count
-("9 notes"). The phase timings are dropped from the UI: they are a developer aid, and the server
-already logs them.
+("9 notes"). **The phase timings leave the response, not only the display:** today the route builds
+`meta` with `timing_with_stages(search_meta_json(…), searched.stages)` (`routes_search.py:162-166`) and
+spreads it into the JSON, so `timing_ms` (`embed`, `sql`, `facets`, `total`, plus any stage such as
+`rerank`, `engagement`, `doc_leg`; `format_search.py:337-342,349-368`) reaches the browser, where only
+`results.js:62-77` reads it. The route-local projection drops `timing_ms` from `meta` (every other key
+stays). `timing_with_stages` then has no caller (its only one is this route) and is deleted with its
+three tests in `tests/test_format_search_stages.py` (`:59-78`; the footer tests there stay). The UI
+tests of the three stage surfaces, which assert a stage's time in `timing_ms`
+(`test_rerank_surfaces.py:227-248`, `test_engagement_surfaces.py:227-249`,
+`test_doc_leg_surfaces.py:207-229`), keep their ranking assertions and assert instead that no
+`timing_ms` key ships. Phase timings stay available where a developer looks for them: `brain search
+--json --meta` and MCP `brain_search` keep `timing_ms` (`search_meta_json` is unchanged). The UI does not
+log phase timings today and adds no new log: the existing telemetry row keeps its total `duration_ms`
+when search logging is on (`routes_search.py:145-153`). The test stubs that still carry `timing_ms` need
+no edit: the client ignores it.
 **Acceptance.** No exception or class name and no phase timing reaches the browser; the text-only notice
 is plain copy; the meta line shows only the count.
 **Tests.** Route: `fallback_code` present on a transient and a permanent failure; `fallback_reason` and
-`fallback_note` absent; no exception class name anywhere in the JSON. Browser: notice text has no class names;
+`fallback_note` absent; no exception class name anywhere in the JSON; no `timing_ms` key and no
+phase-timing key (`embed`, `sql`, `facets`, `total`, a stage name) at any depth of the response, with a
+stage on and off. Browser: notice text has no class names;
 the meta line's text is exactly the count ("9 notes"), with no timings.
-**Rulings.** Drop the phase timings from the UI entirely (they are a developer aid already in the server log); the notice ships as a code so no exception text reaches the browser.
+**Rulings.** Drop the phase timings from the UI response entirely (a developer aid; the CLI's `--json
+--meta` and MCP keep them; the UI adds no log line for them); the notice ships as a code so no exception
+text reaches the browser.
 **PR.** PR-P.
 
 ### U2-25. Ingest and Agent page layout
@@ -1136,8 +1161,8 @@ is not shown; after a `chat_unavailable` failure the tab keeps a notice above th
 isn't running." plus the start command from `ask_errors.OLLAMA_UNAVAILABLE`, `ask_errors.py:37-39`) until
 an ask succeeds. No pre-flight probe and no disabled form — `GET /api/ask/config`
 (`routes_ask.py:52-70`) reports configuration, not liveness, and a liveness probe would ping the model
-server on every tab show; retrying is the user's next action, so the form stays enabled. Inbox (`ingest_inbox.js:31-32`): "No inbox folder is set up yet. Add a folder with `kind = "manual"`
-to `drop-folders.toml` in your brain home — `docs/guides/drop-folders.md` explains it." (plain sentence,
+server on every tab show; retrying is the user's next action, so the form stays enabled. Inbox (`ingest_inbox.js:31-32`): "No inbox folder is set up yet. Add a manual drop folder to
+`drop-folders.toml` in your brain home — `docs/guides/drop-folders.md` explains it." (plain sentence,
 the doc named as a path; the exact anchor is verified in the PR), and Ingest disabled until a file is
 selected.
 Job times: today "6:41 PM" (no seconds), otherwise `formatDay` plus the time; event times are the one place
@@ -1885,7 +1910,7 @@ Wave 2 (O, P, Q, R, S, V, after PR-N):
 | PR | Owns: source | Owns: existing tests |
 |---|---|---|
 | PR-O | `js/marginalia.js`, `js/backlinks.js`, `css/marginalia.css`, `js/related.js`, `css/related.css`, `routes_related.py`, `routes_links.py`, `related.py`, `related_candidates.py` | `test_ui_routes_related.py`, `test_related_compute.py`, `test_mcp_related.py`, `test_ui_browser_related.py`, `test_ui_routes_links.py`, `test_ui_browser_reading.py` |
-| PR-P | `js/discovery.js`, `css/discovery.css`, `js/results.js`, `js/ledger_status.js`, `js/pager.js`, `js/filters.js`, new `js/date_range.js`, `js/folder_view.js`, `css/ledger.css`, `routes_search.py`, `routes_meta.py`, `routes_discovery.py` (configures the tag picker through `picker.js`'s API; never edits `picker.js`) | `test_ui_routes_discovery.py`, `test_ui_browser_discovery.py`, `test_ui_search_fallback.py`, `test_ui_browser_search_fallback.py`, `test_ui_ledger_status.py`, `test_ui_pager.py`, `test_ui_browser_pager.py`, `test_ui_facets_tag_counts.py`, `test_ui_routes_pagination.py` |
+| PR-P | `js/discovery.js`, `css/discovery.css`, `js/results.js`, `js/ledger_status.js`, `js/pager.js`, `js/filters.js`, new `js/date_range.js`, `js/folder_view.js`, `css/ledger.css`, `routes_search.py`, `routes_meta.py`, `routes_discovery.py`, `format_search.py` (deletes `timing_with_stages`) (configures the tag picker through `picker.js`'s API; never edits `picker.js`) | `test_ui_routes_discovery.py`, `test_ui_browser_discovery.py`, `test_ui_search_fallback.py`, `test_ui_browser_search_fallback.py`, `test_ui_ledger_status.py`, `test_ui_pager.py`, `test_ui_browser_pager.py`, `test_ui_facets_tag_counts.py`, `test_ui_routes_pagination.py`, `test_format_search_stages.py`, `test_rerank_surfaces.py`, `test_engagement_surfaces.py`, `test_doc_leg_surfaces.py` |
 | PR-Q | `js/tree.js`, `css/tree.css`, `css/explorer.css`, `ui/tree.py` | `test_ui_tree.py`, `test_ui_tree_nav.py`, `test_ui_tree_confidential.py` |
 | PR-R | `js/inspector.js`, `css/note.css`, `css/reading.css`, `js/thread.js`, `css/thread.css`, `js/landing.js`, new `js/links.js`, `js/note_header.js`, `js/move_dialog.js`, `ui/notes_service.py`, `ui/render.py`, new `ui/render_links.py`, `ui/render_cards.py` | `test_ui_render.py`, `test_ui_render_link_kinds.py`, `test_ui_render_email_thread.py`, `test_ui_browser_copy_path.py`, `test_ui_note_source_kind.py`, `test_ui_notes_helpers.py`, `test_ui_browser_lede.py` (its `LINK_KINDS`, `:126`, gains `folder`) |
 | PR-S | `routes_graph.py`, `vault/graph.py`, new `ui/queries_graph.py`, `ui/__init__.py` (layering docstring), `app.py`, `index.html`, `js/main.js`, `js/keys.js`, new `ui/graph_payload.py`, `static/graph_model.js`, `js/graph_canvas.js`, `js/graph_input.js`, `js/graph_tab.js`, `css/graph_view.css` | `test_ui_routes_graph.py`, `test_ui_confidential_titles_gate.py`, `test_ui_tabs_static.py`, `test_ui_browser_tabs.py` |
