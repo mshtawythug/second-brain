@@ -3,7 +3,8 @@
 **Status:** draft 6: draft 3 approved by the coordinator; the U2-15 audit's findings (U2-19 … U2-33) and
 PR-V; then two rounds of PR-K review, completion audit and security audit fixes. 2026-12-10.
 Draft 7, 2026-12-24: the third round's completion-audit, security and spec-review findings, the owner
-approval gate (§0.4) and the owner's new request U2-34 (the note body fills the window).
+approval gate (§0.4) and the owner's new request U2-34 (the note body fills the window). Draft 8,
+2026-12-24: the fourth round's findings (U2-34 widths, acceptance for U2-20 … U2-32, test coverage).
 **Source:** the owner's review of `brain ui`, relayed by the coordinator: one-line ideas, screenshots of
 the live UI and of the old Quartz site, and direct questions. The owner's screenshots show real
 people and documents; **every example in this spec is synthetic** (rule 15). The owner's standing
@@ -306,7 +307,7 @@ style (title, folder, no bullets).
 `graph.py:340-365`, serves MCP and CLI): `routes_links._backlink_payload` (`routes_links.py:43-59`)
 collapses rows by document id, keeping the authored kind when any row is authored and listing the
 distinct link texts. Each row needs the document's `vault_path` and `draft`, which `BacklinkRow` lacks
-(`vault/graph.py:244-251`). **PR-M** adds both fields and fills them in both blocks: the authored rows
+(`vault/graph.py:229-251`). **PR-M** adds both fields and fills them in both blocks: the authored rows
 (`_BACKLINKS_SELECT`, `:83-87`) and the derived rows, which are built from `_derived_partners` →
 `GraphNode(id, title, kind)` (`:381-399`, `:876-889`; the derived SELECT at `:127`), so `GraphNode` gains
 the two columns too (growth record + ceiling trail hop for `vault/graph.py`). Both new fields default to
@@ -542,7 +543,9 @@ note opts in.
 **Tests.** Unit (`test_ui_render_cards.py`, `test_ui_render_links.py`): home vs opt-in vs ordinary note,
 link / bold / code / plain leads, emoji optional (ZWJ sequence), separator variants, nested content, XSS strings in titles/descriptions stay text, the
 link-kind table extended (`test_ui_render_link_kinds.py`). Browser: landing, Back, each link kind,
-folder view lists, card grid columns at three widths, keyboard focus on a card, no navigation away.
+a followed folder link sets the folder state (the folder view's listing is tested in PR-P, U2-16's
+ledger), card grid columns at three widths, keyboard focus on a card (one tab stop per link card, none on
+a static card), no navigation away.
 **PR.** PR-R.
 
 ### U2-08. Tags: the tag wall and the tag filter
@@ -633,7 +636,7 @@ ingested" off; the selected row's highlight and focus ring overrun and are clipp
   with a note open inside a collapsed folder, the note is never revealed and the roving tab stop lands
   on the collapsed folder. Fix: opening a note expands its ancestor folders (persisted like any other
   expansion), scrolls its row into view, and makes it the roving tab stop. A folder whose name starts
-  with `_` shows without the underscore (`_ingested` → "Ingested"); the path is unchanged.
+  with `_` shows without the underscore (`_ingested` → "ingested"); the path is unchanged.
 - No heuristic hides the owner's vault files. The tree's existing exclusion rules stay as they are.
 **Rulings.** Truncate, not hanging-indent wrap (a scannable tree needs one row per item; the tooltip and
 ⌘P recover the full title). Do not invent a tier for files brain did not write: the existing badge
@@ -778,8 +781,8 @@ width, had no shortcut and was not persisted.
 1. At 1280, 1440, 1920 and 2560 px with a note open, **Graph view, Table of contents, Related and Linked from
    are all visible in the right rail without scrolling the page**, beside the body (top of the rail
    within the first viewport; the rail's own scroll reaches the rest).
-2. The note body fills the note column at every width (U2-34); with the rail hidden it widens into the
-   freed space.
+2. The note body fills the note column at every gate-1 width (U2-34); at 1280 px and wider, with the rail
+   hidden, it widens into the freed space (below 1280 the rail is a drawer and frees nothing).
 3. No horizontal overflow on any surface at any gate-1 width.
 4. The toggle and ⌘\\ hide and show the rail, persist across reload, and open the drawer below 1280;
    ⌘B hides the tree at every width.
@@ -789,7 +792,7 @@ width, had no shortcut and was not persisted.
 positions at all eight widths; rail-above-the-fold assertion at 1280/1440/1920/2560; overflow at all widths
 and both themes; toggle, shortcut, persistence, `aria-pressed`, drawer focus return; ⌘B (TOC collapse is tested in PR-O, U2-13);
 `test_ui_browser_inspector_blocks.py`, `test_ui_browser_reading.py:313-480`, `test_ui_browser_related.py`
-(`:421`, `:462`, `:487`) and `tests/ui_graph_harness.py`'s `CANONICAL_BLOCKS` (`:344`) updated to the rail
+(`:421`, `:461`, `:487`) and `tests/ui_graph_harness.py`'s `CANONICAL_BLOCKS` (`:344`) updated to the rail
 order and the split marginalia; the U2-34 width test.
 **PR.** PR-N (the layout shell: grid, aside, rail cards, toggle, ⌘B, the full-width note body of U2-34,
 overflow, `breaks`). The
@@ -939,6 +942,8 @@ dark); the glyph is always ☾; no pressed state or label naming the action.
 **Design.** Compute the effective theme (`data-theme`, else `matchMedia('(prefers-color-scheme: dark)')`);
 toggle against it; the icon shows the theme you would switch to (Lucide `sun`/`moon`); `aria-label`
 "Switch to light theme"/"Switch to dark theme".
+**Acceptance.** With the OS dark or light and nothing stored, one click always flips the rendered theme;
+the icon shows the theme a click switches to, and the label names that action.
 **Tests.** Browser with emulated OS dark and light: one click always flips the rendered theme; label.
 **Rulings.** The icon names the theme you would switch to (the common convention), and the label says the action.
 **PR.** PR-M.
@@ -951,6 +956,8 @@ clips the ledger; "← Results" says Results even when the note was opened from 
 .inspector` (`components.css:556`) never matches at boot; the label is fixed at `inspector.js:164`.
 **Design.** `<body data-view="list">` in the markup; the back control is labelled by origin ("← Results",
 "← Recent", "← Home", else "← Back").
+**Acceptance.** At ≤780 px the first load shows the list only, with no strip of the note pane; the back
+control names where the note was opened from.
 **Tests.** Browser at 375: boot shows the list only; back label per origin.
 **Rulings.** Start in the list view on narrow screens: the owner's first action on a phone is finding a note.
 **PR.** PR-N.
@@ -964,6 +971,9 @@ buttons and fields 36, radios and checkboxes 13×13.
 **Design.** One `@media (max-width: 1279px), (pointer: coarse)` block per owning stylesheet setting
 `min-block-size: 44px; min-inline-size: 44px` on icon buttons and `min-block-size: 44px` on tabs, buttons,
 fields, tree rows and picker options; switches, radios and checkboxes get a 44 px label hit area.
+**Acceptance.** At ≤1279 px or on a coarse pointer every icon button is at least 44×44 px; tabs, buttons,
+fields, tree rows and picker options are at least 44 px tall; every switch, radio and checkbox has a
+label hit area at least 44 px tall. At ≥1280 px with a fine pointer every control is at least 24×24 px.
 **Tests.** Browser (gate 1), per tab, at 375/768/1024 and at 1280 with an emulated coarse pointer: icon
 buttons ≥44×44; tabs, buttons, fields, tree rows and picker options ≥44 px tall; each switch, radio and
 checkbox label's box ≥44 px tall. At 1280 with a fine pointer, every control ≥24×24.
@@ -983,6 +993,8 @@ fields are `--rule`: 1.34:1 on paper in light, 1.24-1.35:1 in dark, under the 3:
 `--rule` stays for dividers. `--flag-draft-ink` (≥4.5:1) for flag **text**; the 64 % amber stays for
 borders and dots. The gate-3 contrast test covers both tokens in both themes.
 **Rulings.** Two new tokens instead of darkening `--rule`: dividers should stay quiet; only controls need 3:1.
+**Acceptance.** Every control border clears 3:1 and every flag text 4.5:1 against `--paper` and
+`--paper-raised`, in light and dark; dividers keep the quieter `--rule`.
 **Tests.** Browser (the `test_ui_browser.py:646` method): `--rule-strong` ≥3:1 and `--flag-draft-ink` ≥4.5:1
 on `--paper` and `--paper-raised`, light and dark; a static test that control borders use `--rule-strong`.
 **PR.** PR-M.
@@ -1002,6 +1014,8 @@ no exception names reach the browser); `results.js` maps the code to plain copy:
 isn't running, so meaning-based ranking is off." No exception names. The meta line shows only the count
 ("9 notes"). The phase timings are dropped from the UI: they are a developer aid, and the server
 already logs them.
+**Acceptance.** No exception or class name and no phase timing reaches the browser; the text-only notice
+is plain copy; the meta line shows only the count.
 **Tests.** Route: `fallback_code` present on a transient and a permanent failure; `fallback_reason` and
 `fallback_note` absent; no exception class name anywhere in the JSON. Browser: notice text has no class names;
 meta has no timings.
@@ -1016,6 +1030,8 @@ rows, and at 1920 the jobs column is ~1,150 px wide around ~300 px of content; t
 **Cause.** `ingest.css:33-40` (areas `"form jobs" "form history"`); `ask.css:34-39`.
 **Design.** Ingest: form left, one right column holding Jobs then Recent jobs (`grid-template-rows: auto
 1fr` inside it), the whole pane capped at 80rem and centred. Agent: centred at its 46rem measure.
+**Acceptance.** At 1440, 1920 and 2560 px Recent jobs sits directly under Jobs, the Ingest pane is at
+most 80rem wide and centred, and the Agent pane is centred at its 46rem measure; no horizontal overflow.
 **Tests.** Browser at 1440/1920/2560: Recent jobs directly under Jobs; panes centred; gate-1 overflow.
 **Rulings.** Centre and cap both panes; do not stretch forms across a 2560 px screen.
 **PR.** PR-V.
@@ -1031,6 +1047,8 @@ of the viewport (the renderer emits no source-line map, so the mapping is by hea
 viewport top — headings carry slug ids, `render.py:111-160` — is matched to the n-th source line with
 that heading text and level; with no heading above, the start), with `focus({preventScroll: true})`. The save state shows only in edit mode. Copy failures go
 to a toast: "Couldn't copy — your browser blocked clipboard access."
+**Acceptance.** Entering edit keeps the reader at the same heading (the start when there is none); the
+save state shows only in edit mode; a failed copy shows the toast and the button row does not move.
 **Tests.** Browser: scroll position kept on ⌘E; no save state in read mode; copy failure toast text.
 **Rulings.** Map the reading position by the nearest heading above the viewport (the renderer has no source map; a heading is the stable anchor both views share); no position is invented when there is no heading.
 **PR.** PR-R.
@@ -1043,6 +1061,8 @@ placeholder "projects" reads like a filled value.
 **Design.** Create is disabled until the title has a non-space character (as the delete confirm already
 does), with a hint "A title is required"; the folder field's placeholder becomes "e.g. projects" in
 `--ink-faint` (its "Folder (optional)" label already exists, `index.html:380`).
+**Acceptance.** Create cannot be submitted while the title is empty or only spaces, and the hint says
+why; the folder placeholder reads as an example ("e.g. projects").
 **Tests.** Browser: empty title cannot submit; label and placeholder.
 **Rulings.** Disable, don't silently close: the delete confirm already sets the pattern.
 **PR.** PR-N (the dialog lives in `index.html` and `main.js`, which no wave-2 PR but PR-S edits).
@@ -1054,6 +1074,8 @@ does), with a hint "A title is required"; the folder field's placeholder becomes
 **Design.** Extend the note heading scale and rhythm to h4-h6 (h4 at body size, 600; h5/h6 small caps-style
 uppercase 0.8rem, `--ink-muted`), margins from the `--s-*` scale.
 **Rulings.** Extend the existing scale rather than cap headings at h3: authored notes use h4.
+**Acceptance.** Note heading sizes strictly decrease from h1 to h4; h5 and h6 are uppercase 0.8rem in
+`--ink-muted`; every heading margin is an `--s-*` value.
 **Tests.** Browser: computed font-size strictly decreases h1→h4 and h5/h6 are uppercase 0.8rem; margins
 are `--s-*` values.
 **PR.** PR-R (`note.css`).
@@ -1067,6 +1089,8 @@ outline: none }` (`components.css:132,134`) overrides the app's own focus rule (
 hover, a 1 px inset on active, the 2 px accent ring on focus); `.search-box:focus-within` gets the same
 ring. A static test: every button class has all three states.
 **Rulings.** States come from tokens and are tested per button family; no per-component one-offs.
+**Acceptance.** Every button family has designed hover, `:focus-visible` and `:active` states from
+tokens; the search field shows the 2 px accent ring when focused.
 **Tests.** Static: every button class has hover, `:focus-visible` and `:active` rules; `#q { outline: none }`
 gone. Browser: `.search-box:focus-within` shows the 2 px ring.
 **PR.** PR-M.
@@ -1091,6 +1115,10 @@ the doc named as a path; the exact anchor is verified in the PR), and Ingest dis
 selected.
 Job times: today "6:41 PM" (no seconds), otherwise `formatDay` plus the time; event times are the one place
 a time of day is shown (U2-04's rule is for document dates).
+**Acceptance.** No literal backtick or raw error code appears in Agent text; after a `chat_unavailable`
+failure the notice stays until an ask succeeds; the Inbox empty state is a plain sentence naming the
+config file and the guide; Ingest is disabled with nothing picked; job times show no seconds, and
+`formatDay` plus the time beyond today.
 **Tests.** Browser: code rendered as `<code>`, no raw code; the notice persists until a success; Ingest
 disabled without a selection; time format.
 **Rulings.** No liveness pre-flight (above). Job times drop seconds and use `formatDay` beyond today. The
@@ -1105,6 +1133,8 @@ hidden, with nothing picked.
 **Design.** A real heading: the tag as the view title (the title size of the ledger, with a tag icon), the
 document count, and a full-size back button (44 px at ≤1279).
 **Rulings.** The tag view is a real view with a heading, not a filter chip.
+**Acceptance.** The tag view opens under an `h2` naming the tag and its document count, with a full-size
+back button (44 px at ≤1279 px).
 **Tests.** Browser: the heading is an `h2` with the tag and count; the back button ≥44 px at 375/1024.
 **PR.** PR-P.
 
@@ -1119,6 +1149,8 @@ document count, and a full-size back button (44 px at ≤1279).
 everywhere). A static test: every `transition`/`animation` declaration under `static/css/` whose value is
 not `none` sits inside a `prefers-reduced-motion: no-preference` block; `none` is allowed anywhere.
 **Rulings.** Every motion is opt-in under `prefers-reduced-motion: no-preference`, enforced by a static test rather than by review.
+**Acceptance.** Every non-`none` `transition` and `animation` sits inside a `prefers-reduced-motion:
+no-preference` block; with reduced motion emulated nothing on the page transitions.
 **Tests.** The static test above, proven to fail on a moved-out transition. Browser: with reduced motion
 emulated, a hovered Related row and a discovery row change colour with no transition (computed
 `transition-duration` 0s).
@@ -1142,21 +1174,24 @@ computer. The silent-while-running rule stands. Recorded in §4.
 On a 2560 px screen the note body is a narrow column and the rest of the note pane is empty. Turning off
 the `max-width` rule on `.note-body` in the browser's developer tools made the body fill the pane, which
 is what the owner wants. (The owner's screenshots show real notes; nothing from them is reproduced here.)
-**Evidence.** `.note-body { max-width: var(--measure) }` (`components.css:262-267`) with
-`--measure: 48ch`, about 489 px at 18 px (`tokens.css:104-112`). Two more blocks of the note view carry
-the same cap: `.withheld` (`components.css:425-431`) and the summary `.lede` (`reading.css:65-73`).
+**Evidence.** `.note-body { max-width: var(--measure) }` (today's `components.css:262-267`, in
+`note.css` after PR-N's split) with `--measure: 48ch`, about 489 px at 18 px (`tokens.css:104-112`). Two
+more blocks of the note view carry the same cap: `.withheld` (today's `components.css:425-431`, in
+`note.css` after the split) and the summary `.lede` (`reading.css:65-73`).
 Draft 6 of this spec kept the cap and widened it to 60ch, centred (U2-12); at 2560 px that still leaves
 most of the note column empty.
 **Design.** In the note view nothing is capped at a measure. `.note-head` (title, breadcrumb, meta),
 `.note-body`, `.lede`, `.withheld`, `.frontmatter` and the thread filter take the full content width of
 the note column (`.inspector`, `grid-template-columns: minmax(0, 1fr)`, U2-12) at every width from 320 px
 to 2560 px and beyond, inside the pane's existing padding: no `max-width`, no `margin-inline: auto`
-centring. With the rail hidden (U2-12's toggle) the note column widens and the body with it. Wide content
-keeps its own rules: tables scroll inside their box (`components.css:278-292`; its comment, which cites
-the 48ch cap, is updated), `pre` scrolls, images stay at `max-width: 100%`. U2-07's card grid is a
+centring. At 1280 px and wider, hiding the rail (U2-12's toggle) widens the note column and the body
+with it; below 1280 the rail is a drawer, so hiding it changes nothing. Wide content
+keeps its own rules: tables scroll inside their box (today's `components.css:278-292`, `note.css` after
+the split; its comment, which cites the 48ch cap, is updated), `pre` scrolls, images stay at `max-width: 100%`. U2-07's card grid is a
 container query on the column, so it reaches three columns at a narrower window; nothing else about it
 changes. `--measure` stays at 48ch for the surfaces outside the note view that use it: the Ingest head
-and form (`ingest.css:43,60`) and the Agent pane (`ask.css:49,251`), whose centring U2-25 keeps.
+and form (`ingest.css:43,60`), the Agent pane (`ask.css:49,251`), whose centring U2-25 keeps, and the
+discovery caption `.disc-note` (`discovery.css:47-55`).
 **Rulings.**
 - *Owner ruling, 2026-12-24: the note body fills the note column at every width.* It supersedes U2-12's
   draft-6 ruling ("centred at 60ch") and today's 48ch cap for the note view. The owner chose fill over a
@@ -1165,17 +1200,21 @@ and form (`ingest.css:43,60`) and the Agent pane (`ask.css:49,251`), whose centr
   page the owner asked about.
 - *No width setting this round.* The rail toggle already gives the note more room; a measure toggle, if
   the owner wants one later, is a new ticket.
-**Acceptance.** With a note open, at every gate-1 width (320 to 2560 px), `.note-body`'s rendered width
-equals the note column's content width (within 1 px), with the rail shown and with it hidden; the body is
-wider with the rail hidden; no horizontal overflow (gate 1).
-**Tests.** Browser (`test_ui_browser_layout.py`, on the suite's stub server per §0.1): at 1440 and 2560
-px, `.note-body`'s `getBoundingClientRect().width` and `.note-head`'s each equal `#inspector`'s content
-width (`clientWidth` minus its computed horizontal padding) within 1 px, with the rail shown and hidden,
-and the hidden-rail width is the larger. Static: no rule whose selector targets `.note-body`,
-`.note-head`, `.lede`, `.withheld` or `.frontmatter` sets a `max-width` other than `100%` or `none`
-(proven to fail on today's `components.css:266`). Demo sandbox: `scripts/ui_screens.py` records both
-widths for the note surface at 1440 and 2560 in its `metrics.json`, the gate-2 shots at 1440, 1920 and
-2560 show it in both themes, and PR-N's body quotes the measured widths.
+**Acceptance.** With a note open, at every gate-1 width (320, 375, 768, 1024, 1280, 1440, 1920, 2560 px),
+`.note-body`'s rendered width equals the note column's content width within 1 px, with the rail shown at
+1280 and wider and with the drawer closed below 1280. At 1280, 1440, 1920 and 2560 the same holds with the
+rail hidden, and the body is wider then. No horizontal overflow (gate 1).
+**Tests.** Browser (`test_ui_browser_layout.py`, on the suite's stub server per §0.1, looping over the
+eight gate-1 widths as N1's layout test does): `.note-body`'s and `.note-head`'s
+`getBoundingClientRect().width` each equal `#inspector`'s content width (`clientWidth` minus its
+computed horizontal padding) within 1 px, rail shown (≥1280) or drawer closed (<1280); at 1280, 1440,
+1920 and 2560 also with the rail hidden, where the width is the larger. Static: no rule in any stylesheet
+of `CSS_ORDER` whose selector targets `.note-body`, `.note-head`, `.lede`, `.withheld`, `.frontmatter`
+or `.thread-filter` sets a `max-width` other than `100%` or `none`; scanning every sheet means the
+`components.css` split cannot hide a cap (proven to fail on today's `components.css:266`, `note.css`
+after the split). Demo sandbox: `scripts/ui_screens.py` records both widths for the note surface at 1440
+and 2560 in its `metrics.json`; the gate-2 shots for this PR add 2560 to gate 2's four widths for the
+note surface, both themes; PR-N's body quotes the measured widths.
 **PR.** PR-N (layout shell).
 
 ### U2-02. The graph — full parity with v0.3.0
@@ -1249,19 +1288,25 @@ GET /api/notes/{id}/graph?depth=1..3 ─┴ graph_payload.build_payload ─▶  
   `EXISTS` reads over the link tables whose **both endpoints** pass the same draft and sensitivity gates
   (so they cannot say that links exist only among withheld documents, and an isolated note's rooted
   payload still knows whether the vault has links), replacing the ungated `corpus_has_links` for these
-  routes. Tests: links that exist only between withheld documents (a confidential note and a draft, under
+  routes. From PR-S on **both** shapes of the rooted route (the new one and, until PR-U, the ring's old
+  one) take `corpus_linked` from `corpus_flags`; the ungated `queries.corpus_has_links` is no longer read by
+  any graph route. Tests: links that exist only between withheld documents (a confidential note and a draft, under
   the strict lens) give `corpus_linked` false; one link between two browseable notes gives true, also in
   an isolated note's rooted payload. `root_state(conn, id)` → `(sensitivity, draft)` in one statement,
   for the rooted route's
   confidential and draft 403s; `ui/queries.document_sensitivity` (`:697`, also used by
-  `routes_related.py:114`) is left untouched. All four reads plus `graph_data` run in **one transaction
-  at REPEATABLE READ**, so the graph, the attributes and the flags see one snapshot. The UI connection is
+  `routes_related.py:114`) is left untouched. The three `queries_graph` reads (`graph_node_attributes`, `corpus_flags`, `root_state`)
+  plus `graph_data` run in **one transaction at REPEATABLE READ**, so the graph, the attributes and the flags see one snapshot. The UI connection is
   autocommit (`server.py:402`), so the snapshot is opened explicitly: `queries_graph.graph_snapshot(conn)`
   is a context manager that enters `conn.transaction()` (psycopg's explicit `BEGIN` on an autocommit
   connection) and runs `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY` as the transaction's
   first statement (Postgres refuses it after any query). It never changes `conn.autocommit` or
-  `conn.isolation_level`. Test: inside `graph_snapshot`, `SELECT current_setting('transaction_isolation')`
-  returns `repeatable read`; after it the connection is autocommit again.
+  `conn.isolation_level`. On entry it checks `conn.info.transaction_status ==
+  psycopg.pq.TransactionStatus.IDLE` and raises a named `BrainError` subclass otherwise: inside an open
+  transaction `conn.transaction()` would become a SAVEPOINT and the `SET TRANSACTION` would fail or do
+  nothing. Tests: inside `graph_snapshot`, `SELECT current_setting('transaction_isolation')` returns
+  `repeatable read`; after it the connection is autocommit again; entered inside an open transaction it
+  raises that error, with nothing run.
 - **`ui/graph_payload.py`** (new, pure): dedupes edges on `(src, dst, kind, rule)`; keeps wiki/embed
   **directed** (the Workbench needs incoming vs outgoing) and derived **canonical** (`src < dst`, as
   stored); computes server-side degree (distinct neighbours, after every gate) **only to order the cap**;

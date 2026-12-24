@@ -133,13 +133,16 @@ parallel feature PRs, then two sequential graph follow-ons.
 - [ ] N3 Grid areas and breakpoints (1600 / 1280 / 780); note column `minmax(0,1fr)`; overflow-wrap on
       title/body/frontmatter/cards; `.result` minmax.
 - [ ] N3b U2-34 (owner, 2026-12-24): the note view fills its column. Tests first (fail today): browser
-      (`test_ui_browser_layout.py`) at 1440 and 2560, `.note-body` and `.note-head` widths equal
-      `#inspector`'s content width (clientWidth minus computed padding) within 1 px, rail shown and
-      hidden, hidden wider; static: no `max-width` other than `100%`/`none` on `.note-body`, `.note-head`,
-      `.lede`, `.withheld`, `.frontmatter` (proven to fail on `components.css:266`). Then remove the
-      caps (`components.css:266`, `:430`; `reading.css:72`) and any centring; update the table comment
-      (`components.css:284`); `--measure` stays 48ch for Ingest and Agent. `scripts/ui_screens.py` records
-      both widths at 1440 and 2560 on the demo sandbox; the PR body quotes them.
+      (`test_ui_browser_layout.py`), at all eight gate-1 widths, `.note-body` and `.note-head` widths
+      equal `#inspector`'s content width (clientWidth minus computed padding) within 1 px, rail shown
+      (≥1280) or drawer closed (<1280); at 1280/1440/1920/2560 also rail hidden, and wider then; static:
+      no `max-width` other than `100%`/`none` on `.note-body`, `.note-head`, `.lede`, `.withheld`,
+      `.frontmatter` or `.thread-filter` in any stylesheet of `CSS_ORDER` (proven to fail on today's
+      `components.css:266`, `note.css` after N2). Then remove the caps (today's `components.css:266` and
+      `:430`, both `note.css` after N2; `reading.css:72`) and any centring; update the table comment
+      (today's `components.css:284`, `note.css` after N2); `--measure` stays 48ch for Ingest, Agent and
+      `.disc-note`. `scripts/ui_screens.py` records both widths at 1440 and 2560 on the demo sandbox; the
+      PR body quotes them; the gate-2 set adds 2560 for the note surface, both themes.
 - [ ] N4 `<aside class="note-aside">`; `placeInspectorBlock` host = aside; split `marginalia.js` into the
       TOC block and a new `js/backlinks.js` (today both live in one `aside.marginalia`,
       `marginalia.js:120-126,150-152`), behaviour unchanged; `INSPECTOR_BLOCKS` = Graph view, TOC,
@@ -167,13 +170,15 @@ parallel feature PRs, then two sequential graph follow-ons.
       U2-22 the coarse-width block for shared chrome; U2-27 new-note dialog. Tests: U2-19 closed drawer
       out of the tab order, Escape closes and returns focus, scrim click closes; U2-21 boot view is the
       list at ≤780 and the back label names the origin; U2-22 the gate-1 target sizes for shared chrome;
-      U2-27 Create disabled with an empty title.
+      U2-19 at 375/768/1024 choosing a note closes the tree drawer and `aria-expanded` follows the
+      state; U2-27 Create disabled with an empty title, the "Folder (optional)" label and the "e.g.
+      projects" placeholder.
 - [ ] N8b Discovered roster: modules under `static/js/` rostered by location; `.js` directly under
       `static/` and everything under `static/vendor/` opted out by location with written reasons;
       `CSS_ORDER` parsed from `index.html` `<link>` order and checked against `css/` minus `CSS_OPT_OUT`;
       prove each check can fail (an unlisted file, a missing link).
 - [ ] N9 Update `test_ui_browser_inspector_blocks.py`, `test_ui_browser_reading.py`,
-      `test_ui_browser_related.py` (`:421`, `:462`, `:487`) and `ui_graph_harness.py` `CANONICAL_BLOCKS`
+      `test_ui_browser_related.py` (`:421`, `:461`, `:487`) and `ui_graph_harness.py` `CANONICAL_BLOCKS`
       (`:344`) to the rail order and the split marginalia.
 - [ ] N10 Screenshots; CHANGELOG "Changed"; four-verdict loop.
 
@@ -197,7 +202,8 @@ parallel feature PRs, then two sequential graph follow-ons.
       2-line clamp, icon per source, no overflow at the 1280 rail width.
 - [ ] O5 U2-03: `_backlink_payload` dedupes by document id and passes `vault_path` and `draft` (added in PR-M);
       counts consistent; folder suffix on title collisions; drafts keep their badge; backlinks rows
-      styled like Related rows; route + browser tests.
+      styled like Related rows; route + browser tests, including a route test that no shipped row has
+      `draft` `None` (spec U2-03).
 - [ ] O6 Screenshots; CHANGELOG "Fixed"; security audit + four-verdict loop.
 
 ## PR-P — middle column (`feat/ui-middle-column`): U2-16, U2-08, U2-09, U2-14, U2-18, U2-24, U2-31, U2-22 (tag view back button)
@@ -206,7 +212,10 @@ parallel feature PRs, then two sequential graph follow-ons.
       one-offs); `picker.js` itself is not edited. Tests (browser, U2-08): picker opens from the Tag
       control and from `requestUi("tag-picker")`, filters as typed, shows counts sorted by count,
       keyboard-operable, its list scrolls inside the popover (scroll containment).
-- [ ] P2 `js/date_range.js` (presets, typed From/To, APG date-grid dialog), node + browser tests.
+- [ ] P2 `js/date_range.js` (presets, typed From/To, APG date-grid dialog). Tests (U2-09): node,
+      parse/validate (valid, invalid, reversed, leap day); browser, presets set the `after`/`before`
+      params, a typed range applies, the grid keyboard path (arrows, PageUp/PageDown, Enter, Escape
+      returns focus), Clear clears.
 - [ ] P3 Filter row (`filters.js`): Source / Type / Tag pickers + Date; active-filter chips; one row at
       ≥21rem; URL params round-trip; delete the date inputs' `u2-native-ok` marker in `filters.js`. Tests
       (browser, U2-08/U2-09): one row at 1280 and 1920, the `tag`, `after` and `before` URL params
@@ -221,9 +230,12 @@ parallel feature PRs, then two sequential graph follow-ons.
       under the strict lens) and no generated page is among the rows; browser, at most one brief row,
       icons vary by type, no file extension in any title, "All briefs" opens the `daily/` folder view.
 - [ ] P6 `js/folder_view.js`: the ledger folder view driven by `state.folder` (gated tree data, drafts
-      badged, "No notes in this folder" when empty); answer `onUiRequest("tag-picker")`.
+      badged, "No notes in this folder" when empty); answer `onUiRequest("tag-picker")`. Tests (browser,
+      U2-07): with `state.folder` set, the ledger lists that folder's notes newest first, drafts badged;
+      an empty folder shows the message.
 - [ ] P7 Top tags (15, two weights, counts) + "All tags…"; caption removed. Tests (browser, U2-16):
-      15 tags at most, counts visible, no caption.
+      15 tags at most, counts visible, no caption; the idle composition (search, filter row, ≤12 recent
+      rows + the brief row, ≤15 tags, "All tags…"); the keyboard path through the column in order.
 - [ ] P8 Designed states (skeleton, empty, no results with chips + Clear, error + Retry);
       `scroll-padding-top` from `--search-head-h`; `.disc-row` separator selector fix. Tests (browser,
       U2-08/U2-16): each state rendered; a focused row is never under the sticky bar; recent rows have
@@ -266,7 +278,8 @@ parallel feature PRs, then two sequential graph follow-ons.
       UUID or hex prefix; sets `id` / `folder` / the `tag` filter; `?view=tags` → `requestUi("tag-picker")`;
       URL values reach the page only via `textContent`; never navigates away. Tests (browser, U2-07):
       landing opens `index.md` with no extra history entry, Back leaves the app, each link kind does its
-      thing, cards show 1/2/3 columns by width.
+      thing (a folder link sets the folder state; the listing itself is P6's), cards show 1/2/3 columns
+      by width, a link card is one tab stop and a static card none.
 - [ ] R4 `js/landing.js`: open `index.md` via `syncUrl({replace: true})`; designed no-home welcome.
 - [ ] R5 Card CSS in `note.css` (container-query 1/2/3, stretched link, static cards inert).
 - [ ] R6 U2-11 header in a new `js/note_header.js`: folder breadcrumb, meta line with `date = coalesce(doc_date, ingested_at)` (payload
@@ -290,13 +303,15 @@ parallel feature PRs, then two sequential graph follow-ons.
       trail hop; F6 audit row, with the permissive variant's titles-lens reason.
 - [ ] S2 New `ui/queries_graph.py`: `graph_node_attributes` (literal `d.draft = FALSE` in both frozen
       variants, `sensitivity` server-side only), `corpus_flags` (corpus-level gated `EXISTS`, both
-      endpoints gated), `root_state` (`(sensitivity, draft)`, one statement), `graph_snapshot` (REPEATABLE READ, READ ONLY on
-      the autocommit connection via `conn.transaction()` + `SET TRANSACTION` first); `ui/queries.py`
-      untouched;
-      amend the layering docstring in `ui/__init__.py`; F6 rows; tests (an isolated note still reports
-      `corpus_linked` true when the vault has links; links only between withheld documents report
-      `corpus_linked` false under the strict lens; `current_setting('transaction_isolation')` is
-      `repeatable read` inside `graph_snapshot` and autocommit is restored after).
+      endpoints gated), `root_state` (`(sensitivity, draft)`, one statement), `graph_snapshot`
+      (REPEATABLE READ, READ ONLY on the autocommit connection via `conn.transaction()` + `SET
+      TRANSACTION` first; raises a named error unless `conn.info.transaction_status` is `IDLE`);
+      `ui/queries.py` untouched; amend the layering docstring in `ui/__init__.py`; F6 rows. Tests: an
+      isolated note still reports `corpus_linked` true when the vault has links; links only between
+      withheld documents report `corpus_linked` false under the strict lens;
+      `current_setting('transaction_isolation')` is `repeatable read` inside `graph_snapshot` and
+      autocommit is restored after; entering `graph_snapshot` inside an open transaction raises the
+      named error.
 - [ ] S3 `ui/graph_payload.py` (dedupe, direction, degree for cap order, distance, folder, caps, the G14
       evidence allowlist, evidence dropped on a confidential endpoint unless bodies are served, reachability
       recomputed after the attribute drop) with `test_ui_graph_payload.py`, including the mutation-checked
@@ -304,7 +319,9 @@ parallel feature PRs, then two sequential graph follow-ons.
       either response, at every depth, under both lenses.
 - [ ] S4 `GET /api/graph` + `?depth=` on the rooted route (new shape only when `depth` is present; the
       ring's old shape otherwise until PR-U; 400 `invalid_depth`, 403 `graph_draft`; `exclude_drafts=True`
-      and the draft-root 403 on both shapes; all reads in one REPEATABLE READ transaction);
+      and the draft-root 403 on both shapes; `corpus_linked` from `queries_graph.corpus_flags` on both
+      shapes, so no graph route reads `queries.corpus_has_links`; all reads in one REPEATABLE READ
+      transaction);
       `test_ui_routes_graph.py` incl. depth-3 traversal through a confidential and a draft node on both
       shapes; both routes in `_KNOWN_GATED` and `"depth=3"` in `_QUERY_STRINGS` (plus a bare case until
       PR-U); no-build import rule; the G14 test (unknown key, dates, type checks, both lenses,
@@ -327,7 +344,8 @@ parallel feature PRs, then two sequential graph follow-ons.
 ## PR-V — Ingest and Agent (`feat/ui-ingest-agent`): U2-25, U2-30, U2-22 (their sheets)
 
 - [ ] V1 Browser tests: Ingest layout at 1440/1920/2560, Agent centred, 44 px targets, copy, disabled
-      Ingest without a selection, job time format (fail).
+      Ingest without a selection, job time format, the model-down notice persists until an ask succeeds
+      (fail).
 - [ ] V2 U2-25 layout (`ingest.css`, `ask.css`); U2-22 coarse block in both sheets.
 - [ ] V3 U2-30: backticks → `<code>` nodes, no raw codes, the persistent model-down notice; inbox empty
       copy; Ingest disabled until a pick; job times.
