@@ -21,9 +21,10 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 - Every shell: `export BRAIN_PROD_DATABASE_URL=postgresql://localhost:1/none BRAIN_SKIP_CANARY=1`. Never
   connect to :55432, with one named exception: ops-merge launches the owner's two `brain ui` instances
   (:8765 master: `env -u BRAIN_PROD_DATABASE_URL -u BRAIN_SKIP_CANARY nohup ~/.local/bin/brain ui
-  --no-auto-port --no-open`, log `~/.brain/logs/ui.log`; :8766 read-only preview: `env -u
-  BRAIN_PROD_DATABASE_URL -u BRAIN_SKIP_CANARY nohup <preview venv>/bin/brain ui --read-only --port 8766
-  --no-auto-port --no-open`, log `~/.brain/logs/ui-preview.log`) exactly as spec §0.5's launch contract
+  --no-auto-port --no-open`, log `~/.brain/logs/ui.log`; :8766 read-only preview, run from `~`: `env -u
+  BRAIN_PROD_DATABASE_URL -u BRAIN_SKIP_CANARY BRAIN_HOME=$HOME/.brain BRAIN_IGNORE_CWD_DOTENV=1 nohup
+  <preview venv>/bin/brain ui --read-only --port 8766 --no-auto-port --no-open`, log
+  `~/.brain/logs/ui-preview.log`) exactly as spec §0.5's launch contract
   says, under the owner's 2026-12-24 approval (no `--host`, `--lan` or `--include-confidential`; no
   watcher, daemon, `brain init` or migration; their search telemetry still writes to prod, as the
   owner's own use does); the same exception lets ops-merge write exactly `~/.brain/logs/ui.log` and
@@ -102,8 +103,9 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 - [ ] IB1 After PR-K (#156) merges to master (PR-W is already in, `10727e57`): cut `feat/ui-round-2` from
       `second-brain/master` and push it; confirm CI runs on a PR into it.
 - [ ] IB2 Start the :8766 preview exactly per spec §0.5's launch contract (`env -u
-      BRAIN_PROD_DATABASE_URL -u BRAIN_SKIP_CANARY nohup <preview venv>/bin/brain ui --read-only --port
-      8766 --no-auto-port --no-open` from the integration worktree's venv, loopback, log
+      BRAIN_PROD_DATABASE_URL -u BRAIN_SKIP_CANARY BRAIN_HOME=$HOME/.brain BRAIN_IGNORE_CWD_DOTENV=1
+      nohup <preview venv>/bin/brain ui --read-only --port 8766 --no-auto-port --no-open`, run from
+      `~`, from the integration worktree's venv, loopback, log
       `~/.brain/logs/ui-preview.log`; no `--host`, `--lan`, `--include-confidential`; no watcher,
       daemon, `brain init` or migration). After every merge into `feat/ui-round-2`: update that
       worktree, reinstall its venv, restart the preview (kill the old one by PID), check it answers on
