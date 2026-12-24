@@ -5,6 +5,8 @@ PR-V; then two rounds of PR-K review, completion audit and security audit fixes.
 Draft 7, 2026-12-24: the third round's completion-audit, security and spec-review findings, the owner
 approval gate (§0.4) and the owner's new request U2-34 (the note body fills the window). Draft 8,
 2026-12-24: the fourth round's findings (U2-34 widths, acceptance for U2-20 … U2-32, test coverage).
+Draft 9, 2026-12-24: every flag colour used as text gets a text-safe ink (U2-23); every acceptance
+clause of U2-20 … U2-32 has a named test.
 **Source:** the owner's review of `brain ui`, relayed by the coordinator: one-line ideas, screenshots of
 the live UI and of the old Quartz site, and direct questions. The owner's screenshots show real
 people and documents; **every example in this spec is synthetic** (rule 15). The owner's standing
@@ -138,7 +140,8 @@ Concrete rules:
 - **Spacing** from `--s-1 … --s-7` only; no ad-hoc px except hairlines and icon sizes. A guard test
   greps new CSS for `px` values outside an allowlist (`1px`, icon sizes, media queries).
 - **Semantic colour** tokens added in all three theme scopes: `--tier-vault`, `--tier-ingested`,
-  `--graph-edge`, `--graph-edge-derived`, `--graph-dim`, `--source-1 … --source-8`, `--source-other`. Each node/icon
+  `--graph-edge`, `--graph-edge-derived`, `--graph-dim`, `--source-1 … --source-8`, `--source-other`
+  (U2-23's `--rule-strong` and three flag inks join them in the same scopes). Each node/icon
   colour clears 3:1 against `--paper` and `--paper-raised`, and each text colour 4.5:1, in both themes
   (browser test, canvas-resolved, the `tests/test_ui_browser.py:646` method).
 - **Designed states:** every interactive element has hover, `:focus-visible` and active styles; focus
@@ -944,7 +947,9 @@ toggle against it; the icon shows the theme you would switch to (Lucide `sun`/`m
 "Switch to light theme"/"Switch to dark theme".
 **Acceptance.** With the OS dark or light and nothing stored, one click always flips the rendered theme;
 the icon shows the theme a click switches to, and the label names that action.
-**Tests.** Browser with emulated OS dark and light: one click always flips the rendered theme; label.
+**Tests.** Browser with emulated OS dark and light, nothing stored: one click always flips the rendered
+theme; the icon is Lucide `sun` while dark is showing and `moon` while light is (it names the target
+theme), before and after the click; the `aria-label` names the action.
 **Rulings.** The icon names the theme you would switch to (the common convention), and the label says the action.
 **PR.** PR-M.
 
@@ -986,17 +991,33 @@ Agent sheets), PR-P (the tag view's back button, U2-31).
 **Problem (F6, F7).** Borders of the search box, filters, ghost buttons, modal inputs and Ingest/Agent
 fields are `--rule`: 1.34:1 on paper in light, 1.24-1.35:1 in dark, under the 3:1 non-text minimum (WCAG
 1.4.11). Amber flag text (`--flag-draft`) is 3.22:1 on paper and 3.36:1 on raised in light, under 4.5:1
-("read-only", the watcher warning, "● Unsaved", unknown job/turn states).
+("read-only", the watcher warning, "● Unsaved", unknown job/turn states). Green and oxide are used as
+text too (`--flag-ok`: "Saved", succeeded job and turn states; `--flag-danger`: the conflict state, a
+blocked link, failed job and turn states) and nothing measures them as text.
 **Cause.** `--hair` = `--rule` (`tokens.css:84,124`) used as control borders (`components.css:54,129,147,
-437,457`); flag text at `components.css:61,76,254`, `ingest.css:296`, `ask.css:218`.
+437,457`); flag text at `components.css:61,76,253,254,257,409`, `ingest.css:294-296,370-371`,
+`ask.css:216-218`.
 **Design.** `--rule-strong` (≥3:1 on paper and raised) in all three theme scopes for **control** borders;
-`--rule` stays for dividers. `--flag-draft-ink` (≥4.5:1) for flag **text**; the 64 % amber stays for
-borders and dots. The gate-3 contrast test covers both tokens in both themes.
-**Rulings.** Two new tokens instead of darkening `--rule`: dividers should stay quiet; only controls need 3:1.
-**Acceptance.** Every control border clears 3:1 and every flag text 4.5:1 against `--paper` and
-`--paper-raised`, in light and dark; dividers keep the quieter `--rule`.
-**Tests.** Browser (the `test_ui_browser.py:646` method): `--rule-strong` ≥3:1 and `--flag-draft-ink` ≥4.5:1
-on `--paper` and `--paper-raised`, light and dark; a static test that control borders use `--rule-strong`.
+`--rule` stays for dividers. Every flag colour used as **text** gets an ink token in all three theme
+scopes: `--flag-draft-ink`, `--flag-ok-ink` and `--flag-danger-ink`, each ≥4.5:1 against every ground
+flag text sits on (`--paper`, `--paper-raised`, `--paper-sunk`) in light and dark. Where the flag colour
+already measures ≥4.5:1 the ink token may equal it, but the token still exists, so every text rule names
+an ink and the test has one thing to measure. Every `color:` that takes a flag colour switches to its
+ink (PR-M edits the cited lines in `components.css`, `ingest.css` and `ask.css`); the plain `--flag-*`
+values stay for borders, dots and fills (`.dot-draft`, a non-text glyph, and `.danger-btn`'s fill, whose
+text is `--paper`). The gate-3 contrast test covers every new token in both themes.
+**Rulings.** New tokens instead of darkening `--rule` or the flags: dividers should stay quiet, only
+controls need 3:1; and a flag's dot or border needs only 3:1, its text 4.5:1, so text gets its own ink.
+Extended to green and oxide (not only amber) so the acceptance holds for every flag text.
+**Acceptance.** Every control border clears 3:1 against `--paper` and `--paper-raised`, and every flag
+text (amber, green, oxide) clears 4.5:1 against `--paper`, `--paper-raised` and `--paper-sunk`, in light
+and dark; dividers keep the quieter `--rule`.
+**Tests.** Browser (the `test_ui_browser.py:646` method), light and dark: `--rule-strong` ≥3:1 on
+`--paper` and `--paper-raised`; `--flag-draft-ink`, `--flag-ok-ink` and `--flag-danger-ink` each ≥4.5:1
+on `--paper`, `--paper-raised` and `--paper-sunk`. Static, over every stylesheet: control borders use
+`--rule-strong`; no `color:` declaration takes a bare `--flag-draft`, `--flag-ok` or `--flag-danger`
+(only their `-ink` forms), with `.dot-draft` allowlisted by name as a non-text glyph; proven to fail on
+today's `components.css:254`.
 **PR.** PR-M.
 
 ### U2-24. Search notices and meta leak internals
@@ -1018,7 +1039,7 @@ already logs them.
 is plain copy; the meta line shows only the count.
 **Tests.** Route: `fallback_code` present on a transient and a permanent failure; `fallback_reason` and
 `fallback_note` absent; no exception class name anywhere in the JSON. Browser: notice text has no class names;
-meta has no timings.
+the meta line's text is exactly the count ("9 notes"), with no timings.
 **Rulings.** Drop the phase timings from the UI entirely (they are a developer aid already in the server log); the notice ships as a code so no exception text reaches the browser.
 **PR.** PR-P.
 
@@ -1032,7 +1053,9 @@ rows, and at 1920 the jobs column is ~1,150 px wide around ~300 px of content; t
 1fr` inside it), the whole pane capped at 80rem and centred. Agent: centred at its 46rem measure.
 **Acceptance.** At 1440, 1920 and 2560 px Recent jobs sits directly under Jobs, the Ingest pane is at
 most 80rem wide and centred, and the Agent pane is centred at its 46rem measure; no horizontal overflow.
-**Tests.** Browser at 1440/1920/2560: Recent jobs directly under Jobs; panes centred; gate-1 overflow.
+**Tests.** Browser at 1440/1920/2560: Recent jobs' top edge directly under Jobs; the Ingest pane's width
+≤ 80rem (equal to it at 1920 and 2560) and centred; the Agent pane's width equal to 46rem and centred;
+gate-1 overflow.
 **Rulings.** Centre and cap both panes; do not stretch forms across a 2560 px screen.
 **PR.** PR-V.
 
@@ -1049,7 +1072,9 @@ that heading text and level; with no heading above, the start), with `focus({pre
 to a toast: "Couldn't copy — your browser blocked clipboard access."
 **Acceptance.** Entering edit keeps the reader at the same heading (the start when there is none); the
 save state shows only in edit mode; a failed copy shows the toast and the button row does not move.
-**Tests.** Browser: scroll position kept on ⌘E; no save state in read mode; copy failure toast text.
+**Tests.** Browser: on ⌘E the caret lands at the source line of the last heading above the viewport and
+that heading stays in view; with no heading above, the caret is at the start; no save state in read
+mode; a failed copy shows the toast text and the button row's bounding boxes do not change.
 **Rulings.** Map the reading position by the nearest heading above the viewport (the renderer has no source map; a heading is the stable anchor both views share); no position is invented when there is no heading.
 **PR.** PR-R.
 
@@ -1063,7 +1088,9 @@ does), with a hint "A title is required"; the folder field's placeholder becomes
 `--ink-faint` (its "Folder (optional)" label already exists, `index.html:380`).
 **Acceptance.** Create cannot be submitted while the title is empty or only spaces, and the hint says
 why; the folder placeholder reads as an example ("e.g. projects").
-**Tests.** Browser: empty title cannot submit; label and placeholder.
+**Tests.** Browser: Create is disabled with an empty title and with a spaces-only title, and the hint
+"A title is required" is shown; Enter does not submit either; the "Folder (optional)" label and the
+"e.g. projects" placeholder.
 **Rulings.** Disable, don't silently close: the delete confirm already sets the pattern.
 **PR.** PR-N (the dialog lives in `index.html` and `main.js`, which no wave-2 PR but PR-S edits).
 
@@ -1076,8 +1103,8 @@ uppercase 0.8rem, `--ink-muted`), margins from the `--s-*` scale.
 **Rulings.** Extend the existing scale rather than cap headings at h3: authored notes use h4.
 **Acceptance.** Note heading sizes strictly decrease from h1 to h4; h5 and h6 are uppercase 0.8rem in
 `--ink-muted`; every heading margin is an `--s-*` value.
-**Tests.** Browser: computed font-size strictly decreases h1→h4 and h5/h6 are uppercase 0.8rem; margins
-are `--s-*` values.
+**Tests.** Browser: computed font-size strictly decreases h1→h4; h5/h6 are uppercase 0.8rem and their
+computed colour equals `--ink-muted`'s; margins are `--s-*` values.
 **PR.** PR-R (`note.css`).
 
 ### U2-29. Designed interaction states
@@ -1119,8 +1146,10 @@ a time of day is shown (U2-04's rule is for document dates).
 failure the notice stays until an ask succeeds; the Inbox empty state is a plain sentence naming the
 config file and the guide; Ingest is disabled with nothing picked; job times show no seconds, and
 `formatDay` plus the time beyond today.
-**Tests.** Browser: code rendered as `<code>`, no raw code; the notice persists until a success; Ingest
-disabled without a selection; time format.
+**Tests.** Browser: code rendered as `<code>`, no raw code; the notice persists until a success; the
+Inbox empty state is the plain sentence naming `drop-folders.toml` and `docs/guides/drop-folders.md`, with
+no `kind =` or `auto =` text; Ingest disabled without a selection; job times without seconds today and
+with `formatDay` beyond today.
 **Rulings.** No liveness pre-flight (above). Job times drop seconds and use `formatDay` beyond today. The
 Inbox copy names the config file and the guide, not the TOML keys' internals. Ingest is disabled, not
 hidden, with nothing picked.
@@ -1191,7 +1220,7 @@ the split; its comment, which cites the 48ch cap, is updated), `pre` scrolls, im
 container query on the column, so it reaches three columns at a narrower window; nothing else about it
 changes. `--measure` stays at 48ch for the surfaces outside the note view that use it: the Ingest head
 and form (`ingest.css:43,60`), the Agent pane (`ask.css:49,251`), whose centring U2-25 keeps, and the
-discovery caption `.disc-note` (`discovery.css:47-55`).
+discovery caption `.disc-note` (`discovery.css:49-55`).
 **Rulings.**
 - *Owner ruling, 2026-12-24: the note body fills the note column at every width.* It supersedes U2-12's
   draft-6 ruling ("centred at 60ch") and today's 48ch cap for the note view. The owner chose fill over a

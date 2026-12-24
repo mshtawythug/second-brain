@@ -82,8 +82,9 @@ parallel feature PRs, then two sequential graph follow-ons.
 - [ ] M2 U2-01: brand link with the PNG pair and wordmark (`index.html:73`), theme-swap CSS on three
       scopes, `<title>`, the three `<link>`s, the `/favicon.ico` route in `app.py`.
 - [ ] M3 Semantic tokens in all three theme scopes (`--tier-*`, `--graph-*`, `--source-1..8`,
-      `--source-other`, `--rule-strong`, `--flag-draft-ink`) + the contrast browser test (3:1 / 4.5:1,
-      `--paper` and `--paper-raised`, both themes; covers U2-23's two tokens).
+      `--source-other`, `--rule-strong`, `--flag-draft-ink`, `--flag-ok-ink`, `--flag-danger-ink`) + the
+      contrast browser test (3:1 on `--paper`/`--paper-raised`; the three inks 4.5:1 on `--paper`,
+      `--paper-raised` and `--paper-sunk`; both themes).
 - [ ] M4 `js/icons.js` + `SOURCE_ICONS` + `CONTENT_TYPE_ICONS`; replace every chrome glyph listed in gate 3 and both
       source-emoji tables; static glyph guard (with a guard-the-guard sample).
 - [ ] M5 `js/picker.js` (APG combobox + listbox; `upgradeSelect`; generic sections, filter input,
@@ -98,9 +99,13 @@ parallel feature PRs, then two sequential graph follow-ons.
       `index.html:120-121`, `// …` on the `prompt(` line in `inspector.js`); prove the guard fails on an
       unmarked date input and on an unmarked `prompt(`.
 - [ ] M6b U2-20 theme toggle (effective theme, icon, label) with the emulated OS-dark/light browser
-      test; U2-23 `--rule-strong` on control borders, `--flag-draft-ink` on flag text, plus the static
-      border test; U2-29 hover/focus/active for every button family + the search focus ring, with the
-      three-state static test; U2-32 every transition moved into a `no-preference` block in its own file
+      test (one click flips; the icon is `sun` while dark shows and `moon` while light does; the label
+      names the action); U2-23 `--rule-strong` on control borders and the three flag inks on every flag
+      text (`components.css:61,76,253,254,257,409`, `ingest.css:294-296,370-371`, `ask.css:216-218`),
+      plus the static test (control borders use `--rule-strong`; no `color:` takes a bare `--flag-*`,
+      `.dot-draft` allowlisted; proven to fail on `components.css:254`); U2-29 hover/focus/active for
+      every button family + the search focus ring, with the three-state static test and the browser
+      check that `.search-box:focus-within` shows the 2 px ring; U2-32 every transition moved into a `no-preference` block in its own file
       (`discovery.css`, `ingest.css`, `graph.css`, `marginalia.css`, `related.css`), the undo-only
       `reduce` overrides deleted, the transition guard (non-`none` values only) proven to fail, and the
       reduced-motion browser check.
@@ -169,10 +174,12 @@ parallel feature PRs, then two sequential graph follow-ons.
       ≤780, toggles hidden off their tab); U2-21 `data-view="list"` at boot + back label by origin;
       U2-22 the coarse-width block for shared chrome; U2-27 new-note dialog. Tests: U2-19 closed drawer
       out of the tab order, Escape closes and returns focus, scrim click closes; U2-21 boot view is the
-      list at ≤780 and the back label names the origin; U2-22 the gate-1 target sizes for shared chrome;
+      list at ≤780 and the back label names the origin; U2-22 the gate-1 target sizes for shared chrome (≥44 px at 375/768/1024 and at 1280 with a coarse
+      pointer; ≥24×24 at 1280 with a fine pointer);
       U2-19 at 375/768/1024 choosing a note closes the tree drawer and `aria-expanded` follows the
-      state; U2-27 Create disabled with an empty title, the "Folder (optional)" label and the "e.g.
-      projects" placeholder.
+      state; U2-27 Create disabled with an empty and with a spaces-only title, the "A title is required"
+      hint shown, Enter does not submit, the "Folder (optional)" label and the "e.g. projects"
+      placeholder.
 - [ ] N8b Discovered roster: modules under `static/js/` rostered by location; `.js` directly under
       `static/` and everything under `static/vendor/` opted out by location with written reasons;
       `CSS_ORDER` parsed from `index.html` `<link>` order and checked against `css/` minus `CSS_OPT_OUT`;
@@ -243,7 +250,7 @@ parallel feature PRs, then two sequential graph follow-ons.
 - [ ] P9 Search ledger snippets through `plain_snippet` (closes Q16).
 - [ ] P9b U2-24: `routes_search` replaces the `fallback_json` spread with `fallback` + `fallback_code`
       (route test: code on transient and permanent failures, `fallback_reason`/`fallback_note` absent, no
-      class name in the JSON); plain copy, no timings (browser test); `plain_snippet` replaces `snippet`
+      class name in the JSON); plain copy, the meta line exactly the count with no timings (browser test); `plain_snippet` replaces `snippet`
       in place before `_redact` (test: confidential hit under titles-shown/bodies-withheld keeps an empty
       snippet). U2-31 tag view heading (browser: `h2` with tag and count; back button ≥44 px at 375/1024).
 - [ ] P10 Screenshots; CHANGELOG "Changed"; four-verdict loop.
@@ -292,9 +299,10 @@ parallel feature PRs, then two sequential graph follow-ons.
       `u2-native-ok` marker in `inspector.js`. Tests: pick and move, focus return, Escape without a
       request, a 4xx keeps the dialog open, no `prompt` call.
 - [ ] R7b U2-26 edit keeps reading position (nearest heading), save state only in edit, copy failure
-      toast; U2-28 h4-h6. Tests: U2-26 position kept across edit and back, no save state in read mode,
-      a failed copy shows the toast text and the button row does not shift; U2-28 h1→h4 sizes strictly
-      decreasing, h5/h6 uppercase 0.8rem, margins from `--s-*`.
+      toast; U2-28 h4-h6. Tests: U2-26 the caret at the last heading above the viewport (the start with
+      none) and the position kept across edit and back, no save state in read mode, a failed copy shows
+      the toast text and the button row does not shift; U2-28 h1→h4 sizes strictly decreasing, h5/h6
+      uppercase 0.8rem in `--ink-muted`, margins from `--s-*`.
 - [ ] R8 Screenshots; CHANGELOG "Added"; security audit + four-verdict loop.
 
 ## PR-S — Graph tab (`feat/ui-graph-tab`): U2-02 §2.3-§2.6
@@ -343,9 +351,11 @@ parallel feature PRs, then two sequential graph follow-ons.
 
 ## PR-V — Ingest and Agent (`feat/ui-ingest-agent`): U2-25, U2-30, U2-22 (their sheets)
 
-- [ ] V1 Browser tests: Ingest layout at 1440/1920/2560, Agent centred, 44 px targets, copy, disabled
-      Ingest without a selection, job time format, the model-down notice persists until an ask succeeds
-      (fail).
+- [ ] V1 Browser tests: Ingest layout at 1440/1920/2560 (Recent jobs directly under Jobs; pane width
+      ≤ 80rem, equal at 1920/2560, centred), the Agent pane 46rem and centred, 44 px targets, the Agent
+      failure copy (`<code>`, no raw code), the Inbox empty-state sentence (names `drop-folders.toml` and
+      the guide, no TOML keys), disabled Ingest without a selection, job time format (no seconds today,
+      `formatDay` beyond), the model-down notice persists until an ask succeeds (fail).
 - [ ] V2 U2-25 layout (`ingest.css`, `ask.css`); U2-22 coarse block in both sheets.
 - [ ] V3 U2-30: backticks → `<code>` nodes, no raw codes, the persistent model-down notice; inbox empty
       copy; Ingest disabled until a pick; job times.
