@@ -297,9 +297,6 @@ kbd.hint {
   background: var(--paper-sunk); border: var(--hair);
   border-radius: var(--radius); padding: var(--s-3);
   overflow-x: auto;
-  /* Scrolls, never wraps: `white-space: pre` already keeps lines whole; this
-     keeps it so if the white-space rule ever changes. */
-  overflow-wrap: normal;
 }
 .note-body code { font-family: var(--font-mono); font-size: 0.9em; }
 .note-body a { color: var(--accent); }
