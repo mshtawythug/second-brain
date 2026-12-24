@@ -7,7 +7,8 @@ approval gate (§0.4) and the owner's new request U2-34 (the note body fills the
 2026-12-24: the fourth round's findings (U2-34 widths, acceptance for U2-20 … U2-32, test coverage).
 Draft 9, 2026-12-24: every flag colour used as text gets a text-safe ink (U2-23); every acceptance
 clause of U2-20 … U2-32 has a named test. Draft 10, 2026-12-24: the UI search route stops sending phase
-timings (U2-24); the remaining coverage gaps (U2-21, U2-23 dividers, U2-30 copy).
+timings (U2-24); the remaining coverage gaps (U2-21, U2-23 dividers, U2-30 copy). Draft 11, 2026-12-24:
+the owner's faster-delivery ruling (§0.5): PR-W quick wins, an integration branch, lighter per-PR gates.
 **Source:** the owner's review of `brain ui`, relayed by the coordinator: one-line ideas, screenshots of
 the live UI and of the old Quartz site, and direct questions. The owner's screenshots show real
 people and documents; **every example in this spec is synthetic** (rule 15). The owner's standing
@@ -26,7 +27,8 @@ read with `git show v0.3.0:<path>`; abbreviations: **GI** = `quartz/components/s
 
 ## Contents
 
-- §0 Rules for every ticket, the **quality gates** (§0.3) and the **owner approval gate** (§0.4)
+- §0 Rules for every ticket, the **quality gates** (§0.3), the **owner approval gate** (§0.4) and
+  **delivery** (§0.5)
 - §1 Tickets: U2-01 … U2-34 (U2-15 is the audit that opened the round; U2-19 … U2-33 are its findings;
   U2-34 is the owner's request of 2026-12-24)
 - §2 The graph in full (U2-02): design and the **parity table**
@@ -68,7 +70,7 @@ read with `git show v0.3.0:<path>`; abbreviations: **GI** = `quartz/components/s
   `static/js/` is in the roster by being there; a `.js` directly under `static/` (pure, node-executed,
   like `tree_nav.js`) and everything under `static/vendor/` are opted out **by location**, each location
   with its written reason; `CSS_ORDER` is read from the `<link>` list.
-- Every PR runs the rule-14 loop at its head SHA. UI PRs collect **four** verdicts (gate 4, §0.3).
+- Every PR runs the rule-14 loop at its head SHA. Which verdicts a PR collects is set by §0.5.
 
 ### 0.2 How rulings are recorded
 
@@ -192,9 +194,9 @@ Concrete rules:
 
 **Gate 4 — Design review verdict.** A fourth verdict per UI PR from an opus design reviewer using the
 open-design `design-review` and `ui-ux-pro-max` skills. It reads the gate-2 screenshot set against
-gates 1, 3 and 5 and the visual-direction paragraph, and must end `DESIGN APPROVED @ <sha>`. It joins
-the code review, the completion audit and (where §3 says) the security audit; any new commit
-invalidates all four.
+gates 1, 3 and 5 and the visual-direction paragraph, and must end `DESIGN APPROVED @ <sha>`. It is collected on PR-W and on the final integration → master
+PR (§0.5); PRs into the integration branch carry their gate-2 screenshot set but no separate design
+verdict. Any new commit invalidates every verdict of that PR.
 
 **Gate 5 — Accessibility.** Every new control has a keyboard path and a visible focus; no keyboard trap;
 `prefers-reduced-motion: reduce` turns off graph animation and every transition; every canvas has a text
@@ -207,13 +209,36 @@ the APG ones (combobox, listbox, disclosure, toolbar, tabs).
 
 The owner, 2026-12-10: "merge all PRs, don't wait for me. I will approve the last version before we cut
 a new version."
-- **Per PR:** no owner preview and no owner verdict. A PR merges once its verdicts pass at its exact head
-  SHA (four for a UI PR, gate 4; three for a docs PR) and CI is green on every check (5/5).
-- **End of round:** after the last PR (PR-U) merges, the owner reviews the finished UI on their own
-  machine.
+- **Per PR:** no owner verdict. A PR merges once the verdicts §0.5 sets for it pass at its exact head
+  SHA and CI is green on every check (5/5).
+- **Continuous preview (amended 2026-12-24):** the owner sees changes as they land: PR-W on master
+  (`brain ui` :8765), and every merge into the integration branch on a read-only preview (:8766, §0.5).
+- **End of round:** after the integration → master PR merges, the owner reviews the finished UI on
+  their own machine.
 - **Until then nothing ships:** no tag, no PyPI publish and no version bump until the owner approves
   that final state. 0.4.0 stays on hold.
 - **Owner feedback** at that review becomes new tickets, which run the same verdict loop.
+
+### 0.5 Delivery (owner ruling, 2026-12-24)
+
+The owner: "Quick-wins PR first. Also find better ways to do this quickly, like a feature branch (merge
+train)." This supersedes the 2026-12-10 rulings "four verdicts on every UI PR, each merging to master" and
+"build one PR at a time while another project is busy" (that ruling is withdrawn).
+- **PR-W "quick wins" → master**, built off master in parallel with PR-K: U2-01 (logo, wordmark, favicon)
+  and U2-34 (the note body fills the window, on today's layout), moved out of PR-M and PR-N. Gate: CI 5/5,
+  code review, security review, design review (gate 4).
+- **Integration branch `feat/ui-round-2`**, cut from master after PR-K and PR-W merge. PRs L, M, N, O, P,
+  Q, R, S, V, T and U target it. Per-PR gate: CI 5/5, a code review that also checks that PR's plan
+  tasks and tests are done, a security review, and the PR's gate-2 screenshots from the demo sandbox; no
+  separate design verdict or completion audit. Conflicts are resolved by merging the integration branch
+  in, never by rebasing.
+- **Wave 2 in parallel:** after PR-N merges into the integration branch, O, P, Q, R, S and V are built at
+  the same time, each in its own worktree with its own test database.
+- **Owner preview:** a read-only `brain ui` on port 8766 runs from an integration-branch worktree and is
+  restarted after every merge into it; :8765 stays on master.
+- **Final gate:** one integration → master PR with the full four verdicts (code review, a completion
+  audit against the whole plan, security, design review over screenshots at 375, 1024, 1440, 1920 and
+  2560 in both themes) and CI 5/5. Then the owner approves before any release (§0.4).
 
 ## 1. Tickets
 
@@ -291,7 +316,7 @@ synthetic orphan). Route: `/favicon.ico` and the three `/static/…` icons. Brow
 (`test_ui_browser_brand.py`): one visible logo per theme (computed `display`), accessible name, no
 overflow at 320, no 404 in the console.
 
-**PR.** PR-M (foundations).
+**PR.** PR-W (quick wins, §0.5; moved from PR-M).
 
 ### U2-03. "Linked from" shows the same title twice
 
@@ -798,8 +823,8 @@ and both themes; toggle, shortcut, persistence, `aria-pressed`, drawer focus ret
 `test_ui_browser_inspector_blocks.py`, `test_ui_browser_reading.py:313-480`, `test_ui_browser_related.py`
 (`:421`, `:461`, `:487`) and `tests/ui_graph_harness.py`'s `CANONICAL_BLOCKS` (`:344`) updated to the rail
 order and the split marginalia; the U2-34 width test.
-**PR.** PR-N (the layout shell: grid, aside, rail cards, toggle, ⌘B, the full-width note body of U2-34,
-overflow, `breaks`). The
+**PR.** PR-N (the layout shell: grid, aside, rail cards, toggle, ⌘B, overflow, `breaks`; it keeps
+U2-34's full-width body, from PR-W, and its guard and tests green on the new grid). The
 blocks inside the rail are filled by PR-O (TOC, Related, Linked from) and PR-U (Graph view card); until
 PR-U merges the current local graph sits in the Graph view slot.
 
@@ -1266,10 +1291,14 @@ computed horizontal padding) within 1 px, rail shown (≥1280) or drawer closed 
 of `CSS_ORDER` whose selector targets `.note-body`, `.note-head`, `.lede`, `.withheld`, `.frontmatter`
 or `.thread-filter` sets a `max-width` other than `100%` or `none`; scanning every sheet means the
 `components.css` split cannot hide a cap (proven to fail on today's `components.css:266`, `note.css`
-after the split). Demo sandbox: `scripts/ui_screens.py` records both widths for the note surface at 1440
-and 2560 in its `metrics.json`; the gate-2 shots for this PR add 2560 to gate 2's four widths for the
-note surface, both themes; PR-N's body quotes the measured widths.
-**PR.** PR-N (layout shell).
+after the split). Demo sandbox: the capture script (task 0's `~/workspace/brain-qa/u2-15/ui_screens.py` in PR-W;
+`scripts/ui_screens.py` from PR-M on) records both widths for the note surface at 1440 and 2560 in its
+`metrics.json`; the gate-2 shots add 2560 to gate 2's four widths for the note surface, both themes; the
+PR body quotes the measured widths.
+**PR.** PR-W (quick wins, §0.5; moved from PR-N), on today's layout: the body fills `#inspector` at the
+eight widths and the static guard lands there. The rail-shown/hidden clauses need the rail, so **PR-N**
+adds them and keeps the guard and the width test green as it moves the rules into `note.css` and
+restructures the grid.
 
 ### U2-02. The graph — full parity with v0.3.0
 
@@ -1836,19 +1865,21 @@ measurement fails, and the coordinator is told first.
 ## 3. PRs and order
 
 Letters continue round 1's (PR-J merged as #154). Three phases: **audit** (no code), **foundations**
-(sequential; they own the shared files), then **features** (parallel, each owning disjoint files). Every
-UI PR carries the four verdicts (gate 4) and the gate-2 screenshot set. "Sec" = security audit.
+(sequential; they own the shared files), then **features** (parallel, each owning disjoint files), with
+PR-W ahead of them on master. Branches and gates follow §0.5: PR-K and PR-W merge to master; L … U merge
+into `feat/ui-round-2`, which reaches master in one final PR. "Sec" = security audit.
 
 | PR | Branch | Scope | After | Sec | CHANGELOG |
 |---|---|---|---|---|---|
 | — | (task 0, no PR) | U2-15 audit; findings → U2-19+ in this spec | — | — | — |
 | PR-K | `docs/ui-owner-round-2` | this spec and plan, with the audit's findings | task 0 | yes (rulings) | none |
+| PR-W | `feat/ui-quick-wins` (#158, → master) | U2-01, U2-34 (quick wins, §0.5) | — (parallel with PR-K) | yes | Fixed |
 | **Foundations** | | | | | |
-| PR-L | `feat/vendor-static` | §2.9: d3-force ×4 + the Lucide subset, `scripts/vendor_static.py`, `static/vendor/`, globs, `test_ui_vendor.py` | PR-K | yes | none |
-| PR-M | `feat/ui-foundations` | U2-01, U2-04, U2-17, U2-20, U2-23, U2-29, U2-32; semantic tokens (gate 3); `js/icons.js` + the glyph sweep; `js/picker.js` (upgrades all five `<select>`s; generic sections, filter input, counts, a collapsed "Show N more" group and a footer slot, so PR-P only configures it); CSS-drawn switches, radios and task-list boxes; `display_name.js`, `dates.js`; **server shared pieces**: `brain/generated_pages.py` + its use in the shared base `_DISCOVERABLE_ANY_SENSITIVITY` (so `_DISCOVERABLE` and every permissive variant inherit it), `brain/snippet_text.py`, the newest-brief read, `content_type` on discovery rows, `vault_path` and `draft` on `BacklinkRow` and `GraphNode` (`vault/graph.py`,
+| PR-L | `feat/vendor-static` | §2.9: d3-force ×4 + the Lucide subset, `scripts/vendor_static.py`, `static/vendor/`, globs, `test_ui_vendor.py` | PR-K, PR-W (first PR into `feat/ui-round-2`) | yes | none |
+| PR-M | `feat/ui-foundations` | U2-04, U2-17, U2-20, U2-23, U2-29, U2-32; semantic tokens (gate 3); `js/icons.js` + the glyph sweep; `js/picker.js` (upgrades all five `<select>`s; generic sections, filter input, counts, a collapsed "Show N more" group and a footer slot, so PR-P only configures it); CSS-drawn switches, radios and task-list boxes; `display_name.js`, `dates.js`; **server shared pieces**: `brain/generated_pages.py` + its use in the shared base `_DISCOVERABLE_ANY_SENSITIVITY` (so `_DISCOVERABLE` and every permissive variant inherit it), `brain/snippet_text.py`, the newest-brief read, `content_type` on discovery rows, `vault_path` and `draft` on `BacklinkRow` and `GraphNode` (`vault/graph.py`,
 growth record + trail hop), `doc_date` on `fetch_document`'s row (`brain/queries.py`, 1,685 lines and in
 the ceiling table: growth record + trail hop); the U2-32 motion moves; `scripts/ui_screens.py`; the no-native-control guard | PR-L | yes (shared SQL, new reads) | Fixed |
-| PR-N | `feat/ui-layout-shell` | U2-12 shell, U2-06, U2-19, U2-21, U2-22 (shared chrome), U2-27, U2-34: grid + breakpoints, the full-width note body, overflow fixes, `<aside>` + rail cards, the `marginalia.js` split into TOC and `backlinks.js`, rail toggle ⌘\ + ⌘B, drawers, `breaks`; splits `components.css` into `tree.css`, `ledger.css`, `note.css`; the seams wave 2 needs (below); the discovered roster | PR-M | no | Changed |
+| PR-N | `feat/ui-layout-shell` | U2-12 shell, U2-06, U2-19, U2-21, U2-22 (shared chrome), U2-27: grid + breakpoints (keeping U2-34's full-width body and its tests green), overflow fixes, `<aside>` + rail cards, the `marginalia.js` split into TOC and `backlinks.js`, rail toggle ⌘\ + ⌘B, drawers, `breaks`; splits `components.css` into `tree.css`, `ledger.css`, `note.css`; the seams wave 2 needs (below); the discovered roster | PR-M | no | Changed |
 | **Features** (parallel after PR-N: O, P, Q, R, S, V) | | | | | |
 | PR-O | `feat/ui-rail-content` | U2-13 TOC card, U2-05 Related, U2-03 Linked from | PR-N | yes (candidates SQL) | Fixed |
 | PR-P | `feat/ui-middle-column` | U2-16, U2-08, U2-09, U2-14, U2-18, U2-24, U2-31, U2-22 (the tag view's back button); tag picker configuration, date range, folder view; search snippets via `plain_snippet` | PR-N | yes (snippet redaction order) | Changed |
@@ -1860,7 +1891,7 @@ the ceiling table: growth record + trail hop); the U2-32 motion moves; `scripts/
 | PR-T | `feat/ui-graph-workbench` | U2-02 §2.7 Workbench | PR-S (may overlap the rest of wave 2) | no | Added |
 | PR-U | `feat/ui-graph-rail` | U2-02 §2.8 rail Graph view card (its Workbench button needs PR-T); §2.10 ring retired | PR-T and every wave-2 PR | yes (old route shape removed, `depth` default) | Changed |
 
-Order: task 0 → K → L → M → N → wave 2 (O ∥ P ∥ Q ∥ R ∥ S ∥ V). PR-T starts when PR-S has merged and may
+Order: task 0 → K ∥ W (both to master) → L → M → N → wave 2 (O ∥ P ∥ Q ∥ R ∥ S ∥ V, built in parallel). PR-T starts when PR-S has merged and may
 overlap the rest of wave 2 (it owns only files PR-S created). PR-U starts when PR-T **and every wave-2 PR**
 have merged (it edits `test_ui_browser_related.py`, PR-O's in the wave, and `test_ui_routes_graph.py`,
 PR-S's).

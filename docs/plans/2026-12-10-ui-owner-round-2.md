@@ -6,13 +6,15 @@
 the quality gates in §0.3, PRs in §3).
 **Goal:** the owner's identity back (logo, wordmark, favicon); a three-column-plus-rail layout like the
 old site's; a graph at full parity with v0.3.0; and every display defect from the owner's review fixed.
-Twelve PRs (K to V) after one PR-free audit step: docs, three sequential foundation PRs, six
-parallel feature PRs, then two sequential graph follow-ons.
+Thirteen PRs (K to W) after one PR-free audit step: docs and a quick-wins PR to master, then, into the
+integration branch `feat/ui-round-2` (spec §0.5), three sequential foundation PRs, six parallel feature
+PRs and two sequential graph follow-ons; one final PR takes the integration branch to master.
 **Release:** 0.4.0 stays on hold. Never tag or release.
 
 ## Rules for every task
 
-- Work in a worktree under `.claude/worktrees/`, cut from `second-brain/master` after
+- Work in a worktree under `.claude/worktrees/`. PR-W: cut from `second-brain/master`; PRs L … U: cut
+  from `feat/ui-round-2` (spec §0.5). For master, after
   `.claude/scripts/assert-base.sh master` passes in the main checkout; then verify with
   `git merge-base --is-ancestor second-brain/master HEAD`. Never touch the main checkout's modified
   files, another session's worktrees, or `daemon-src`.
@@ -36,10 +38,12 @@ parallel feature PRs, then two sequential graph follow-ons.
   files; anything else stops the task and goes to the coordinator.
 - CHANGELOG: subsections under `## 0.4.0 - 2026-11-08` with the heading kind spec §3 gives.
 - Synthetic data only, everywhere: tests, stubs, screenshots, PR bodies, commit messages.
-- Every UI PR meets the five quality gates (spec §0.3) and collects four verdicts at its head SHA: code
-  review APPROVED, completion audit AUDIT PASSED, security audit (where §3 says), and DESIGN APPROVED
-  from an opus design reviewer (skills `design-review`, `ui-ux-pro-max`) over the gate-2 screenshots.
-  Any new commit invalidates all of them.
+- Every UI PR meets the five quality gates (spec §0.3). Verdicts per spec §0.5: PR-W and the final
+  integration → master PR collect four (code review APPROVED, completion audit AUDIT PASSED, security,
+  DESIGN APPROVED from an opus design reviewer with `design-review`/`ui-ux-pro-max`); a PR into
+  `feat/ui-round-2` collects a code review (which checks its plan tasks and tests are done) and a
+  security review, with its gate-2 screenshots. Any new commit invalidates them. "Four-verdict loop"
+  below means the gate §0.5 sets for that PR.
 - Screenshots go to `~/workspace/brain-qa/shots/<pr>/<sha>/` (outside every repository), never into the
   repo, never published anywhere.
 - No agent publishes to claude.ai. Every dispatched agent runs on opus, in the foreground.
@@ -60,7 +64,24 @@ parallel feature PRs, then two sequential graph follow-ons.
 - [ ] K1 This spec and plan, with task 0's U2-19+ tickets; bidi/control-character scan; PII review.
 - [ ] K2 Rule-14 loop on docs (review + audit) until clean; open the PR when the coordinator says.
 - [ ] K3 Draft 7 (2026-12-24): the third round's audit, security and review findings; the owner approval
-      gate (spec §0.4); the owner's U2-34 (note body fills the window), assigned to PR-N.
+      gate (spec §0.4); the owner's U2-34 (note body fills the window), assigned to PR-W by draft 11.
+
+## PR-W — quick wins (`feat/ui-quick-wins`, → master): U2-01, U2-34 (spec §0.5)
+
+- [ ] W1 U2-01 tests first: every shipped image referenced; `/favicon.ico` route; icon links; one visible
+      logo per theme; accessible name "Second Brain"; no overflow at 320 (fail).
+- [ ] W2 U2-01: brand link with the PNG pair and wordmark (`index.html:73`), theme-swap CSS on three
+      scopes, `<title>`, the three `<link>`s, the `/favicon.ico` route in `app.py`.
+- [ ] W3 U2-34 on today's layout. Tests first (fail today): browser (`test_ui_browser_layout.py`), at all
+      eight gate-1 widths, `.note-body` and `.note-head` widths equal `#inspector`'s content width
+      (clientWidth minus computed padding) within 1 px; static: no `max-width` other than `100%`/`none` on
+      `.note-body`, `.note-head`, `.lede`, `.withheld`, `.frontmatter` or `.thread-filter` in any
+      stylesheet of `CSS_ORDER` (proven to fail on `components.css:266`). Then remove the caps
+      (`components.css:266`, `:430`; `reading.css:72`) and any centring; update the table comment
+      (`components.css:284`); `--measure` stays 48ch for Ingest, Agent and `.disc-note`.
+- [ ] W4 Screenshots with task 0's capture script (demo sandbox), adding 2560 for the note surface, both
+      themes; it records both widths at 1440 and 2560 and the PR body quotes them; CHANGELOG "Fixed";
+      CI 5/5, code review, security, design review.
 
 ## PR-L — vendored static (`feat/vendor-static`): U2-02 §2.9
 
@@ -75,12 +96,9 @@ parallel feature PRs, then two sequential graph follow-ons.
 - [ ] L5 Browser: no `/static/vendor/` request at boot (nothing imports it yet).
 - [ ] L6 Security audit + rule-14 loop (no UI change, so no design verdict).
 
-## PR-M — foundations (`feat/ui-foundations`): U2-01, U2-04, U2-17, U2-20, U2-23, U2-29, U2-32; shared pieces of U2-03, U2-05, U2-11, U2-14
+## PR-M — foundations (`feat/ui-foundations`): U2-04, U2-17, U2-20, U2-23, U2-29, U2-32; shared pieces of U2-03, U2-05, U2-11, U2-14
 
-- [ ] M1 Tests first: every shipped image referenced; `/favicon.ico` route; icon links; one visible logo
-      per theme; accessible name "Second Brain"; no overflow at 320 (fail).
-- [ ] M2 U2-01: brand link with the PNG pair and wordmark (`index.html:73`), theme-swap CSS on three
-      scopes, `<title>`, the three `<link>`s, the `/favicon.ico` route in `app.py`.
+- [ ] M1 (U2-01 moved to PR-W, tasks W1-W2.)
 - [ ] M3 Semantic tokens in all three theme scopes (`--tier-*`, `--graph-*`, `--source-1..8`,
       `--source-other`, `--rule-strong`, `--flag-draft-ink`, `--flag-ok-ink`, `--flag-danger-ink`) + the
       contrast browser test (3:1 on `--paper`/`--paper-raised`; the three inks 4.5:1 on `--paper`,
@@ -133,7 +151,7 @@ parallel feature PRs, then two sequential graph follow-ons.
 - [ ] M12 Commit `scripts/ui_screens.py`; capture gate-2 screenshots; CHANGELOG "Fixed".
 - [ ] M13 Security audit + four-verdict loop.
 
-## PR-N — layout shell (`feat/ui-layout-shell`): U2-12 shell, U2-06, U2-19, U2-21, U2-22, U2-27, U2-34
+## PR-N — layout shell (`feat/ui-layout-shell`): U2-12 shell, U2-06, U2-19, U2-21, U2-22, U2-27; keeps U2-34
 
 - [ ] N1 Browser tests (`test_ui_browser_layout.py`): column counts/positions at the eight widths;
       rail-above-the-fold at 1280/1440/1920/2560; overflow at all widths, all tabs, both themes (fail).
@@ -141,17 +159,10 @@ parallel feature PRs, then two sequential graph follow-ons.
       `<link>`s together; screenshots before/after identical in layout).
 - [ ] N3 Grid areas and breakpoints (1600 / 1280 / 780); note column `minmax(0,1fr)`; overflow-wrap on
       title/body/frontmatter/cards; `.result` minmax.
-- [ ] N3b U2-34 (owner, 2026-12-24): the note view fills its column. Tests first (fail today): browser
-      (`test_ui_browser_layout.py`), at all eight gate-1 widths, `.note-body` and `.note-head` widths
-      equal `#inspector`'s content width (clientWidth minus computed padding) within 1 px, rail shown
-      (≥1280) or drawer closed (<1280); at 1280/1440/1920/2560 also rail hidden, and wider then; static:
-      no `max-width` other than `100%`/`none` on `.note-body`, `.note-head`, `.lede`, `.withheld`,
-      `.frontmatter` or `.thread-filter` in any stylesheet of `CSS_ORDER` (proven to fail on today's
-      `components.css:266`, `note.css` after N2). Then remove the caps (today's `components.css:266` and
-      `:430`, both `note.css` after N2; `reading.css:72`) and any centring; update the table comment
-      (today's `components.css:284`, `note.css` after N2); `--measure` stays 48ch for Ingest, Agent and
-      `.disc-note`. `scripts/ui_screens.py` records both widths at 1440 and 2560 on the demo sandbox; the
-      PR body quotes them; the gate-2 set adds 2560 for the note surface, both themes.
+- [ ] N3b Keep U2-34 (PR-W) green on the new grid: N2 moves its rules into `note.css` with no cap or
+      centring; the static guard keeps scanning every `CSS_ORDER` sheet; the width test keeps all eight
+      widths, rail shown (≥1280) or drawer closed (<1280), and gains the rail-hidden case at
+      1280/1440/1920/2560 (equal widths, wider than shown).
 - [ ] N4 `<aside class="note-aside">`; `placeInspectorBlock` host = aside; split `marginalia.js` into the
       TOC block and a new `js/backlinks.js` (today both live in one `aside.marginalia`,
       `marginalia.js:120-126,150-152`), behaviour unchanged; `INSPECTOR_BLOCKS` = Graph view, TOC,
@@ -396,9 +407,11 @@ parallel feature PRs, then two sequential graph follow-ons.
 
 ## Order and parallelism
 
-Task 0 → PR-K → PR-L → PR-M → PR-N → wave 2 (PR-O ∥ PR-P ∥ PR-Q ∥ PR-R ∥ PR-S ∥ PR-V). PR-T starts
+Task 0 → PR-K ∥ PR-W (both to master) → `feat/ui-round-2` cut → PR-L → PR-M → PR-N → wave 2 (PR-O ∥ PR-P
+∥ PR-Q ∥ PR-R ∥ PR-S ∥ PR-V, built in parallel worktrees, each with its own test DB). PR-T starts
 when PR-S has merged and may overlap the rest of wave 2. PR-U starts when PR-T and every wave-2 PR have
 merged.
 Wave PRs edit only the files spec §3's ownership tables assign them (plus their own new test files,
-`CHANGELOG.md`, and their own rows in `docs/ceiling-table.md` and `docs/audits/f6-residue-audit.md`); a needed change to any other file stops the task and goes to the coordinator. Each PR's worktree is cut from master after its predecessors merge. The
-owner reviews the whole UI at the end, before any version is cut.
+`CHANGELOG.md`, and their own rows in `docs/ceiling-table.md` and `docs/audits/f6-residue-audit.md`); a needed change to any other file stops the task and goes to the coordinator. Each PR's worktree is cut from `feat/ui-round-2` after its predecessors merge
+into it. The owner follows along on the read-only :8766 preview and approves the whole UI after the
+final integration → master PR, before any version is cut.
