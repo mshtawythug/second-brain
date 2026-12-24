@@ -219,6 +219,13 @@ JS_ORDER = (
 JS = {name: (STATIC / "js" / name).read_text(encoding="utf-8") for name in JS_ORDER}
 JS_ALL = "\n".join(JS[name] for name in JS_ORDER)
 
+#: The reason every file under ``static/vendor/`` carries in :data:`JS_OPT_OUT`.
+_VENDORED = (
+    "Vendored upstream code, byte-checked by tests/test_ui_vendor.py against "
+    "literal upstream hashes; the js/* guards are for code written here "
+    "(spec U2-02 section 2.9)."
+)
+
 #: Shipped ``.js`` files that are deliberately OUTSIDE :data:`JS_ORDER`, each
 #: with the reason it is out.
 #:
@@ -245,6 +252,13 @@ JS_OPT_OUT: dict[str, str] = {
         "innerHTML sink, import hygiene) that do not apply to a pre-paint "
         "shim, and index.html's own <script> tag is what pins its existence."
     ),
+    **{
+        f"vendor/{name}": _VENDORED
+        for name in (
+            "d3-dispatch.js", "d3-force.js", "d3-quadtree.js", "d3-timer.js",
+            "lucide-icons.js",
+        )
+    },
 }
 
 #: Stylesheets under ``static/css/`` deliberately outside :data:`CSS_ORDER`.

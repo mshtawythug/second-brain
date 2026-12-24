@@ -1,0 +1,122 @@
+Vendored static files for brain ui (spec U2-02 section 2.9). Written by
+scripts/vendor_static.py; pinned by tests/test_ui_vendor.py. Do not edit by hand.
+
+Packages, npm integrity (tarballs fetched over HTTPS from the paths below):
+  d3-force@3.0.1  sha512-kAaaHLFebBYwgi5cYBXAI8vKrQFMCD2MEswj2QuPKKbdU1wYLc8WXtS7O8F/b6POCIe3gJjY6hkDstHi1yMETQ==
+  d3-quadtree@3.0.2  sha512-9Lu9mqJKRbIk0d6mKDjpvPURaPdwHVK5CYbcdd0/4vBgz4ldz/7TIOse3kNERsByGNfld58KEco507AztJWyTQ==
+  d3-dispatch@3.0.2  sha512-sAzH4Y4nsLo8eSqw5jKiZt+LU2wZmL/qS+OkxQGjhwazB/D7TY34R/QK1eshfGr7cZEKymKZ/Haem7m+lu98Sg==
+  d3-timer@3.0.2  sha512-1Il1aliroVSErrv5aulRBxAY+7+DnaoLIWGd1C6SsBTWDeobWiP/V69vwb8vT6abR1kKwaNe1196pmaQ1fK90A==
+  lucide-static@1.89.0  sha512-bYYyGCTr49WMpv920sv8hs1YyQquQBi5gnNMfozJXJaSl4N2K7Qa0VYgOYXgar2rqZuIVy3vwB+JY7hXSOXmqw==
+  registry.npmjs.org/d3-force/-/d3-force-3.0.1.tgz
+  registry.npmjs.org/d3-quadtree/-/d3-quadtree-3.0.2.tgz
+  registry.npmjs.org/d3-dispatch/-/d3-dispatch-3.0.2.tgz
+  registry.npmjs.org/d3-timer/-/d3-timer-3.0.2.tgz
+  registry.npmjs.org/lucide-static/-/lucide-static-1.89.0.tgz
+
+Upstream inputs, SHA-256:
+  2a6d2d5f32ba0b755ddbc1c833f766e30cdbe6ebe9a6d4e3e24427721f0b63d3  d3-dispatch@3.0.2/package/LICENSE
+  054adf3317a28a0e66aedac190b309a6f9d1bb99a862c08f8ae0b64363fc3162  d3-dispatch@3.0.2/package/dist/d3-dispatch.mjs
+  2a6d2d5f32ba0b755ddbc1c833f766e30cdbe6ebe9a6d4e3e24427721f0b63d3  d3-force@3.0.1/package/LICENSE
+  0e7bcd5a4af8c75bc5c8f9f463d1f5323641ceb06c7c47baf5956b246c606595  d3-force@3.0.1/package/dist/d3-force.mjs
+  2a6d2d5f32ba0b755ddbc1c833f766e30cdbe6ebe9a6d4e3e24427721f0b63d3  d3-quadtree@3.0.2/package/LICENSE
+  cf27b601d872f5765a7a3666d4f2ffeb3046eb5cd424b5caae2efbaa1c567cfd  d3-quadtree@3.0.2/package/dist/d3-quadtree.mjs
+  2a6d2d5f32ba0b755ddbc1c833f766e30cdbe6ebe9a6d4e3e24427721f0b63d3  d3-timer@3.0.2/package/LICENSE
+  efd5b699010e3b6ebd8e18c063945c79fdca1b2dfce288f234dd8842eedf5f50  d3-timer@3.0.2/package/dist/d3-timer.mjs
+  b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57  lucide-static@1.89.0/package/LICENSE
+  7cc0a56612b4df63092fb37e55ae75e7b7fe4b3b46a1bee4bf4adf3f2b431af9  lucide-static@1.89.0/package/icons/arrow-down-left.svg
+  9e450b171247193ce55fe2c5b8a48dad937ef53aed64edf7574dc37d5773d4a0  lucide-static@1.89.0/package/icons/arrow-left.svg
+  08c494b98a4b90f0bc2b63a0c262d4b37f8192e0785f970e94c0ccc410c64a8c  lucide-static@1.89.0/package/icons/arrow-up-right.svg
+  763012440b0249943eb6c72496b6e84a83260604c1b8cb19b32e9bd171838821  lucide-static@1.89.0/package/icons/bookmark.svg
+  b7118237d163e9e572cf44d010f1f81708cdc593d7333936c51ba10633ad7310  lucide-static@1.89.0/package/icons/calendar-days.svg
+  5e4d45b776e99e861cc34a345b16f720528333c5522c9fd75f87c699ca88e286  lucide-static@1.89.0/package/icons/calendar-range.svg
+  490564a2a77a0cb905254aa157ad26d96f0770e46175da3755ee1805df4598f3  lucide-static@1.89.0/package/icons/calendar.svg
+  46620e4bb7e884517fe71775f6805ad551ee8f595c4be3cc9e01e35b0c1d42e2  lucide-static@1.89.0/package/icons/camera.svg
+  c9dfcc557dc1e5c71055e68f94b661c1f703788ffcd3c2cbd5cf54a75333a576  lucide-static@1.89.0/package/icons/chevron-down.svg
+  ffb678a9a03df6ac58b75c44707c861ee9308cf577103871cc4767f37f2346a6  lucide-static@1.89.0/package/icons/chevron-left.svg
+  6647647fdef9bba3a0c0a60159b1b458fb04cb89c4a09fc7b6cc4c940ec27033  lucide-static@1.89.0/package/icons/chevron-right.svg
+  9e85c8ac68f9d1e876f37b0d1e19d09502b92c6152ebd0c87a853cca733c8203  lucide-static@1.89.0/package/icons/circle-alert.svg
+  6c1caede317e9b11ab830b7d2329deeb5a550af19057aca6fa9d64906cd77325  lucide-static@1.89.0/package/icons/circle-check.svg
+  644a42e6f41129fb2c04c05d04bbdfc405e7c38ccfdcf7034d9600039dbe2473  lucide-static@1.89.0/package/icons/circle-dot.svg
+  bb187fee2afaadd153233571f5b4a9908f37ab9d328ca51a6835611249806104  lucide-static@1.89.0/package/icons/code.svg
+  a0d43351f88944f9dd05e20174608f51cd9d417b19752a2473e6c5df5b3b4005  lucide-static@1.89.0/package/icons/copy.svg
+  a14aa883282544ab0ce0909cda49920cecf9c27ad5314fb71e7a90e1b3159d69  lucide-static@1.89.0/package/icons/file-text.svg
+  5cb42b213fbf78e76c1d8583cf01950da3150062c3a81a6645722d633495095a  lucide-static@1.89.0/package/icons/file.svg
+  f453c58c0a5ec621d34f7128221fa43db9611404ef86fbdce97bc53891c1dd6e  lucide-static@1.89.0/package/icons/folder-input.svg
+  152619462ef50cedd434b1a1080bbbd55983f5974f4a00b06dc377565875a038  lucide-static@1.89.0/package/icons/folder-open.svg
+  6f438f174773e49a98f0168c830d1ce34c64409240e225873989db2e9778afd3  lucide-static@1.89.0/package/icons/folder.svg
+  eca8ada9e8ce99f23340854e531ebf4d4259e93ceba4b314ff4fc186b04b0cff  lucide-static@1.89.0/package/icons/git-pull-request.svg
+  56f4d752291af2200b56fb01d9b6e3c863241c30291dbfac62c663b048a6144e  lucide-static@1.89.0/package/icons/globe.svg
+  d233318df001e01077fa1a007a667f2bd4d2fcd0e910c80bed1cc7f20451e23a  lucide-static@1.89.0/package/icons/grid-3x3.svg
+  7833eae8e16ee2ccb96f9690ed34f996e28d3ea470f1eac9045c9d719ccb78a8  lucide-static@1.89.0/package/icons/history.svg
+  aa664f9d1e2d71ab2b4de1050d39390245df041862bb4f9ea03435346b7c51cd  lucide-static@1.89.0/package/icons/inbox.svg
+  a900cd9dec47d0a29461f6b1a121a267c80fe288c3b18ae0ff3a2807530ef6b1  lucide-static@1.89.0/package/icons/info.svg
+  4bba9f801ead7c9c2ac50e55ce3639afdf8389ed53abdc8286e01136b3d26003  lucide-static@1.89.0/package/icons/link.svg
+  3de61d5981dcae1f0093efa7c68c05f6bbc7125fce1160bcba83b740745601dd  lucide-static@1.89.0/package/icons/list-tree.svg
+  f9396c8ba3ac1de065ec9ee6b381a39e103877cfa7fd74057b3b365ad1b18beb  lucide-static@1.89.0/package/icons/list.svg
+  df870eaa35f4abed9131528cd8f1ef584034e3678fab69cf22bb4bdf8e3898b5  lucide-static@1.89.0/package/icons/loader-circle.svg
+  985ca1351fd6eea4a5a7802326c997c8d0514b307a1a503d2b15db0d8aa61467  lucide-static@1.89.0/package/icons/mail.svg
+  8ff08f466fb0b6f869961c054a88b68d7a6f0c6259c31130342ee9546a5183fd  lucide-static@1.89.0/package/icons/maximize-2.svg
+  df484c51f62531535d0be95b088a2ed18f2a0ec02dd6462356ad638a9c690e0c  lucide-static@1.89.0/package/icons/maximize.svg
+  c0ae1bc0ccc9d875821951aec3057332c7067b9c5af4048c4e50d7a2c6c97767  lucide-static@1.89.0/package/icons/menu.svg
+  3f1e64a2236516fe306e2c858bfd401de76f4fec496f9812140a5536b596bf99  lucide-static@1.89.0/package/icons/message-square.svg
+  d29d75f36b4c25b7fe5d96a35d53bc8f3fd659cf5cd578baec39d8cf5f2bfa21  lucide-static@1.89.0/package/icons/mic.svg
+  5dcb8936cb5af818e1c57e8388156c20706e696b12e751deb89ef8795f3fb3f3  lucide-static@1.89.0/package/icons/moon.svg
+  32079b77089bf1452b25996fae6b9b8a163831378662929b4ba8dc9fcaad8be7  lucide-static@1.89.0/package/icons/notebook.svg
+  0bf1bc13898d13b152af977c324d0c23ef46ce56d602f1337ff45a866ec0a3be  lucide-static@1.89.0/package/icons/panel-left.svg
+  f5fcc288462556a7502b811fbf33c6753b6972fe18ac1369ccd9da5c193bf91f  lucide-static@1.89.0/package/icons/panel-right.svg
+  ba915db19e7c8b15b422ef3297ea07703cf5dc24bea9a79f4ebc7a17905b3c1d  lucide-static@1.89.0/package/icons/pen-line.svg
+  5dd4c4355396953d696641a33f63f392b8da6ded0a198a70a74169cee0e1e1e5  lucide-static@1.89.0/package/icons/plus.svg
+  4ec2aa97a75897802ff2d4d3d801fe8f24d0fd448bd25194b0fba3dc02142de2  lucide-static@1.89.0/package/icons/refresh-cw.svg
+  98b326ab04b51531ceecfe032b6eaee463047ffa291fa53b44297a3b6805c781  lucide-static@1.89.0/package/icons/scan-search.svg
+  288ca0408c791f94aa6a5607161982d35f0172f9641056fc3762129bed2444ab  lucide-static@1.89.0/package/icons/search.svg
+  f97e47218aeaddf7038d55a92aa48293b820ef3e2e71d613c44bc128455b91e6  lucide-static@1.89.0/package/icons/send.svg
+  4037a7ec46863fede69d05590067b31550665adf76b5c0bab2101640b524a307  lucide-static@1.89.0/package/icons/sprout.svg
+  1d453dd460484d1343579b39c3db2031349ef328a3fd08a70f5f2014e8c57c8d  lucide-static@1.89.0/package/icons/sticky-note.svg
+  c12fe016811cf701766ab8c6d180487fd442df16ee9a1ebe6acec3bab0cc8bcf  lucide-static@1.89.0/package/icons/sun.svg
+  7687f4f5a06af3b09998d83a901c5eddf6eb9c4dafd8102f9213c6d03095122b  lucide-static@1.89.0/package/icons/tag.svg
+  1e21f87f29c6b6e396aab5b2b4e902e974e7e116b457a84aacd9068f1726d3e7  lucide-static@1.89.0/package/icons/tags.svg
+  e6a179f533e14118e9e11063bbc992d8af339b7278dca9b639033d1bd42bba0a  lucide-static@1.89.0/package/icons/ticket.svg
+  ba4185af0c15db768e7bcedc5b5961280ff8a5f7707c872a1618b43ac6aed41c  lucide-static@1.89.0/package/icons/trash-2.svg
+  dceeacfcf733ec2b82419c9dc36b05b08dd2b92e7d78da8b0947fca3a6260f92  lucide-static@1.89.0/package/icons/upload.svg
+  06f27267297ed4e3d9fd5cbf14571a4194bd6eeed6c10e8ebe5557ef330049b0  lucide-static@1.89.0/package/icons/user.svg
+  ea5b3b9798dd2eadf242ab60e98eaf01ba8a9a3127c6f619406be8a093fd753a  lucide-static@1.89.0/package/icons/waypoints.svg
+  89bdd38b28b5d3f19ddc4e1ba1be40e183840ec0c8754a1a3541c078bd4419fa  lucide-static@1.89.0/package/icons/x.svg
+  cde979b50629bff04fa7535fdbf66aaa3265f55380f898be5e335f98bf388022  lucide-static@1.89.0/package/icons/zoom-in.svg
+  15493792c4ed8bfd2e0818acccec39d90c3a3d5100a28af28e51b7bd76336212  lucide-static@1.89.0/package/icons/zoom-out.svg
+
+Shipped files, SHA-256:
+  2a6d2d5f32ba0b755ddbc1c833f766e30cdbe6ebe9a6d4e3e24427721f0b63d3  d3-dispatch.LICENSE.txt
+  054adf3317a28a0e66aedac190b309a6f9d1bb99a862c08f8ae0b64363fc3162  d3-dispatch.js
+  2a6d2d5f32ba0b755ddbc1c833f766e30cdbe6ebe9a6d4e3e24427721f0b63d3  d3-force.LICENSE.txt
+  c4480eebd4e471e42fddb2fc3a3af5cd5347ea11dd043c3d03463f77b9049c81  d3-force.js
+  2a6d2d5f32ba0b755ddbc1c833f766e30cdbe6ebe9a6d4e3e24427721f0b63d3  d3-quadtree.LICENSE.txt
+  cf27b601d872f5765a7a3666d4f2ffeb3046eb5cd424b5caae2efbaa1c567cfd  d3-quadtree.js
+  2a6d2d5f32ba0b755ddbc1c833f766e30cdbe6ebe9a6d4e3e24427721f0b63d3  d3-timer.LICENSE.txt
+  efd5b699010e3b6ebd8e18c063945c79fdca1b2dfce288f234dd8842eedf5f50  d3-timer.js
+  775b7dd330c9455fbcdd648b12b4f8604b8740b0e06fce6985eeeb9f789bf1d5  lucide-icons.js
+  b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57  lucide-static.LICENSE.txt
+
+Changes from upstream:
+  d3-*.mjs ship as d3-*.js (served as text/javascript). d3-quadtree, d3-dispatch
+  and d3-timer are byte for byte. d3-force has exactly these replacements:
+    from 'd3-quadtree';  ->  from '/static/vendor/d3-quadtree.js';
+    from 'd3-dispatch';  ->  from '/static/vendor/d3-dispatch.js';
+    from 'd3-timer';  ->  from '/static/vendor/d3-timer.js';
+  lucide-icons.js is generated: the child elements of each listed icon's SVG,
+  checked against a fixed element and attribute allowlist. The root attributes
+  are checked to equal ICON_ROOT and are applied by the page, not stored per icon.
+  LICENSE files ship byte for byte as <package>.LICENSE.txt.
+
+Licences:
+  d3-force, d3-quadtree, d3-dispatch, d3-timer: ISC (Copyright 2010-2026 Mike Bostock).
+  lucide-static: ISC (Lucide Icons and Contributors); the icons it lists as
+  derived from Feather are also under MIT (Copyright 2013-present Cole Bemis).
+  ISC and MIT are permissive and compatible with this project's MIT licence. Both
+  require the copyright and permission notice to accompany copies: the
+  LICENSE.txt files above are shipped in the wheel beside the code they cover.
+
+Updating:
+  1. Edit PINS (version and the registry's dist.integrity) or ICONS in the script.
+  2. python scripts/vendor_static.py
+  3. Update the literals in tests/test_ui_vendor.py; run it and review the diff.
+  4. python scripts/vendor_static.py --verify
