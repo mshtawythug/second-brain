@@ -9,6 +9,8 @@ Draft 9, 2026-12-24: every flag colour used as text gets a text-safe ink (U2-23)
 clause of U2-20 … U2-32 has a named test. Draft 10, 2026-12-24: the UI search route stops sending phase
 timings (U2-24); the remaining coverage gaps (U2-21, U2-23 dividers, U2-30 copy). Draft 11, 2026-12-24:
 the owner's faster-delivery ruling (§0.5): PR-W quick wins, an integration branch, lighter per-PR gates.
+Draft 12, 2026-12-24: review fixes on U2-23/U2-24, PR-W's test names, the lost task-0 artefacts, and the
+narrow top bar and breadcrumb (U2-21, U2-11).
 **Source:** the owner's review of `brain ui`, relayed by the coordinator: one-line ideas, screenshots of
 the live UI and of the old Quartz site, and direct questions. The owner's screenshots show real
 people and documents; **every example in this spec is synthetic** (rule 15). The owner's standing
@@ -262,6 +264,10 @@ vault). 19 new findings became **U2-19 … U2-33**; detail on existing tickets w
 U2-10, U2-16, U2-30 and gate 3. Not capturable on the sandbox, so covered by each PR's own tests: the
 Related rail with rows (the demo's hash vectors give no neighbours), the withheld and conflict states,
 the token notice, the error toast, and widths 320 and 1024 (in gate 1, outside the capture set).
+**Note (2026-12-24):** the task-0 baseline shots, `metrics.json` and capture script
+(`~/workspace/brain-qa/shots/u2-15-baseline/`, `~/workspace/brain-qa/u2-15/`) no longer exist on disk.
+The U2-15 findings stand as written in this spec; later PRs capture with the in-repo
+`scripts/ui_screens.py` that PR-M adds.
 
 ### U2-01. The logo, the wordmark and the favicon
 
@@ -712,8 +718,13 @@ folders, and the picker lists only folders the reader can already see.
 **Acceptance.** No repeated tier, no bracket tags, no raw path; the draft control's state is unambiguous
 to sight and to a screen reader. Move never uses a browser prompt: the dialog lists only folders the
 reader can already see, Escape and Cancel return focus to the Move button, and a server error stays in
-the dialog.
-**Tests.** Browser: meta text for a vault note and an ingested note; tag chip click sets the filter;
+the dialog. At 320 and 375 px the folder breadcrumb never starts a line with a separator: each "/" stays
+on the line of the segment before it (the separator is part of that segment's non-breaking unit), and a
+path too long for the header truncates its middle segments with "…" rather than wrapping (the PR-W
+design review found today's breadcrumb wrapping with a leading "/" at 375).
+**Tests.** Browser: at 320 and 375, with a synthetic note four folders deep, no breadcrumb line starts
+with a separator (each separator's box shares a line with the segment before it) and the breadcrumb is
+one line; meta text for a vault note and an ingested note; tag chip click sets the filter;
 switch semantics; update `test_ui_browser_copy_path.py:307`. Move: open, pick a folder, move, focus
 returns to the Move button; Escape closes without a request; a 4xx keeps the dialog open with its
 message; no `prompt` call (the guard's marker removed). `test_ui_note_source_kind.py` (payload)
@@ -987,11 +998,19 @@ clips the ledger; "← Results" says Results even when the note was opened from 
 .inspector` (`components.css:556`) never matches at boot; the label is fixed at `inspector.js:164`.
 **Design.** `<body data-view="list">` in the markup; the back control is labelled by origin ("← Results",
 "← Recent", "← Home", else "← Back").
+**The narrow top bar (PR-W design review, 2026-12-24).** At ≤375 px the READ-ONLY badge wraps to two
+lines and the tab strip clips "Agent" to "A" (the strip scrolls). At ≤480 px the top bar becomes two
+rows: the brand, the badge and the icon toggles on the first, and the tab strip on the second, full
+width, with the tabs sharing it equally; the badge is `white-space: nowrap`.
 **Acceptance.** At ≤780 px the first load shows the list only, with no strip of the note pane; the back
-control names where the note was opened from.
+control names where the note was opened from. At 320 and 375 px the READ-ONLY badge is one line and every
+tab label is fully visible.
 **Tests.** Browser at 320, 375 and 768: boot shows the list only (no part of the note pane in the
-viewport); back label per origin.
+viewport); back label per origin. At 320 and 375, read-only: the badge's height is one line box, and
+every tab's label box lies inside the strip's visible box (no clipped label, no horizontal scroll of the
+strip).
 **Rulings.** Start in the list view on narrow screens: the owner's first action on a phone is finding a note.
+A second top-bar row at ≤480 px rather than icon-only tabs: the tab names stay readable.
 **PR.** PR-N.
 
 ### U2-22. Touch targets at ≤1279 px
@@ -1042,16 +1061,19 @@ and dark; dividers keep the quieter `--rule`.
 **Tests.** Browser (the `test_ui_browser.py:646` method), light and dark: `--rule-strong` ≥3:1 on
 `--paper` and `--paper-raised`; `--flag-draft-ink`, `--flag-ok-ink` and `--flag-danger-ink` each ≥4.5:1
 on `--paper`, `--paper-raised` and `--paper-sunk`. Static, over every stylesheet: control borders use
-`--rule-strong`; dividers keep `--rule` (`--hair` still resolves to `var(--rule)` in all three theme
-scopes, `tokens.css:84,124`, and `--rule-strong` appears only in border declarations of the control
+`--rule-strong`; dividers keep `--rule` (`--hair` is declared once, at `tokens.css:124`, as
+`1px solid var(--rule)`, and no scope redefines it; `--rule-strong` appears only in border declarations
+of the control
 selectors, so a divider such as a rail card's border or a list separator that takes it fails; proven to
 fail on a sample divider rule using it); no declaration whose property is exactly `color` takes a bare
 `--flag-draft`, `--flag-ok` or `--flag-danger` (only their `-ink` forms), with `.dot-draft` allowlisted
 by name as a non-text glyph. The property is matched exactly, so `border-color: var(--flag-ok)` (kept at
 `ingest.css:294-296`, `ask.css:216-218`) and `background: var(--flag-danger)` pass: a fixture with
 `border-color: var(--flag-ok)` passes, and the check is proven to fail on today's `components.css:254`.
-Browser: the computed border colour of a rail card and a recent-row separator equals `--rule`'s.
-**PR.** PR-M.
+Browser, where each divider first exists: a rail card's computed border colour equals `--rule`'s (PR-N,
+which creates `.rail-card`); a recent-row separator's equals `--rule`'s (PR-P, whose P8 restores the
+separators).
+**PR.** PR-M (tokens, inks, the static checks); PR-N and PR-P add the two divider browser checks.
 
 ### U2-24. Search notices and meta leak internals
 
@@ -1080,13 +1102,21 @@ tests of the three stage surfaces, which assert a stage's time in `timing_ms`
 --json --meta` and MCP `brain_search` keep `timing_ms` (`search_meta_json` is unchanged). The UI does not
 log phase timings today and adds no new log: the existing telemetry row keeps its total `duration_ms`
 when search logging is on (`routes_search.py:145-153`). The test stubs that still carry `timing_ms` need
-no edit: the client ignores it.
+no edit: the client ignores it. Two more UI-route tests read `timing_ms` and change with it:
+`tests/test_ui_search_fallback.py:170` drops its `timing_ms` assertion (the `fts_only` check at `:169`
+still proves the mode) and `:387` drops its payload timing line (the telemetry `duration_ms` check at
+`:385` proves the wait was counted); both assert no `timing_ms` key.
 **Acceptance.** No exception or class name and no phase timing reaches the browser; the text-only notice
 is plain copy; the meta line shows only the count.
 **Tests.** Route: `fallback_code` present on a transient and a permanent failure; `fallback_reason` and
-`fallback_note` absent; no exception class name anywhere in the JSON; no `timing_ms` key and no
-phase-timing key (`embed`, `sql`, `facets`, `total`, a stage name) at any depth of the response, with a
-stage on and off. Browser: notice text has no class names;
+`fallback_note` absent; no exception class name anywhere in the JSON; with a stage on and off, no
+key named `timing_ms`, `embed`, `sql`, `total`, `rerank`, `engagement` or `doc_leg` at any depth (exact
+key match). Checked against master's response builder: those names occur only inside `timing_ms`
+(`routes_search.py:172-207`; `format_search.py:332-346`; `ranking_payload`, `schemas.py:150-176`;
+`search_result_payload`, `schemas.py:637-648`; `fallback_json`, `search_fallback.py:109-129`). The
+top-level `facets` key is facet data and stays (`format_search.py:345`), and `embed_cached` and
+`total_documents` are other keys, so exact matching leaves them alone. `meta`'s top-level key set is
+pinned to the expected non-timing keys. Browser: notice text has no class names;
 the meta line's text is exactly the count ("9 notes"), with no timings.
 **Rulings.** Drop the phase timings from the UI response entirely (a developer aid; the CLI's `--json
 --meta` and MCP keep them; the UI adds no log line for them); the notice ships as a code so no exception
@@ -1283,18 +1313,19 @@ discovery caption `.disc-note` (`discovery.css:49-55`).
 `.note-body`'s rendered width equals the note column's content width within 1 px, with the rail shown at
 1280 and wider and with the drawer closed below 1280. At 1280, 1440, 1920 and 2560 the same holds with the
 rail hidden, and the body is wider then. No horizontal overflow (gate 1).
-**Tests.** Browser (`test_ui_browser_layout.py`, on the suite's stub server per §0.1, looping over the
-eight gate-1 widths as N1's layout test does): `.note-body`'s and `.note-head`'s
-`getBoundingClientRect().width` each equal `#inspector`'s content width (`clientWidth` minus its
-computed horizontal padding) within 1 px, rail shown (≥1280) or drawer closed (<1280); at 1280, 1440,
-1920 and 2560 also with the rail hidden, where the width is the larger. Static: no rule in any stylesheet
+**Tests.** Browser (`tests/test_ui_browser_note_fill.py`, the name PR-W shipped, on the suite's stub
+server per §0.1, looping over the eight gate-1 widths; it also covers `.frontmatter`, `.lede`,
+`.withheld` and `.thread-filter`): `.note-body`'s and `.note-head`'s `getBoundingClientRect().width`
+each equal `#inspector`'s content width (`clientWidth` minus its computed horizontal padding) within 1
+px, rail shown (≥1280) or drawer closed (<1280); at 1280, 1440, 1920 and 2560 also with the rail hidden,
+where the width is the larger. Static (`tests/test_ui_note_fill_static.py`): no rule in any stylesheet
 of `CSS_ORDER` whose selector targets `.note-body`, `.note-head`, `.lede`, `.withheld`, `.frontmatter`
 or `.thread-filter` sets a `max-width` other than `100%` or `none`; scanning every sheet means the
 `components.css` split cannot hide a cap (proven to fail on today's `components.css:266`, `note.css`
-after the split). Demo sandbox: the capture script (task 0's `~/workspace/brain-qa/u2-15/ui_screens.py` in PR-W;
-`scripts/ui_screens.py` from PR-M on) records both widths for the note surface at 1440 and 2560 in its
-`metrics.json`; the gate-2 shots add 2560 to gate 2's four widths for the note surface, both themes; the
-PR body quotes the measured widths.
+after the split). Demo sandbox: the capture script (a local script outside the repo in PR-W, since task
+0's no longer exists; the in-repo `scripts/ui_screens.py` from PR-M on) records both widths for the note
+surface at 1440 and 2560 in its `metrics.json`; the gate-2 shots add 2560 to gate 2's four widths for
+the note surface, both themes; the PR body quotes the measured widths.
 **PR.** PR-W (quick wins, §0.5; moved from PR-N), on today's layout: the body fills `#inspector` at the
 eight widths and the static guard lands there. The rail-shown/hidden clauses need the rail, so **PR-N**
 adds them and keeps the guard and the width test green as it moves the rules into `note.css` and

@@ -55,7 +55,8 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 - [x] 0.2 `brain demo` (55433) + a 65-note synthetic vault under `~/workspace/brain-qa/u2-15/vault`;
       `brain ui` on 8790, killed by PID afterwards.
 - [x] 0.3 348 screenshots, 6 widths × 2 themes × 29 surfaces, in
-      `~/workspace/brain-qa/shots/u2-15-baseline/`, plus `metrics.json`.
+      `~/workspace/brain-qa/shots/u2-15-baseline/`, plus `metrics.json`. (Gone from disk by 2026-12-24,
+      with the task-0 script; the findings stand as written in the spec.)
 - [x] 0.4 Opus design review (`design-review`): 19 new findings → spec U2-19 … U2-33, with extra detail
       folded into U2-03, U2-10, U2-16, U2-30 and gate 3.
 
@@ -72,14 +73,15 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       logo per theme; accessible name "Second Brain"; no overflow at 320 (fail).
 - [ ] W2 U2-01: brand link with the PNG pair and wordmark (`index.html:73`), theme-swap CSS on three
       scopes, `<title>`, the three `<link>`s, the `/favicon.ico` route in `app.py`.
-- [ ] W3 U2-34 on today's layout. Tests first (fail today): browser (`test_ui_browser_layout.py`), at all
-      eight gate-1 widths, `.note-body` and `.note-head` widths equal `#inspector`'s content width
-      (clientWidth minus computed padding) within 1 px; static: no `max-width` other than `100%`/`none` on
-      `.note-body`, `.note-head`, `.lede`, `.withheld`, `.frontmatter` or `.thread-filter` in any
-      stylesheet of `CSS_ORDER` (proven to fail on `components.css:266`). Then remove the caps
-      (`components.css:266`, `:430`; `reading.css:72`) and any centring; update the table comment
-      (`components.css:284`); `--measure` stays 48ch for Ingest, Agent and `.disc-note`.
-- [ ] W4 Screenshots with task 0's capture script (demo sandbox), adding 2560 for the note surface, both
+- [ ] W3 U2-34 on today's layout. Tests first (fail today): browser (`test_ui_browser_note_fill.py`), at
+      all eight gate-1 widths, `.note-body` and `.note-head` widths equal `#inspector`'s content width
+      (clientWidth minus computed padding) within 1 px; static: no `max-width` other than `100%`/`none`
+      on `.note-body`, `.note-head`, `.lede`, `.withheld`, `.frontmatter` or `.thread-filter` in any
+      stylesheet of `CSS_ORDER` (`test_ui_note_fill_static.py`; proven to fail on `components.css:266`).
+      Then remove the caps (`components.css:266`, `:430`; `reading.css:72`) and any centring; update the
+      table comment (`components.css:284`); `--measure` stays 48ch for Ingest, Agent and `.disc-note`.
+- [ ] W4 Screenshots with a local capture script outside the repo (demo sandbox; task 0's is gone),
+      adding 2560 for the note surface, both
       themes; it records both widths at 1440 and 2560 and the PR body quotes them; CHANGELOG "Fixed";
       CI 5/5, code review, security, design review.
 
@@ -121,11 +123,12 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       names the action); U2-23 `--rule-strong` on control borders and the three flag inks on every flag
       text (`components.css:61,76,253,254,257,409`, `ingest.css:294-296,370-371`, `ask.css:216-218`),
       plus the static test (control borders use `--rule-strong`; dividers keep `--rule`: `--hair`
-      still `var(--rule)` in all three scopes and `--rule-strong` only in control-border declarations,
+      declared once at `tokens.css:124` as `1px solid var(--rule)`, no scope redefining it, and
+      `--rule-strong` only in control-border declarations,
       proven to fail on a sample divider using it; no declaration whose property is exactly `color`
       takes a bare `--flag-*`, `.dot-draft` allowlisted, a `border-color: var(--flag-ok)` fixture
-      passes, proven to fail on `components.css:254`) and the browser check that a rail card's and a
-      recent-row separator's computed border colour is `--rule`'s; U2-29 hover/focus/active for
+      passes, proven to fail on `components.css:254`; the divider browser checks land in N5 and P8);
+      U2-29 hover/focus/active for
       every button family + the search focus ring, with the three-state static test and the browser
       check that `.search-box:focus-within` shows the 2 px ring; U2-32 every transition moved into a `no-preference` block in its own file
       (`discovery.css`, `ingest.css`, `graph.css`, `marginalia.css`, `related.css`), the undo-only
@@ -161,15 +164,15 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       title/body/frontmatter/cards; `.result` minmax.
 - [ ] N3b Keep U2-34 (PR-W) green on the new grid: N2 moves its rules into `note.css` with no cap or
       centring; the static guard keeps scanning every `CSS_ORDER` sheet; the width test keeps all eight
-      widths, rail shown (≥1280) or drawer closed (<1280), and gains the rail-hidden case at
-      1280/1440/1920/2560 (equal widths, wider than shown).
+      widths, rail shown (≥1280) or drawer closed (<1280), and `test_ui_browser_note_fill.py` gains the
+      rail-hidden case at 1280/1440/1920/2560 (equal widths, wider than shown).
 - [ ] N4 `<aside class="note-aside">`; `placeInspectorBlock` host = aside; split `marginalia.js` into the
       TOC block and a new `js/backlinks.js` (today both live in one `aside.marginalia`,
       `marginalia.js:120-126,150-152`), behaviour unchanged; `INSPECTOR_BLOCKS` = Graph view, TOC,
       Related, Linked from; update the host-append count in `check_resize_is_not_inert` with the reason.
 - [ ] N5 Rail cards: shared `.rail-card` and heading style (U2-06); sticky rail with its own scroll.
       Tests: every rail card heading has the same computed style; the TOC heading is "Table of contents"
-      (U2-06).
+      (U2-06); a rail card's computed border colour equals `--rule`'s (U2-23 divider check).
 - [ ] N6 Rail toggle button beside the theme toggle + `⌘\` / `Ctrl+\`; `brain-ui-aside` persistence;
       `aria-pressed`; drawer below 1280 with focus return; ⌘B hides the tree at every width
       (`brain-ui-tree`). Tests: shortcut-clash static test; browser (U2-12): the toggle and `⌘\` hide and
@@ -188,7 +191,10 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 - [ ] N8c U2-19 drawers (inert when closed, Escape, `aria-expanded`, scrim, close on pick, full width
       ≤780, toggles hidden off their tab); U2-21 `data-view="list"` at boot + back label by origin;
       U2-22 the coarse-width block for shared chrome; U2-27 new-note dialog. Tests: U2-19 closed drawer
-      out of the tab order, Escape closes and returns focus, scrim click closes; U2-21 at 320, 375 and 768 the boot view is the
+      out of the tab order, Escape closes and returns focus, scrim click closes; U2-21 the two-row top
+      bar at ≤480 (badge `nowrap`; tabs share the second row); at 320 and 375, read-only, the badge is
+      one line box tall and every tab label lies inside the strip's visible box; U2-21 at 320, 375 and
+      768 the boot view is the
       list at ≤780 and the back label names the origin; U2-22 the gate-1 target sizes for shared chrome (≥44 px at 375/768/1024 and at 1280 with a coarse
       pointer; ≥24×24 at 1280 with a fine pointer);
       U2-19 at 375/768/1024 choosing a note closes the tree drawer and `aria-expanded` follows the
@@ -261,15 +267,19 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 - [ ] P8 Designed states (skeleton, empty, no results with chips + Clear, error + Retry);
       `scroll-padding-top` from `--search-head-h`; `.disc-row` separator selector fix. Tests (browser,
       U2-08/U2-16): each state rendered; a focused row is never under the sticky bar; recent rows have
-      separators.
+      separators whose computed border colour equals `--rule`'s (U2-23 divider check).
 - [ ] P9 Search ledger snippets through `plain_snippet` (closes Q16).
 - [ ] P9b U2-24: `routes_search` replaces the `fallback_json` spread with `fallback` + `fallback_code`
       and drops `timing_ms` from `meta` (no `timing_with_stages` call); delete `timing_with_stages`
       (`format_search.py:349-368`) and its three tests (`test_format_search_stages.py:59-78`); rewrite the
       UI tests in `test_rerank_surfaces.py`, `test_engagement_surfaces.py`, `test_doc_leg_surfaces.py`
-      to keep their ranking assertions and assert no `timing_ms`; `results.js` stops reading timings.
+      to keep their ranking assertions and assert no `timing_ms`; in `test_ui_search_fallback.py` drop
+      `:170`'s timing assertion (keep `fts_only`) and `:387`'s payload timing line (`:385`'s
+      `duration_ms` covers it), both asserting no `timing_ms`; `results.js` stops reading timings.
       Route tests: code on transient and permanent failures, `fallback_reason`/`fallback_note` absent, no
-      class name in the JSON, no `timing_ms` or phase-timing key at any depth with a stage on and off.
+      class name in the JSON; with a stage on and off, no key named `timing_ms`, `embed`, `sql`,
+      `total`, `rerank`, `engagement` or `doc_leg` at any depth (exact match; `facets`, `embed_cached`
+      and `total_documents` stay); `meta`'s key set pinned.
       Browser: plain notice copy, the meta line exactly the count with no timings. `plain_snippet`
       replaces `snippet` in place before `_redact` (test: confidential hit under titles-shown/bodies-
       withheld keeps an empty snippet). U2-31 tag view heading (browser: `h2` with tag and count; back
@@ -312,7 +322,9 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 - [ ] R5 Card CSS in `note.css` (container-query 1/2/3, stretched link, static cards inert).
 - [ ] R6 U2-11 header in a new `js/note_header.js`: folder breadcrumb, meta line with `date = coalesce(doc_date, ingested_at)` (payload
       field added in `notes_service.py`), tag chips → filter, Draft switch; update
-      `test_ui_browser_copy_path.py:307`. Tests (browser, U2-11): the meta text for a vault note and an
+      `test_ui_browser_copy_path.py:307`; breadcrumb separators bound to the segment before them, middle
+      segments truncated with "…". Tests (browser, U2-11): at 320 and 375, a four-deep synthetic path's
+      breadcrumb is one line and no line starts with a separator; the meta text for a vault note and an
       ingested note (source shown only when it differs from the tier); a tag chip click sets the tag
       filter; the Draft switch has `role="switch"`, `aria-checked` and its hint when on;
       `test_ui_note_source_kind.py` stays green unchanged.
