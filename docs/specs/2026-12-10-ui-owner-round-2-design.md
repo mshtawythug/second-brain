@@ -13,6 +13,9 @@ Draft 12, 2026-12-24: review fixes on U2-23/U2-24, PR-W's test names, the lost t
 narrow top bar and breadcrumb (U2-21, U2-11).
 Draft 13, 2026-12-24: U2-34 records PR-W's long-token wrapping and its actual capture script; U2-11's
 breadcrumb keeps that wrapping.
+Draft 14, 2026-12-24: tables and `pre` never wrap anywhere (PR-W `54df9218`); the security-review scope
+and the preview launch contract in §0.5; PR-W's four verdicts; audit fixes (capture script, citations,
+breadcrumb truncation test).
 **Source:** the owner's review of `brain ui`, relayed by the coordinator: one-line ideas, screenshots of
 the live UI and of the old Quartz site, and direct questions. The owner's screenshots show real
 people and documents; **every example in this spec is synthetic** (rule 15). The owner's standing
@@ -229,17 +232,35 @@ The owner: "Quick-wins PR first. Also find better ways to do this quickly, like 
 train)." This supersedes the 2026-12-10 rulings "four verdicts on every UI PR, each merging to master" and
 "build one PR at a time while another project is busy" (that ruling is withdrawn).
 - **PR-W "quick wins" → master**, built off master in parallel with PR-K: U2-01 (logo, wordmark, favicon)
-  and U2-34 (the note body fills the window, on today's layout), moved out of PR-M and PR-N. Gate: CI 5/5,
-  code review, security review, design review (gate 4).
-- **Integration branch `feat/ui-round-2`**, cut from master after PR-K and PR-W merge. PRs L, M, N, O, P,
-  Q, R, S, V, T and U target it. Per-PR gate: CI 5/5, a code review that also checks that PR's plan
-  tasks and tests are done, a security review, and the PR's gate-2 screenshots from the demo sandbox; no
-  separate design verdict or completion audit. Conflicts are resolved by merging the integration branch
-  in, never by rebasing.
+  and U2-34 (the note body fills the window, on today's layout), moved out of PR-M and PR-N. Gate: CI 5/5
+  and the four verdicts (code review, completion audit, security audit, design review, gate 4).
+- **Integration branch `feat/ui-round-2`**, cut from master after PR-K and PR-W merge. PRs L, M, N, O,
+  P, Q, R, S, V, T and U target it. Per-PR gate: CI 5/5, a code review that also checks that PR's plan
+  tasks and tests are done, a security verdict scoped by §3's Sec column (below), and the PR's gate-2
+  screenshots from the demo sandbox; no separate design verdict or completion audit. Conflicts are
+  resolved by merging the integration branch in, never by rebasing.
 - **Wave 2 in parallel:** after PR-N merges into the integration branch, O, P, Q, R, S and V are built at
   the same time, each in its own worktree with its own test database.
-- **Owner preview:** a read-only `brain ui` on port 8766 runs from an integration-branch worktree and is
-  restarted after every merge into it; :8765 stays on master.
+- **Security review scope (every PR into the integration branch gets one).** §3's Sec column sets its
+  depth. **yes** = the full security audit: the PR adds or changes a read path, route or payload, so the
+  auditor checks egress, the draft and sensitivity gates and the F6 rows. **no** = the lighter security
+  review: a client-only change with no new data, checked for XSS and DOM injection (every `innerHTML`,
+  attribute and URL built from data) and for no new request. Either verdict is required to merge.
+- **Owner preview and UI launch contract.** Two `brain ui` instances serve the owner's real data:
+  - :8765, master: `brain ui --port 8765 --no-auto-port --no-open`, from the installed tool.
+  - :8766, the preview: `brain ui --read-only --port 8766 --no-auto-port --no-open`, from the
+    integration-branch worktree's venv, restarted after every merge into `feat/ui-round-2`.
+  - Both bind the loopback default host. Forbidden on either: `--host`, `--lan` and
+    `--include-confidential`; `ui_serve_confidential_titles` (`BRAIN_UI_SERVE_CONFIDENTIAL_TITLES`)
+    stays at its default. On loopback the two-flag model then applies unchanged: bodies are served as
+    the CLI shows them, and confidential titles stay hidden on unprompted listing surfaces.
+  - **Operator:** ops-merge, under the owner's approval of 2026-12-24 ("You run and reinstall for me
+    automatically"). This is a named exception to the agents' :55432 rule, for launching these two
+    `brain ui` commands only; no other agent and no other command connects to :55432.
+  - Neither launch starts a watcher or a daemon, runs `brain init`, or applies migrations.
+  - `--read-only` blocks every HTTP write and turns off Ingest, but it is not "writes nothing": with
+    search logging on, both instances write a search-telemetry row per UI search to the prod database
+    (`routes_search.py:145-153`), the same as the owner's normal use of :8765.
 - **Final gate:** one integration → master PR with the full four verdicts (code review, a completion
   audit against the whole plan, security, design review over screenshots at 375, 1024, 1440, 1920 and
   2560 in both themes) and CI 5/5. Then the owner approves before any release (§0.4).
@@ -256,9 +277,10 @@ Each ticket: problem, evidence, design, rulings, acceptance, tests, PR. Tests na
 every surface (Notes, Graph once it exists, Ingest, Agent; the inspector in read, edit, withheld and
 conflict states; the new-note, delete and confirm dialogs; the palette; every empty, loading, error and
 no-results state; the tree with ingested on and off) at 1280, 1440, 1920 and 2560 px in both themes,
-against the `brain demo` sandbox and a throwaway vault, using `scripts/ui_screens.py`'s capture (built
-as task 0 of the plan, outside any PR, and committed later with PR-M). Every finding not already a
-ticket here becomes **U2-19 onward** in this spec, with the same shape, before PR-K merges.
+against the `brain demo` sandbox and a throwaway vault, using a capture script built as task 0 of the
+plan, outside any PR (since lost, see the note below; PR-M writes `scripts/ui_screens.py` anew). Every
+finding not already a ticket here becomes **U2-19 onward** in this spec, with the same shape, before
+PR-K merges.
 **Acceptance.** Done 2026-12-10: 348 screenshots (29 surfaces × 375/768/1280/1440/1920/2560 × light/dark)
 under `~/workspace/brain-qa/shots/u2-15-baseline/` with `metrics.json` (overflow, sub-44 px controls,
 console errors), from a synthetic sandbox (the `brain demo` corpus on 55433 plus a 65-note synthetic
@@ -727,11 +749,12 @@ design review found today's breadcrumb wrapping with a leading "/" at 375). A si
 the header still wraps inside itself (`overflow-wrap: anywhere`, from PR-W; U2-34's long-token guard).
 **Tests.** Browser: at 320 and 375, with a synthetic note four folders deep, no breadcrumb line starts
 with a separator (each separator's box shares a line with the segment before it) and the breadcrumb is
-one line; meta text for a vault note and an ingested note; tag chip click sets the filter;
-switch semantics; update `test_ui_browser_copy_path.py:307`. Move: open, pick a folder, move, focus
-returns to the Move button; Escape closes without a request; a 4xx keeps the dialog open with its
-message; no `prompt` call (the guard's marker removed). `test_ui_note_source_kind.py` (payload)
-stays.
+one line; with synthetic segment names long enough to overflow the header at 320 and 375, the rendered
+breadcrumb contains "…" in place of a middle segment while the first and last segments render in full;
+meta text for a vault note and an ingested note; tag chip click sets the filter; switch semantics;
+update `test_ui_browser_copy_path.py:307`. Move: open, pick a folder, move, focus returns to the Move
+button; Escape closes without a request; a 4xx keeps the dialog open with its message; no `prompt` call
+(the guard's marker removed). `test_ui_note_source_kind.py` (payload) stays.
 **PR.** PR-R.
 
 ### U2-12. The page layout and the right rail
@@ -773,11 +796,13 @@ width, had no shortcut and was not persisted.
   aside` at ≥1600 px; `ledger | note | aside` at 1280-1599 (tree a drawer); `ledger | note` at 781-1279
   (tree and aside drawers); one view at ≤780. `--rail-w` 15-20rem, `--ledger-w` 21-28rem,
   `--aside-w` 18-20rem.
-- **The note column.** `.inspector { grid-template-columns: minmax(0, 1fr) }`; the head, the body and every
-  other block of the note view **fill the column** (U2-34, the owner's ruling of 2026-12-24, which
-  supersedes draft 6's "centred at a 60ch `--measure`"; `--measure` keeps its 48ch for Ingest and Agent).
-  `overflow-wrap: anywhere; min-width: 0` on `.note-title`, `.note-body`, `.frontmatter`
-  and every rail card; `.result { grid-template-columns: var(--gutter-w) minmax(0,1fr) }`.
+- **The note column.** `.inspector { grid-template-columns: minmax(0, 1fr) }`; the head, the body and
+  every other block of the note view **fill the column** (U2-34, the owner's ruling of 2026-12-24, which
+  supersedes draft 6's "centred at a 60ch `--measure`"; `--measure` keeps its 48ch for Ingest and
+  Agent). `overflow-wrap: anywhere; min-width: 0` on the text blocks (`.note-title`, `.note-body`,
+  `.frontmatter` and every rail card), never on tables or `pre`/code blocks, which keep `overflow-wrap:
+  normal` and scroll in their own box (U2-34 "Long tokens"); `.result { grid-template-columns:
+  var(--gutter-w) minmax(0,1fr) }`.
 - **The right rail.** A new `<aside class="note-aside" aria-label="About this note">`, a sibling of
   `#inspector` inside the note area (not inside the inspector's grid). `placeInspectorBlock` takes the
   aside as its host. Today the TOC and Linked from are **one** block: `renderMarginalia` builds
@@ -836,7 +861,8 @@ positions at all eight widths; rail-above-the-fold assertion at 1280/1440/1920/2
 and both themes; toggle, shortcut, persistence, `aria-pressed`, drawer focus return; ⌘B (TOC collapse is tested in PR-O, U2-13);
 `test_ui_browser_inspector_blocks.py`, `test_ui_browser_reading.py:313-480`, `test_ui_browser_related.py`
 (`:421`, `:461`, `:487`) and `tests/ui_graph_harness.py`'s `CANONICAL_BLOCKS` (`:344`) updated to the rail
-order and the split marginalia; the U2-34 width test.
+order and the split marginalia; and `tests/test_ui_browser_note_fill.py`, the U2-34 width, long-token
+and table tests, kept green.
 **PR.** PR-N (the layout shell: grid, aside, rail cards, toggle, ⌘B, overflow, `breaks`; it keeps
 U2-34's full-width body, from PR-W, and its guard and tests green on the new grid). The
 blocks inside the rail are filled by PR-O (TOC, Related, Linked from) and PR-U (Graph view card); until
@@ -1108,7 +1134,7 @@ when search logging is on (`routes_search.py:145-153`). The test stubs that stil
 no edit: the client ignores it. Two more UI-route tests read `timing_ms` and change with it:
 `tests/test_ui_search_fallback.py:170` drops its `timing_ms` assertion (the `fts_only` check at `:169`
 still proves the mode) and `:387` drops its payload timing line (the telemetry `duration_ms` check at
-`:385` proves the wait was counted); both assert no `timing_ms` key.
+`:384` proves the wait was counted); both assert no `timing_ms` key.
 **Acceptance.** No exception or class name and no phase timing reaches the browser; the text-only notice
 is plain copy; the meta line shows only the count.
 **Tests.** Route: `fallback_code` present on a transient and a permanent failure; `fallback_reason` and
@@ -1339,6 +1365,18 @@ equal the rules that carry it) and the long-URL fixture in `test_ui_browser_note
 path, summary and withheld text with a 600-character synthetic URL; no horizontal overflow at the eight
 widths). PR-N keeps the declarations when N2 moves the rules into `note.css`; PR-R moves the breadcrumb
 segment's declaration to the header breadcrumb (U2-11) and updates `WRAPPING_BLOCKS` to its new selector.
+**Tables and `pre` never wrap anywhere (PR-W `54df9218`).** `anywhere` counts its break points in
+min-content sizing, so table cells that inherited it from `.note-body` shrank to about one character:
+the table squeezed to fit instead of scrolling, and words split mid-letter. PR-W sets `overflow-wrap:
+normal` on `.note-body table` (which is `display: block; overflow-x: auto; max-width: 100%`, so it
+scrolls in its own box) and on `.note-body pre` (`overflow-x: auto`). Cells wrap at spaces only; code
+lines scroll. The rule: `anywhere` on text blocks, never on tables or `pre`/code blocks. Guard:
+`test_ui_browser_note_fill.py::test_a_short_header_table_scrolls_in_its_box_with_whole_words`, a
+6-column table with short headers (Date, Owner, Status, Room, Notes, Next) and two words per cell, at
+320 and 375: the table scrolls inside its box, no word splits, and the page does not scroll sideways.
+PR-N keeps both `normal` declarations when it moves the rules into `note.css`, and adds a static check
+that `.note-body table` and `.note-body pre` declare `overflow-wrap: normal` (proven to fail with either
+declaration removed).
 **PR.** PR-W (quick wins, §0.5; moved from PR-N), on today's layout: the body fills `#inspector` at the
 eight widths and the static guard lands there. The rail-shown/hidden clauses need the rail, so **PR-N**
 adds them and keeps the guard and the width test green as it moves the rules into `note.css` and
@@ -1911,7 +1949,9 @@ measurement fails, and the coordinator is told first.
 Letters continue round 1's (PR-J merged as #154). Three phases: **audit** (no code), **foundations**
 (sequential; they own the shared files), then **features** (parallel, each owning disjoint files), with
 PR-W ahead of them on master. Branches and gates follow §0.5: PR-K and PR-W merge to master; L … U merge
-into `feat/ui-round-2`, which reaches master in one final PR. "Sec" = security audit.
+into `feat/ui-round-2`, which reaches master in one final PR. "Sec" sets the security verdict's scope
+(§0.5): **yes** = the full security audit; **no** = the lighter security review. Every PR gets one or
+the other.
 
 | PR | Branch | Scope | After | Sec | CHANGELOG |
 |---|---|---|---|---|---|
