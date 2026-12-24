@@ -258,7 +258,8 @@ train)." This supersedes the 2026-12-10 rulings "four verdicts on every UI PR, e
     ~/.local/bin/brain ui --no-auto-port --no-open` (the default port, 8765), logging to
     `~/.brain/logs/ui.log`.
   - :8766, the preview, from the integration-branch worktree's venv, same environment:
-    `<preview venv>/bin/brain ui --read-only --port 8766 --no-auto-port --no-open`, logging to
+    `env -u BRAIN_PROD_DATABASE_URL -u BRAIN_SKIP_CANARY nohup <preview venv>/bin/brain ui --read-only
+    --port 8766 --no-auto-port --no-open`, logging to
     `~/.brain/logs/ui-preview.log`; restarted after every merge into `feat/ui-round-2`.
   - Both bind the loopback default host. Forbidden on either: `--host`, `--lan` and
     `--include-confidential`; `ui_serve_confidential_titles` (`BRAIN_UI_SERVE_CONFIDENTIAL_TITLES`)
@@ -266,7 +267,9 @@ train)." This supersedes the 2026-12-10 rulings "four verdicts on every UI PR, e
     the CLI shows them, and confidential titles stay hidden on unprompted listing surfaces.
   - **Operator:** ops-merge, under the owner's approval of 2026-12-24 ("You run and reinstall for me
     automatically"). This is a named exception to the agents' :55432 rule, for launching these two
-    `brain ui` commands only; no other agent and no other command connects to :55432.
+    `brain ui` commands only; no other agent and no other command connects to :55432. The same
+    exception covers writing exactly two files under `~/.brain`: `~/.brain/logs/ui.log` and
+    `~/.brain/logs/ui-preview.log`. Nothing else under `~/.brain` is touched.
   - Neither launch starts a watcher or a daemon, runs `brain init`, or applies migrations; the preview
     venv is used for `brain ui` only.
   - `--read-only` blocks every HTTP write and turns off Ingest, but it is not "writes nothing": with
