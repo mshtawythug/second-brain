@@ -80,10 +80,10 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       stylesheet of `CSS_ORDER` (`test_ui_note_fill_static.py`; proven to fail on `components.css:266`).
       Then remove the caps (`components.css:266`, `:430`; `reading.css:72`) and any centring; update the
       table comment (`components.css:284`); `--measure` stays 48ch for Ingest, Agent and `.disc-note`.
-- [ ] W4 Screenshots with a local capture script outside the repo (demo sandbox; task 0's is gone),
-      adding 2560 for the note surface, both
-      themes; it records both widths at 1440 and 2560 and the PR body quotes them; CHANGELOG "Fixed";
-      CI 5/5, code review, security, design review.
+- [ ] W4 Screenshots with `~/workspace/brain-qa/scripts/pr_w_screens.py` (outside the repo; demo
+      sandbox; task 0's script is gone), adding 2560 for the note surface, both themes; it records both
+      widths at 1440 and 2560 and the PR body quotes them; CHANGELOG "Fixed"; CI 5/5, code review,
+      security, design review.
 
 ## PR-L — vendored static (`feat/vendor-static`): U2-02 §2.9
 
@@ -165,7 +165,9 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 - [ ] N3b Keep U2-34 (PR-W) green on the new grid: N2 moves its rules into `note.css` with no cap or
       centring; the static guard keeps scanning every `CSS_ORDER` sheet; the width test keeps all eight
       widths, rail shown (≥1280) or drawer closed (<1280), and `test_ui_browser_note_fill.py` gains the
-      rail-hidden case at 1280/1440/1920/2560 (equal widths, wider than shown).
+      rail-hidden case at 1280/1440/1920/2560 (equal widths, wider than shown). Keep PR-W's
+      `overflow-wrap: anywhere` on `.note-head`, `.note-body` and `.withheld` through the move: the static
+      `test_every_note_view_block_wraps_a_long_token` and the long-URL fixture stay green.
 - [ ] N4 `<aside class="note-aside">`; `placeInspectorBlock` host = aside; split `marginalia.js` into the
       TOC block and a new `js/backlinks.js` (today both live in one `aside.marginalia`,
       `marginalia.js:120-126,150-152`), behaviour unchanged; `INSPECTOR_BLOCKS` = Graph view, TOC,
@@ -320,14 +322,16 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       by width, a link card is one tab stop and a static card none.
 - [ ] R4 `js/landing.js`: open `index.md` via `syncUrl({replace: true})`; designed no-home welcome.
 - [ ] R5 Card CSS in `note.css` (container-query 1/2/3, stretched link, static cards inert).
-- [ ] R6 U2-11 header in a new `js/note_header.js`: folder breadcrumb, meta line with `date = coalesce(doc_date, ingested_at)` (payload
-      field added in `notes_service.py`), tag chips → filter, Draft switch; update
-      `test_ui_browser_copy_path.py:307`; breadcrumb separators bound to the segment before them, middle
-      segments truncated with "…". Tests (browser, U2-11): at 320 and 375, a four-deep synthetic path's
-      breadcrumb is one line and no line starts with a separator; the meta text for a vault note and an
-      ingested note (source shown only when it differs from the tier); a tag chip click sets the tag
-      filter; the Draft switch has `role="switch"`, `aria-checked` and its hint when on;
-      `test_ui_note_source_kind.py` stays green unchanged.
+- [ ] R6 U2-11 header in a new `js/note_header.js`: folder breadcrumb, meta line with `date =
+      coalesce(doc_date, ingested_at)` (payload field added in `notes_service.py`), tag chips → filter,
+      Draft switch; update `test_ui_browser_copy_path.py:307`; breadcrumb separators bound to the
+      segment before them, middle segments truncated with "…". Tests (browser, U2-11): at 320 and 375, a
+      four-deep synthetic path's breadcrumb is one line and no line starts with a separator; move PR-W's
+      breadcrumb-segment `overflow-wrap: anywhere` to the header breadcrumb and update `WRAPPING_BLOCKS`
+      in `test_ui_note_fill_static.py` to its selector (the long-URL fixture still shows no overflow);
+      the meta text for a vault note and an ingested note (source shown only when it differs from the
+      tier); a tag chip click sets the tag filter; the Draft switch has `role="switch"`, `aria-checked`
+      and its hint when on; `test_ui_note_source_kind.py` stays green unchanged.
 - [ ] R7 U2-11 Move dialog in a new `js/move_dialog.js` replaces the bare `prompt(`; delete its
       `u2-native-ok` marker in `inspector.js`. Tests: pick and move, focus return, Escape without a
       request, a 4xx keeps the dialog open, no `prompt` call.

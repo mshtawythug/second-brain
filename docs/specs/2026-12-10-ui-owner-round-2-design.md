@@ -11,6 +11,8 @@ timings (U2-24); the remaining coverage gaps (U2-21, U2-23 dividers, U2-30 copy)
 the owner's faster-delivery ruling (§0.5): PR-W quick wins, an integration branch, lighter per-PR gates.
 Draft 12, 2026-12-24: review fixes on U2-23/U2-24, PR-W's test names, the lost task-0 artefacts, and the
 narrow top bar and breadcrumb (U2-21, U2-11).
+Draft 13, 2026-12-24: U2-34 records PR-W's long-token wrapping and its actual capture script; U2-11's
+breadcrumb keeps that wrapping.
 **Source:** the owner's review of `brain ui`, relayed by the coordinator: one-line ideas, screenshots of
 the live UI and of the old Quartz site, and direct questions. The owner's screenshots show real
 people and documents; **every example in this spec is synthetic** (rule 15). The owner's standing
@@ -721,7 +723,8 @@ reader can already see, Escape and Cancel return focus to the Move button, and a
 the dialog. At 320 and 375 px the folder breadcrumb never starts a line with a separator: each "/" stays
 on the line of the segment before it (the separator is part of that segment's non-breaking unit), and a
 path too long for the header truncates its middle segments with "…" rather than wrapping (the PR-W
-design review found today's breadcrumb wrapping with a leading "/" at 375).
+design review found today's breadcrumb wrapping with a leading "/" at 375). A single segment wider than
+the header still wraps inside itself (`overflow-wrap: anywhere`, from PR-W; U2-34's long-token guard).
 **Tests.** Browser: at 320 and 375, with a synthetic note four folders deep, no breadcrumb line starts
 with a separator (each separator's box shares a line with the segment before it) and the breadcrumb is
 one line; meta text for a vault note and an ingested note; tag chip click sets the filter;
@@ -1322,10 +1325,20 @@ where the width is the larger. Static (`tests/test_ui_note_fill_static.py`): no 
 of `CSS_ORDER` whose selector targets `.note-body`, `.note-head`, `.lede`, `.withheld`, `.frontmatter`
 or `.thread-filter` sets a `max-width` other than `100%` or `none`; scanning every sheet means the
 `components.css` split cannot hide a cap (proven to fail on today's `components.css:266`, `note.css`
-after the split). Demo sandbox: the capture script (a local script outside the repo in PR-W, since task
-0's no longer exists; the in-repo `scripts/ui_screens.py` from PR-M on) records both widths for the note
+after the split). Demo sandbox: the capture script (in PR-W,
+`~/workspace/brain-qa/scripts/pr_w_screens.py`, a local script outside the repo, since task 0's no
+longer exists; the in-repo `scripts/ui_screens.py` from PR-M on) records both widths for the note
 surface at 1440 and 2560 in its `metrics.json`; the gate-2 shots add 2560 to gate 2's four widths for
 the note surface, both themes; the PR body quotes the measured widths.
+**Long tokens (PR-W design review @ 3b55ddd4).** With no cap, an unbreakable token (a long URL, path or
+hash) ran past the pane and scrolled `#inspector` sideways. PR-W sets `overflow-wrap: anywhere` on
+`.note-head` (the title, meta and lede inherit it), `.note-body`, `.withheld` and the breadcrumb segment
+(`.marginalia .breadcrumbs li`). Guards, kept green by every later PR: the static
+`test_ui_note_fill_static.py::test_every_note_view_block_wraps_a_long_token` (its `WRAPPING_BLOCKS` must
+equal the rules that carry it) and the long-URL fixture in `test_ui_browser_note_fill.py` (title, vault
+path, summary and withheld text with a 600-character synthetic URL; no horizontal overflow at the eight
+widths). PR-N keeps the declarations when N2 moves the rules into `note.css`; PR-R moves the breadcrumb
+segment's declaration to the header breadcrumb (U2-11) and updates `WRAPPING_BLOCKS` to its new selector.
 **PR.** PR-W (quick wins, §0.5; moved from PR-N), on today's layout: the body fills `#inspector` at the
 eight widths and the static guard lands there. The rail-shown/hidden clauses need the rail, so **PR-N**
 adds them and keeps the guard and the width test green as it moves the rules into `note.css` and
