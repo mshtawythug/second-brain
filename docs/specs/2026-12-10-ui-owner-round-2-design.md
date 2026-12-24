@@ -1,21 +1,22 @@
 # `brain ui` owner round 2: identity, layout, graph parity, and the display defects
 
 **Status:** draft 6: draft 3 approved by the coordinator; the U2-15 audit's findings (U2-19 … U2-33) and
-PR-V; then two rounds of PR-K review, completion audit and security audit fixes. 2026-12-10.
-Draft 7, 2026-12-24: the third round's completion-audit, security and spec-review findings, the owner
-approval gate (§0.4) and the owner's new request U2-34 (the note body fills the window). Draft 8,
-2026-12-24: the fourth round's findings (U2-34 widths, acceptance for U2-20 … U2-32, test coverage).
-Draft 9, 2026-12-24: every flag colour used as text gets a text-safe ink (U2-23); every acceptance
-clause of U2-20 … U2-32 has a named test. Draft 10, 2026-12-24: the UI search route stops sending phase
-timings (U2-24); the remaining coverage gaps (U2-21, U2-23 dividers, U2-30 copy). Draft 11, 2026-12-24:
-the owner's faster-delivery ruling (§0.5): PR-W quick wins, an integration branch, lighter per-PR gates.
+PR-V; then two rounds of PR-K review, completion audit and security audit fixes. 2026-12-10. Draft 7,
+2026-12-24: the third round's completion-audit, security and spec-review findings, the owner approval
+gate (§0.4) and the owner's new request U2-34 (the note body fills the window). Draft 8, 2026-12-24: the
+fourth round's findings (U2-34 widths, acceptance for U2-20 … U2-32, test coverage). Draft 9,
+2026-12-24: every flag colour used as text gets a text-safe ink (U2-23); every acceptance clause of
+U2-20 … U2-32 has a named test. Draft 10, 2026-12-24: the UI search route stops sending phase timings
+(U2-24); the remaining coverage gaps (U2-21, U2-23 dividers, U2-30 copy). Draft 11, 2026-12-24: the
+owner's faster-delivery ruling (§0.5): PR-W quick wins, an integration branch, lighter per-PR gates.
 Draft 12, 2026-12-24: review fixes on U2-23/U2-24, PR-W's test names, the lost task-0 artefacts, and the
-narrow top bar and breadcrumb (U2-21, U2-11).
-Draft 13, 2026-12-24: U2-34 records PR-W's long-token wrapping and its actual capture script; U2-11's
-breadcrumb keeps that wrapping.
-Draft 14, 2026-12-24: tables and `pre` never wrap anywhere (PR-W `54df9218`); the security-review scope
+narrow top bar and breadcrumb (U2-21, U2-11). Draft 13, 2026-12-24: U2-34 records PR-W's long-token
+wrapping and its actual capture script; U2-11's breadcrumb keeps that wrapping. Draft 14, 2026-12-24:
+tables keep whole words and scroll (PR-W `54df9218`; draft 15 corrects `pre`); the security-review scope
 and the preview launch contract in §0.5; PR-W's four verdicts; audit fixes (capture script, citations,
-breadcrumb truncation test).
+breadcrumb truncation test). Draft 15, 2026-12-24: PR-W merged (#158 → `10727e57`); only `.note-body
+table` declares `overflow-wrap: normal` (`fa06e9eb` removed the `pre` rule); the full audit covers any
+touched `src/brain/**/*.py`; the launch contract names commands, environment and logs.
 **Source:** the owner's review of `brain ui`, relayed by the coordinator: one-line ideas, screenshots of
 the live UI and of the old Quartz site, and direct questions. The owner's screenshots show real
 people and documents; **every example in this spec is synthetic** (rule 15). The owner's standing
@@ -246,10 +247,19 @@ train)." This supersedes the 2026-12-10 rulings "four verdicts on every UI PR, e
   auditor checks egress, the draft and sensitivity gates and the F6 rows. **no** = the lighter security
   review: a client-only change with no new data, checked for XSS and DOM injection (every `innerHTML`,
   attribute and URL built from data) and for no new request. Either verdict is required to merge.
+  **Server files always get the full audit:** any PR, whatever its Sec column, that touches a `.py` file
+  under `src/brain/` gets the full security audit for those files, confirming no change to SQL, the read
+  path, the confidential gate or the payload, and that the existing confidential tests pass unchanged.
+  This covers PR-N (the renderer's `breaks`), PR-Q (`ui/tree.py`, with `test_ui_tree_confidential.py`)
+  and PR-V (`ask_errors.py`).
 - **Owner preview and UI launch contract.** Two `brain ui` instances serve the owner's real data:
-  - :8765, master: `brain ui --port 8765 --no-auto-port --no-open`, from the installed tool.
-  - :8766, the preview: `brain ui --read-only --port 8766 --no-auto-port --no-open`, from the
-    integration-branch worktree's venv, restarted after every merge into `feat/ui-round-2`.
+  - :8765, master, from the installed tool, with the owner's normal environment and `.env` (no
+    test-guard variables): `env -u BRAIN_PROD_DATABASE_URL -u BRAIN_SKIP_CANARY nohup
+    ~/.local/bin/brain ui --no-auto-port --no-open` (the default port, 8765), logging to
+    `~/.brain/logs/ui.log`.
+  - :8766, the preview, from the integration-branch worktree's venv, same environment:
+    `<preview venv>/bin/brain ui --read-only --port 8766 --no-auto-port --no-open`, logging to
+    `~/.brain/logs/ui-preview.log`; restarted after every merge into `feat/ui-round-2`.
   - Both bind the loopback default host. Forbidden on either: `--host`, `--lan` and
     `--include-confidential`; `ui_serve_confidential_titles` (`BRAIN_UI_SERVE_CONFIDENTIAL_TITLES`)
     stays at its default. On loopback the two-flag model then applies unchanged: bodies are served as
@@ -257,7 +267,8 @@ train)." This supersedes the 2026-12-10 rulings "four verdicts on every UI PR, e
   - **Operator:** ops-merge, under the owner's approval of 2026-12-24 ("You run and reinstall for me
     automatically"). This is a named exception to the agents' :55432 rule, for launching these two
     `brain ui` commands only; no other agent and no other command connects to :55432.
-  - Neither launch starts a watcher or a daemon, runs `brain init`, or applies migrations.
+  - Neither launch starts a watcher or a daemon, runs `brain init`, or applies migrations; the preview
+    venv is used for `brain ui` only.
   - `--read-only` blocks every HTTP write and turns off Ingest, but it is not "writes nothing": with
     search logging on, both instances write a search-telemetry row per UI search to the prod database
     (`routes_search.py:145-153`), the same as the owner's normal use of :8765.
@@ -800,9 +811,9 @@ width, had no shortcut and was not persisted.
   every other block of the note view **fill the column** (U2-34, the owner's ruling of 2026-12-24, which
   supersedes draft 6's "centred at a 60ch `--measure`"; `--measure` keeps its 48ch for Ingest and
   Agent). `overflow-wrap: anywhere; min-width: 0` on the text blocks (`.note-title`, `.note-body`,
-  `.frontmatter` and every rail card), never on tables or `pre`/code blocks, which keep `overflow-wrap:
-  normal` and scroll in their own box (U2-34 "Long tokens"); `.result { grid-template-columns:
-  var(--gutter-w) minmax(0,1fr) }`.
+  `.frontmatter` and every rail card), never on tables, which keep `overflow-wrap: normal` and scroll in
+  their own box; `pre` never wraps (`white-space: pre`) and scrolls (`overflow-x: auto`) (U2-34);
+  `.result { grid-template-columns: var(--gutter-w) minmax(0,1fr) }`.
 - **The right rail.** A new `<aside class="note-aside" aria-label="About this note">`, a sibling of
   `#inspector` inside the note area (not inside the inspector's grid). `placeInspectorBlock` takes the
   aside as its host. Today the TOC and Linked from are **one** block: `renderMarginalia` builds
@@ -1362,21 +1373,22 @@ hash) ran past the pane and scrolled `#inspector` sideways. PR-W sets `overflow-
 (`.marginalia .breadcrumbs li`). Guards, kept green by every later PR: the static
 `test_ui_note_fill_static.py::test_every_note_view_block_wraps_a_long_token` (its `WRAPPING_BLOCKS` must
 equal the rules that carry it) and the long-URL fixture in `test_ui_browser_note_fill.py` (title, vault
-path, summary and withheld text with a 600-character synthetic URL; no horizontal overflow at the eight
+path, summary and withheld text with a 668-character synthetic URL; no horizontal overflow at the eight
 widths). PR-N keeps the declarations when N2 moves the rules into `note.css`; PR-R moves the breadcrumb
 segment's declaration to the header breadcrumb (U2-11) and updates `WRAPPING_BLOCKS` to its new selector.
-**Tables and `pre` never wrap anywhere (PR-W `54df9218`).** `anywhere` counts its break points in
-min-content sizing, so table cells that inherited it from `.note-body` shrank to about one character:
-the table squeezed to fit instead of scrolling, and words split mid-letter. PR-W sets `overflow-wrap:
-normal` on `.note-body table` (which is `display: block; overflow-x: auto; max-width: 100%`, so it
-scrolls in its own box) and on `.note-body pre` (`overflow-x: auto`). Cells wrap at spaces only; code
-lines scroll. The rule: `anywhere` on text blocks, never on tables or `pre`/code blocks. Guard:
+**Tables keep whole words (PR-W `54df9218`; `pre` rule removed in `fa06e9eb`).** `anywhere` counts its
+break points in min-content sizing, so table cells that inherited it from `.note-body` shrank to about
+one character: the table squeezed to fit instead of scrolling, and words split mid-letter. PR-W sets
+`overflow-wrap: normal` on `.note-body table` (which is `display: block; overflow-x: auto; max-width:
+100%`, so it scrolls in its own box; master `components.css:321-326`). Cells wrap at spaces only. `pre`
+declares no `overflow-wrap`: `white-space: pre` already keeps its lines whole and `overflow-x: auto`
+scrolls them (`fa06e9eb` dropped the dead rule). The rule: `anywhere` on text blocks; tables declare
+`normal`. Guard:
 `test_ui_browser_note_fill.py::test_a_short_header_table_scrolls_in_its_box_with_whole_words`, a
 6-column table with short headers (Date, Owner, Status, Room, Notes, Next) and two words per cell, at
 320 and 375: the table scrolls inside its box, no word splits, and the page does not scroll sideways.
-PR-N keeps both `normal` declarations when it moves the rules into `note.css`, and adds a static check
-that `.note-body table` and `.note-body pre` declare `overflow-wrap: normal` (proven to fail with either
-declaration removed).
+PR-N keeps the table's `normal` declaration when it moves the rules into `note.css`, and adds a static
+check that `.note-body table` declares `overflow-wrap: normal` (proven to fail with it removed).
 **PR.** PR-W (quick wins, §0.5; moved from PR-N), on today's layout: the body fills `#inspector` at the
 eight widths and the static guard lands there. The rail-shown/hidden clauses need the rail, so **PR-N**
 adds them and keeps the guard and the width test green as it moves the rules into `note.css` and
@@ -1951,13 +1963,14 @@ Letters continue round 1's (PR-J merged as #154). Three phases: **audit** (no co
 PR-W ahead of them on master. Branches and gates follow §0.5: PR-K and PR-W merge to master; L … U merge
 into `feat/ui-round-2`, which reaches master in one final PR. "Sec" sets the security verdict's scope
 (§0.5): **yes** = the full security audit; **no** = the lighter security review. Every PR gets one or
-the other.
+the other, and any PR that touches a `.py` under `src/brain/` gets the full audit for those files
+(§0.5).
 
 | PR | Branch | Scope | After | Sec | CHANGELOG |
 |---|---|---|---|---|---|
 | — | (task 0, no PR) | U2-15 audit; findings → U2-19+ in this spec | — | — | — |
 | PR-K | `docs/ui-owner-round-2` | this spec and plan, with the audit's findings | task 0 | yes (rulings) | none |
-| PR-W | `feat/ui-quick-wins` (#158, → master) | U2-01, U2-34 (quick wins, §0.5) | — (parallel with PR-K) | yes | Fixed |
+| PR-W | `feat/ui-quick-wins` (merged as #158 → `10727e57`) | U2-01, U2-34 (quick wins, §0.5) | — (parallel with PR-K) | yes | Fixed |
 | **Foundations** | | | | | |
 | PR-L | `feat/vendor-static` | §2.9: d3-force ×4 + the Lucide subset, `scripts/vendor_static.py`, `static/vendor/`, globs, `test_ui_vendor.py` | PR-K, PR-W (first PR into `feat/ui-round-2`) | yes | none |
 | PR-M | `feat/ui-foundations` | U2-04, U2-17, U2-20, U2-23, U2-29, U2-32; semantic tokens (gate 3); `js/icons.js` + the glyph sweep; `js/picker.js` (upgrades all five `<select>`s; generic sections, filter input, counts, a collapsed "Show N more" group and a footer slot, so PR-P only configures it); CSS-drawn switches, radios and task-list boxes; `display_name.js`, `dates.js`; **server shared pieces**: `brain/generated_pages.py` + its use in the shared base `_DISCOVERABLE_ANY_SENSITIVITY` (so `_DISCOVERABLE` and every permissive variant inherit it), `brain/snippet_text.py`, the newest-brief read, `content_type` on discovery rows, `vault_path` and `draft` on `BacklinkRow` and `GraphNode` (`vault/graph.py`,

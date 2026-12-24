@@ -20,7 +20,10 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
   files, another session's worktrees, or `daemon-src`.
 - Every shell: `export BRAIN_PROD_DATABASE_URL=postgresql://localhost:1/none BRAIN_SKIP_CANARY=1`. Never
   connect to :55432, with one named exception: ops-merge launches the owner's two `brain ui` instances
-  (:8765 master, :8766 read-only preview) exactly as spec §0.5's launch contract says, under the owner's
+  (:8765 master: `env -u BRAIN_PROD_DATABASE_URL -u BRAIN_SKIP_CANARY nohup ~/.local/bin/brain ui
+  --no-auto-port --no-open`, log `~/.brain/logs/ui.log`; :8766 read-only preview: `<preview
+  venv>/bin/brain ui --read-only --port 8766 --no-auto-port --no-open`, log
+  `~/.brain/logs/ui-preview.log`) exactly as spec §0.5's launch contract says, under the owner's
   2026-12-24 approval (no `--host`, `--lan` or `--include-confidential`; no watcher, daemon, `brain
   init` or migration; their search telemetry still writes to prod, as the owner's own use does); never
   touch `~/brain-vault`, `~/.brain` or `data/postgres`. Test DBs live on localhost:5434; drop any you
@@ -48,7 +51,8 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
   `feat/ui-round-2` collects a code review (which checks its plan tasks and tests are done) and a
   security verdict, with its gate-2 screenshots. The security verdict's scope follows spec §3's Sec
   column (§0.5): "security audit" = the full audit (Sec yes); "security review" = the lighter
-  client-only review (Sec no). Any new commit invalidates them. "Four-verdict loop"
+  client-only review (Sec no); any PR touching a `.py` under `src/brain/` also gets the full audit for
+  those files (spec §0.5). Any new commit invalidates them. "Four-verdict loop"
   below means the gate §0.5 sets for that PR.
 - Screenshots go to `~/workspace/brain-qa/shots/<pr>/<sha>/` (outside every repository), never into the
   repo, never published anywhere.
@@ -73,30 +77,31 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 - [ ] K3 Draft 7 (2026-12-24): the third round's audit, security and review findings; the owner approval
       gate (spec §0.4); the owner's U2-34 (note body fills the window), assigned to PR-W by draft 11.
 
-## PR-W — quick wins (`feat/ui-quick-wins`, → master): U2-01, U2-34 (spec §0.5)
+## PR-W — quick wins (`feat/ui-quick-wins`, merged as #158 → `10727e57`): U2-01, U2-34 (spec §0.5)
 
-- [ ] W1 U2-01 tests first: every shipped image referenced; `/favicon.ico` route; icon links; one visible
+- [x] W1 U2-01 tests first: every shipped image referenced; `/favicon.ico` route; icon links; one visible
       logo per theme; accessible name "Second Brain"; no overflow at 320 (fail).
-- [ ] W2 U2-01: brand link with the PNG pair and wordmark (`index.html:73`), theme-swap CSS on three
+- [x] W2 U2-01: brand link with the PNG pair and wordmark (`index.html:73`), theme-swap CSS on three
       scopes, `<title>`, the three `<link>`s, the `/favicon.ico` route in `app.py`.
-- [ ] W3 U2-34 on today's layout. Tests first (fail today): browser (`test_ui_browser_note_fill.py`), at
+- [x] W3 U2-34 on today's layout. Tests first (fail today): browser (`test_ui_browser_note_fill.py`), at
       all eight gate-1 widths, `.note-body` and `.note-head` widths equal `#inspector`'s content width
       (clientWidth minus computed padding) within 1 px; static: no `max-width` other than `100%`/`none`
       on `.note-body`, `.note-head`, `.lede`, `.withheld`, `.frontmatter` or `.thread-filter` in any
       stylesheet of `CSS_ORDER` (`test_ui_note_fill_static.py`; proven to fail on `components.css:266`).
       Then remove the caps (`components.css:266`, `:430`; `reading.css:72`) and any centring; update the
       table comment (`components.css:284`); `--measure` stays 48ch for Ingest, Agent and `.disc-note`.
-- [ ] W4 Screenshots with `~/workspace/brain-qa/scripts/pr_w_screens.py` (outside the repo; demo
+- [x] W4 Screenshots with `~/workspace/brain-qa/scripts/pr_w_screens.py` (outside the repo; demo
       sandbox; task 0's script is gone), adding 2560 for the note surface, both themes; it records both
       widths at 1440 and 2560 and the PR body quotes them; CHANGELOG "Fixed"; CI 5/5 and the four
       verdicts: code review, completion audit, security audit, design review.
 
 ## IB — integration branch (spec §0.5; ops-merge)
 
-- [ ] IB1 After PR-K (#156) and PR-W (#158) merge to master: cut `feat/ui-round-2` from
+- [ ] IB1 After PR-K (#156) merges to master (PR-W is already in, `10727e57`): cut `feat/ui-round-2` from
       `second-brain/master` and push it; confirm CI runs on a PR into it.
-- [ ] IB2 Start the :8766 preview exactly per spec §0.5's launch contract (`brain ui --read-only --port
-      8766 --no-auto-port --no-open` from the integration worktree's venv, loopback; no `--host`,
+- [ ] IB2 Start the :8766 preview exactly per spec §0.5's launch contract (`<preview venv>/bin/brain ui
+      --read-only --port 8766 --no-auto-port --no-open` from the integration worktree's venv, loopback,
+      log `~/.brain/logs/ui-preview.log`; no `--host`,
       `--lan`, `--include-confidential`; no watcher, daemon, `brain init` or migration). After every
       merge into `feat/ui-round-2`: update that worktree, reinstall its venv, restart the preview (kill
       the old one by PID), check it answers on 127.0.0.1:8766, and ping the owner with what changed.
@@ -186,9 +191,9 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       rail-hidden case at 1280/1440/1920/2560 (equal widths, wider than shown). Keep PR-W's
       `overflow-wrap: anywhere` on `.note-head`, `.note-body` and `.withheld` through the move: the static
       `test_every_note_view_block_wraps_a_long_token` and the long-URL fixture stay green. Keep
-      `overflow-wrap: normal` on `.note-body table` and `.note-body pre`: the short-header 6-column table
-      test at 320/375 stays green, and a new static check pins both `normal` declarations (proven to fail
-      with either removed).
+      `overflow-wrap: normal` on `.note-body table` (`pre` needs no rule: `white-space: pre`): the
+      short-header 6-column table test at 320/375 stays green, and a new static check pins the table's
+      `normal` declaration (proven to fail with it removed).
 - [ ] N4 `<aside class="note-aside">`; `placeInspectorBlock` host = aside; split `marginalia.js` into the
       TOC block and a new `js/backlinks.js` (today both live in one `aside.marginalia`,
       `marginalia.js:120-126,150-152`), behaviour unchanged; `INSPECTOR_BLOCKS` = Graph view, TOC,
@@ -231,7 +236,8 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 - [ ] N9 Update `test_ui_browser_inspector_blocks.py`, `test_ui_browser_reading.py`,
       `test_ui_browser_related.py` (`:421`, `:461`, `:487`) and `ui_graph_harness.py` `CANONICAL_BLOCKS`
       (`:344`) to the rail order and the split marginalia.
-- [ ] N10 Screenshots; CHANGELOG "Changed"; security review + four-verdict loop.
+- [ ] N10 Screenshots; CHANGELOG "Changed"; security review + full audit of the touched .py files (the
+      renderer) + four-verdict loop.
 
 ## PR-O — rail content (`feat/ui-rail-content`): U2-13, U2-05, U2-03
 
@@ -318,7 +324,8 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 - [ ] Q3 Reveal the open note and the folder in `state.folder` (expand ancestors, scroll into view,
       roving tab stop); a leading `_` dropped from folder names, nothing else changed (test:
       `_ingested` → "ingested").
-- [ ] Q4 Screenshots; CHANGELOG "Fixed"; security review + four-verdict loop.
+- [ ] Q4 Screenshots; CHANGELOG "Fixed"; security review + full audit of the touched .py files
+      (`ui/tree.py`; `test_ui_tree_confidential.py` unchanged and green) + four-verdict loop.
 
 ## PR-R — note page (`feat/ui-note-page`): U2-07, U2-11, U2-26, U2-28
 
@@ -419,7 +426,8 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 - [ ] V2 U2-25 layout (`ingest.css`, `ask.css`); U2-22 coarse block in both sheets.
 - [ ] V3 U2-30: backticks → `<code>` nodes, no raw codes, the persistent model-down notice; inbox empty
       copy; Ingest disabled until a pick; job times.
-- [ ] V4 Screenshots; CHANGELOG "Fixed"; security review + four-verdict loop.
+- [ ] V4 Screenshots; CHANGELOG "Fixed"; security review + full audit of the touched .py files
+      (`ask_errors.py`) + four-verdict loop.
 
 ## PR-T — Workbench (`feat/ui-graph-workbench`): U2-02 §2.7
 
