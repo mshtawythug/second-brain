@@ -52,6 +52,25 @@ _CODE = "<pre><code>" + "synthetic_call(argument) + " * 60 + "</code></pre>"
 _LONG_TOKEN = "https://example.com/r?token=" + "0123456789abcdef" * 40
 _URL_PARAGRAPH = f'<p>A synthetic link: <a href="{_LONG_TOKEN}">{_LONG_TOKEN}</a></p>'
 
+#: A meeting grid with SHORT headers (code and design re-review @ b73c6624). The
+#: nowrap headers are narrower than the cells' words, so only the cells' own
+#: min-content width keeps the table wider than a phone column. Inheriting
+#: `overflow-wrap: anywhere` from `.note-body` drops that to about one character:
+#: the table squeezed to fit and split words mid-letter. Two words per cell, so a
+#: whole-word wrap is at most two lines.
+_GRID_HEADERS = ("Date", "Owner", "Status", "Room", "Notes", "Next")
+_GRID = (
+    "<table><thead><tr>"
+    + "".join(f"<th>{h}</th>" for h in _GRID_HEADERS)
+    + "</tr></thead><tbody>"
+    + "".join(
+        "<tr>" + "".join(f"<td>Wednesday Placeholder{r}{c}</td>"
+                         for c in range(len(_GRID_HEADERS))) + "</tr>"
+        for r in range(3)
+    )
+    + "</tbody></table>"
+)
+
 _THREAD = (
     '<details class="thread-message" open><summary>2026-01-04 09:30 — Synthetic Sender '
     "&lt;sender@example.com&gt;</summary>" + _PARAGRAPH + "</details>"
@@ -82,6 +101,7 @@ NOTES: dict[str, dict[str, Any]] = {
     "n-withheld": _note("n-withheld", withheld=f"Synthetic: withheld, see {_LONG_TOKEN}.",
                         html="", summary=None),
     "n-thread": _note("n-thread", html=_THREAD, summary=None, source_kind="gmail"),
+    "n-grid": _note("n-grid", html=_PARAGRAPH + _GRID, summary=None),
 }
 
 _STUBS: dict[str, Any] = {
@@ -201,5 +221,55 @@ def test_the_body_is_wider_than_the_old_measure_on_a_wide_screen(
         _open(page, "n-long", ".note-body")
         got = page.evaluate(_MEASURE, [".note-body"])
         assert got["widths"][".note-body"] > 1000, got
+    finally:
+        page.close()
+
+
+_GRID_MEASURE = """() => {
+  const host = document.getElementById('inspector');
+  const table = host.querySelector('.note-body table');
+  const head = table.querySelector('thead tr').getBoundingClientRect().height;
+  const rows = [...table.querySelectorAll('tbody tr')].map(
+    (tr) => tr.getBoundingClientRect().height);
+  const split = [];
+  for (const td of table.querySelectorAll('tbody td')) {
+    const cs = getComputedStyle(td);
+    const inner = td.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    for (const word of td.textContent.split(/\\s+/)) {
+      const probe = document.createElement('span');
+      probe.textContent = word;
+      probe.style.whiteSpace = 'nowrap';
+      td.appendChild(probe);
+      const need = probe.getBoundingClientRect().width;
+      probe.remove();
+      if (need > inner + 0.5) split.push([word, need, inner]);
+    }
+  }
+  const root = document.scrollingElement;
+  return {
+    tableScroll: table.scrollWidth - table.clientWidth,
+    paneOverflow: host.scrollWidth - host.clientWidth,
+    pageOverflow: root.scrollWidth - root.clientWidth,
+    head, rows, split,
+  };
+}"""
+
+
+@pytest.mark.parametrize("width", (320, 375))
+def test_a_short_header_table_scrolls_in_its_box_with_whole_words(
+    browser: Any, static_origin: str, width: int
+) -> None:
+    """The table, not the pane, scrolls; no word is split; rows stay two lines."""
+    page = _open_page(browser, static_origin, width)
+    try:
+        _open(page, "n-grid", ".note-body table")
+        got = page.evaluate(_GRID_MEASURE)
+        assert got["tableScroll"] > 0, f"{width}px: the table was squeezed to fit: {got}"
+        assert got["paneOverflow"] <= 0, (width, got)
+        assert got["pageOverflow"] <= 0, (width, got)
+        assert not got["split"], f"{width}px: words broken inside a cell: {got['split']}"
+        for height in got["rows"]:
+            # A one-line header row plus one more line: two lines of cell text.
+            assert height <= 2 * got["head"], f"{width}px: a row is {height}px tall: {got}"
     finally:
         page.close()

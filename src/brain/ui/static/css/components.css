@@ -297,6 +297,9 @@ kbd.hint {
   background: var(--paper-sunk); border: var(--hair);
   border-radius: var(--radius); padding: var(--s-3);
   overflow-x: auto;
+  /* Scrolls, never wraps: `white-space: pre` already keeps lines whole; this
+     keeps it so if the white-space rule ever changes. */
+  overflow-wrap: normal;
 }
 .note-body code { font-family: var(--font-mono); font-size: 0.9em; }
 .note-body a { color: var(--accent); }
@@ -312,11 +315,17 @@ kbd.hint {
    box keeps the wide content reachable without the page itself scrolling
    sideways, which would move the whole reading column and is the failure this
    avoids. `max-width: 100%` stops
-   it widening its parent in the first place. */
+   it widening its parent in the first place.
+
+   `overflow-wrap: normal` undoes the `anywhere` the cells would inherit from
+   `.note-body`. `anywhere` counts its break points in min-content sizing, so
+   every cell shrank to about one character, the table squeezed to fit instead
+   of scrolling, and words split mid-letter. Cells wrap at spaces only. */
 .note-body table {
   display: block;
   overflow-x: auto;
   max-width: 100%;
+  overflow-wrap: normal;
   border-collapse: collapse;
   margin: 0 0 var(--s-4);
   font-size: var(--t-ui);

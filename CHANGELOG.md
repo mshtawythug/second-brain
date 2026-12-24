@@ -67,8 +67,8 @@ to `compare/v0.4.0...HEAD`. -->
   "Second Brain", the page carries icon links, and `/favicon.ico` no longer 404s.
 - The note body, header, summary, withheld notice, metadata and thread filter fill the note
   column at every window width, with no 48ch cap. Wide tables and code still scroll inside their
-  own box. Pre-existing: a long URL or path ran past the note's edge and the note scrolled
-  sideways; it now wraps.
+  own box, with table cells wrapping only between words. Pre-existing: a long URL or path ran
+  past the note's edge and the note scrolled sideways; it now wraps.
 - Pre-existing: a note that finished loading after you had moved on (to another note, or home)
   could still appear, under an address that did not name it. A late answer is now ignored.
 
