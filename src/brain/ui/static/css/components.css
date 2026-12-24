@@ -278,10 +278,17 @@ kbd.hint {
 .copy-path { display: inline-flex; align-items: center; gap: var(--s-2); }
 .copy-path-state { font-family: var(--font-mono); font-size: var(--t-meta); color: var(--ink-muted); }
 
+/* `overflow-wrap: anywhere` on the three note-view blocks (U2-34, design review):
+   the body fills its column with no cap, so a long URL, path or token must wrap
+   inside it rather than run past the pane and scroll it sideways. `.note-head`
+   carries it for the title, the metadata and the lede, which inherit it. The
+   Agent, Ingest and discovery sheets already do the same. */
+.note-head { overflow-wrap: anywhere; }
 .note-body {
   font-family: var(--font-read);
   font-size: var(--t-body);
   line-height: var(--lead-read);
+  overflow-wrap: anywhere;
 }
 .note-body h1, .note-body h2, .note-body h3 { margin: var(--s-6) 0 var(--s-2); }
 .note-body p, .note-body ul, .note-body ol { margin: 0 0 var(--s-4); }
@@ -301,9 +308,10 @@ kbd.hint {
    `display: block; overflow-x: auto` is the load-bearing part. The reading
    column fills the note column (U2-34, no measure cap), and a data table is
    still routinely wider than that on a narrow window — a 6-column meeting grid
-   does not fit a phone and never will. Letting the table scroll INSIDE its own box keeps the wide content
-   reachable without the page itself scrolling sideways, which would move the
-   whole reading column and is the failure this avoids. `max-width: 100%` stops
+   does not fit a phone and never will. Letting the table scroll INSIDE its own
+   box keeps the wide content reachable without the page itself scrolling
+   sideways, which would move the whole reading column and is the failure this
+   avoids. `max-width: 100%` stops
    it widening its parent in the first place. */
 .note-body table {
   display: block;
@@ -445,6 +453,7 @@ kbd.hint {
   padding: var(--s-3) var(--s-4);
   background: var(--paper-sunk);
   color: var(--ink-muted);
+  overflow-wrap: anywhere;
 }
 
 /* -------------------------------------------------------------- buttons --- */

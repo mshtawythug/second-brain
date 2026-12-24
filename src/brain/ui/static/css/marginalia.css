@@ -49,10 +49,13 @@
    enforces exactly this, allowing --ink-faint only on `.search-glyph`, which is
    decorative. The rule could not see this file until marginalia.css entered
    CSS_ORDER, which is how the defect shipped in the first place. */
+/* `overflow-wrap: anywhere` (U2-34): a segment is a folder or file name, and one
+   long enough ran past the note column and scrolled the pane sideways. */
 .marginalia .breadcrumbs li {
   font-family: var(--font-mono);
   font-size: var(--t-meta);
   color: var(--ink-muted);
+  overflow-wrap: anywhere;
 }
 
 /* The separator is generated content, so it is never selected when the reader

@@ -45,6 +45,13 @@ _TABLE = (
     + "</tr></tbody></table>"
 )
 _CODE = "<pre><code>" + "synthetic_call(argument) + " * 60 + "</code></pre>"
+#: An unbreakable token (design review @ 3b55ddd4): with `overflow-wrap: normal` a
+#: long URL ran past the pane's edge and #inspector scrolled sideways at every width.
+#: Letters and digits only: a line breaker may break after "-" or "/", which would
+#: let a hyphenated fixture pass without the rule.
+_LONG_TOKEN = "https://example.com/r?token=" + "0123456789abcdef" * 40
+_URL_PARAGRAPH = f'<p>A synthetic link: <a href="{_LONG_TOKEN}">{_LONG_TOKEN}</a></p>'
+
 _THREAD = (
     '<details class="thread-message" open><summary>2026-01-04 09:30 — Synthetic Sender '
     "&lt;sender@example.com&gt;</summary>" + _PARAGRAPH + "</details>"
@@ -61,15 +68,18 @@ def _note(note_id: str, **extra: Any) -> dict[str, Any]:
         "ingested_at": None, "editable": True, "movable": True,
         "body": "# Synthetic\n", "body_hash": "sha256:x",
         "summary": "A synthetic precis standing in for documents.summary.",
-        "html": _PARAGRAPH + _TABLE + _CODE + _PARAGRAPH, "headings": [],
+        "html": _PARAGRAPH + _TABLE + _CODE + _URL_PARAGRAPH + _PARAGRAPH,
+        "headings": [],
     }
     payload.update(extra)
     return payload
 
 
 NOTES: dict[str, dict[str, Any]] = {
-    "n-long": _note("n-long"),
-    "n-withheld": _note("n-withheld", withheld="Synthetic: this body is withheld.",
+    "n-long": _note("n-long", title=f"Synthetic {_LONG_TOKEN}",
+                    vault_path=f"projects/{_LONG_TOKEN}.md",
+                    summary=f"A synthetic precis citing {_LONG_TOKEN}."),
+    "n-withheld": _note("n-withheld", withheld=f"Synthetic: withheld, see {_LONG_TOKEN}.",
                         html="", summary=None),
     "n-thread": _note("n-thread", html=_THREAD, summary=None, source_kind="gmail"),
 }

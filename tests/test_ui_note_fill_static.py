@@ -89,3 +89,32 @@ def test_the_measure_stays_for_ingest_agent_and_the_discovery_caption() -> None:
     assert re.search(r"--measure:\s*48ch", CSS["tokens.css"])
     for sheet in ("ingest.css", "ask.css", "discovery.css"):
         assert "max-width: var(--measure)" in CSS[sheet], sheet
+
+
+#: The blocks whose text must wrap inside the column (design review @ 3b55ddd4): a
+#: long URL or path otherwise runs past the pane. ``.note-head`` carries it for the
+#: title, the metadata and the lede, which inherit it; the breadcrumb at the
+#: note's foot names a long path too.
+WRAPPING_BLOCKS = (".note-head", ".note-body", ".withheld", ".marginalia .breadcrumbs li")
+
+
+def _wrap_rules(sheets: dict[str, str]) -> set[str]:
+    """The WRAPPING_BLOCKS selectors given ``overflow-wrap: anywhere`` at top level."""
+    return {
+        decl.selector
+        for name, css in sheets.items()
+        for decl in _parse_css(name, css, 0)
+        if decl.prop == "overflow-wrap" and decl.value == "anywhere" and not decl.context
+        and decl.selector in WRAPPING_BLOCKS
+    }
+
+
+def test_every_note_view_block_wraps_a_long_token() -> None:
+    assert _wrap_rules(CSS) == set(WRAPPING_BLOCKS)
+
+
+def test_the_wrap_guard_sees_a_missing_rule() -> None:
+    sheets = {"synthetic.css": ".note-head, .note-body { overflow-wrap: anywhere; }"
+              " @media (max-width: 1px) { .withheld { overflow-wrap: anywhere; } }"
+              " .marginalia .breadcrumbs li { overflow-wrap: normal; }"}
+    assert _wrap_rules(sheets) == {".note-head", ".note-body"}

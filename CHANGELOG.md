@@ -22,16 +22,6 @@ git tag scheme:
 
 ## [Unreleased]
 
-### Changed
-
-- `brain ui`: the top bar shows the logo (light and dark versions, one per theme) and the
-  "Second Brain" wordmark, and links home. The link asks before discarding an unsaved edit, like
-  Back does. The page title is "Second Brain", the page carries icon links, and `/favicon.ico` no
-  longer 404s (U2-01).
-- `brain ui`: the note body, header, summary, withheld notice, metadata and thread filter fill
-  the note column at every window width, with no 48ch cap (U2-34). Wide tables and code still
-  scroll inside their own box.
-
 ## 0.4.0 - 2026-11-08
 
 <!-- Unbracketed until the `v0.4.0` tag exists: a bracketed heading needs a link definition, and a
@@ -68,6 +58,19 @@ to `compare/v0.4.0...HEAD`. -->
    RM-19). One is separate and optional: a `brain setup --profile full` install that wants the
    corrected AGE image re-runs setup with the stack stopped (*Fixed — the `full` profile pulled
    the old AGE image*).
+
+### Fixed — `brain ui`: the logo and favicon, and the note fills the window (U2-01, U2-34)
+
+- The top bar shows the logo (a light and a dark version, one per theme) and the "Second Brain"
+  wordmark, and links home. The link asks before discarding an unsaved edit, like Back does, and
+  does nothing while a question is open or "Replace on disk" is still saving. The page title is
+  "Second Brain", the page carries icon links, and `/favicon.ico` no longer 404s.
+- The note body, header, summary, withheld notice, metadata and thread filter fill the note
+  column at every window width, with no 48ch cap. Wide tables and code still scroll inside their
+  own box. Pre-existing: a long URL or path ran past the note's edge and the note scrolled
+  sideways; it now wraps.
+- Pre-existing: a note that finished loading after you had moved on (to another note, or home)
+  could still appear, under an address that did not name it. A late answer is now ignored.
 
 ### Changed — `brain ui` search hides confidential documents unless titles are served
 

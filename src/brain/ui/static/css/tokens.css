@@ -108,7 +108,10 @@
      packaged face, RM-50; its "0" is 0.567em, and 48ch is 489px at 18px), and for
      the fallbacks New York 71, Georgia 65, Iowan Old Style 59, Times New Roman 59.
      The unit stays `ch` on purpose — it tracks --t-body, so the measure survives a
-     type-scale change that a rem value would silently invalidate. */
+     type-scale change that a rem value would silently invalidate.
+     U2-34: the note view no longer uses it (the note body fills its column, the
+     owner's ruling); its users are the Ingest head and form, the Agent pane and
+     the discovery caption `.disc-note`. */
   --measure: 48ch;
   --lead-dense: 1.35;
   --lead-read:  1.66;

@@ -116,3 +116,12 @@ def test_the_brand_is_a_home_link_with_both_logos_and_the_wordmark() -> None:
         assert 'width="32"' in tag and 'height="32"' in tag
     assert '<span class="brand-word">Second Brain</span>' in inner
     assert 'class="brand">brain<' not in SHELL
+
+
+def test_a_token_protected_server_serves_the_favicon_but_still_gates_the_api(
+    tmp_path: Path,
+) -> None:
+    """Like the shell and ``/static``, the icon needs no token; ``/api/`` still does."""
+    with _client(_context(tmp_path, token="s3cret")) as client:
+        assert client.get("/favicon.ico").status_code == 200
+        assert client.get("/api/health").status_code == 403

@@ -71,6 +71,14 @@ def _route_api(route: Any) -> None:
                   content_type="application/json")
 
 
+def _is_stubbed_api_404(msg: Any) -> bool:
+    """Chromium logs every 4xx fetch as a console error. The ``/api/`` stubs answer
+    404 for routes this suite does not serve (links, graph, related), which is the
+    stub's shape, not a defect on load; anything else is counted."""
+    url = (msg.location or {}).get("url", "")
+    return "Failed to load resource" in msg.text and "/api/" in url
+
+
 def _load(
     browser: Any, origin: str, *, width: int = 1280, stored: str | None = None,
     scheme: str = "light", failed: list[str] | None = None,
@@ -86,6 +94,9 @@ def _load(
     if failed is not None:
         page.on("response", lambda r: failed.append(f"{r.status} {r.url}")
                 if r.status >= 400 and "/api/" not in r.url else None)
+        page.on("pageerror", lambda error: failed.append(f"pageerror: {error}"))
+        page.on("console", lambda msg: failed.append(f"console: {msg.text}")
+                if msg.type == "error" and not _is_stubbed_api_404(msg) else None)
     page.route("**/api/**", _route_api)
     page.goto(f"{origin}/static/index.html")
     wait_for_boot(page)
@@ -166,11 +177,37 @@ def test_no_horizontal_scroll_at_320(browser: Any, static_origin: str) -> None:
 def test_loading_the_page_requests_no_missing_asset(
     browser: Any, static_origin: str
 ) -> None:
-    """No 404 on load: every icon link and logo the shell names exists."""
+    """U2-01 acceptance 2: no asset 404s, no uncaught error and no console error on load."""
     failed: list[str] = []
     page = _load(browser, static_origin, failed=failed)
     try:
         page.wait_for_load_state("networkidle")
         assert failed == []
+    finally:
+        page.context.close()
+
+
+def test_every_icon_link_in_the_head_resolves_to_an_image(
+    browser: Any, static_origin: str
+) -> None:
+    """Headless Chromium may never fetch ``<link rel=icon>`` itself, so the test does.
+
+    Each href is read from the LIVE page and resolved against its URL, then requested
+    through the browser context's request API. Not a ``fetch()`` from the page: with
+    request interception on, Chromium fails a page fetch of ``favicon.ico`` outright
+    (measured), which says nothing about the server.
+    """
+    page = _load(browser, static_origin)
+    try:
+        hrefs = page.evaluate(
+            """() => [...document.querySelectorAll(
+                'link[rel~="icon"], link[rel="apple-touch-icon"]')]
+                .map((link) => link.href)"""
+        )
+        assert len(hrefs) == 3, hrefs
+        for href in hrefs:
+            response = page.context.request.get(href)
+            assert response.status == 200, href
+            assert response.headers["content-type"].startswith("image/"), href
     finally:
         page.context.close()

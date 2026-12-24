@@ -29,6 +29,7 @@ import {
 import { renderResults, runSearch, scheduleSearch, wirePager } from "/static/js/results.js";
 import {
   confirmDiscardDraft, confirmIsOpen, openNote, renderInspector, replaceIsInFlight,
+  REPLACE_IN_PROGRESS,
 } from "/static/js/inspector.js";
 import { wireKeys } from "/static/js/keys.js";
 /* palette.js registers its OWN ⌘P listener and builds its own <dialog>, so this
@@ -205,6 +206,7 @@ async function onPopState() {
 /* The brand link (U2-01) goes home through the same draft-safety rules as Back
    (UI-13): held while a confirm dialog is open or a Replace is in flight, and
    an unsaved draft is asked about first; Cancel leaves everything as it was.
+   Held during a Replace, the click says why, as opening a note does.
    Home is the Notes tab with no note, query or filter, reached in-app (one
    pushed entry, so Back returns to the note) rather than by a reload, which
    would drop the draft without asking. A modified or middle click is left to
@@ -214,7 +216,8 @@ async function goHome(event) {
     return;
   }
   event.preventDefault();
-  if (confirmIsOpen() || replaceIsInFlight()) return;
+  if (confirmIsOpen()) return;
+  if (replaceIsInFlight()) { toast(REPLACE_IN_PROGRESS, "error"); return; }
   if (!(await confirmDiscardDraft())) return;
   document.querySelector('.tab[data-tab="notes"]').click();
   state.q = "";
