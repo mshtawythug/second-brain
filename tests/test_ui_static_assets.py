@@ -422,3 +422,81 @@ def test_every_shipped_asset_of_a_kind_resolves_to_the_right_content_type(
         f"{wrong}. A module served as text/plain is refused by the browser and "
         f"the page renders blank."
     )
+
+
+#: The suffixes that make a shipped file an IMAGE for the reference guard below.
+#: Fonts are excluded on purpose: a stylesheet references them, not the shell.
+_IMAGE_SUFFIXES = (".png", ".svg", ".ico")
+
+
+#: ``url(...)`` in a stylesheet, quoted or not.
+_CSS_URL_RE = re.compile(r"""url\(\s*["']?([^"')]+)["']?\s*\)""")
+
+
+def _css_referenced(static_root: Path) -> set[str]:
+    """Static-relative paths every stylesheet under ``css/`` names with ``url()``."""
+    found: set[str] = set()
+    for sheet in (static_root / "css").glob("*.css"):
+        for ref in _CSS_URL_RE.findall(sheet.read_text(encoding="utf-8")):
+            if ref.startswith("/static/"):
+                found.add(ref.removeprefix("/static/"))
+            elif not ref.startswith(("data:", "#")):
+                target = (sheet.parent / ref).resolve()
+                if target.is_relative_to(static_root.resolve()):
+                    found.add(target.relative_to(static_root.resolve()).as_posix())
+    return found
+
+
+def _unreferenced_images(static_root: Path, shell: str) -> list[str]:
+    """Every image under ``static_root`` that neither the shell nor a stylesheet names.
+
+    U2-01: the five branding files shipped for months with nothing referencing any
+    of them, so the logo the owner asked for was in the wheel and on no screen. A
+    stylesheet's ``url()`` counts as a reference too, so a future background image
+    is not reported as an orphan.
+    """
+    in_css = _css_referenced(static_root) if (static_root / "css").is_dir() else set()
+    return sorted(
+        rel
+        for rel in (
+            path.relative_to(static_root).as_posix()
+            for path in static_root.rglob("*")
+            if path.is_file()
+            and path.suffix in _IMAGE_SUFFIXES
+            and not _IGNORED_PARTS & set(path.parts)
+        )
+        if f'"/static/{rel}"' not in shell and rel not in in_css
+    )
+
+
+def test_every_shipped_image_is_referenced() -> None:
+    """U2-01 acceptance 3: every shipped image is referenced by ``index.html``."""
+    root = static_dir()
+    shell = (root / "index.html").read_text(encoding="utf-8")
+    images = [p for p in root.rglob("*") if p.suffix in _IMAGE_SUFFIXES]
+    assert len(images) >= 5, "the five branding files are gone; this guard proves nothing"
+    assert _unreferenced_images(root, shell) == []
+
+
+def test_the_image_reference_guard_catches_an_orphan(tmp_path: Path) -> None:
+    """The guard, shown a synthetic orphan, names it; a referenced twin passes."""
+    (tmp_path / "used.png").write_bytes(b"\x89PNG")
+    (tmp_path / "img").mkdir()
+    (tmp_path / "img" / "orphan.svg").write_text("<svg/>", encoding="utf-8")
+    shell = '<link rel="icon" href="/static/used.png">'
+    assert _unreferenced_images(tmp_path, shell) == ["img/orphan.svg"]
+
+
+def test_a_stylesheet_url_counts_as_a_reference(tmp_path: Path) -> None:
+    """An image only a stylesheet names, relatively or absolutely, is not an orphan."""
+    (tmp_path / "css").mkdir()
+    (tmp_path / "img").mkdir()
+    for name in ("rel.png", "abs.svg", "orphan.png"):
+        (tmp_path / "img" / name).write_bytes(b"x")
+    (tmp_path / "css" / "a.css").write_text(
+        '.a { background: url("../img/rel.png"); }\n'
+        ".b { background: url(/static/img/abs.svg); }\n"
+        '.c { background: url("data:image/png;base64,AAAA"); }\n',
+        encoding="utf-8",
+    )
+    assert _unreferenced_images(tmp_path, "") == ["img/orphan.png"]
