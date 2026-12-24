@@ -21,10 +21,29 @@
   position: relative;
   z-index: 2;
 }
+/* The brand (U2-01): the owner's logo and the "Second Brain" wordmark, a link
+   home. Both PNGs ship, as on the old site, and exactly one is displayed per
+   theme on all three theme scopes (tokens.css): light by default, dark under a
+   forced dark theme and under an OS dark scheme the user has not overridden.
+   32px (2rem) so it sits inside the 2.75rem bar. */
 .brand {
-  font-family: var(--font-mono);
+  display: inline-flex; align-items: center; gap: var(--s-2);
+  flex: 0 0 auto;
+  color: var(--ink); text-decoration: none;
+  font-family: var(--font-ui);
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
+  border-radius: var(--radius);
+}
+.brand:hover .brand-word { color: var(--accent); }
+.brand:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.brand-logo { display: block; width: 2rem; height: 2rem; }
+.brand-logo-dark { display: none; }
+:root[data-theme="dark"] .brand-logo-light { display: none; }
+:root[data-theme="dark"] .brand-logo-dark { display: block; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .brand-logo-light { display: none; }
+  :root:not([data-theme="light"]) .brand-logo-dark { display: block; }
 }
 /* The tab strip scrolls inside ITSELF on a narrow viewport. The page body must
    never scroll horizontally — at 375px the four tab labels are wider than the
@@ -263,7 +282,6 @@ kbd.hint {
   font-family: var(--font-read);
   font-size: var(--t-body);
   line-height: var(--lead-read);
-  max-width: var(--measure);
 }
 .note-body h1, .note-body h2, .note-body h3 { margin: var(--s-6) 0 var(--s-2); }
 .note-body p, .note-body ul, .note-body ol { margin: 0 0 var(--s-4); }
@@ -281,9 +299,9 @@ kbd.hint {
    which fails the "renders correctly" bar as surely as not parsing them.
 
    `display: block; overflow-x: auto` is the load-bearing part. The reading
-   column is capped at `--measure` (48ch) for line length, and a data table is
-   routinely wider than that — a 6-column meeting grid does not fit and never
-   will. Letting the table scroll INSIDE its own box keeps the wide content
+   column fills the note column (U2-34, no measure cap), and a data table is
+   still routinely wider than that on a narrow window — a 6-column meeting grid
+   does not fit a phone and never will. Letting the table scroll INSIDE its own box keeps the wide content
    reachable without the page itself scrolling sideways, which would move the
    whole reading column and is the failure this avoids. `max-width: 100%` stops
    it widening its parent in the first place. */
@@ -427,7 +445,6 @@ kbd.hint {
   padding: var(--s-3) var(--s-4);
   background: var(--paper-sunk);
   color: var(--ink-muted);
-  max-width: var(--measure);
 }
 
 /* -------------------------------------------------------------- buttons --- */
@@ -563,6 +580,12 @@ button[disabled] { cursor: not-allowed; opacity: 0.5; }
   .back-btn { display: inline-block; margin-bottom: var(--s-4); }
   /* Tighten the chrome so the tab strip needs as little scrolling as possible. */
   .topbar { gap: var(--s-3); padding: 0 var(--s-2); }
+  /* The wordmark is VISUALLY hidden, not removed: it stays the brand link's
+     accessible name ("Second Brain"), and the logo alone carries the bar. */
+  .brand-word {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap;
+  }
   .filters select, .filters input { max-width: 7rem; }
 }
 

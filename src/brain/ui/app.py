@@ -144,6 +144,19 @@ async def index(request: Request) -> FileResponse:
     return FileResponse(shell)
 
 
+async def favicon(request: Request) -> FileResponse:
+    """Serve the packaged ``favicon.ico`` at the root (U2-01).
+
+    The shell links its icons under ``/static/``; this route is for the tools
+    that ignore the links and ask ``/favicon.ico`` anyway, which logged a 404
+    on every load.
+    """
+    icon = static_dir() / "favicon.ico"
+    if not icon.is_file():  # pragma: no cover — packaging failure
+        raise UiNotFound("the favicon is missing from this installation", code="assets_missing")
+    return FileResponse(icon, media_type="image/x-icon")
+
+
 class _StaticAssets(StaticFiles):
     """``StaticFiles``, serving a font as a font on every host.
 
@@ -209,6 +222,7 @@ def create_app(context: UiContext) -> Starlette:
     """Build the application for ``context``."""
     routes = [
         Route("/", index, methods=["GET"]),
+        Route("/favicon.ico", favicon, methods=["GET"]),
         Route("/api/health", routes_meta.health, methods=["GET"]),
         Route("/api/status", routes_meta.status, methods=["GET"]),
         Route("/api/facets", routes_meta.facets, methods=["GET"]),

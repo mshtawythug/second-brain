@@ -422,3 +422,45 @@ def test_every_shipped_asset_of_a_kind_resolves_to_the_right_content_type(
         f"{wrong}. A module served as text/plain is refused by the browser and "
         f"the page renders blank."
     )
+
+
+#: The suffixes that make a shipped file an IMAGE for the reference guard below.
+#: Fonts are excluded on purpose: a stylesheet references them, not the shell.
+_IMAGE_SUFFIXES = (".png", ".svg", ".ico")
+
+
+def _unreferenced_images(static_root: Path, shell: str) -> list[str]:
+    """Every image under ``static_root`` whose ``/static/<path>`` the shell never names.
+
+    U2-01: the five branding files shipped for months with nothing referencing any
+    of them, so the logo the owner asked for was in the wheel and on no screen.
+    """
+    return sorted(
+        rel
+        for rel in (
+            path.relative_to(static_root).as_posix()
+            for path in static_root.rglob("*")
+            if path.is_file()
+            and path.suffix in _IMAGE_SUFFIXES
+            and not _IGNORED_PARTS & set(path.parts)
+        )
+        if f'"/static/{rel}"' not in shell
+    )
+
+
+def test_every_shipped_image_is_referenced() -> None:
+    """U2-01 acceptance 3: every shipped image is referenced by ``index.html``."""
+    root = static_dir()
+    shell = (root / "index.html").read_text(encoding="utf-8")
+    images = [p for p in root.rglob("*") if p.suffix in _IMAGE_SUFFIXES]
+    assert len(images) >= 5, "the five branding files are gone; this guard proves nothing"
+    assert _unreferenced_images(root, shell) == []
+
+
+def test_the_image_reference_guard_catches_an_orphan(tmp_path: Path) -> None:
+    """The guard, shown a synthetic orphan, names it; a referenced twin passes."""
+    (tmp_path / "used.png").write_bytes(b"\x89PNG")
+    (tmp_path / "img").mkdir()
+    (tmp_path / "img" / "orphan.svg").write_text("<svg/>", encoding="utf-8")
+    shell = '<link rel="icon" href="/static/used.png">'
+    assert _unreferenced_images(tmp_path, shell) == ["img/orphan.svg"]

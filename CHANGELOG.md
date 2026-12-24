@@ -22,6 +22,16 @@ git tag scheme:
 
 ## [Unreleased]
 
+### Changed
+
+- `brain ui`: the top bar shows the logo (light and dark versions, one per theme) and the
+  "Second Brain" wordmark, and links home. The link asks before discarding an unsaved edit, like
+  Back does. The page title is "Second Brain", the page carries icon links, and `/favicon.ico` no
+  longer 404s (U2-01).
+- `brain ui`: the note body, header, summary, withheld notice, metadata and thread filter fill
+  the note column at every window width, with no 48ch cap (U2-34). Wide tables and code still
+  scroll inside their own box.
+
 ## 0.4.0 - 2026-11-08
 
 <!-- Unbracketed until the `v0.4.0` tag exists: a bracketed heading needs a link definition, and a

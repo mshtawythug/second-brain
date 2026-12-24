@@ -1,0 +1,195 @@
+"""U2-34: the note body fills the note column at every width (owner, 2026-12-24).
+
+The owner: "I want the document view to fill the whole window no matter the screen
+size." At each of the eight gate-1 widths the rendered width of every note-view block
+(``.note-head``, ``.note-body``, ``.frontmatter``, ``.lede``, ``.withheld``,
+``.thread-filter``) must equal ``#inspector``'s content width (``clientWidth`` minus
+its computed horizontal padding) within 1 px, and nothing scrolls sideways.
+
+Measured on TODAY's layout (PR-W lands before the PR-N shell): the note column is
+``#inspector``, the tree drawer is closed below 1101 px, and below 781 px the note
+view of the two-view stack is showing. Today has no right rail, so the spec's
+"rail hidden" variant has nothing to hide yet; PR-N adds it with the rail.
+
+The real ``index.html``, ``css/`` and ``js/`` off disk, every API call stubbed.
+Synthetic data only.
+"""
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+
+from tests.ui_boot import wait_for_boot
+from tests.ui_static_server import serve_static_tree
+
+pytestmark = pytest.mark.browser
+
+#: Spec §0.3 gate 1.
+GATE_1_WIDTHS = (320, 375, 768, 1024, 1280, 1440, 1920, 2560)
+HEIGHT = 900
+TOLERANCE_PX = 1.0
+
+#: Long enough to wrap at every width, so the body's width is the column's and not
+#: its content's. A wide table and a long code line test that wide content scrolls
+#: inside its own box instead of widening the column.
+_PARAGRAPH = "<p>" + " ".join(["A synthetic sentence about a vendor review."] * 40) + "</p>"
+_TABLE = (
+    "<table><thead><tr>"
+    + "".join(f"<th>Synthetic column {i}</th>" for i in range(12))
+    + "</tr></thead><tbody><tr>"
+    + "".join(f"<td>cell {i}</td>" for i in range(12))
+    + "</tr></tbody></table>"
+)
+_CODE = "<pre><code>" + "synthetic_call(argument) + " * 60 + "</code></pre>"
+_THREAD = (
+    '<details class="thread-message" open><summary>2026-01-04 09:30 — Synthetic Sender '
+    "&lt;sender@example.com&gt;</summary>" + _PARAGRAPH + "</details>"
+)
+
+OWNER_EMAIL = "owner@example.com"
+
+
+def _note(note_id: str, **extra: Any) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "id": note_id, "title": "Synthetic Vendor Review", "tier": "vault",
+        "content_type": "note", "draft": False, "tags": ["synthetic", "review"],
+        "source_kind": "vault", "vault_path": "projects/synthetic/vendor-review.md",
+        "ingested_at": None, "editable": True, "movable": True,
+        "body": "# Synthetic\n", "body_hash": "sha256:x",
+        "summary": "A synthetic precis standing in for documents.summary.",
+        "html": _PARAGRAPH + _TABLE + _CODE + _PARAGRAPH, "headings": [],
+    }
+    payload.update(extra)
+    return payload
+
+
+NOTES: dict[str, dict[str, Any]] = {
+    "n-long": _note("n-long"),
+    "n-withheld": _note("n-withheld", withheld="Synthetic: this body is withheld.",
+                        html="", summary=None),
+    "n-thread": _note("n-thread", html=_THREAD, summary=None, source_kind="gmail"),
+}
+
+_STUBS: dict[str, Any] = {
+    "/api/health": {"status": "ok", "read_only": False, "notices": [],
+                    "user_email": OWNER_EMAIL},
+    "/api/tree": {"count": 1, "name": "", "path": "", "empty_hint": "none",
+                  "children": [],
+                  "notes": [{"id": "n-long", "title": "Synthetic Vendor Review",
+                             "path": "projects/synthetic/vendor-review.md",
+                             "draft": False, "tier": "vault", "date": "2026-01-04"}]},
+    "/api/facets": {"sources": [{"value": "vault", "count": 1}],
+                    "content_types": [], "tags": []},
+}
+
+
+@pytest.fixture(scope="module", name="static_origin")
+def _static_origin_fixture() -> Iterator[str]:
+    with serve_static_tree() as origin:
+        yield origin
+
+
+@pytest.fixture(scope="module", name="browser")
+def _browser_fixture() -> Iterator[Any]:
+    sync_api = pytest.importorskip(
+        "playwright.sync_api",
+        reason='Playwright not installed — `pip install -e ".[browser]"`',
+    )
+    with sync_api.sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            yield browser
+        finally:
+            browser.close()
+
+
+def _route_api(route: Any) -> None:
+    path = "/" + route.request.url.split("127.0.0.1:")[-1].split("/", 1)[-1]
+    path = path.split("?")[0]
+    match = re.fullmatch(r"/api/notes/([^/]+)", path)
+    body = NOTES.get(match.group(1)) if match else _STUBS.get(path)
+    route.fulfill(status=200 if body is not None else 404,
+                  body=json.dumps(body if body is not None else {}),
+                  content_type="application/json")
+
+
+def _open_page(browser: Any, origin: str, width: int) -> Any:
+    page = browser.new_page(viewport={"width": width, "height": HEIGHT})
+    page.route("**/api/**", _route_api)
+    page.goto(f"{origin}/static/index.html")
+    wait_for_boot(page)
+    return page
+
+
+def _open(page: Any, note_id: str, selector: str) -> None:
+    page.evaluate(
+        "async (id) => { const m = await import('/static/js/inspector.js'); "
+        "await m.openNote(id); }",
+        note_id,
+    )
+    page.wait_for_selector(f"#inspector {selector}", timeout=8000)
+
+
+_MEASURE = """(selectors) => {
+  const host = document.getElementById('inspector');
+  const cs = getComputedStyle(host);
+  const content = host.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const widths = {};
+  for (const s of selectors) {
+    const node = host.querySelector(s);
+    widths[s] = node ? node.getBoundingClientRect().width : null;
+  }
+  const root = document.scrollingElement;
+  return {
+    content, widths,
+    pageOverflow: root.scrollWidth - root.clientWidth,
+    paneOverflow: host.scrollWidth - host.clientWidth,
+  };
+}"""
+
+#: (note id, the selector the note is waited on by, the blocks it must show).
+CASES = (
+    ("n-long", ".note-body", (".note-head", ".note-body", ".frontmatter", ".lede")),
+    ("n-withheld", ".withheld", (".note-head", ".withheld")),
+    ("n-thread", ".thread-filter", (".note-head", ".note-body", ".thread-filter")),
+)
+
+
+@pytest.mark.parametrize("width", GATE_1_WIDTHS)
+def test_every_note_view_block_fills_the_note_column(
+    browser: Any, static_origin: str, width: int
+) -> None:
+    """U2-34 acceptance: each block's width equals the column's content width ±1 px."""
+    page = _open_page(browser, static_origin, width)
+    try:
+        for note_id, wait_on, selectors in CASES:
+            _open(page, note_id, wait_on)
+            got = page.evaluate(_MEASURE, list(selectors))
+            assert got["content"] > 0, (width, note_id, got)
+            for selector, measured in got["widths"].items():
+                assert measured is not None, f"{width}px {note_id}: no {selector}"
+                assert abs(measured - got["content"]) <= TOLERANCE_PX, (
+                    f"{width}px {note_id}: {selector} is {measured:.1f}px wide, the "
+                    f"note column's content is {got['content']:.1f}px"
+                )
+            assert got["pageOverflow"] <= 0, (width, note_id, got)
+            assert got["paneOverflow"] <= 0, (width, note_id, got)
+    finally:
+        page.close()
+
+
+def test_the_body_is_wider_than_the_old_measure_on_a_wide_screen(
+    browser: Any, static_origin: str
+) -> None:
+    """At 2560 the body is far past the old 48ch cap (about 489 px at 18 px)."""
+    page = _open_page(browser, static_origin, 2560)
+    try:
+        _open(page, "n-long", ".note-body")
+        got = page.evaluate(_MEASURE, [".note-body"])
+        assert got["widths"][".note-body"] > 1000, got
+    finally:
+        page.close()
