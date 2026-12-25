@@ -30,6 +30,7 @@ never committed (gate 2's ruling).
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import sys
 from collections.abc import Callable, Sequence
@@ -38,7 +39,7 @@ from pathlib import Path
 from typing import Any
 from urllib.error import URLError
 from urllib.parse import quote, urlsplit
-from urllib.request import urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 #: Gate 2's widths; gate 1 adds 320, 768, 1280 and 2560 (pass them with --widths).
 DEFAULT_WIDTHS: tuple[int, ...] = (375, 1024, 1440, 1920)
@@ -49,6 +50,8 @@ LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 #: preview (8766, real data). Loopback alone cannot tell them from the demo sandbox.
 REFUSED_PORTS = frozenset({8765, 8766})
 HEALTH_TIMEOUT_S = 5
+#: `/api/health` is a few hundred bytes; anything larger is not a brain ui.
+HEALTH_MAX_BYTES = 64 * 1024
 DEFAULT_HEIGHT = 1000
 DEFAULT_QUERY = "project"
 MIN_WIDTH = 200
@@ -143,12 +146,28 @@ def check_loopback(origin: str) -> str:
     return f"{parts.scheme}://{parts.netloc}"
 
 
+class _NoRedirect(HTTPRedirectHandler):
+    """Refuse every redirect: the answer must come from the server that is captured."""
+
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any,
+                         newurl: str) -> None:
+        raise ScreensError(f"{req.full_url} redirected ({code}); refusing to follow")
+
+
 def fetch_health(origin: str) -> Any:
-    """GET `<origin>/api/health` (loopback, already checked) and return the parsed JSON."""
+    """GET `<origin>/api/health` (loopback, already checked) and return the parsed JSON.
+
+    No redirect is followed, the body is capped, and anything that is not a small
+    JSON answer from this origin is a ScreensError (exit 2), never a traceback.
+    """
+    opener = build_opener(_NoRedirect)
     try:
-        with urlopen(f"{origin}/api/health", timeout=HEALTH_TIMEOUT_S) as response:  # noqa: S310
-            return json.loads(response.read().decode("utf-8"))
-    except (URLError, OSError, ValueError) as exc:
+        with opener.open(Request(f"{origin}/api/health"), timeout=HEALTH_TIMEOUT_S) as response:
+            body = response.read(HEALTH_MAX_BYTES + 1)
+        if len(body) > HEALTH_MAX_BYTES:
+            raise ScreensError(f"{origin}/api/health answered more than {HEALTH_MAX_BYTES} bytes")
+        return json.loads(body.decode("utf-8"))
+    except (URLError, OSError, ValueError, http.client.HTTPException, RecursionError) as exc:
         raise ScreensError(f"could not read {origin}/api/health: {exc}") from exc
 
 
@@ -370,7 +389,11 @@ def _take(context: Any, surface: str, width: int, theme: str, run: RunContext,
 
 
 def capture(config: Config) -> list[ShotResult]:
-    """Take every shot in `config` and return the results (playwright imported here)."""
+    """Take every shot in `config` and return the results (playwright imported here).
+
+    The demo check runs here too, so a caller that skips `main()` cannot skip it.
+    """
+    check_demo(config.origin)
     from playwright.sync_api import sync_playwright
 
     config.out.mkdir(parents=True, exist_ok=True)

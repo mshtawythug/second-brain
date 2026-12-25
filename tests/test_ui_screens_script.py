@@ -187,10 +187,15 @@ def test_anything_but_demo_true_is_refused(payload: Any) -> None:
 
 
 @contextmanager
-def _health_server(body: bytes) -> Iterator[str]:
-    """A loopback HTTP server answering every GET with ``body``, on a free port."""
+def _health_server(body: bytes, *, redirect_to: str = "") -> Iterator[str]:
+    """A loopback HTTP server answering every GET with ``body`` (or a 302), on a free port."""
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802 - the stdlib's name
+            if redirect_to:
+                self.send_response(302)
+                self.send_header("Location", redirect_to)
+                self.end_headers()
+                return
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -240,3 +245,34 @@ def test_a_closed_port_is_refused() -> None:
     # The socket is closed; nothing listens on `port` now.
     with pytest.raises(screens.ScreensError, match="could not read"):
         screens.check_demo(f"http://127.0.0.1:{port}")
+
+
+def test_a_redirect_is_not_followed_to_a_demo_answer() -> None:
+    """The health answer must come from the server that is captured."""
+    demo = json.dumps({"status": "ok", "demo": True}).encode()
+    with _health_server(demo) as demo_origin, _health_server(
+            b"", redirect_to=f"{demo_origin}/api/health") as origin, pytest.raises(
+            screens.ScreensError, match="redirected"):
+        screens.check_demo(origin)
+
+
+def test_an_oversized_health_answer_is_refused() -> None:
+    big = json.dumps({"demo": True, "pad": "x" * screens.HEALTH_MAX_BYTES}).encode()
+    with _health_server(big) as origin, pytest.raises(
+            screens.ScreensError, match="more than"):
+        screens.check_demo(origin)
+
+
+def test_a_deeply_nested_answer_is_refused_not_crashed() -> None:
+    nested = b"[" * 30_000 + b"]" * 30_000  # under the size cap, past the recursion limit
+    with _health_server(nested) as origin, pytest.raises(screens.ScreensError):
+        screens.check_demo(origin)
+
+
+def test_capture_checks_the_demo_marker_itself(tmp_path: Path) -> None:
+    """Calling capture() directly cannot skip PRM-D1: it refuses before any browser."""
+    with _health_server(json.dumps({"status": "ok"}).encode()) as origin:
+        config = screens.parse_args(["--origin", origin, "--out", str(tmp_path / "o")])
+        with pytest.raises(screens.ScreensError, match="does not report the brain demo"):
+            screens.capture(config)
+    assert not (tmp_path / "o").exists()
