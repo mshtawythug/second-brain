@@ -212,7 +212,11 @@ def test_a_label_that_draws_an_emoji_hangs_by_its_own_taller_box(page: Any) -> N
     the same distance below their circles. The emoji's box then reaches above
     the gap. The precondition shows the emoji box really is taller.
     """
-    page.set_viewport_size({"width": 1280, "height": 800})
+    # 400: the rail is a full-width drawer there (U2-12), so the graph draws
+    # near full scale. At 1280 it sits in the 18rem rail card, small enough
+    # that on CI's Linux fonts the emoji box rendered no taller than a plain
+    # one (13.01 both), and the precondition below failed.
+    page.set_viewport_size({"width": 400, "height": 800})
     _GRAPH["payload"] = _server_ring_payload([(ALPHA_ID, _PLAIN_TITLE), (BRAVO_ID, _EMOJI_TITLE)])
     _open(page, "aaaaaaaa-0000-4000-8000-000000000a01")
     page.wait_for_selector(".local-graph svg")
