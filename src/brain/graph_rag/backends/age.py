@@ -11,7 +11,9 @@ the **relational** ``scope_person`` two-hop) live in
 :mod:`brain.graph_rag.backends._age_helpers` (the G2 wave-boundary file-size
 split); this module owns the ``AgeBackend`` class — session handling, Cypher
 execution, and the Protocol methods — and imports those helpers by their original
-names. The split is behavior-preserving.
+names. The split is behavior-preserving. The Cypher statement text and the
+``cypher()`` call builder live in :mod:`brain.graph_rag.backends._age_cypher`
+(GP-01), which records why vertex lookups use ``WHERE`` rather than property maps.
 
 Empirical AGE behaviour this module is built around (proven on live AGE 1.5.0,
 not assumed):
@@ -45,7 +47,6 @@ not assumed):
 """
 from __future__ import annotations
 
-import json
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any
@@ -56,10 +57,12 @@ from psycopg.pq import TransactionStatus
 from ...db import DEFAULT_GRAPH_NAME, bootstrap_age
 from ...errors import GraphBackendError
 from ..schema import EntityMention, GraphEntity
+from . import _age_cypher as cq
 from ._age_helpers import (
     _DOCUMENT_RESERVED_KEYS,
     _EDGE_LABELS,
     _ENTITY_RESERVED_KEYS,
+    _GIN_INDEXES,
     _GRAPH_NAME_RE,
     _PROPERTY_INDEXES,
     _TRAVERSE_MAX_PATHS_FLOOR,
@@ -68,6 +71,7 @@ from ._age_helpers import (
     _agtype_loads,
     _all_same_tenant,
     _edge_weight,
+    _gin_index_ddl,
     _inline_set_map,
     _property_index_ddl,
     _require_autocommit,
@@ -138,18 +142,7 @@ class AgeBackend:
         ``psycopg.Error`` is wrapped in :class:`GraphBackendError`.
         """
         graph = self._graph_name
-        if params is None:
-            statement = (
-                f"SELECT * FROM ag_catalog.cypher('{graph}', $$ {query} $$) "
-                f"AS ({columns})"
-            )
-            args: tuple[Any, ...] = ()
-        else:
-            statement = (
-                f"SELECT * FROM ag_catalog.cypher('{graph}', $$ {query} $$, "
-                f"%s::ag_catalog.agtype) AS ({columns})"
-            )
-            args = (json.dumps(params),)
+        statement, args = cq.cypher_statement(graph, query, params, columns)
         try:
             return conn.execute(statement, args).fetchall()
         except psycopg.Error as exc:
@@ -192,13 +185,17 @@ class AgeBackend:
                         "SELECT ag_catalog.create_elabel(%s, %s)",
                         (self._graph_name, label),
                     )
-            # 3. Property indexes on the label backing tables. CREATE INDEX IF
-            #    NOT EXISTS is idempotent; the expression is fully ag_catalog-
-            #    qualified, so no search_path is required.
+            # 3. Property indexes on the label backing tables: btree per looked-up
+            #    property, plus GIN on Entity/Document ``properties`` for the
+            #    MERGE property maps (GP-01). CREATE INDEX IF NOT EXISTS is
+            #    idempotent, so an existing graph gains any index it lacks on its
+            #    next bootstrap; every name is fully ag_catalog-qualified.
             for label, prop, idx_name in _PROPERTY_INDEXES:
                 conn.execute(
                     _property_index_ddl(self._graph_name, label, prop, idx_name)
                 )
+            for label, idx_name in _GIN_INDEXES:
+                conn.execute(_gin_index_ddl(self._graph_name, label, idx_name))
         except psycopg.Error as exc:
             raise GraphBackendError(
                 f"failed to bootstrap AGE labels/indexes on graph "
@@ -260,27 +257,14 @@ class AgeBackend:
             for entity in entities
         ]
         with self._age_session(conn), conn.transaction():
-            # Pass 1: MERGE every vertex in one Cypher round-trip. AGE's UNWIND
-            # iterates the agtype list parameter; the MERGE pattern reads the
-            # per-row identity keys via ``row.<key>`` map access.
+            # Pass 1: MERGE every vertex in one round-trip (UNWIND over the agtype
+            # list; identity keys read via ``row.<key>``). Pass 2: MATCH each
+            # vertex (always the match path, so SET persists) and set its mutable
+            # properties. Templates + index rationale: ``_age_cypher``.
             self._cypher(
-                conn,
-                "UNWIND $rows AS row "
-                "MERGE (e:Entity {entity_uuid: row.u, tenant_id: $t})",
-                {"t": tenant_id, "rows": rows},
+                conn, cq.UPSERT_ENTITIES_MERGE, {"t": tenant_id, "rows": rows}
             )
-            # Pass 2: MATCH each vertex (always on the match path → SET persists)
-            # and update its mutable properties. The keys are fixed identifiers
-            # interpolated into Cypher; the values flow as agtype params via row.
-            self._cypher(
-                conn,
-                "UNWIND $rows AS row "
-                "MATCH (e:Entity {entity_uuid: row.u, tenant_id: $t}) "
-                "SET e.name = row.name, "
-                "e.entity_type = row.entity_type, "
-                "e.canonical_key = row.canonical_key",
-                {"t": tenant_id, "rows": rows},
-            )
+            self._cypher(conn, cq.UPSERT_ENTITIES_SET, {"t": tenant_id, "rows": rows})
         return len(entities)
 
     def upsert_mention_edges(
@@ -308,11 +292,7 @@ class AgeBackend:
         """
         with self._age_session(conn), conn.transaction():
             # 1. MERGE the Document vertex (split MERGE — vertex first).
-            self._cypher(
-                conn,
-                "MERGE (d:Document {document_uuid: $d, tenant_id: $t})",
-                {"d": document_id, "t": tenant_id},
-            )
+            self._cypher(conn, cq.DOCUMENT_MERGE, {"d": document_id, "t": tenant_id})
             if document_props:
                 # Caller-supplied bag — reject any attempt to overwrite the
                 # Document's identity keys before building the SET map.
@@ -323,8 +303,7 @@ class AgeBackend:
                 )
                 self._cypher(
                     conn,
-                    "MATCH (d:Document {document_uuid: $d, tenant_id: $t}) "
-                    f"SET d += {map_clause}",
+                    cq.document_set_query(map_clause),
                     {"d": document_id, "t": tenant_id, **map_params},
                 )
             # 2. MERGE each Entity vertex (defensive get-or-create; properties
@@ -338,26 +317,18 @@ class AgeBackend:
                         f"tenant_id={tenant_id!r} document_id={document_id!r}"
                     )
                 self._cypher(
-                    conn,
-                    "MERGE (e:Entity {entity_uuid: $e, tenant_id: $t})",
-                    {"e": mention.entity_id, "t": tenant_id},
+                    conn, cq.ENTITY_MERGE, {"e": mention.entity_id, "t": tenant_id}
                 )
             # 3. Delete this document's existing MENTIONED_IN edges (recreate
             #    below) — keeps re-ingest idempotent (spec §7.3).
             self._cypher(
-                conn,
-                "MATCH (:Entity)-[r:MENTIONED_IN {tenant_id: $t}]->"
-                "(d:Document {document_uuid: $d, tenant_id: $t}) DELETE r",
-                {"d": document_id, "t": tenant_id},
+                conn, cq.MENTION_EDGES_DELETE, {"d": document_id, "t": tenant_id}
             )
             # 4. Recreate the edges with inline properties (CREATE persists).
             for mention in mentions:
                 self._cypher(
                     conn,
-                    "MATCH (e:Entity {entity_uuid: $e, tenant_id: $t}) "
-                    "MATCH (d:Document {document_uuid: $d, tenant_id: $t}) "
-                    "CREATE (e)-[:MENTIONED_IN "
-                    "{tenant_id: $t, mention_count: $c, source: $s}]->(d)",
+                    cq.MENTION_EDGE_CREATE,
                     {
                         "e": mention.entity_id,
                         "d": document_id,
@@ -413,11 +384,7 @@ class AgeBackend:
             # Full recompute, ATOMIC: drop the tenant's aggregate edges, then
             # recreate — all inside one transaction so a miss below rolls the
             # delete back too (no partial replacement).
-            self._cypher(
-                conn,
-                "MATCH ()-[r:CO_OCCURS {tenant_id: $t}]->() DELETE r",
-                {"t": tenant_id},
-            )
+            self._cypher(conn, cq.COOCCUR_EDGES_DELETE, {"t": tenant_id})
             if not rows:
                 return 0
             # Batched (perf-T4 G1): one UNWIND Cypher per call instead of N
@@ -441,12 +408,7 @@ class AgeBackend:
             ]
             result = self._cypher(
                 conn,
-                "UNWIND $rows AS row "
-                "MATCH (a:Entity {entity_uuid: row.s, tenant_id: $t}) "
-                "MATCH (b:Entity {entity_uuid: row.d, tenant_id: $t}) "
-                "CREATE (a)-[:CO_OCCURS {tenant_id: $t, weight: row.w, "
-                "co_count: row.co, doc_count: row.dc, rel_type: row.rt}]->(b) "
-                "RETURN row.s, row.d",
+                cq.COOCCUR_EDGES_CREATE,
                 {"t": tenant_id, "rows": edge_rows},
                 columns="s ag_catalog.agtype, d ag_catalog.agtype",
             )
@@ -625,9 +587,7 @@ class AgeBackend:
         entity_uuids: Sequence[str],
     ) -> int:
         """DETACH DELETE specific Entity vertices for a tenant (orphan GC)."""
-        return self._detach_delete_vertices(
-            conn, "Entity", "entity_uuid", tenant_id, entity_uuids
-        )
+        return self._detach_delete_vertices(conn, "Entity", tenant_id, entity_uuids)
 
     def detach_delete_documents(
         self,
@@ -637,22 +597,21 @@ class AgeBackend:
     ) -> int:
         """DETACH DELETE specific Document vertices for a tenant (+ their edges)."""
         return self._detach_delete_vertices(
-            conn, "Document", "document_uuid", tenant_id, document_uuids
+            conn, "Document", tenant_id, document_uuids
         )
 
     def _detach_delete_vertices(
         self,
         conn: psycopg.Connection[Any],
         label: str,
-        id_prop: str,
         tenant_id: str,
         uuids: Sequence[str],
     ) -> int:
         """Count-then-``DETACH DELETE`` each listed vertex of ``label``.
 
-        ``label`` / ``id_prop`` are backend constants (``Entity``/``entity_uuid``
-        or ``Document``/``document_uuid``), embedded in the generated Cypher; the
-        uuid + tenant are bound agtype params. Each vertex is counted first so
+        ``label`` is a backend constant (``Entity`` or ``Document``; its identity
+        property comes from ``_age_cypher``'s allowlist), embedded in the generated
+        Cypher; the uuid + tenant are bound agtype params. Each vertex is counted first so
         the returned total reflects vertices that ACTUALLY existed (a uuid with
         no matching vertex contributes zero) — AGE's ``DELETE`` returns no rows
         to count, so a preceding ``RETURN count(v)`` is the reliable signal.
@@ -671,8 +630,7 @@ class AgeBackend:
             for vertex_uuid in uuids:
                 rows = self._cypher(
                     conn,
-                    f"MATCH (v:{label} {{{id_prop}: $u, tenant_id: $t}}) "
-                    "RETURN count(v)",
+                    cq.vertex_count_query(label),
                     {"u": vertex_uuid, "t": tenant_id},
                     columns="c ag_catalog.agtype",
                 )
@@ -680,8 +638,7 @@ class AgeBackend:
                 if present:
                     self._cypher(
                         conn,
-                        f"MATCH (v:{label} {{{id_prop}: $u, tenant_id: $t}}) "
-                        "DETACH DELETE v",
+                        cq.vertex_detach_delete_query(label),
                         {"u": vertex_uuid, "t": tenant_id},
                     )
                     deleted += present
