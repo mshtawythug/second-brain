@@ -72,7 +72,7 @@ def check_test_database(url: str) -> str:
     host, port, name = (str(params.get(key) or "") for key in ("host", "port", "dbname"))
     if not host or "," in host or not port or "," in port:
         raise NotATestDatabaseError("needs exactly one explicit host and one explicit port")
-    if not port.isdigit() or int(port) in PROD_PORTS:
+    if not (port.isascii() and port.isdigit()) or int(port) in PROD_PORTS:
         raise NotATestDatabaseError(f"refusing port {port!r} (a production port)")
     if not name.startswith(TEST_DB_PREFIX):
         raise NotATestDatabaseError(f"refusing database {name!r}: not a {TEST_DB_PREFIX}* name")

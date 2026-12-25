@@ -332,6 +332,9 @@ ok(M.labelPlan({ ...base, config: M.VIEW_CONFIGS.local, k: 4, degree: new Map(),
 ok(M.labelPlan({ ...base, k: 4, nodes: [g.byId.get(D), g.byId.get(B)],
   degree: new Map([[D, 99]]), positions: discPos })
   .some((l) => l.id === D), "a hub keeps its label over a disc");
+ok(M.labelPlan({ ...base, k: 4, degree: new Map(), nodes: [g.byId.get(D), g.byId.get(B)],
+  hoveredId: B, neighbours: new Map([[B, new Set([D])]]), positions: discPos })
+  .some((l) => l.id === D), "the hovered node's neighbour keeps its label over a disc");
 
 /* ---- search (rows 22, 23) ---- */
 const s = M.search(g.nodes, "PLAN");
