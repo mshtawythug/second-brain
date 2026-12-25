@@ -142,34 +142,54 @@ def _empty() -> BriefData:
     return BriefData(date=ON_DATE, captures=[], open_todos=[], pinned=[], suggestions=[])
 
 
-#: One item per content field. ``suggestions`` is deliberately absent: it is not content.
-_ONE_ITEM: dict[str, Any] = {
+#: Fresh news: one item in either makes a brief (BF-01: a recent capture, or a watch hit).
+_FRESH: dict[str, Any] = {
     "captures": [DocumentRow("d1", "Capture", "note", [], "manual", WHEN)],
+    "watch_hits": [WatchHit("zephyr", "d4", "Zephyr memo", "manual", WHEN, False)],
+}
+
+#: Standing state: shown beside fresh news, never a brief on its own (BF-01 owner ruling).
+_STANDING: dict[str, Any] = {
     "open_todos": [TodoRow("d2", "Action items", WHEN, "open", "Send the draft")],
     "pinned": [PinnedDoc("d3", "Pinned memo", WHEN)],
-    "watch_hits": [WatchHit("zephyr", "d4", "Zephyr memo", "manual", WHEN, False)],
     "watch_notes": [WatchNote(watch="orbit", skipped="embedder unavailable")],
     "new_entities": [NewEntity("e1", "Example Org", "org", WHEN, 1)],
-    "possible_duplicates": 1,
+    "possible_duplicates": 3,
 }
+
+#: Fields that are never content. ``suggestions`` is model output.
+_NOT_CONTENT = {"date", "suggestions"}
 
 
 def test_an_all_empty_brief_is_empty() -> None:
     assert is_empty(_empty()) is True
 
 
-@pytest.mark.parametrize("field_name", sorted(_ONE_ITEM))
-def test_one_item_in_any_content_field_makes_the_brief_non_empty(field_name: str) -> None:
-    brief = replace(_empty(), **{field_name: _ONE_ITEM[field_name]})
+@pytest.mark.parametrize("field_name", sorted(_FRESH))
+def test_one_fresh_item_makes_the_brief_non_empty(field_name: str) -> None:
+    brief = replace(_empty(), **{field_name: _FRESH[field_name]})
 
     assert is_empty(brief) is False
+
+
+@pytest.mark.parametrize("field_name", sorted(_STANDING))
+def test_standing_state_alone_leaves_the_brief_empty(field_name: str) -> None:
+    brief = replace(_empty(), **{field_name: _STANDING[field_name]})
+
+    assert is_empty(brief) is True
+
+
+def test_all_standing_state_together_is_still_empty() -> None:
+    brief = replace(_empty(), **_STANDING)
+
+    assert is_empty(brief) is True
 
 
 def test_every_field_but_date_and_suggestions_is_covered() -> None:
     """A new BriefData field must be classified here, or this test names it."""
     names = {f.name for f in fields(BriefData)}
 
-    assert names - {"date", "suggestions"} == set(_ONE_ITEM)
+    assert names - _NOT_CONTENT == set(_FRESH) | set(_STANDING)
 
 
 def test_suggestions_alone_cannot_rescue_an_empty_brief() -> None:

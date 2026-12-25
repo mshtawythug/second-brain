@@ -29,7 +29,9 @@ or since deleted. It learns no name, content or which of the three; the HTTP gui
 a residual.
 
 **Drafts never count**, in either lens: a draft-only entity is in neither payload, so
-``brief_delivery.without_drafts`` has nothing of this section's to remove.
+``brief_delivery.without_drafts`` has nothing of this section's to remove. **Nor do published
+brief pages** (BF-01, :data:`brain.brief_page.IS_BRIEF_PAGE_SQL`): a page lists a draft's title,
+and synced back in it would otherwise be a non-draft mention.
 
 The section is empty when the graph is disabled (``BRAIN_GRAPH_ENABLED``) or the graph tables are
 absent (:func:`entity_tables_present`, two ``to_regclass`` probes), so a stock brief is unchanged.
@@ -45,6 +47,7 @@ from typing import Any
 
 import psycopg
 
+from .brief_page import IS_BRIEF_PAGE_SQL
 from .config import Config
 from .sensitivity import name_in_public_record_sql, not_confidential_sql
 
@@ -80,10 +83,13 @@ _NEW_ENTITIES_SQL = """
 # The gated lens also asks that a non-confidential record NAME the entity, not just mention
 # it: an alias can re-point a public mention onto a target named only in confidential mail
 # (RM-46 sec-118f LOW-1).
+# A published brief page never counts as a mention (BF-01): it lists a draft capture's title, so
+# once synced it could otherwise be the first non-draft mention of a name only a draft holds.
+_NOT_BRIEF_PAGE = f"AND  NOT {IS_BRIEF_PAGE_SQL}"
 _GATED_SQL = _NEW_ENTITIES_SQL.format(
-    lens=f"AND  {not_confidential_sql('d')} AND {name_in_public_record_sql('e')}"
+    lens=f"{_NOT_BRIEF_PAGE} AND {not_confidential_sql('d')} AND {name_in_public_record_sql('e')}"
 )
-_PERMISSIVE_SQL = _NEW_ENTITIES_SQL.format(lens="")
+_PERMISSIVE_SQL = _NEW_ENTITIES_SQL.format(lens=_NOT_BRIEF_PAGE)
 
 
 @dataclass(frozen=True)

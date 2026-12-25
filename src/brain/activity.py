@@ -20,6 +20,7 @@ from typing import Any
 
 import psycopg
 
+from .brief_page import IS_BRIEF_PAGE_SQL
 from .queries import DocumentRow
 from .sensitivity import not_confidential_sql
 
@@ -190,6 +191,7 @@ def recent_captures(
     since_hours: int,
     limit: int,
     exclude_confidential: bool = False,
+    exclude_briefs: bool = False,
 ) -> list[DocumentRow]:
     """Return docs ingested in the last ``since_hours`` hours, newest first.
 
@@ -215,10 +217,17 @@ def recent_captures(
     flips the gate while every one-directional test stays green — the permissive
     direction only ever ADDS rows. Both directions are pinned in
     ``tests/test_mcp_listing_confidential.py``.
+
+    ``exclude_briefs`` (BF-01) drops published daily-brief pages: a brief written to the vault is
+    synced back in as a document, so without it the next brief's only "capture" is yesterday's
+    brief. The signal is the page's vault path (:mod:`brain.brief_page` says why). Defaults
+    False, so only the brief, which passes True, changes.
     """
     where = ["d.ingested_at >= NOW() - (%s * INTERVAL '1 hour')"]
     if exclude_confidential:
         where.append(not_confidential_sql("d"))
+    if exclude_briefs:
+        where.append(f"NOT {IS_BRIEF_PAGE_SQL}")
     rows = conn.execute(
         f"""
         SELECT d.id::text, d.title, d.content_type, d.tags, s.kind, d.ingested_at
