@@ -54,10 +54,24 @@ _TENANT = "default"
 _VERTEX_TABLES = frozenset({"Entity", "Document"})
 _IDENTITY_KEYS = ('"entity_uuid"', '"document_uuid"')
 
-#: ``MATCH (x:Entity {entity_uuid: ...``: a vertex located by a property map.
-_PROPERTY_MAP_MATCH = re.compile(
-    r"MATCH \(\w*:(?:Entity|Document) \{[^}]*\b(?:entity_uuid|document_uuid):"
+#: ``(x:Entity {entity_uuid: ...``: a vertex node carrying an identity key in a property map.
+_IDENTITY_MAP_NODE = re.compile(
+    r"\(\w*:(?:Entity|Document) \{[^}]*\b(?:entity_uuid|document_uuid):"
 )
+#: One ``MATCH`` clause: from the keyword up to the next clause keyword.
+_MATCH_CLAUSE = re.compile(
+    r"\bMATCH\b(.*?)(?=\b(?:MATCH|MERGE|WHERE|CREATE|SET|DELETE|DETACH|RETURN|UNWIND)\b|$)"
+)
+
+
+def _locates_by_property_map(query: str) -> bool:
+    """True when any ``MATCH`` clause names an identity key in a property map.
+
+    Checks every node of every ``MATCH`` pattern, not just the first, so
+    ``MATCH (:Entity)-[r]->(d:Document {document_uuid: $d})`` is caught too.
+    ``MERGE`` clauses are exempt: they cannot take a ``WHERE``.
+    """
+    return any(_IDENTITY_MAP_NODE.search(m.group(1)) for m in _MATCH_CLAUSE.finditer(query))
 
 #: Indexes GP-01 adds to bootstrap: the Document btree pair + the two GIN indexes.
 _GP01_INDEXES = frozenset(
@@ -111,10 +125,10 @@ def _cases() -> list[_Case]:
     entity_uuid = frozenset({"idx_entity_entity_uuid"})
     document_uuid = frozenset({"idx_document_document_uuid"})
     return [
-        # Cost-based (seq scan wins at ~1k Docs); re-measure before relaxing after PG/AGE upgrade.
+        # Cost-based (a small label table plans as a seq scan); re-measure after a PG/AGE upgrade.
         _Case("upsert_entities MERGE", cq.UPSERT_ENTITIES_MERGE, _VOID_COLUMNS, entity_gin),
         _Case("upsert_entities SET", cq.UPSERT_ENTITIES_SET, _VOID_COLUMNS, frozenset()),
-        # Cost-based (seq scan wins at ~1k Docs); re-measure before relaxing after PG/AGE upgrade.
+        # Cost-based (a small label table plans as a seq scan); re-measure after a PG/AGE upgrade.
         _Case("Document MERGE", cq.DOCUMENT_MERGE, _VOID_COLUMNS, document_gin),
         _Case(
             "Document SET",
@@ -122,7 +136,7 @@ def _cases() -> list[_Case]:
             _VOID_COLUMNS,
             document_uuid,
         ),
-        # Cost-based (seq scan wins at ~1k Docs); re-measure before relaxing after PG/AGE upgrade.
+        # Cost-based (a small label table plans as a seq scan); re-measure after a PG/AGE upgrade.
         _Case("Entity MERGE", cq.ENTITY_MERGE, _VOID_COLUMNS, entity_gin),
         _Case(
             "MENTIONED_IN delete", cq.MENTION_EDGES_DELETE, _VOID_COLUMNS, document_uuid
@@ -202,6 +216,32 @@ def _legacy_cases() -> list[_Case]:
             "RETURN row.s, row.d",
             _ROW_COLUMNS,
             frozenset(),
+        ),
+        _Case(
+            "legacy Document SET",
+            "MATCH (d:Document {document_uuid: $d, tenant_id: $t}) SET d += {content_type: $p0}",
+            _VOID_COLUMNS,
+            frozenset(),
+        ),
+        _Case(
+            "legacy MENTIONED_IN delete",
+            "MATCH (:Entity)-[r:MENTIONED_IN {tenant_id: $t}]->"
+            "(d:Document {document_uuid: $d, tenant_id: $t}) DELETE r",
+            _VOID_COLUMNS,
+            frozenset(),
+        ),
+        *(
+            _Case(
+                f"legacy {label} GC {verb}",
+                f"MATCH (v:{label} {{{prop}: $u, tenant_id: $t}}) {tail}",
+                columns,
+                frozenset(),
+            )
+            for label, prop in (("Entity", "entity_uuid"), ("Document", "document_uuid"))
+            for verb, tail, columns in (
+                ("count", "RETURN count(v)", _COUNT_COLUMNS),
+                ("delete", "DETACH DELETE v", _VOID_COLUMNS),
+            )
         ),
     ]
 
@@ -357,11 +397,11 @@ def test_matches_locate_vertices_with_where_not_property_maps() -> None:
     batched ``UNWIND`` lookups as one hash join. The legacy cases show the check
     flags the old text.
     """
-    offenders = [c.name for c in _cases() if _PROPERTY_MAP_MATCH.search(c.query)]
+    offenders = [c.name for c in _cases() if _locates_by_property_map(c.query)]
     legacy_missed = [
         c.name
         for c in _legacy_cases()
-        if "MATCH" in c.query and not _PROPERTY_MAP_MATCH.search(c.query)
+        if "MATCH" in c.query and not _locates_by_property_map(c.query)
     ]
     assert offenders == []
     assert legacy_missed == []
@@ -432,7 +472,7 @@ def test_rm_graph_step_sends_only_index_served_vertex_lookups(
     assert result.relationship_count > 0  # the CO_OCCURS rebuild ran with real rows
     assert any("CO_OCCURS" in c.query and "UNWIND" in c.query for c in sent)
     assert any(c.query == cq.vertex_detach_delete_query("Document") for c in sent)
-    assert [c.name for c in sent if _PROPERTY_MAP_MATCH.search(c.query)] == []
+    assert [c.name for c in sent if _locates_by_property_map(c.query)] == []
     failures = {
         case.name: problems
         for call, case in zip(spy.call_args_list, sent, strict=True)
