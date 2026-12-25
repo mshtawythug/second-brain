@@ -221,7 +221,10 @@ def test_the_payload_carries_no_document_bodies(
     raw = client.get(f"/api/notes/{linked_corpus['A']}/links").text
     assert "body of" not in raw
     for row in _links_of(client, linked_corpus["A"])["backlinks"]:
-        assert set(row) == {"id", "title", "kind", "link_text", "link_kind", "rule", "weight"}
+        assert set(row) == {
+            "id", "title", "kind", "vault_path", "draft", "link_text", "link_texts",
+            "link_kind", "rule", "weight",
+        }
 
 
 # ------------------------------------------------------------ fails closed --
@@ -443,8 +446,11 @@ def test_every_projection_of_the_confidential_neighbour_is_gated(
         "wiki": {OPEN_NEIGHBOUR_TITLE}, "derived": set()
     }
     both_sealed = {SEALED_TITLE, SEALED_HIGH_TITLE}
+    # Backlinks are one row per document (U2-03): the sealed note links here AND
+    # is a derived partner, so its one row keeps the authored kind. The derived
+    # gate is still seen through the high-tier partner, which only derives.
     assert by_kind(permissive, "backlinks") == {
-        "wiki": {OPEN_NEIGHBOUR_TITLE, SEALED_TITLE}, "derived": both_sealed
+        "wiki": {OPEN_NEIGHBOUR_TITLE, SEALED_TITLE}, "derived": {SEALED_HIGH_TITLE}
     }
     assert by_kind(permissive, "outgoing") == {
         "wiki": {OPEN_NEIGHBOUR_TITLE, SEALED_TITLE}, "derived": both_sealed
@@ -522,11 +528,11 @@ def test_two_link_rows_from_one_document_are_one_backlink(
     assert [row["id"] for row in payload["backlinks"]] == [a]
     row = payload["backlinks"][0]
     assert row["link_kind"] == "wiki"
-    assert row["link_texts"] == [
+    assert sorted(row["link_texts"]) == sorted([
         "[[Vendor Evaluation]]",
         "[[notes/vendor-evaluation|the vendor doc]]",
         "![[Vendor Evaluation]]",
-    ]
+    ])
     assert payload["counts"]["backlinks"] == 1
 
 
