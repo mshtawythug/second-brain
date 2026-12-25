@@ -71,8 +71,8 @@ _PROTECTED_FRONTMATTER = frozenset({"id", "kind", "source", "vault_path"})
 #: The source kind the note payload reports for an authored vault note (UI-07).
 #: Such a note has no ``sources`` row, so its stored kind is NULL. Not
 #: ``manual``: that is a real source kind, and claiming these notes as
-#: ``manual`` is the CLI's BL-76 defect. ``vault`` matches the glyph the front
-#: end already draws for them (``SOURCE_ICONS.vault`` in ``js/results.js``).
+#: ``manual`` is the CLI's BL-76 defect. ``vault`` matches the icon the front
+#: end draws for them (``SOURCE_ICONS.vault`` in ``js/icons.js``).
 VAULT_SOURCE_KIND = "vault"
 
 #: The withheld message. Vocabulary deliberately matches MCP ``brain_show``

@@ -22,7 +22,7 @@
  * tab is shown and when a job it tracks settles; it never polls the list.
  */
 
-import { $, el, toast } from "/static/js/dom.js";
+import { $, el, radioInput, toast } from "/static/js/dom.js";
 import { api } from "/static/js/api.js";
 import { openNote } from "/static/js/inspector.js";
 import {
@@ -89,8 +89,7 @@ function fillControls(cfg) {
     (a, b) => (a === cfg.default_sensitivity ? -1 : b === cfg.default_sensitivity ? 1 : 0),
   )) {
     const wrap = el("div", "ingest-radio");
-    const input = document.createElement("input");
-    input.type = "radio";
+    const input = radioInput();
     input.name = "ingest-sensitivity";
     input.id = `ingest-sensitivity-${level}`;
     input.value = level;

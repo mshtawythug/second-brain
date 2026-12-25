@@ -19,6 +19,8 @@
 
 import { api } from "/static/js/api.js";
 import { $, toast } from "/static/js/dom.js";
+import { hydrateIcons } from "/static/js/icons.js";
+import { upgradeAll } from "/static/js/picker.js";
 import {
   cancelPendingUrlWrite, dispatch, hasUnsavedDraft, readUrl, restoreUrl, state, subscribe,
   syncUrl,
@@ -250,14 +252,48 @@ function wireControls() {
   });
   window.addEventListener("popstate", onPopState);
   $("theme-toggle").addEventListener("click", () => {
-    const current = document.documentElement.getAttribute("data-theme");
-    const next = current === "dark" ? "light" : "dark";
+    const next = effectiveTheme() === "dark" ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", next);
     try { localStorage.setItem("brain-ui-theme", next); } catch (e) { /* ignore */ }
+    syncThemeToggle();
   });
+  /* With nothing stored the OS decides, live: keep the toggle naming the right action. */
+  OS_DARK.addEventListener("change", syncThemeToggle);
+}
+
+/* U2-20. The theme that is SHOWING: the stored choice (`data-theme`, set by
+   theme.js before first paint), else the OS scheme. Reading only the attribute
+   made the first click under an OS dark scheme set dark over dark and do nothing. */
+const OS_DARK = window.matchMedia("(prefers-color-scheme: dark)");
+
+function effectiveTheme() {
+  const set = document.documentElement.getAttribute("data-theme");
+  if (set === "dark" || set === "light") return set;
+  return OS_DARK.matches ? "dark" : "light";
+}
+
+/* The toggle names what a click does: its icon is the theme it switches TO
+   (Lucide `sun` while dark shows, `moon` while light does) and its label says the
+   action. Redrawn in place through icons.js, so the path data stays in one file. */
+function syncThemeToggle() {
+  const target = effectiveTheme() === "dark" ? "light" : "dark";
+  const button = $("theme-toggle");
+  button.setAttribute("aria-label", `Switch to ${target} theme`);
+  const glyph = button.querySelector("svg[data-icon]");
+  glyph.setAttribute("data-icon", target === "light" ? "sun" : "moon");
+  hydrateIcons(button);
 }
 
 async function boot() {
+  /* First, and order-free: fills index.html's static <svg data-icon> chrome,
+     which no renderer rebuilds. */
+  hydrateIcons();
+  /* Also order-free, and before seedControls(): every `<select data-upgrade="picker">`
+     in the markup (the three filters, the Ingest type, the Agent mode) is hidden
+     and drawn as the designed picker (gate 3). The selects stay the value
+     holders, so the FILTERS listeners and seedControls() below are unchanged. */
+  upgradeAll();
+  syncThemeToggle();
   readUrl();
   /* wireIngestedToggle() is ORDER-FREE, unlike wireMarginalia() below, and the
      asymmetry is the point rather than an inconsistency: it INJECTS a control

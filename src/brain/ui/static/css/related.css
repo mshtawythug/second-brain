@@ -56,8 +56,6 @@
   color: var(--ink);
   text-decoration: none;
   line-height: var(--lead-dense);
-  transition: color var(--dur-fast) var(--ease),
-              border-color var(--dur-fast) var(--ease);
 }
 
 .related-rail a:hover {
@@ -91,6 +89,11 @@
   color: var(--ink-muted);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .related-rail a { transition: none; }
+/* Motion is opt-in (U2-32): every transition in this sheet lives here, so reduced
+   motion is no motion by default rather than an override that undoes it. */
+@media (prefers-reduced-motion: no-preference) {
+  .related-rail a {
+    transition: color var(--dur-fast) var(--ease),
+                border-color var(--dur-fast) var(--ease);
+  }
 }

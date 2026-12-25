@@ -174,10 +174,10 @@ def _source_icons_block(js_file: str) -> str:
     return match.group("body")
 
 
-@pytest.mark.parametrize("js_file", ["results.js", "discovery.js"])
-def test_both_glyph_tables_have_a_jira_entry(js_file: str) -> None:
+@pytest.mark.parametrize("js_file", ["icons.js"])
+def test_the_icon_map_has_a_jira_entry(js_file: str) -> None:
     assert re.search(r"\bjira:\s*\"[^\"]+\"", _source_icons_block(js_file)), (
-        f"{js_file}: SOURCE_ICONS has no jira glyph, so Jira rows fall back to the vault glyph"
+        f"{js_file}: SOURCE_ICONS has no jira icon, so Jira rows fall back to the generic file icon"
     )
 
 

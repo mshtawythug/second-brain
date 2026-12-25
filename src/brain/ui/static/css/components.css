@@ -8,6 +8,19 @@
  * same-specificity neighbours whose order is the only thing separating them.
  */
 
+/* ---------------------------------------------------------------- icons --- */
+
+/* One icon set (spec gate 3): inline SVG from js/icons.js, drawn in currentColor
+   at the size of the text beside it, so an icon inherits its control's ink and
+   every state the control designs. The 1em box is reserved before boot fills a
+   static placeholder, so hydrating moves nothing. */
+.icon {
+  width: 1em; height: 1em; flex: none;
+  vertical-align: -0.125em;
+}
+.icon-leading { margin-inline-end: var(--s-1); }
+.icon-trailing { margin-inline-start: var(--s-1); }
+
 /* --------------------------------------------------------------- topbar --- */
 
 .topbar {
@@ -70,14 +83,13 @@
 .tab.is-active { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
 .topbar-right { margin-left: auto; display: flex; align-items: center; gap: var(--s-3); }
 .icon-btn {
-  background: none; border: var(--hair); border-radius: var(--radius);
+  background: none; border: 1px solid var(--rule-strong); border-radius: var(--radius);
   cursor: pointer; padding: var(--s-1) var(--s-2); color: var(--ink-muted);
 }
-.icon-btn:hover { color: var(--ink); }
 .badge {
   font-family: var(--font-mono); font-size: var(--t-meta);
   text-transform: uppercase; letter-spacing: 0.06em;
-  color: var(--flag-draft); border: 1px solid var(--flag-draft);
+  color: var(--flag-draft-ink); border: 1px solid var(--flag-draft);
   border-radius: var(--radius-chip); padding: 1px var(--s-2);
 }
 /* The A9 watcher line (js/watcher.js). Meaning is in the WORDS; the tone only
@@ -92,7 +104,7 @@
   white-space: nowrap;
 }
 .watcher-status[data-tone="warn"] {
-  color: var(--flag-draft); border: 1px solid var(--flag-draft);
+  color: var(--flag-draft-ink); border: 1px solid var(--flag-draft);
   border-radius: var(--radius-chip); padding: 1px var(--s-2);
 }
 .watcher-status[data-tone="muted"] { color: var(--ink-muted); }
@@ -145,12 +157,21 @@
 }
 .search-box {
   display: flex; align-items: center; gap: var(--s-2);
-  border: var(--hair); border-radius: var(--radius);
+  border: 1px solid var(--rule-strong); border-radius: var(--radius);
   background: var(--paper); padding: var(--s-2) var(--s-3);
 }
-.search-box:focus-within { border-color: var(--accent); }
+/* U2-29: the search field's focus is the app's 2px accent ring, drawn on the box
+   that holds the glyph, the field and the hint, so the ring frames all three. The
+   field's own ring is made transparent, not removed: a transparent outline is
+   still painted in forced-colors (Windows high contrast) mode, where the box's
+   ring may not be, so keyboard focus stays visible there too. */
+.search-box:focus-within {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+.search-box #q:focus-visible { outline: 2px solid transparent; }
 .search-glyph { color: var(--ink-faint); }
-#q { flex: 1; border: 0; background: none; outline: none; min-width: 0; }
+#q { flex: 1; border: 0; background: none; min-width: 0; }
 #q::placeholder { color: var(--ink-muted); }
 kbd.hint {
   font-family: var(--font-mono); font-size: var(--t-meta);
@@ -163,7 +184,7 @@ kbd.hint {
 }
 .filters select, .filters input {
   font-size: var(--t-meta); font-family: var(--font-mono);
-  border: var(--hair); border-radius: var(--radius);
+  border: 1px solid var(--rule-strong); border-radius: var(--radius);
   background: var(--paper); padding: 2px var(--s-1);
   color: var(--ink-muted); max-width: 9rem;
 }
@@ -207,7 +228,14 @@ kbd.hint {
   font-family: var(--font-mono); font-size: var(--t-meta);
   color: var(--ink-muted); line-height: 1.5;
 }
-.result-title { font-size: var(--t-title); font-weight: 600; }
+/* One line with an ellipsis (U2-17: the row's tooltip carries the full title,
+   and only while it is cut). `.result-main` lets the 1fr track shrink below the
+   title's unbroken width instead of overflowing the ledger. */
+.result-main { min-width: 0; }
+.result-title {
+  font-size: var(--t-title); font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .result-snippet {
   color: var(--ink-muted); margin-top: 2px;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
@@ -269,11 +297,11 @@ kbd.hint {
   padding-bottom: var(--s-4); border-bottom: var(--hair); margin-bottom: var(--s-5);
 }
 .save-state { font-family: var(--font-mono); font-size: var(--t-meta); }
-.save-state[data-state="saved"]  { color: var(--flag-ok); }
-.save-state[data-state="dirty"]  { color: var(--flag-draft); }
+.save-state[data-state="saved"]  { color: var(--flag-ok-ink); }
+.save-state[data-state="dirty"]  { color: var(--flag-draft-ink); }
 .save-state[data-state="saving"] { color: var(--ink-muted); }
 .save-state[data-state="error"],
-.save-state[data-state="conflict"] { color: var(--flag-danger); }
+.save-state[data-state="conflict"] { color: var(--flag-danger-ink); }
 /* RM-23: "Copy path" and its status, kept together when the bar wraps. */
 .copy-path { display: inline-flex; align-items: center; gap: var(--s-2); }
 .copy-path-state { font-family: var(--font-mono); font-size: var(--t-meta); color: var(--ink-muted); }
@@ -359,21 +387,14 @@ kbd.hint {
    the bullet vacated so the text edge stays aligned with surrounding prose.
 
    The checkboxes are `disabled` by design (see render.py): this is a read
-   surface and nothing persists a click. `cursor: default` and full opacity
-   keep them from reading as *broken* rather than as *informational* — the
-   browser default greys a disabled control, which here would wrongly suggest
-   the item itself is inactive. */
+   surface and nothing persists a click. They are DRAWN in controls.css
+   (gate 3: a token box and check, full opacity, default cursor), so they read
+   as informational rather than broken. */
 .note-body .contains-task-list {
   list-style: none;
   padding-left: var(--s-4);
 }
 .note-body .task-list-item { margin-left: calc(var(--s-4) * -1); }
-.note-body .task-list-item-checkbox {
-  margin-right: var(--s-2);
-  cursor: default;
-  opacity: 1;
-  vertical-align: baseline;
-}
 
 /* Phase 1: syntax highlighting (212 documents with a language-tagged fence).
    Pygments tokenises into CLASSES — `noclasses=True` would emit inline styles
@@ -438,7 +459,7 @@ kbd.hint {
   text-decoration: line-through;
 }
 .wikilink--unresolved { color: var(--ink-muted); text-decoration: line-through; cursor: help; }
-.link--blocked { color: var(--flag-danger); cursor: not-allowed; }
+.link--blocked { color: var(--flag-danger-ink); cursor: not-allowed; }
 
 /* Height comes from .inspector's grid — see the note in layout.css; it is the
    ONLY account of this mechanism on purpose. `min-height` is just a
@@ -450,7 +471,7 @@ kbd.hint {
 .editor {
   width: 100%; min-height: 26rem;
   font-family: var(--font-mono); font-size: var(--t-ui); line-height: 1.6;
-  border: var(--hair); border-radius: var(--radius);
+  border: 1px solid var(--rule-strong); border-radius: var(--radius);
   background: var(--paper); padding: var(--s-3);
   resize: vertical;
 }
@@ -466,13 +487,48 @@ kbd.hint {
 
 .ghost-btn, .accent-btn, .danger-btn {
   cursor: pointer; border-radius: var(--radius);
-  padding: var(--s-1) var(--s-3); border: var(--hair); background: none;
+  padding: var(--s-1) var(--s-3); border: 1px solid var(--rule-strong); background: none;
 }
-.ghost-btn:hover  { background: var(--paper-sunk); }
 .accent-btn { background: var(--accent); border-color: var(--accent); color: var(--paper); }
 .danger-btn { background: var(--flag-danger); border-color: var(--flag-danger); color: var(--paper); }
-.danger-btn[disabled] { opacity: 0.45; cursor: not-allowed; }
-button[disabled] { cursor: not-allowed; opacity: 0.5; }
+.danger-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+button:disabled { cursor: not-allowed; opacity: 0.5; }
+
+/* Designed interaction states (U2-29), one set per button family, from tokens:
+   hover lifts the ground, :active presses it in (a deeper ground and a 1px inset
+   line along the top edge), and :focus-visible is the app's 2px accent ring,
+   restated per family so a family's own rules can never drift off it. A disabled
+   button takes no hover or press. The colour-mix() steps darken the filled
+   buttons in light and lighten them in dark (--ink is the far end in both), and
+   either way the --paper label gains contrast. The tag view's buttons
+   (discovery.css) and the Ingest drop zone (ingest.css) carry theirs beside
+   their own rules. tests/test_ui_states_static.py discovers every family. */
+.tab:focus-visible, .icon-btn:focus-visible, .ghost-btn:focus-visible,
+.accent-btn:focus-visible, .danger-btn:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+.icon-btn:enabled:hover, .ghost-btn:enabled:hover {
+  background: var(--paper-sunk); border-color: var(--ink-muted); color: var(--ink);
+}
+.accent-btn:enabled:hover {
+  background: color-mix(in oklch, var(--accent) 85%, var(--ink));
+  border-color: color-mix(in oklch, var(--accent) 85%, var(--ink));
+}
+.danger-btn:enabled:hover {
+  background: color-mix(in oklch, var(--flag-danger) 85%, var(--ink));
+  border-color: color-mix(in oklch, var(--flag-danger) 85%, var(--ink));
+}
+.tab:active, .icon-btn:enabled:active, .ghost-btn:enabled:active {
+  background: var(--paper-sunk); box-shadow: inset 0 1px 0 var(--ink-muted);
+}
+.accent-btn:enabled:active {
+  background: color-mix(in oklch, var(--accent) 70%, var(--ink));
+  box-shadow: inset 0 1px 0 var(--ink-muted);
+}
+.danger-btn:enabled:active {
+  background: color-mix(in oklch, var(--flag-danger) 70%, var(--ink));
+  box-shadow: inset 0 1px 0 var(--ink-muted);
+}
 
 /* --------------------------------------------------------------- modals --- */
 
@@ -486,7 +542,7 @@ button[disabled] { cursor: not-allowed; opacity: 0.5; }
 .modal-body { padding: var(--s-5); display: grid; gap: var(--s-3); }
 .field { display: grid; gap: var(--s-1); font-size: var(--t-meta); color: var(--ink-muted); }
 .field input {
-  border: var(--hair); border-radius: var(--radius);
+  border: 1px solid var(--rule-strong); border-radius: var(--radius);
   background: var(--paper); padding: var(--s-2); font-size: var(--t-ui);
 }
 .modal-actions {
@@ -513,7 +569,7 @@ button[disabled] { cursor: not-allowed; opacity: 0.5; }
 .token-notice-unsaved { margin: 0; font-size: var(--t-ui); font-weight: 600; }
 .token-notice-draft {
   width: 100%; max-height: 40vh; resize: none;
-  border: var(--hair); border-radius: var(--radius);
+  border: 1px solid var(--rule-strong); border-radius: var(--radius);
   background: var(--paper); color: var(--ink); padding: var(--s-2);
   font-family: var(--font-mono); font-size: var(--t-ui);
 }
@@ -559,7 +615,7 @@ button[disabled] { cursor: not-allowed; opacity: 0.5; }
    list, is unusable on a touch device. */
 .rail-toggle, .back-btn { display: none; }
 
-/* Below 1100px the rail becomes an overlay drawer (Cmd+B, or ☰). */
+/* Below 1100px the rail becomes an overlay drawer (Cmd+B, or the menu button). */
 @media (max-width: 1100px) {
   .rail-toggle { display: inline-block; }
   .shell { grid-template-columns: var(--ledger-w) 1fr; }

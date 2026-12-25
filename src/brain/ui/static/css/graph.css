@@ -94,7 +94,6 @@
 .local-graph .edge {
   stroke: var(--rule);
   stroke-width: 1.25;
-  transition: stroke var(--dur-fast) var(--ease);
 }
 
 /* Derived edges are computed, not authored — the dash is how a reader tells a
@@ -114,7 +113,6 @@
   fill: var(--paper-raised);
   stroke: var(--ink-muted);
   stroke-width: 1.5;
-  transition: fill var(--dur-fast) var(--ease), stroke var(--dur-fast) var(--ease);
 }
 
 /* Ingested documents are feed material rather than authored notes; a finer
@@ -211,9 +209,11 @@
   text-align: center;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .local-graph .edge,
+/* Motion is opt-in (U2-32): every transition in this sheet lives here, so reduced
+   motion is no motion by default rather than an override that undoes it. */
+@media (prefers-reduced-motion: no-preference) {
+  .local-graph .edge { transition: stroke var(--dur-fast) var(--ease); }
   .local-graph .node circle {
-    transition: none;
+    transition: fill var(--dur-fast) var(--ease), stroke var(--dur-fast) var(--ease);
   }
 }

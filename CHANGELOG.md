@@ -72,6 +72,28 @@ to `compare/v0.4.0...HEAD`. -->
 - Pre-existing: a note that finished loading after you had moved on (to another note, or home)
   could still appear, under an address that did not name it. A late answer is now ignored.
 
+### Fixed — `brain ui`: one icon set, designed controls, readable dates and contrast (U2-04, U2-17, U2-20, U2-23, U2-29, U2-32, U2-35)
+
+- Every glyph used as interface chrome (menu, theme, search, pager arrows, tree chevrons, draft
+  dots, note-bar actions, external-link arrows) and both source-emoji tables are replaced by one
+  vendored Lucide icon set, drawn as inline SVG. Emoji inside your own notes are untouched.
+- Dates in the Notes list and the tag and recent lists read as days ("Mar 9" or "Mar 9, 2025")
+  instead of raw ISO timestamps with time and offset. Row tooltips no longer show internal ids;
+  a row shows its full title as a tooltip only when the title is cut off.
+- The theme button shows the theme it switches to and says so, and follows the system theme when
+  you have not chosen one. Control borders and draft, saved and error text meet contrast
+  minimums in both themes.
+- Buttons, tabs and the search box have designed hover, focus and pressed states. With "reduce
+  motion" set in the system, no transition runs.
+- The Source, Type, Tag, Ingest type and Agent mode menus are designed pickers with full keyboard
+  support. The Source, Type and Tag pickers always have a filter field, however short the list:
+  typing narrows it, Enter chooses the first match, and a query that matches nothing says so.
+  Settings checkboxes are switches; radio choices are drawn as segmented controls or cards;
+  task-list boxes in notes are styled. Controls in a read-only form look disabled.
+- A normal reload now shows a new version of the interface: the page, styles and scripts are
+  revalidated on every load (`Cache-Control: no-cache`), and an unchanged file costs a 304.
+  Before, a browser could keep showing the old page until a hard refresh.
+
 ### Changed — `brain ui` search hides confidential documents unless titles are served
 
 - The Notes tab's search (`GET /api/search`) now returns a confidential document only when the

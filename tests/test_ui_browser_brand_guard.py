@@ -178,7 +178,8 @@ def test_back_after_the_brand_returns_to_the_note(page: Any) -> None:
 def test_the_brand_clears_the_query_and_the_filters(page: Any) -> None:
     """Home means no query and no filter, in the controls and in the address bar."""
     page.fill("#q", "synthetic")
-    page.select_option("#f-source", "manual")
+    page.click("#f-source-picker")  # the designed picker (M5) writes the hidden select
+    page.locator("#f-source + .picker [role=option]", has_text="manual").click()
     _open(page, ALPHA)
 
     page.click(".brand")

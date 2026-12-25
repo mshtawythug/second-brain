@@ -191,8 +191,12 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       `graph_format.to_json`'s node keys stay `id`, `title`, `kind`; `doc_date` on `fetch_document`'s row (+
       `brain/queries.py` growth record and trail hop); F6 audit rows; fix the `brief.py:340-342` docstring.
 - [ ] M11 Spacing `px` guard over new CSS.
-- [ ] M10b One brief signal (spec §0.6 item 8), in PR-M's next head after #161 merges and master is
-      merged into `feat/ui-round-2`: `generated_pages` becomes the single brief signal, tightened to
+- [ ] M10b One brief signal (spec §0.6 item 8). **Moved out of PR-M to PR-M2** (team-lead,
+      2026-12-25): a small PR into `feat/ui-round-2`, opened by the merge train right after #161 merges
+      to master and master is merged into `feat/ui-round-2`, not folded into PR-N. It follows BF-01's
+      final, stricter rule (no brief without at least one non-brief recent capture or a new watch hit;
+      todos, pins, entities and duplicates render only beside one). Gate: CI 5/5, code review, security
+      review. `generated_pages` becomes the single brief signal, tightened to
       BF-01's anchored `^daily/YYYY/YYYY-MM-DD-brief.md$`; `activity.recent_captures` composes it; a
       parity test pins both uses to one answer (proven to fail with either pattern changed).
 - [ ] M12 Write `scripts/ui_screens.py` (task 0's copy is gone; PR-W's local

@@ -21,7 +21,15 @@ this caller (identities come from ``directory_entries``, not from the doc scan),
 and the comment exists to say so -- an inherited fail-closed default in a
 query-filter resolver would be a policy decision nobody made.
 
-Both reasons are recorded here and inline at their points of growth, as the
+**Why it grew for RM-46 (+5, ``e569ccb2``):** :func:`resolve_person_to_keys`
+gained ``public_only``, so over HTTP a person no non-confidential document names
+is unknown. Reasoned inline at that branch.
+
+**Why it grew in PR-M (U2-11):** ``doc_date`` on :class:`DocumentRow`, filled by
+:func:`fetch_document`, so the note header can show the same date every listing
+row shows instead of the sync-reset ``ingested_at``. Reasoned inline at the field.
+
+All reasons are recorded here and inline at their points of growth, as the
 ceiling rule requires.
 """
 import re
@@ -98,6 +106,12 @@ class DocumentRow:
     # select the column — keeps compiling unchanged. Populated by
     # :func:`fetch_document` and :func:`list_documents`.
     sensitivity: str = DEFAULT_SENSITIVITY
+    # Ceiling growth (PR-M, U2-11): the generated ``coalesce(sent_at,
+    # ingested_at)`` column (migration 021), the date the discovery rows rank and
+    # show. ``ingested_at`` alone is reset by every vault sync, so a note header
+    # built on it disagreed with the list that led to it. Populated by
+    # :func:`fetch_document` only.
+    doc_date: datetime | None = None
 
 
 def resolve_document_prefix(conn: psycopg.Connection[Any], prefix: str) -> str:
@@ -378,7 +392,8 @@ def fetch_document(conn: psycopg.Connection[Any], document_id: str) -> DocumentR
         """
         SELECT d.id::text, d.title, d.content, d.content_type, d.tags,
                d.source_path, d.ingested_at, s.kind,
-               d.summary, d.summary_model, d.summary_at, d.sensitivity
+               d.summary, d.summary_model, d.summary_at, d.sensitivity,
+               d.doc_date
         FROM documents d
         LEFT JOIN sources s ON s.id = d.source_id
         WHERE d.id = %s
@@ -403,6 +418,7 @@ def fetch_document(conn: psycopg.Connection[Any], document_id: str) -> DocumentR
         # the body it just read. A consumer that must gate on sensitivity has to
         # receive it in the SAME fetch as the content, or the gate races the read.
         sensitivity=row[11],
+        doc_date=row[12],
     )
 
 

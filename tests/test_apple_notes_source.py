@@ -21,8 +21,8 @@ def test_applenotes_is_a_valid_source_kind_and_one_lowercase_word() -> None:
     assert re.fullmatch(r"[a-z]+", SOURCE_KIND)
 
 
-@pytest.mark.parametrize("js_file", ["results.js", "discovery.js"])
-def test_both_glyph_tables_have_an_applenotes_entry(js_file: str) -> None:
+@pytest.mark.parametrize("js_file", ["icons.js"])
+def test_the_icon_map_has_an_applenotes_entry(js_file: str) -> None:
     text = (STATIC_JS / js_file).read_text(encoding="utf-8")
     match = re.search(r"const SOURCE_ICONS = \{(?P<body>.*?)\};", text, re.DOTALL)
     assert match, f"{js_file} has no SOURCE_ICONS table"

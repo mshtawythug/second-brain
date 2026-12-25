@@ -962,10 +962,15 @@ def test_the_ledger_gutter_shows_a_date_not_a_truncated_uuid(page: Any) -> None:
     page.keyboard.type("note")
     page.wait_for_selector(".result")
 
-    gutter = page.locator(".result").first.locator(".gutter").inner_text()
-    assert "2026-01-06" in gutter, f"no date in the ledger gutter: {gutter!r}"
-    # The id stays reachable, one hover away, rather than occupying the column.
-    assert page.locator(".result").first.get_attribute("title") == "n-root"
+    first = page.locator(".result").first
+    stamp = first.locator(".gutter time")
+    assert stamp.get_attribute("datetime") == "2026-01-06", (
+        f"no date in the ledger gutter: {first.locator('.gutter').inner_text()!r}"
+    )
+    assert stamp.inner_text().startswith("Jan 6"), stamp.inner_text()
+    # U2-17: the id is never a tooltip (it stays reachable through Copy path and
+    # the URL). A short title is not truncated, so the row carries no title.
+    assert first.get_attribute("title") is None, first.get_attribute("title")
 
 
 # retires: check_aria_selected (the VALUE half — presence is covered above)

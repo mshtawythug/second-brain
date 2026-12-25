@@ -23,7 +23,7 @@
  * Every name is the user's own file name: it is shown as text, never logged.
  */
 
-import { $, el } from "/static/js/dom.js";
+import { $, el, radioInput } from "/static/js/dom.js";
 import { api } from "/static/js/api.js";
 import { submitJob } from "/static/js/jobs.js";
 
@@ -45,8 +45,7 @@ function size(n) {
 
 function radio(file, index) {
   const wrap = el("li", "ingest-radio ingest-inbox-file");
-  const input = document.createElement("input");
-  input.type = "radio";
+  const input = radioInput();
   input.name = "ingest-inbox-file";
   input.id = `ingest-inbox-file-${index}`;
   input.value = file.name;

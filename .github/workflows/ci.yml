@@ -390,17 +390,22 @@ jobs:
           tests/test_ui_browser_ask_modes.py
           tests/test_ui_browser_brand.py
           tests/test_ui_browser_brand_guard.py
+          tests/test_ui_browser_contrast.py
+          tests/test_ui_browser_controls.py
           tests/test_ui_browser_copy_path.py
+          tests/test_ui_browser_dates.py
           tests/test_ui_browser_discovery.py
           tests/test_ui_browser_draft_history.py
           tests/test_ui_browser_draft_replace.py
           tests/test_ui_browser_draft_safety.py
+          tests/test_ui_browser_filter_search.py
           tests/test_ui_browser_fonts.py
           tests/test_ui_browser_graph.py
           tests/test_ui_browser_graph_labels.py
           tests/test_ui_browser_graph_layout.py
           tests/test_ui_browser_graph_refit.py
           tests/test_ui_browser_history.py
+          tests/test_ui_browser_icons.py
           tests/test_ui_browser_ingest.py
           tests/test_ui_browser_ingest_inbox.py
           tests/test_ui_browser_ingest_lifecycle.py
@@ -410,10 +415,12 @@ jobs:
           tests/test_ui_browser_nav.py
           tests/test_ui_browser_note_fill.py
           tests/test_ui_browser_pager.py
+          tests/test_ui_browser_picker.py
           tests/test_ui_browser_reading.py
           tests/test_ui_browser_refresh.py
           tests/test_ui_browser_related.py
           tests/test_ui_browser_search_fallback.py
+          tests/test_ui_browser_states.py
           tests/test_ui_browser_tabs.py
           tests/test_ui_browser_vendor.py
           tests/test_ui_browser_watcher.py
