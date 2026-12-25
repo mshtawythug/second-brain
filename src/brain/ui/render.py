@@ -651,14 +651,13 @@ def _render_thread_summary_close(*_args: Any, **_kwargs: Any) -> str:
 def build_renderer() -> MarkdownIt:
     """Construct the configured parser.
 
-    Kept as a function (rather than a module-level singleton) because
-    ``MarkdownIt`` instances carry mutable rule state; one per call is cheap and
-    removes any chance of cross-request contamination.
+    A function, not a module-level singleton: ``MarkdownIt`` instances carry
+    mutable rule state, and one per call removes any cross-request contamination.
     """
-    md = MarkdownIt(
-        "commonmark",
-        {"html": False, "linkify": False, "highlight": _highlight_code},
-    )
+    # `breaks` (U2-12): a single newline is a line break, so "Role: …\nTeam: …"
+    # lines stay lines; markdown-it emits a fixed `<br />`, and `html` stays off.
+    opts = {"html": False, "linkify": False, "breaks": True, "highlight": _highlight_code}
+    md = MarkdownIt("commonmark", opts)
     # Phase 1 parity. Both rules ship WITH markdown-it-py — `enable` only turns
     # on grammar that is already present, so neither adds a dependency.
     #

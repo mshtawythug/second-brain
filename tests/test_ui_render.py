@@ -621,3 +621,21 @@ def test_a_lone_double_tilde_is_left_alone() -> None:
 def test_empty_body_returns_empty_string() -> None:
     assert render_markdown("") == ""
     assert render_markdown(None) == ""
+
+
+def test_a_single_newline_in_a_paragraph_is_a_line_break() -> None:
+    """U2-12: `breaks` — "Role: … Team: … Org: …" no longer runs into one line.
+
+    markdown-it emits its own fixed ``<br />`` for the soft break; raw tags in the
+    same paragraph are still escaped (``html`` stays off).
+    """
+    html = render_markdown("Role: synthetic\nTeam: example\n<b>Org</b>: sample")
+    assert html.count("<br") == 2, html
+    assert "Role: synthetic<br />\nTeam: example" in html, html
+    assert "&lt;b&gt;Org&lt;/b&gt;" in html and "<b>" not in html, html
+
+
+def test_a_blank_line_still_separates_paragraphs() -> None:
+    """`breaks` changes soft breaks only: two paragraphs stay two."""
+    html = render_markdown("First synthetic line.\n\nSecond synthetic line.")
+    assert html.count("<p>") == 2 and "<br" not in html, html
