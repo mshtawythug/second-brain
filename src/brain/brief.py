@@ -154,7 +154,9 @@ def is_empty(brief: BriefData) -> bool:
     The one place emptiness is decided. ``brief_publish.build_brief`` asks it BEFORE any model
     call, and an empty published payload writes no page, so model output can never rescue an
     otherwise-empty brief. The fixed sections' placeholder lines are rendering, not data. A watch
-    note counts: "watch X was skipped" is news for the owner.
+    note counts: "watch X was skipped" is news for the owner. ``possible_duplicates`` does not
+    (BF-01): it is a standing count of open pairs, the same every day until they are reviewed, so
+    on its own it is not news; it is still shown whenever the brief has something else.
     """
     return not (
         brief.captures
@@ -163,7 +165,6 @@ def is_empty(brief: BriefData) -> bool:
         or brief.watch_hits
         or brief.watch_notes
         or brief.new_entities
-        or brief.possible_duplicates
     )
 
 
@@ -205,6 +206,8 @@ def assemble_brief(
         since_hours=since_hours,
         limit=cfg.brief_capture_limit,
         exclude_confidential=exclude_confidential,
+        # BF-01: a prior brief page, synced back in from the vault, is never a capture.
+        exclude_briefs=True,
     )
     open_todos = list(
         iter_action_item_docs(
@@ -337,9 +340,10 @@ def write_brief_to_vault(vault_path: Path, on_date: date, brief: BriefData) -> P
     """Write the brief to ``<vault>/daily/<YYYY>/<date>-brief.md`` (read-only note).
 
     A separate filename from ``brain daily``'s ``<date>.md`` so the two never
-    collide. The file is NOT ingested into Postgres — it is a rendered digest,
-    not a corpus document, so it creates no embedding churn. Surfaces titles +
-    todo texts only; never document bodies.
+    collide. This function does not ingest the page, but the vault sync does
+    (it is a note in the vault like any other), so the next brief's capture read
+    excludes this path (:data:`brain.activity.BRIEF_PAGE_VAULT_PATH_RE`, BF-01).
+    Surfaces titles + todo texts only; never document bodies.
     """
     year_folder = f"{on_date.year:04d}"
     target = vault_path / "daily" / year_folder / f"{on_date.isoformat()}-brief.md"

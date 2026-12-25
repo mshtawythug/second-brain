@@ -28,6 +28,11 @@ from .sensitivity import not_confidential_sql
 # would otherwise raise a less-actionable error).
 _ISO_WEEK_RE = re.compile(r"^(\d{4})-W(\d{2})$")
 
+#: The vault path of a published daily-brief page, ``daily/<YYYY>/<YYYY-MM-DD>-brief.md``
+#: (:func:`brain.brief.write_brief_to_vault`), as a regex valid in both Postgres (``~``) and
+#: Python ``re``. ``tests/test_brief_self_reference.py`` pins it against the writer.
+BRIEF_PAGE_VAULT_PATH_RE = r"^daily/[0-9]{4}/[0-9]{4}-[0-9]{2}-[0-9]{2}-brief\.md$"
+
 
 @dataclass(frozen=True)
 class ActivityDoc:
@@ -190,6 +195,7 @@ def recent_captures(
     since_hours: int,
     limit: int,
     exclude_confidential: bool = False,
+    exclude_briefs: bool = False,
 ) -> list[DocumentRow]:
     """Return docs ingested in the last ``since_hours`` hours, newest first.
 
@@ -215,10 +221,21 @@ def recent_captures(
     flips the gate while every one-directional test stays green — the permissive
     direction only ever ADDS rows. Both directions are pinned in
     ``tests/test_mcp_listing_confidential.py``.
+
+    ``exclude_briefs`` (BF-01) drops published daily-brief pages: a brief written to the vault is
+    synced back in as a document, so without it the next brief's only "capture" is yesterday's
+    brief. The signal is the page's vault path (:data:`BRIEF_PAGE_VAULT_PATH_RE`), the one mark
+    only the brief writer sets: the page's ``kind: brief`` frontmatter is reserved and never
+    reaches the row, and its title and ``brief`` / ``daily`` tags are ones an owner may put on
+    their own notes. Defaults False, so only the brief, which passes True, changes.
     """
     where = ["d.ingested_at >= NOW() - (%s * INTERVAL '1 hour')"]
+    params: list[Any] = [since_hours]
     if exclude_confidential:
         where.append(not_confidential_sql("d"))
+    if exclude_briefs:
+        where.append("(d.vault_path IS NULL OR d.vault_path !~ %s)")
+        params.append(BRIEF_PAGE_VAULT_PATH_RE)
     rows = conn.execute(
         f"""
         SELECT d.id::text, d.title, d.content_type, d.tags, s.kind, d.ingested_at
@@ -228,7 +245,7 @@ def recent_captures(
         ORDER  BY d.ingested_at DESC, d.id
         LIMIT  %s
         """,
-        (since_hours, limit),
+        (*params, limit),
     ).fetchall()
     return [
         DocumentRow(

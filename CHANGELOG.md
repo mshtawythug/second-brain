@@ -59,6 +59,20 @@ to `compare/v0.4.0...HEAD`. -->
    corrected AGE image re-runs setup with the stack stopped (*Fixed — the `full` profile pulled
    the old AGE image*).
 
+### Fixed — the daily brief no longer reports itself (BF-01)
+
+- A brief page written to the vault is synced back in as a document, so the next morning's brief
+  listed yesterday's brief as its only recent capture, suggested reviewing it, and was published
+  every day with nothing new in it. A brief page is no longer a capture: `brain brief` (terminal,
+  `--json`, `--wiki`, delivery) and MCP `brain_brief` leave out any document at
+  `daily/<YYYY>/<YYYY-MM-DD>-brief.md` in the vault, and so never send its title to the model.
+  A brief page moved or renamed elsewhere in the vault is treated as an ordinary note.
+- The possible-duplicates count alone no longer makes a brief non-empty: it stays the same every
+  day until the pairs are reviewed, so it is not news. A brief with nothing else writes no page,
+  sends nothing and asks the model nothing; the count is still shown whenever there is something
+  else, and `brain dedup list` still lists the pairs.
+- Nothing is deleted. Brief pages already in the vault stay there and stay searchable.
+
 ### Fixed — `brain ui`: the logo and favicon, and the note fills the window (U2-01, U2-34)
 
 - The top bar shows the logo (a light and a dark version, one per theme) and the "Second Brain"
@@ -101,8 +115,9 @@ to `compare/v0.4.0...HEAD`. -->
 - `brain brief --wiki`, and so the 07:00 `com.brain.brief` job, writes no
   `<vault>/daily/<YYYY>/<date>-brief.md` page when the brief is empty. Because no page is
   written, no document appears for it in `brain ui`. Empty means: no captures, open todos, pins,
-  watch hits or watch notes, new entities, or possible duplicates. These are counted as the page
-  counts them, with confidential documents excluded, so a brief whose only content is
+  watch hits or watch notes, or new entities (an earlier brief page and the possible-duplicates
+  count never count; see *Fixed — the daily brief no longer reports itself*). These are counted
+  as the page counts them, with confidential documents excluded, so a brief whose only content is
   confidential writes no page either. The command prints the line
   `No page written for <date>: nothing to publish (confidential documents excluded).` and exits
   0. `--json` keeps its shape.

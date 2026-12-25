@@ -150,8 +150,10 @@ _ONE_ITEM: dict[str, Any] = {
     "watch_hits": [WatchHit("zephyr", "d4", "Zephyr memo", "manual", WHEN, False)],
     "watch_notes": [WatchNote(watch="orbit", skipped="embedder unavailable")],
     "new_entities": [NewEntity("e1", "Example Org", "org", WHEN, 1)],
-    "possible_duplicates": 1,
 }
+
+#: Fields that are not news on their own. ``possible_duplicates`` is a standing count (BF-01).
+_NOT_CONTENT = {"date", "suggestions", "possible_duplicates"}
 
 
 def test_an_all_empty_brief_is_empty() -> None:
@@ -169,7 +171,7 @@ def test_every_field_but_date_and_suggestions_is_covered() -> None:
     """A new BriefData field must be classified here, or this test names it."""
     names = {f.name for f in fields(BriefData)}
 
-    assert names - {"date", "suggestions"} == set(_ONE_ITEM)
+    assert names - _NOT_CONTENT == set(_ONE_ITEM)
 
 
 def test_suggestions_alone_cannot_rescue_an_empty_brief() -> None:
