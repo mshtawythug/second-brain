@@ -312,8 +312,8 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       (browser, U2-08/U2-09): one row at 1280 and 1920, the `tag`, `after` and `before` URL params
       round-trip, no `input[type=date]` in the DOM. Source and Type pickers keep the always-on filter
       ("Filter sources…", "Filter types…"; "No sources match", "No types match"). Test (browser, U2-08
-      amendment, shown to fail first): for Source, Type and Tag, the filter input is present with its
-      placeholder, typing narrows the list, and a non-matching string shows the empty state. Even row
+      amendment): keep `tests/test_ui_browser_filter_search.py` (added in M5) green for Source, Type and
+      Tag, including the Enter-picks-first-match case; extend it if the selects move. Even row
       (spec U2-09 design note): every control in the row (three pickers, Date button) is the same height,
       ≥44 px; browser test at 375, 768 and 1024 that their heights are equal.
 - [ ] P4 Tag picker refills from search facets; fix the `routes_meta.py:127-130` docstring; one-off
