@@ -93,9 +93,10 @@ def test_the_measure_stays_for_ingest_agent_and_the_discovery_caption() -> None:
 
 #: The blocks whose text must wrap inside the column (design review @ 3b55ddd4): a
 #: long URL or path otherwise runs past the pane. ``.note-head`` carries it for the
-#: title, the metadata and the lede, which inherit it; the breadcrumb at the
-#: note's foot names a long path too.
-WRAPPING_BLOCKS = (".note-head", ".note-body", ".withheld", ".marginalia .breadcrumbs li",
+#: title, the metadata and the lede, which inherit it. The folder breadcrumb is
+#: in the header since PR-R (U2-11): one line, and a segment wider than the
+#: header wraps inside itself (``.crumb-link``).
+WRAPPING_BLOCKS = (".note-head", ".note-body", ".withheld", ".crumb-link",
                    # PR-N (U2-12): every card in the note's rail.
                    ".note-aside > .rail-card")
 

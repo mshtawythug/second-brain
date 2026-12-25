@@ -185,7 +185,7 @@ def _open(page: Any, note_id: str) -> None:
         }""",
         note_id,
     )
-    page.wait_for_selector(".note-bar .save-state", timeout=8000)
+    page.wait_for_selector(".note-bar .copy-path, .note-title", timeout=8000)
 
 
 def _clipboard(page: Any) -> str:
@@ -265,7 +265,7 @@ def test_an_insecure_lan_origin_shows_no_button(browser: Any) -> None:
     assert page.evaluate("() => window.isSecureContext") is False
     _open(page, "n-rel")
 
-    assert page.locator(".note-bar .save-state").count() == 1
+    assert page.locator(".note-title").count() == 1
     assert page.locator(BUTTON).count() == 0
     assert page.locator(STATUS).count() == 0
 
@@ -273,35 +273,48 @@ def test_an_insecure_lan_origin_shows_no_button(browser: Any) -> None:
 # ------------------------------------------------------------------- AC 3 --
 
 
-def test_a_clipboard_failure_is_reported_in_the_status(
+def test_a_clipboard_failure_is_reported_in_a_toast(
     browser: Any, static_origin: str
 ) -> None:
+    """U2-26: a refusal goes to a toast, and the button row does not move.
+
+    Before, "Copy failed (NotAllowedError)" was written beside the button,
+    widening the row and shifting every control after it.
+    """
     page = _boot(browser, static_origin, init_script=_DENY_WRITE)
     _open(page, "n-abs")
+    boxes = """() => [...document.querySelectorAll('.note-bar > *')].map((node) => {
+        const box = node.getBoundingClientRect();
+        return [box.x, box.y, box.width, box.height].map(Math.round).join(',');
+    })"""
+    before = page.evaluate(boxes)
 
     page.click(BUTTON, timeout=5000)
 
     page.wait_for_function(
-        "(sel) => (document.querySelector(sel)?.textContent || '').startsWith('Copy failed')",
-        arg=STATUS, timeout=5000,
+        "() => !document.getElementById('toast').hidden", timeout=5000,
     )
-    assert page.text_content(STATUS) == "Copy failed (NotAllowedError)"
+    assert page.text_content("#toast") == (
+        "Couldn't copy — your browser blocked clipboard access."
+    )
+    assert page.text_content(STATUS) == ""
+    assert page.evaluate(boxes) == before
 
 
 # ------------------------------------------------------------------ UI-07 --
 
 
-def test_the_meta_line_names_a_vault_notes_source_as_vault(
+def test_the_meta_line_does_not_repeat_a_vault_notes_tier(
     browser: Any, static_origin: str
 ) -> None:
-    """The inspector's meta line shows ``vault`` where it used to show "—".
-
-    The route test (``tests/test_ui_note_source_kind.py``) is the regression
-    for the payload; this pins what the reader sees from it.
+    """UI-07 sends ``source_kind: "vault"`` for an authored note (the route test,
+    ``tests/test_ui_note_source_kind.py``, pins the payload). U2-11: the meta line
+    shows the source only when it differs from the tier, so "vault · vault" is
+    now just "Vault" — and never the "—" UI-07 fixed.
     """
     page = _boot(browser, static_origin)
     _open(page, "n-vault")
 
-    meta = page.locator(".frontmatter > div").nth(1).text_content()
+    meta = page.locator(".frontmatter .note-meta").text_content()
 
-    assert meta == "type note · vault · vault"
+    assert meta == "Note · Vault"
