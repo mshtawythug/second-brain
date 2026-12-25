@@ -45,6 +45,9 @@ const HOVER_FADE = 0.2;
 const TOOLTIP_OFFSET = 12;
 const HIT_SLOP_PX = 4;
 const TWEEN_MS = 220;
+/* The --paper halo behind a label drawn outside its node: wide enough that a lit
+   edge crossing the text does not show through it (design review m6). */
+const HALO_PX = 4;
 const TOKENS = ["--accent", "--tier-vault", "--tier-ingested", "--graph-edge",
   "--graph-edge-derived", "--graph-dim", "--ink", "--ink-muted", "--paper",
   "--source-other", ...Array.from({ length: 8 }, (_, i) => `--source-${i + 1}`)];
@@ -71,6 +74,7 @@ export function createGraphView(host, options = {}) {
     hoveredId: null, focusedId: null, selectedId: null, pointer: null,
     state: "empty", paused: false, frame: 0, draws: 0, tree: null, colours: {},
     labels: [], measured: new Map(), rgb: new Map(), settleToken: 0, tween: 0, camTarget: null,
+    autoFit: true, tooltipId: null,
   };
 
   /* ------------------------------------------------------------ colours --- */
@@ -227,10 +231,29 @@ export function createGraphView(host, options = {}) {
 
   function fit({ animate = true } = {}) {
     const pts = s.drawn.nodes.map((n) => s.simNodes.get(n.id)).filter(Boolean);
+    s.autoFit = true;
     setCamera(M.fitTransform(pts, s.w, s.h), animate);
   }
 
+  /* A filter change that brings a drawn node outside the view refits (design
+     review M3: "Show unconnected" revealed orphans off-screen and under the
+     legend). Only while the camera is still the fitted one — never against a
+     pan or zoom the reader made — and only when something is out of view, so a
+     chip that narrows the graph moves nothing (row 43). A camera move, never a
+     re-layout. */
+  function refitIfOutOfView() {
+    if (s.state !== "ready" || !s.autoFit) return;
+    const out = s.drawn.nodes.some((n) => {
+      const sn = s.simNodes.get(n.id);
+      if (!sn) return false;
+      const p = toScreen(sn);
+      return p.x < 0 || p.y < 0 || p.x > s.w || p.y > s.h;
+    });
+    if (out) fit({ animate: !REDUCED.matches });
+  }
+
   function zoomAt(factor, sx = s.w / 2, sy = s.h / 2, animate = false) {
+    s.autoFit = false;
     /* Zoom from where a running tween is heading, not where it is now: rapid
        clicks or key repeats would otherwise each restart from a lagging camera
        and lose most of their zoom. */
@@ -244,6 +267,7 @@ export function createGraphView(host, options = {}) {
     const n = s.simNodes.get(id);
     if (!n) return;
     const kk = M.clampZoom(k);
+    s.autoFit = false;
     setCamera({ k: kk, x: s.w / 2 - n.x * kk, y: s.h / 2 - n.y * kk }, animate);
   }
 
@@ -262,31 +286,41 @@ export function createGraphView(host, options = {}) {
   }
 
   /* --------------------------------------------------- hover and tooltip --- */
-  function setHover(id, sx, sy) {
-    if (id === s.hoveredId) { if (id) placeTooltip(sx, sy); return; }
+  function setHover(id) {
+    if (id === s.hoveredId) return;
     s.hoveredId = id;
-    showTooltip(id, sx, sy);
+    showTooltip(id || activeFocus());
     if (options.onHover) options.onHover(id);
     requestDraw();
   }
 
-  function showTooltip(id, sx, sy) {
+  /* The tooltip lists the node's derived relations (GI:1311-1355), strongest
+     first. It does not repeat the title: hover and focus already draw the full
+     title as the node's label, and a box saying it again only hid that label
+     (design review m3). A node with no derived relation gets no tooltip. */
+  function showTooltip(id) {
     tooltip.replaceChildren();
-    if (!id) { tooltip.toggleAttribute("hidden", true); return; }
-    const [title, ...lines] = M.tooltipLines(s.graph, id);
-    const node = s.graph.byId.get(id);
-    tooltip.append(el("strong", "graph-tooltip-title", title || (node ? node.title : "")));
+    s.tooltipId = id || null;
+    const lines = id && s.graph ? M.tooltipLines(s.graph, id).slice(1) : [];
+    if (!id || !lines.length) { tooltip.toggleAttribute("hidden", true); return; }
     for (const line of lines) tooltip.append(el("span", "graph-tooltip-line", line));
     tooltip.toggleAttribute("hidden", false);
-    placeTooltip(sx, sy);
+    placeTooltip(id);
   }
 
-  function placeTooltip(sx, sy) {
-    if (tooltip.hidden || sx == null) return;
+  /* Beside the node, ABOVE its centre line, so it never covers the label drawn
+     below (or inside) the node; flipped left or down at the canvas edges. */
+  function placeTooltip(id) {
+    const sn = id && s.simNodes.get(id);
+    if (tooltip.hidden || !sn) return;
+    const p = toScreen(sn);
+    const r = sn.r * s.cam.k;
     const width = tooltip.offsetWidth;
     const height = tooltip.offsetHeight;
-    const x = sx + TOOLTIP_OFFSET + width > s.w ? Math.max(0, sx - TOOLTIP_OFFSET - width) : sx + TOOLTIP_OFFSET;
-    const y = sy + TOOLTIP_OFFSET + height > s.h ? Math.max(0, sy - TOOLTIP_OFFSET - height) : sy + TOOLTIP_OFFSET;
+    const right = p.x + r + TOOLTIP_OFFSET;
+    const x = right + width > s.w ? Math.max(0, p.x - r - TOOLTIP_OFFSET - width) : right;
+    const above = p.y - r - TOOLTIP_OFFSET - height;
+    const y = above >= 0 ? above : Math.min(Math.max(0, s.h - height), p.y + r + TOOLTIP_OFFSET);
     tooltip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   }
 
@@ -307,11 +341,19 @@ export function createGraphView(host, options = {}) {
     return width;
   }
 
+  /* The keyboard-focused or touch-selected node, when it is drawn: it gets the
+     hover treatment (gate 5), below hover and an active search in precedence. */
+  const activeFocus = () => {
+    const id = s.focusedId || s.selectedId;
+    return id && s.drawnIds.has(id) ? id : null;
+  };
+  const inNeighbourhood = (centre, id) => id === centre || (s.adj.get(centre) || new Set()).has(id);
+
   function alphaOf(id) {
-    if (s.hoveredId) {
-      return id === s.hoveredId || (s.adj.get(s.hoveredId) || new Set()).has(id) ? 1 : HOVER_FADE;
-    }
+    if (s.hoveredId) return inNeighbourhood(s.hoveredId, id) ? 1 : HOVER_FADE;
     if (s.search && s.search.matches) return s.search.matches.has(id) ? 1 : HOVER_FADE;
+    const focus = activeFocus();
+    if (focus) return inNeighbourhood(focus, id) ? 1 : HOVER_FADE;
     if (s.lens) return s.lens(id) ? 1 : HOVER_FADE;
     return 1;
   }
@@ -321,6 +363,8 @@ export function createGraphView(host, options = {}) {
     if (s.search && s.search.matches) {
       return s.search.matches.has(e.src) && s.search.matches.has(e.dst) ? "on" : "dim";
     }
+    const focus = activeFocus();
+    if (focus) return e.src === focus || e.dst === focus ? "active" : "dim";
     if (s.lens) return s.lens(e.src) && s.lens(e.dst) ? "on" : "dim";
     return "on";
   }
@@ -401,6 +445,7 @@ export function createGraphView(host, options = {}) {
       return p && p.x > -200 && p.x < s.w + 200 && p.y > -50 && p.y < s.h + 50;
     });
     s.labels = M.labelPlan({ config: s.config, degree: s.degree, k: s.cam.k, hoveredId: s.hoveredId,
+      focusedId: s.search && s.search.matches ? null : activeFocus(), width: s.w,
       rootId: s.rootId, neighbours: s.adj, depth1, measure, nodes: onScreen, positions,
       inkFor: (id) => inkForFill(positions.get(id).fill) })
       .map((l) => ({ ...l, fill: positions.get(l.id).fill }));
@@ -415,8 +460,9 @@ export function createGraphView(host, options = {}) {
          text over the fill), in the ink with the best contrast on that fill. */
       label.halo = !label.inside;
       label.drawnInk = label.inside ? label.ink : "--ink";
+      label.haloWidth = label.halo ? HALO_PX : 0;
       if (label.halo) {
-        ctx.lineWidth = 3;
+        ctx.lineWidth = HALO_PX;
         ctx.strokeStyle = s.colours["--paper"];
         ctx.strokeText(label.text, label.x, label.y);
       }
@@ -437,6 +483,7 @@ export function createGraphView(host, options = {}) {
     drawNodes(positions);
     drawLabels(positions);
     ctx.globalAlpha = 1;
+    if (!tooltip.hidden) placeTooltip(s.tooltipId);   /* follows its node through pan and zoom */
   }
 
   /* -------------------------------------------------------------- drag ---- */
@@ -456,15 +503,19 @@ export function createGraphView(host, options = {}) {
   /* -------------------------------------------------------------- input --- */
   const input = wireInput(host, canvas, {
     hitTest,
-    hover: (id, sx, sy) => setHover(id, sx, sy),
+    hover: (id) => setHover(id),
     leave: () => setHover(null),
-    pan: (dx, dy) => { s.cam = { ...s.cam, x: s.cam.x + dx, y: s.cam.y + dy }; requestDraw(); },
+    pan: (dx, dy) => {
+      s.autoFit = false;
+      s.cam = { ...s.cam, x: s.cam.x + dx, y: s.cam.y + dy };
+      requestDraw();
+    },
     zoomAt: (f, sx, sy) => zoomAt(f, sx, sy),
     drag: dragTo,
     open: (id) => { if (options.onOpen) options.onOpen(id); },
-    select: (id, sx, sy) => {
+    select: (id) => {
       s.selectedId = id;
-      showTooltip(id, sx, sy);
+      showTooltip(id);
       if (options.onSelect) options.onSelect(id);
       requestDraw();
     },
@@ -483,9 +534,10 @@ export function createGraphView(host, options = {}) {
 
   function setFocus(id) {
     s.focusedId = id;
-    if (!id) { requestDraw(); return; }
+    if (!id) { showTooltip(s.hoveredId); requestDraw(); return; }
     const p = toScreen(s.simNodes.get(id));
-    if (p.x < 0 || p.y < 0 || p.x > s.w || p.y > s.h) centreOn(id);
+    if (p.x < 0 || p.y < 0 || p.x > s.w || p.y > s.h) centreOn(id, s.cam.k, !REDUCED.matches);
+    if (!s.hoveredId) showTooltip(id);
     const node = s.graph.byId.get(id) || s.drawn.nodes.find((n) => n.id === id);
     if (options.onFocus && node) options.onFocus(id, M.announce(node, s.degree.get(id) || 0));
     requestDraw();
@@ -527,14 +579,20 @@ export function createGraphView(host, options = {}) {
     setGraph(graph, { config, rootId = null, keepPositions = false } = {}) {
       const sameConfig = config === s.config;
       s.graph = graph; s.config = config || s.config; s.rootId = rootId;
-      s.hoveredId = null; s.selectedId = null; showTooltip(null);
+      s.hoveredId = null; s.selectedId = null; s.focusedId = null; showTooltip(null);
       buildUniverse(keepPositions && sameConfig);
       applyFilters();
       const fresh = ![...s.simNodes.values()].some((n) => n.x !== undefined);
       makeSimulation(fresh);
       presettle();
     },
-    setFilters(filters) { s.filters = filters; if (s.graph) { applyFilters(); requestDraw(); } },
+    setFilters(filters) {
+      s.filters = filters;
+      if (!s.graph) return;
+      applyFilters();
+      refitIfOutOfView();
+      requestDraw();
+    },
     setStyle({ colourBy = s.colourBy, visited = s.visited } = {}) {
       s.colourBy = colourBy; s.visited = visited; requestDraw();
     },
@@ -579,11 +637,29 @@ export function createGraphView(host, options = {}) {
       return { state: s.state, cam: { ...s.cam }, draws: s.draws, nodes, edges, w: s.w, h: s.h,
         dpr: s.dpr, searchMatches: s.search ? [...s.search.matches] : null,
         labels: s.labels.map((l) => ({ id: l.id, text: l.text, alpha: l.alpha,
-          inside: l.inside, ink: l.drawnInk, halo: l.halo,
+          inside: l.inside, ink: l.drawnInk, halo: l.halo, haloWidth: l.haloWidth,
           fill: l.fill || null,
           x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y1 })),
         hoveredId: s.hoveredId, focusedId: s.focusedId, selectedId: s.selectedId,
-        colours: { ...s.colours } };
+        colours: { ...s.colours }, forces: forcesAsWired(), autoFit: s.autoFit };
     },
   };
+
+  /* What the simulation was actually given (2.11a GI:1036-1043), read back from
+     d3's accessors on one node and one link, for the browser suite. */
+  function forcesAsWired() {
+    if (!s.sim) return null;
+    const node = s.simNodes.values().next().value || { r: 2 };
+    const f = (name) => s.sim.force(name);
+    const links = f("link").links();
+    const radial = f("radial");
+    return {
+      charge: f("charge").strength()(node),
+      centre: f("center").strength(),
+      linkDistance: links.length ? f("link").distance()(links[0]) : null,
+      collideIterations: f("collide").iterations(),
+      collideRadius: f("collide").radius()(node) === node.r,
+      radial: radial ? { radius: radial.radius()(node), strength: radial.strength()(node) } : null,
+    };
+  }
 }

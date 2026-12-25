@@ -145,3 +145,86 @@ def test_at_375_the_list_fits_and_keeps_title_tier_links_and_date(page_for: Any)
     assert scroll <= 0
     assert headers == ["Title", "Tier", "Links", "Date"]
     assert date == ["nowrap", "2026-11-02"]
+
+
+# -------------------------------- code M3 / design M2: the switch's target ---
+@pytest.mark.parametrize(("width", "touch"), [(1024, False), (1279, False), (1440, True)])
+def test_the_show_unconnected_switch_is_a_44px_target(
+    page_for: Any, width: int, touch: bool
+) -> None:
+    """Gate 1: ≤1279 px, or any coarse pointer, the switch's label is ≥ 44 px tall."""
+    page = page_for(viewport={"width": width, "height": 900}, has_touch=touch)
+    page.pg.evaluate("document.querySelector('.tab[data-tab=\"graph\"]').click()")
+    page.pg.wait_for_function(H.READY)
+    assert page.pg.evaluate("matchMedia('(pointer: coarse)').matches") is touch
+
+    height = page.pg.eval_on_selector("#tab-graph .graph-switch",
+                                      "s => s.getBoundingClientRect().height")
+
+    assert height >= 44
+
+
+# ------------------------------------------- design m1: toolbar at 1024-1440 ---
+@pytest.mark.parametrize("width", [1024, 1280, 1440])
+def test_the_tool_buttons_sit_on_the_first_toolbar_row(page_for: Any, width: int) -> None:
+    page = page_for(viewport={"width": width, "height": 900})
+    H.open_tab(page.pg)
+
+    modes, tools = page.pg.evaluate(
+        "() => ['.graph-modes', '.graph-tools'].map((s) => document.querySelector("
+        "'#tab-graph ' + s).getBoundingClientRect()).map((r) => [r.top, r.bottom])")
+
+    assert tools[0] < modes[1] and modes[0] < tools[1], "the tools share the modes' row"
+
+
+# ------------------------------------------------- design m4: list rows ---
+def test_list_rows_are_centred_on_their_row(page_for: Any) -> None:
+    page = page_for(viewport={"width": 1024, "height": 900})
+    H.open_tab(page.pg)
+    page.pg.click("#graph-list-toggle")
+
+    aligns = page.pg.eval_on_selector_all(
+        "#tab-graph .graph-table td", "ts => [...new Set(ts.map(t => getComputedStyle(t)"
+        ".verticalAlign))]")
+
+    assert aligns == ["middle"]
+
+
+# -------------------------------------------- code M4: no overflow anywhere ---
+_OVERFLOW = """() => {
+  const doc = document.documentElement;
+  const out = [];
+  if (doc.scrollWidth > doc.clientWidth) out.push(`page +${doc.scrollWidth - doc.clientWidth}`);
+  const pane = document.querySelector('#tab-graph');
+  for (const el of [pane, ...pane.querySelectorAll('*')]) {
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || !el.getClientRects().length) continue;
+    if (el.closest('.graph-sr, .graph-heading')) continue;  // visually hidden on purpose
+    const scrolls = /(auto|scroll|hidden)/.test(cs.overflowX);
+    if (scrolls && el.scrollWidth > el.clientWidth + 1) {
+      out.push(`${el.className || el.tagName} +${el.scrollWidth - el.clientWidth}`);
+    }
+    const r = el.getBoundingClientRect();
+    if (r.width && (r.right > doc.clientWidth + 1 || r.left < -1)
+        && !el.closest('.graph-tooltip')) {
+      out.push(`${el.className || el.tagName} sticks out`);
+    }
+  }
+  return out;
+}"""
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+@pytest.mark.parametrize("width", [320, 375, 768, 1024, 1280, 1440, 1920, 2560])
+def test_nothing_overflows_sideways(page_for: Any, width: int, theme: str) -> None:
+    """Gate 1 at the eight widths, both themes: the page AND every scroll container
+    in the graph pane (canvas view, then the List view)."""
+    page = page_for(viewport={"width": width, "height": 900}, color_scheme=theme)
+    page.pg.evaluate(f"document.documentElement.dataset.theme = '{theme}'")
+    H.open_tab(page.pg)
+
+    on_canvas = page.pg.evaluate(_OVERFLOW)
+    page.pg.click("#graph-list-toggle")
+    on_list = page.pg.evaluate(_OVERFLOW)
+
+    assert on_canvas == [] and on_list == []

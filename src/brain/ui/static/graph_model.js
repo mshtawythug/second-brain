@@ -128,12 +128,16 @@ export function normalise(payload) {
 /* The chip rules (GI:188-224, 764-832): an empty set is no filter, a node
    missing the field passes, and orphans are hidden LAST, after the chips, so a
    note whose only partner was filtered out disappears with it. Plain mode has
-   no chips and no orphan hiding, and adds tag nodes (GI:697-710). */
+   no chips and no orphan hiding, and adds tag nodes (GI:697-710).
+   Two exceptions to orphan hiding (§2.12): a corpus with no links at all is drawn
+   as its nodes, as dots, and a rooted view never hides its own root (an isolated
+   note shows the lone node, as the rail card does, §2.8). */
 export function visible(graph, filters, config) {
   const plain = config.plain;
+  const meta = graph.meta || {};
   const tiers = plain ? new Set() : (filters.tiers || new Set());
   const sources = plain ? new Set() : (filters.sources || new Set());
-  const showUnconnected = plain || filters.showUnconnected !== false;
+  const showUnconnected = plain || filters.showUnconnected !== false || meta.corpusLinked === false;
   let nodes = graph.nodes.filter((n) => (tiers.size === 0 || tiers.has(n.tier))
     && (sources.size === 0 || n.source === null || sources.has(n.source)));
   const kept = new Set(nodes.map((n) => n.id));
@@ -157,6 +161,7 @@ export function visible(graph, filters, config) {
   if (!showUnconnected) {
     const linked = new Set();
     for (const e of edges) { linked.add(e.src); linked.add(e.dst); }
+    if (meta.root) linked.add(meta.root);
     nodes = nodes.filter((n) => linked.has(n.id));
   }
   return { nodes, edges };
@@ -234,9 +239,12 @@ export function edgeStyle(edge, config) {
 
 /* The legend names every colour in use and says what solid and dashed mean —
    the explanation the owner found missing. */
-export function legendItems({ config, colourBy, nodes, sourceColours: ranks, rootId }) {
+export function legendItems({ config, colourBy, nodes, edges, sourceColours: ranks, rootId }) {
   const items = [];
   const has = (pred) => nodes.some(pred);
+  /* Only the link styles actually drawn (a "Derived link" row with no dashes on
+     screen explained nothing). Without `edges` (older callers) both are listed. */
+  const drawn = (pred) => !edges || edges.some(pred);
   if (rootId && has((n) => n.id === rootId)) items.push({ label: "Current note", swatch: "--accent" });
   if (config.plain) {
     items.push({ label: "Visited", swatch: "--ink-muted" }, { label: "Not visited", swatch: "--graph-dim" });
@@ -248,14 +256,18 @@ export function legendItems({ config, colourBy, nodes, sourceColours: ranks, roo
     for (const [source, token] of ranks) {
       if (token !== "--source-other") items.push({ label: source, swatch: token });
     }
-    if (has((n) => !n.source || ranks.get(n.source) === "--source-other")) {
-      items.push({ label: "Other", swatch: "--source-other" });
+    const noSource = has((n) => !n.source);
+    const overflow = has((n) => n.source && ranks.get(n.source) === "--source-other");
+    if (noSource || overflow) {
+      const label = noSource && overflow ? "Other or no source" : noSource ? "No source" : "Other";
+      items.push({ label, swatch: "--source-other" });
     }
   } else {
     if (has((n) => n.tier === "vault")) items.push({ label: "Vault note", swatch: "--tier-vault" });
     if (has((n) => n.tier === "ingested")) items.push({ label: "Ingested note", swatch: "--tier-ingested" });
   }
-  items.push({ label: "Written link", line: "solid" }, { label: "Derived link", line: "dashed" });
+  if (drawn((e) => e.kind !== "derived")) items.push({ label: "Written link", line: "solid" });
+  if (drawn((e) => e.kind === "derived")) items.push({ label: "Derived link", line: "dashed" });
   return items;
 }
 
@@ -316,12 +328,18 @@ export function isHub(deg, config) {
    that would overlap one already placed is skipped for the frame. */
 export function labelPlan(input) {
   const { config, k, hoveredId, rootId, measure, positions } = input;
+  /* The keyboard-focused (or touch-selected) node is treated like the hovered one
+     (gate 5: a sighted keyboard user sees where they are): full title, top
+     priority, its neighbours lit, everything else faded. */
+  const focusedId = input.focusedId || null;
+  const activeId = hoveredId || focusedId;
   const deg = input.degree || new Map();
   const depth1 = input.depth1 || new Set();
-  const lit = hoveredId && input.neighbours ? input.neighbours.get(hoveredId) || new Set() : new Set();
+  const lit = activeId && input.neighbours ? input.neighbours.get(activeId) || new Set() : new Set();
   const base = labelOpacity(k, config);
+  const isActive = (id) => id === hoveredId || id === focusedId;
   const rank = (n) => {
-    if (n.id === hoveredId) return 0;
+    if (isActive(n.id)) return 0;
     if (n.id === rootId) return 1;
     if (lit.has(n.id)) return 2;
     if (config.labelNeighbours && depth1.has(n.id)) return 3;
@@ -332,15 +350,16 @@ export function labelPlan(input) {
     .map((n, i) => ({ n, i, r: rank(n), d: deg.get(n.id) || 0 }))
     .sort((a, b) => a.r - b.r || b.d - a.d || a.i - b.i);
   const placed = [];
+  const discs = discGrid(input.nodes, positions);
   for (const { n, r: rk, d } of ordered) {
     const hub = isHub(d, config);
     let alpha;
     if (rk <= 1 || hub || (rk === 3)) alpha = 1;
     else if (rk === 2) alpha = 1;
-    else if (hoveredId) alpha = base * 0.2;
+    else if (activeId) alpha = base * 0.2;
     else alpha = config.restingDim ? base * 0.15 : base;
     if (alpha <= 0.01) continue;
-    const full = hub || n.id === hoveredId;
+    const full = hub || isActive(n.id);
     const text = full ? n.title : truncate(n.title, config.labelMax);
     const size = LABEL_BASE_PX * config.fontSize * (hub ? config.hubLabelMult : 1);
     const p = positions.get(n.id);
@@ -348,14 +367,54 @@ export function labelPlan(input) {
     const ink = hub && w <= 2 * p.r - 2 && input.inkFor ? input.inkFor(n.id) : null;
     const inside = ink !== null;
     const y = inside ? p.y : p.y + p.r + LABEL_GAP;
-    const box = { x0: p.x - w / 2, x1: p.x + w / 2,
+    /* A label below a node near the canvas edge is slid back inside it (never cut
+       at x = 0); a label inside its node stays centred on it. */
+    const x = inside || !input.width ? p.x : clamp(p.x, w / 2 + 2, Math.max(w / 2 + 2, input.width - w / 2 - 2));
+    const box = { x0: x - w / 2, x1: x + w / 2,
       y0: inside ? y - size / 2 : y, y1: inside ? y + size / 2 : y + size };
     if (placed.some((o) => !(box.x1 <= o.x0 || o.x1 <= box.x0 || box.y1 <= o.y0 || o.y1 <= box.y0))) {
       continue;
     }
-    placed.push({ id: n.id, text, x: p.x, y, size, alpha, hub, inside, ink, ...box });
+    /* A label written across another node's disc reads as that node's (design
+       review m6): culled, except the hovered/focused node's and the root's. */
+    if (rk > 1 && discs.hits(box, n.id)) continue;
+    placed.push({ id: n.id, text, x, y, size, alpha, hub, inside, ink, ...box });
   }
   return placed;
+}
+
+/* A uniform grid over the node discs, so the label-on-disc test stays O(labels)
+   rather than O(labels × nodes) at 3,000 nodes. */
+const DISC_CELL = 64;
+function discGrid(nodes, positions) {
+  const cells = new Map();
+  const key = (cx, cy) => `${cx},${cy}`;
+  for (const n of nodes) {
+    const p = positions.get(n.id);
+    if (!p) continue;
+    for (let cx = Math.floor((p.x - p.r) / DISC_CELL); cx <= Math.floor((p.x + p.r) / DISC_CELL); cx++) {
+      for (let cy = Math.floor((p.y - p.r) / DISC_CELL); cy <= Math.floor((p.y + p.r) / DISC_CELL); cy++) {
+        const k = key(cx, cy);
+        if (!cells.has(k)) cells.set(k, []);
+        cells.get(k).push({ id: n.id, ...p });
+      }
+    }
+  }
+  const touches = (b, c) => {
+    const dx = c.x - clamp(c.x, b.x0, b.x1);
+    const dy = c.y - clamp(c.y, b.y0, b.y1);
+    return dx * dx + dy * dy < c.r * c.r;
+  };
+  return {
+    hits(box, ownId) {
+      for (let cx = Math.floor(box.x0 / DISC_CELL); cx <= Math.floor(box.x1 / DISC_CELL); cx++) {
+        for (let cy = Math.floor(box.y0 / DISC_CELL); cy <= Math.floor(box.y1 / DISC_CELL); cy++) {
+          for (const c of cells.get(key(cx, cy)) || []) if (c.id !== ownId && touches(box, c)) return true;
+        }
+      }
+      return false;
+    },
+  };
 }
 
 /* WCAG 2 relative luminance and contrast ratio over sRGB [r, g, b] in 0-255. */

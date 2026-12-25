@@ -204,8 +204,8 @@ def test_hovering_a_node_shows_the_g14_derived_lines(page_for: Any) -> None:
     lines = page.pg.eval_on_selector_all("#tab-graph .graph-tooltip > *",
                                          "ns => ns.map(n => n.textContent)")
 
+    # The title is not repeated (design review m3): hover draws it as the label.
     assert lines == [
-        "Planning Sync",
         "Vendor Evaluation — Same email thread · 1.00",
         "Retro Notes — Same day with a shared participant · 0.70",
         "Roadmap Draft — 3 shared participants · 0.40",
@@ -290,6 +290,24 @@ def test_cmd_g_toggles_the_graph(page_for: Any) -> None:
 
     page.pg.keyboard.press("Control+g")
     page.pg.wait_for_function("() => document.body.dataset.tab === 'notes'")
+
+
+def test_cmd_g_opens_local_around_the_open_note(page_for: Any) -> None:
+    """BT row 35: with a note open, ⌘G opens Local rooted on THAT note."""
+    page = page_for()
+    page.pg.evaluate("async (id) => { window.__store = await import('/static/js/store.js');"
+                     " (await import('/static/js/inspector.js')).openNote(id); }", H.ROOT_ID)
+    page.pg.wait_for_function("(id) => window.__store.state.selectedId === id", arg=H.ROOT_ID)
+    page.pg.focus("body")
+
+    page.pg.keyboard.press("Control+g")
+    page.pg.wait_for_function(H.READY)
+
+    pressed = page.pg.get_attribute(
+        '#tab-graph .graph-modes [data-value="local"]', "aria-pressed")
+    assert pressed == "true"
+    assert any(r.startswith(f"/api/notes/{H.ROOT_ID}/graph?depth=1") for r in page.api.requests)
+    assert {n["id"] for n in H.debug(page.pg)["nodes"]} >= {H.ROOT_ID, H.nid(101)}
 
 
 def test_slash_focuses_the_graph_search_on_the_graph_tab(page_for: Any) -> None:
@@ -443,17 +461,6 @@ def test_unlinked_corpus_and_unbuilt_derived_links_are_explained(page_for: Any) 
 
 
 # -------------------------------------------------- layout / a11y gates ---
-@pytest.mark.parametrize("width", [375, 1024, 1440, 1920, 2560])
-def test_no_horizontal_overflow(page_for: Any, width: int) -> None:
-    page = page_for(viewport={"width": width, "height": 900})
-    H.open_tab(page.pg)
-
-    overflow = page.pg.evaluate(
-        "() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
-
-    assert overflow <= 0
-
-
 def _contrast_script() -> str:
     return """() => {
       const probe = document.createElement('span');
@@ -486,14 +493,6 @@ def test_tier_colours_hold_3_to_1_against_paper(page_for: Any, theme: str) -> No
     ratios = page.pg.evaluate(_contrast_script())
 
     assert all(r >= 3.0 for r in ratios.values()), ratios
-
-
-def test_reduced_motion_lays_out_without_a_camera_tween(page_for: Any) -> None:
-    page = page_for(reduced_motion="reduce")
-    H.open_tab(page.pg)
-
-    page.pg.click("#tab-graph .graph-tool >> nth=1")  # zoom in: immediate, no tween
-    assert H.debug(page.pg)["cam"]["k"] > 0
 
 
 # ---------------------------------------------------------- perf floor ---

@@ -286,7 +286,7 @@
   overflow-wrap: anywhere;
 }
 .graph-tooltip[hidden] { display: none; }
-.graph-tooltip-line { color: var(--ink-muted); font-size: 0.75rem; }
+.graph-tooltip-line { color: var(--ink); font-size: 0.75rem; }
 
 .graph-card {
   position: absolute;
@@ -322,7 +322,7 @@
   font-weight: 500;
   text-align: left;
 }
-.graph-table td { padding: var(--s-1) var(--s-2); border-bottom: var(--hair); vertical-align: top; }
+.graph-table td { padding: var(--s-1) var(--s-2); border-bottom: var(--hair); vertical-align: middle; }
 .graph-mono { font-family: var(--font-mono); font-size: 0.75rem; color: var(--ink-muted); }
 .graph-col-date { white-space: nowrap; }
 .graph-more { margin-top: var(--s-3); }
@@ -346,14 +346,22 @@
 .graph-link:active { color: var(--ink-muted); }
 
 /* --------------------------------------------------------- responsive --- */
-/* Gate 1 touch targets, written as its two halves like controls.css. */
+/* Gate 1 touch targets, written as its two halves like controls.css.
+   The switch's whole label is its hit area, so the label is what grows. */
 @media (max-width: 1279px) {
   .graph-chip, .graph-link { min-block-size: 2.75rem; }
-  .graph-search { min-block-size: 2.75rem; }
+  .graph-search, .graph-switch { min-block-size: 2.75rem; }
 }
 @media (pointer: coarse) {
   .graph-chip, .graph-link { min-block-size: 2.75rem; }
-  .graph-search { min-block-size: 2.75rem; }
+  .graph-search, .graph-switch { min-block-size: 2.75rem; }
+}
+/* ≤1599 px: the filter groups (inside the display: contents wrapper) go after
+   the tools, so mode, search and the tools share the first row and the filters
+   wrap below, instead of five icon buttons stranded on a row of their own.
+   ≤780 px the wrapper is a flex box of its own, so the order changes nothing. */
+@media (max-width: 1599px) {
+  .graph-filters > * { order: 1; }
 }
 @media (max-width: 780px) {
   .graph-toolbar { padding: var(--s-2) var(--s-3); gap: var(--s-2); }

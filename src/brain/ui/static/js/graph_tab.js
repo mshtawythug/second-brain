@@ -53,7 +53,7 @@ const session = {
   mode: "global", depth: 1, rootId: null, previousTab: "notes",
   tiers: new Set(), sources: new Set(), unconnected: new Map(), colourBy: "tier",
   query: "", pending: null, fetched: { key: null, rev: -1 }, token: 0,
-  graph: null, listOpen: false, lastSelected: null,
+  graph: null, listOpen: false, lastSelected: null, refocus: null,
 };
 let ui = null;
 let view = null;
@@ -344,7 +344,8 @@ function payloadNotices(graph) {
   if (!meta.corpusLinked) {
     lines.push(sentence(["Nothing in this brain is linked yet. Wiki links appear when vault notes are synced (",
       { code: "brain vault sync" }, "); derived links come from ", { code: "brain vault relink-derived" }, "."]));
-  } else if (!meta.derivedBuilt) {
+  } else if (!meta.derivedBuilt && !config().plain) {
+    /* Plain draws no derived styling, so the notice would explain nothing there. */
     lines.push(sentence(["Derived links have not been built (", { code: "brain vault relink-derived" }, ")."]));
   }
   if (meta.truncatedNodes > 0) {
@@ -417,7 +418,15 @@ async function load({ force = false } = {}) {
 
 function setLoading(on) {
   ui.root.setAttribute("aria-busy", String(on));
+  /* Disabling the pressed control drops keyboard focus to <body>; remember it and
+     give it back when the load settles (code review L2). */
+  if (on && ui.toolbar.contains(document.activeElement)) session.refocus = document.activeElement;
   for (const control of ui.toolbar.querySelectorAll("button, input")) control.disabled = on;
+  if (!on && session.refocus) {
+    const target = session.refocus;
+    session.refocus = null;
+    if (target.isConnected && document.activeElement === document.body) target.focus({ preventScroll: true });
+  }
   if (on) { ui.status.textContent = "Loading the graph…"; setNotice([]); }
   else if (ui.status.textContent === "Loading the graph…") ui.status.textContent = "";
 }
@@ -460,8 +469,19 @@ function applyFilters() {
   const shown = M.visible(session.graph, f, config());
   const degree = M.degree(shown);
   const lines = payloadNotices(session.graph);
-  if (!shown.nodes.length) {
+  /* "No notes match these filters." only when a chip actually filters (§2.12);
+     an unlinked corpus draws its nodes and a rooted view keeps its root
+     (graph_model.visible), so nothing else empties the view. */
+  const filtering = session.tiers.size > 0 || session.sources.size > 0;
+  if (!shown.nodes.length && filtering) {
     setNotice([...lines, sentence(["No notes match these filters."])], { reset: true });
+  } else if (!shown.nodes.length) {
+    /* Linked elsewhere, but no two of these notes link to each other (a
+       truncated payload): orphan hiding left nothing, so say how to see them. */
+    setNotice([...lines, sentence(["None of these notes link to each other. Turn on Show unconnected to see them."])],
+      { reset: true });
+  } else if (isolatedRoot()) {
+    setNotice([...lines, sentence(["No links to or from this note."])]);
   } else {
     setNotice(lines);
   }
@@ -474,6 +494,16 @@ function applyFilters() {
   if (session.query && config().search) applySearch(session.query);
 }
 
+/* A rooted view whose root has no link at all in the payload (before any chip):
+   the lone node is drawn with this sentence (§2.8's wording). Not said when the
+   whole corpus is unlinked: that notice already covers it. */
+function isolatedRoot() {
+  const graph = session.graph;
+  const root = modeSpec().rooted && graph && graph.meta.root;
+  if (!root || !graph.meta.corpusLinked) return false;
+  return !graph.edges.some((e) => e.src === root || e.dst === root);
+}
+
 function restyle(shown) {
   if (!session.graph) return;
   const drawn = shown || M.visible(session.graph, filters(), config());
@@ -481,7 +511,7 @@ function restyle(shown) {
   ui.legend.replaceChildren();
   const rootId = modeSpec().rooted ? session.graph.meta.root || session.rootId : state.selectedId;
   for (const item of M.legendItems({ config: config(), colourBy: session.colourBy, nodes: drawn.nodes,
-    sourceColours: M.sourceColours(drawn.nodes), rootId })) {
+    edges: drawn.edges, sourceColours: M.sourceColours(drawn.nodes), rootId })) {
     const row = el("span", "graph-legend-item");
     const mark = el("span", item.line ? `graph-legend-line is-${item.line}` : "graph-legend-dot");
     if (item.swatch) mark.dataset.token = item.swatch.slice(2);
@@ -588,10 +618,15 @@ export function showGraphTab(previousTab) {
   const pending = session.pending;
   session.pending = null;
   if (pending) {
+    const prior = session.mode;
     session.mode = M.VIEW_CONFIGS[pending.mode] && MODES.some((m) => m.name === pending.mode)
       ? pending.mode : "global";
     if (pending.rootId) session.rootId = pending.rootId;
     syncModes();
+    /* The same setup setMode runs, so a mode opened from outside (the rail card's
+       buttons, ⌘G) is wired exactly as one picked in the toolbar (review L1). */
+    const spec = modeSpec();
+    if (session.mode !== prior && spec.setup) spec.setup({ view, ui });
   } else if (modeSpec().rooted && state.selectedId && state.selectedId !== session.rootId) {
     session.rootId = state.selectedId;
   }

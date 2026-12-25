@@ -130,6 +130,17 @@ ok(!M.visible(g, noFilter, C.global).nodes.some((n) => n.tier === "tag"),
 eq(ids(M.visible(g, { tiers: new Set(["vault"]), sources: new Set(["gmail"]),
    showUnconnected: true }, C.plain)).filter((i) => !i.startsWith("tag:")), [A, B, Cc, D, E],
    "Plain ignores the chips");
+/* Code review M1 (§2.12): an unlinked corpus is drawn as its nodes, as dots, even
+   with "Show unconnected" off; a rooted view never hides its own root. */
+const unlinked = M.normalise({ ...payload, edges: [], corpus_linked: false });
+eq(ids(M.visible(unlinked, { ...noFilter, showUnconnected: false }, C.global)), [A, B, Cc, D, E],
+   "corpus with no links: every node drawn though orphans are hidden");
+const lone = M.normalise({ ...payload, scope: "note", root: D, depth: 1,
+  nodes: [node(D, "Lonely Draft Idea", { distance: 0 })], edges: [], corpus_linked: true });
+eq(ids(M.visible(lone, { ...noFilter, showUnconnected: false }, C.local)), [D],
+   "an isolated root survives orphan hiding (the lone node is drawn)");
+eq(ids(M.visible(lone, { ...noFilter, tiers: new Set(["ingested"]), showUnconnected: false },
+   C.local)), [], "a chip still filters the root out (then the reset notice applies)");
 
 /* ---- degree: post-filter incident links (row 10) ---- */
 const vAll = M.visible(g, noFilter, C.global);
@@ -192,8 +203,18 @@ eq(legend.map((i) => i.label), ["Current note", "Vault note", "Ingested note", "
 eq(legend.find((i) => i.label === "Derived link").line, "dashed", "dashed = derived");
 const legendSrc = M.legendItems({ config: C.global, colourBy: "source", nodes: g.nodes,
   sourceColours: M.sourceColours(g.nodes), rootId: null });
-eq(legendSrc.filter((i) => i.swatch).map((i) => i.label), ["slack", "manual", "gmail", "Other"],
-   "colour by source: one row per source in use");
+eq(legendSrc.filter((i) => i.swatch).map((i) => i.label),
+   ["slack", "manual", "gmail", "No source"],
+   "colour by source: one row per source in use, and the source-less notes named");
+const onlyWritten = M.legendItems({ config: C.global, colourBy: "tier", nodes: g.nodes,
+  edges: g.edges.filter((e) => e.kind !== "derived"), sourceColours: new Map(), rootId: null });
+eq(onlyWritten.filter((i) => i.line).map((i) => i.label), ["Written link"],
+   "design m5: no Derived-link row when no derived edge is drawn");
+const nineSources = g.nodes.concat(["a", "b", "c", "d", "e", "f", "g", "h"].map((s, i) =>
+  node(`bbbbbbbb-0000-4000-8000-00000000000${i}`, `S${i}`, { source: s })));
+const overflowLegend = M.legendItems({ config: C.global, colourBy: "source", nodes: nineSources,
+  sourceColours: M.sourceColours(nineSources), rootId: null });
+eq(overflowLegend.at(-3).label, "Other or no source", "past eight sources, plus source-less");
 
 /* ---- G14 derived lines (row 19) ---- */
 eq(M.derivedLine({ rule: "shared_thread", weight: 1, evidence: {} }),
@@ -212,6 +233,14 @@ eq(M.derivedLine({ rule: "unknown_rule", weight: 0.5, evidence: {} }), "Derived 
    "an unknown rule is named generically");
 eq(M.tooltipLines(g, B), ["Vendor Evaluation", "Budget Review — 3 shared participants · 0.40"],
    "tooltip: title, then one line per derived relation");
+
+/* ---- hub sets: the threshold boundary, per view (row 10, review L7) ---- */
+for (const name of ["rail", "local", "global", "workbench"]) {
+  const th = C[name].hubThreshold;
+  eq([M.isHub(th - 1, C[name]), M.isHub(th, C[name])], [false, true],
+     `${name}: degree ${th - 1} is not a hub, ${th} is`);
+}
+eq(M.isHub(1000, C.plain), false, "Plain has no hubs");
 
 /* ---- labels (rows 11-15) ---- */
 eq(M.truncate("Quarterly planning notes", 10), "Quarterly…", "cut at max length with …");
@@ -271,6 +300,29 @@ const localPlan = M.labelPlan({ ...base, config: C.local, k: 0.2, degree: new Ma
 eq(localPlan.filter((l) => l.alpha === 1).map((l) => l.id).sort(), [A, B, D].sort(),
    "Local: root and every depth-1 neighbour labelled at rest, full opacity");
 eq(localPlan.find((l) => l.id === B).text, "Vendor Ev…", "Local truncates at 10");
+/* Design review M4: the keyboard-focused node gets the hovered treatment. */
+const focusPlan = M.labelPlan({ ...base, k: 4, focusedId: Cc,
+  neighbours: new Map([[Cc, new Set([B])]]) });
+ok(focusPlan.some((l) => l.id === Cc && l.text === "Budget Review" && l.alpha === 1),
+   "the focused label wins the collision, in full, at full opacity");
+ok(!focusPlan.some((l) => l.id === B), "its overlapping neighbour is culled, as under hover");
+const longTitle = M.normalise({ ...payload,
+  nodes: [node(A, "A considerably longer synthetic title")], edges: [] });
+const focusFull = M.labelPlan({ ...base, k: 4, degree: new Map(), nodes: longTitle.nodes,
+  focusedId: A, positions: new Map([[A, { x: 0, y: 0, r: 4 }]]) });
+eq(focusFull[0].text, "A considerably longer synthetic title", "focus shows the full title");
+/* Design review m2: a label near the canvas edge is slid back inside it. */
+const edgePlan = M.labelPlan({ ...base, k: 4, degree: new Map(), nodes: [g.byId.get(D)],
+  positions: new Map([[D, { x: 5, y: 0, r: 4 }]]), width: 375 });
+ok(edgePlan[0].x0 >= 0 && edgePlan[0].x1 <= 375, "the label stays inside the canvas");
+/* Design review m6: a label written across another node's disc is culled. */
+const overDisc = M.labelPlan({ ...base, k: 4, degree: new Map(),
+  nodes: [g.byId.get(D), g.byId.get(B)],
+  positions: new Map([[D, { x: 0, y: 0, r: 4 }], [B, { x: 0, y: 14, r: 6 }]]) });
+ok(!overDisc.some((l) => l.id === D), "D's label would cross B's disc: culled");
+ok(M.labelPlan({ ...base, k: 4, degree: new Map(), nodes: [g.byId.get(D), g.byId.get(B)],
+  hoveredId: D, positions: new Map([[D, { x: 0, y: 0, r: 4 }], [B, { x: 0, y: 14, r: 6 }]]) })
+  .some((l) => l.id === D), "the hovered node's label is never culled by a disc");
 
 /* ---- search (rows 22, 23) ---- */
 const s = M.search(g.nodes, "PLAN");
