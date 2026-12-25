@@ -516,7 +516,8 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 
 - BF-01 brief self-reference (spec §0.6 item 3): a separate PR to master, #161 on
   `fix/brief-skip-self-reference` (teammate brief-skip); not part of `feat/ui-round-2`, not blocking it.
-  - The brief filter is unconditional (`exclude_briefs` dropped).
+  - As merged (`c3b8c4db`), `recent_captures` keeps `exclude_briefs: bool = False`; the brief, its
+    only caller, passes `True`. The watch reads skip brief pages unconditionally.
   - [ ] BF1 Tests first, each proven to fail and mutation-checked: prior briefs never count as captures;
         `is_empty` is the single decider, and a duplicates count alone keeps it empty; an open todo
         alone does not; no stored brief is edited or deleted.
@@ -533,7 +534,8 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
   Dependabot PR (currently #157, #144, #134; #71 closed), BL-57 … BL-98, the GraphRAG docs fix.
 - The owner's hold on prod-side actions (spec §0.6 item 7): merges continue; post-merge steps are owed.
 - BF-02 (spec §0.6 item 8): `review weekly`'s "New captures" lists brief pages; fix after #161 with the
-  shared brief signal.
+  shared brief signal: exclude brief pages via `brief_page.IS_BRIEF_PAGE_SQL` or
+  `recent_captures(..., exclude_briefs=True)`.
 - GWS-T1 (spec §0.6 item 9): a separate PR to master on `fix/gws-kill-switch`, after #161.
   - [ ] G1 Tests first: a recording fake runner proves `BRAIN_GWS_DISABLED=1` stops every spawn
         (`real_gws_runner`, `brief_delivery.run_gws`) with the existing refresh-failure error, and a

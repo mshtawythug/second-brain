@@ -309,8 +309,9 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
    listed only the previous brief as its recent capture, so each day wrote a brief about the last brief.
    Fix: prior briefs never count as captures, and a brief with nothing new is not generated (the
    standing count of duplicate candidates alone is not news). A separate PR to **master** on
-   `fix/brief-skip-self-reference` (#161); it does not block this round. The brief filter is
-   unconditional: the `exclude_briefs` keyword is dropped, so no caller can count a brief as a capture.
+   `fix/brief-skip-self-reference` (#161); it does not block this round. As merged (`c3b8c4db`),
+   `activity.recent_captures` keeps the keyword `exclude_briefs: bool = False`, and the brief, its only
+   caller, passes `True`; the watch reads skip brief pages unconditionally.
    - *Acceptance:* prior briefs never count as captures; a brief with nothing new is not generated, and
      a duplicates count alone is not news; the brief's `is_empty` is the single decider of "nothing
      new"; existing briefs are untouched (checked: the run neither edits nor deletes any stored brief).
@@ -349,8 +350,8 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
      `GraphNode` with no route sending them yet. The PR-O and PR-P security audits confirm the draft and
      sensitivity gates when those fields first reach a route. Plan O6 and P10.
    - **One brief signal (PR-M2).** BF-01 (#161) and PR-M's `generated_pages.py` both identify daily
-     briefs. Decided 2026-12-25: #161 merges first, with its own anchored pattern (its next head drops
-     `exclude_briefs`). Moved 2026-12-25 (team-lead): PR-M merges without this; a small follow-up PR,
+     briefs. Decided 2026-12-25: #161 merges first, with its own anchored pattern (as merged it keeps
+     `exclude_briefs`, default `False`; the brief passes `True`). Moved 2026-12-25 (team-lead): PR-M merges without this; a small follow-up PR,
      PR-M2, opened right after #161 merges to master and master is merged into `feat/ui-round-2`,
      follows BF-01's final, stricter rule (no brief without at least one non-brief recent capture or
      a new watch hit). In PR-M2, `brain.brief_page` (BF-01's anchored pattern
@@ -360,7 +361,9 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
      reads already compose it; and a parity test pins the uses to one answer. Plan M10b.
    - **BF-02 (deferred, owner-visible).** `brain review weekly`'s "New captures" uses its own query and
      will list daily brief pages, the same class of bug as BF-01. Fixed after #161 with the shared brief
-     signal; mentioned to the owner.
+     signal: the fix must exclude brief pages, via `brief_page.IS_BRIEF_PAGE_SQL` or by reading through
+     `recent_captures(..., exclude_briefs=True)` (the keyword defaults to `False`). Mentioned to the
+     owner.
 9. **GWS-T1 Google Workspace kill switch (owner-adjacent fix to master, not a UI ticket).** `brain
    ingest-stdin --source krisp` triggers a `gws` calendar and people directory refresh against the
    owner's real Google account even in test and E2E runs (seen in BF-01's fourth scenario; it failed with
@@ -564,8 +567,9 @@ type, a title, a 2-line clean snippet. (d) Some titles render as raw slugs (`che
   so the strict `_DISCOVERABLE` and every permissive variant (`_RECENT_SQL_ANY`, `:351`; the tag reads,
   `:359`, `:444`) inherit it. Side effect, intended: the tag counts and the tag view lose tags that only
   generated pages carry (`brief`, `daily`). The fragment: `vault_path NOT LIKE 'people/%%'`, `vault_path <>
-  'index.md'`, `vault_path NOT LIKE 'daily/%%-brief.md'`, `vault_path <> 'daily/index.md'` (with the `%%`
-  doubling rule, `queries.py` comment at `_DISCOVERABLE`). Related candidates exclude generated pages
+  'index.md'`, `NOT (generated_pages.DAILY_BRIEF_SQL)`, `vault_path <> 'daily/index.md'` (with the `%%`
+  doubling rule, `queries.py` comment at `_DISCOVERABLE`). Since PR-M2, `DAILY_BRIEF_SQL` is
+  `brief_page.IS_BRIEF_PAGE_SQL`, the anchored `daily/YYYY/YYYY-MM-DD-brief.md` (§0.6 item 8). Related candidates exclude generated pages
   inside the SQL, so `LIMIT CANDIDATE_LIMIT` still counts correctly. Because the candidates are shared, the
   exclusion also applies to MCP `brain_related` and `brain related`: a deliberate improvement, recorded
   here, not an accident. `brain connect` has its own candidate SQL (`connect.py`, 1,089 lines, in the
@@ -1051,7 +1055,8 @@ note, daily, meeting, person), `displayTitle`, `formatDay`. Generated pages are 
 fragment (U2-05(b)), and **daily briefs are grouped**: one pinned first row, "Daily brief · Dec 9", for the newest brief (a separate one-row read, landing in PR-M and shipped on the existing `/api/recent`
 (`routes_discovery.py`, PR-P) as a `brief` field, so no new route, built from `_DISCOVERABLE_ANY_SENSITIVITY`'s
 base predicates — the literal `d.draft = FALSE`, `vault_path IS NOT NULL`, `ingested_at IS NOT NULL` —
-plus `d.vault_path LIKE 'daily/%%-brief.md'` and the strict/permissive sensitivity variant chosen by
+plus `generated_pages.DAILY_BRIEF_SQL` (= `brief_page.IS_BRIEF_PAGE_SQL`, the anchored
+`daily/YYYY/YYYY-MM-DD-brief.md`, since PR-M2) and the strict/permissive sensitivity variant chosen by
 `strict = not ctx.serve_confidential_titles`; an F6 audit row records it), linking to it, with "All
 briefs" opening the `daily/` folder view.
 **Rulings.** Group, not interleave: the newest brief is useful, the history belongs to its folder.

@@ -10,8 +10,9 @@ other titles) or is re-stamped on every regeneration, so a date-ranked rail or a
 similarity list fills with them.
 
 A **core** module rather than part of :mod:`brain.ui`, because the related
-candidates (:mod:`brain.related_candidates`, shared with MCP and the CLI) adopt
-the same fragment and must not import the UI package (spec U2-05(b)).
+candidates (:mod:`brain.related_candidates`, shared with MCP and the CLI) are to
+adopt the same fragment in PR-O (spec U2-05(b)) and must not import the UI package;
+today only :mod:`brain.ui.queries` composes it.
 
 Which rows are daily digests is not decided here: :mod:`brain.brief_page` is the
 one signal (PR-M2, spec §0.6 item 8), and :data:`DAILY_BRIEF_SQL` is that predicate.
