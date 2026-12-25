@@ -142,6 +142,28 @@ def test_the_sweep_sees_a_native_control(browser: Any, origin: str) -> None:
         page.context.close()
 
 
+#: The switch's background, unchecked then checked, as parsed RGBA. Any running
+#: transition is finished before each read (a read at t=0 returns the old colour),
+#: and each computed colour is painted on a 1x1 canvas and read back, so two
+#: notations of one colour (oklch vs oklab) compare equal.
+_SWITCH_INK = r"""() => {
+  const b = document.querySelector('.show-ingested input');
+  const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const rgba = (css) => {
+    ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = css; ctx.fillRect(0, 0, 1, 1);
+    return [...ctx.getImageData(0, 0, 1, 1).data];
+  };
+  const read = () => {
+    b.getAnimations().forEach((a) => a.finish());
+    return rgba(getComputedStyle(b).backgroundColor);
+  };
+  if (b.checked) b.click();
+  const off = read(); b.click();
+  const on = read(); b.click();
+  return [off, on];
+}"""
+
+
 def test_setting_checkboxes_are_switches(browser: Any, origin: str) -> None:
     loaded = load(browser, origin)
     page = loaded.page
@@ -159,10 +181,11 @@ def test_setting_checkboxes_are_switches(browser: Any, origin: str) -> None:
             box = page.locator(selector)
             assert box.get_attribute("role") == "switch"
             assert "ui-switch" in (box.get_attribute("class") or "").split()
-        ink = page.evaluate("""() => { const b = document.querySelector('.show-ingested input');
-          const off = getComputedStyle(b).backgroundColor; b.click();
-          const on = getComputedStyle(b).backgroundColor; b.click(); return [off, on]; }""")
-        assert ink[0] != ink[1], "checked and unchecked are drawn differently"
+        # The pointer is still over the label from the click above, and the hover rule
+        # repaints a checked switch: move it away so the resting colours are read.
+        page.mouse.move(0, 0)
+        off, on = page.evaluate(_SWITCH_INK)
+        assert off != on, f"checked and unchecked are drawn differently: {off} vs {on}"
     finally:
         page.context.close()
 
