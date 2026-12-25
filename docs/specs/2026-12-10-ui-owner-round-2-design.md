@@ -1703,7 +1703,7 @@ GET /api/notes/{id}/graph?depth=1..3 ─┴ graph_payload.build_payload ─▶  
   destroy}`. One `<canvas>` at `devicePixelRatio`, `ResizeObserver` → resize and refit. Simulation per
   the view config; **pre-settle 300 ticks before the first paint, recentre, then stop** (the old
   behaviour, `GI:1054,1067-1087,1099`): nothing drifts while idle; dragging pins the node and
-  re-energises. Ticks are time-sliced (≤8 ms per frame) with "Laying out…" in the status line. Draw on
+  re-energises. Ticks are time-sliced (≤8 ms per frame; PR-S measured 28 ms, §2.13) with "Laying out…" in the status line. Draw on
   demand: edges batched per style (wiki/embed solid; derived dashed `[4,3]`), nodes per colour, labels
   with a `--paper` halo. Colours read from CSS custom properties, re-read on theme change (`data-theme`
   `MutationObserver` + `matchMedia`). Hit-testing by `simulation.find`, throttled to animation frames.
@@ -2059,6 +2059,18 @@ on a generated 3,000-document test DB. If a local target fails, the next step is
 into a module Worker (`worker-src` falls back to `script-src 'self'`); it is not built unless a
 measurement fails, and the coordinator is told first.
 
+**Measured in PR-S (2026-12-25, this Mac, headless Chromium, load 3-6).** `scripts/measure_graph_view.py`:
+layout to ready 2.38 s at 1,500 / 6,000 and 4.95 s at 3,000 / 15,000; pan 58.7 fps and 29.4 fps
+(re-measured after the review round-1 fixes, `319b91eb` plus the round-2 label change).
+`scripts/measure_graph_server.py`: `/api/graph` 130 ms median at 3,000 / 15,000 / 1,500 derived,
+the rooted depth-3 route 100 ms. The layout targets are missed, and the cost is d3-force's own
+300 ticks under the G5-frozen v0.3.0 forces (a bare 300-tick run takes 2.3 s at 1,500 nodes,
+`forceCollide` ×3 about 0.8 s of it). A Worker would not shorten that total, so it is not built.
+**Ruling (recorded deviation):** the ticks run in 28 ms slices instead of ≤8 ms (3.76 s → 2.4 s at
+1,500); nothing is drawn while the layout runs, and the page stays at about 30 fps. If the owner
+finds the layout slow, a follow-up ticket moves the ticks into a Worker or relaxes the collide
+iterations (a G5 change), and the coordinator decides which.
+
 ### 2.14 Rulings (U2-02)
 
 - **G1 Primitive:** vendor d3-force (four files, ~35 KB). A hand-rolled Barnes–Hut at 3,000 nodes is
@@ -2197,7 +2209,7 @@ Wave 2 (O, P, Q, R, S, V, after PR-N):
 | PR-P | `js/discovery.js`, `css/discovery.css`, `js/results.js`, `js/ledger_status.js`, `js/pager.js`, `js/filters.js`, new `js/date_range.js`, `js/folder_view.js`, `css/ledger.css`, `routes_search.py`, `routes_meta.py`, `routes_discovery.py`, `format_search.py` (deletes `timing_with_stages`) (configures the tag picker through `picker.js`'s API; never edits `picker.js`) | `test_ui_routes_discovery.py`, `test_ui_browser_discovery.py`, `test_ui_search_fallback.py`, `test_ui_browser_search_fallback.py`, `test_ui_ledger_status.py`, `test_ui_pager.py`, `test_ui_browser_pager.py`, `test_ui_facets_tag_counts.py`, `test_ui_routes_pagination.py`, `test_format_search_stages.py`, `test_rerank_surfaces.py`, `test_engagement_surfaces.py`, `test_doc_leg_surfaces.py` |
 | PR-Q | `js/tree.js`, `css/tree.css`, `css/explorer.css`, `ui/tree.py` | `test_ui_tree.py`, `test_ui_tree_nav.py`, `test_ui_tree_confidential.py` |
 | PR-R | `js/inspector.js`, `css/note.css`, `css/reading.css`, `js/thread.js`, `css/thread.css`, `js/landing.js`, new `js/links.js`, `js/note_header.js`, `js/move_dialog.js`, `ui/notes_service.py`, `ui/render.py`, new `ui/render_links.py`, `ui/render_cards.py` | `test_ui_render.py`, `test_ui_render_link_kinds.py`, `test_ui_render_email_thread.py`, `test_ui_browser_copy_path.py`, `test_ui_note_source_kind.py`, `test_ui_notes_helpers.py`, `test_ui_browser_lede.py` (its `LINK_KINDS`, `:126`, gains `folder`) |
-| PR-S | `routes_graph.py`, `vault/graph.py`, new `ui/queries_graph.py`, `ui/__init__.py` (layering docstring), `app.py`, `index.html`, `js/main.js`, `js/keys.js`, new `ui/graph_payload.py`, `static/graph_model.js`, `js/graph_canvas.js`, `js/graph_input.js`, `js/graph_tab.js`, `css/graph_view.css` | `test_ui_routes_graph.py`, `test_ui_confidential_titles_gate.py`, `test_ui_tabs_static.py`, `test_ui_browser_tabs.py` |
+| PR-S | `routes_graph.py`, `vault/graph.py`, new `ui/queries_graph.py`, `ui/__init__.py` (layering docstring), `app.py`, `index.html`, `js/main.js`, `js/keys.js`, new `ui/graph_payload.py`, `static/graph_model.js`, `js/graph_canvas.js`, `js/graph_input.js`, `js/graph_tab.js`, new `js/graph_list.js` (the List view, split out so `graph_tab.js` stays under 800), `css/graph_view.css` | `test_ui_routes_graph.py`, `test_ui_confidential_titles_gate.py`, `test_ui_tabs_static.py`, `test_ui_browser_tabs.py` |
 | PR-V | `css/ingest.css`, `css/ask.css`, `js/ingest.js`, `js/ingest_view.js`, `js/ingest_file.js`, `js/ingest_inbox.js`, `js/ingest_history.js`, `js/upload.js`, `js/ask.js`, `js/ask_view.js`, `js/jobs.js`, `ask_errors.py` | `test_ui_browser_agent.py`, `test_ui_browser_ingest.py`, `test_ui_browser_ingest_inbox.py`, `test_ui_ask_service.py`, `test_ui_ask_routes.py` |
 
 `render.py` is at 799 lines: PR-R first moves the existing link code into `render_links.py`: `classify_link_kind`,

@@ -190,3 +190,26 @@ change only in which rows their path clause names a brief:
   draft and sensitivity gates as any other. A NULL path is still dropped.
 - `ui/queries._NEWEST_BRIEF_SQL` / `_NEWEST_BRIEF_SQL_ANY`: unchanged gating (strict gated,
   permissive ungated with the reason above); they select only rows at the writer's exact path.
+
+**PR-S (U2-02 §2.3, the Graph tab's server), 2026-12-25: statements judged.** Re-derived with the
+grep above; the `vault/graph.py` and `ui/queries_graph.py` hits are this PR's, the rest are unchanged.
+
+- `vault/graph.graph_data`'s document fetch (`exclude_drafts=True` adds the literal `draft = FALSE`):
+  **gated** when `exclude_confidential` is on (`documents.sensitivity <> 'confidential'` in the same
+  statement). The permissive variant, `exclude_confidential=False`, is **ungated with a reason**: both
+  graph routes pass `exclude_confidential = not ctx.serve_confidential_titles`, so it runs only when
+  the owner turned the titles lens on, under which confidential nodes are listable by the owner's
+  choice. The CLI export, its only other caller, keeps `exclude_drafts=False` (unchanged behaviour).
+  Edges are reconciled against this fetch, so no edge or BFS step crosses a withheld document.
+- `ui/queries_graph._NODE_ATTRS_SQL` / `_NODE_ATTRS_SQL_ANY` (`graph_node_attributes`): a frozen
+  pair, both with `d.draft = FALSE`. The strict variant is **gated**; the permissive one is
+  **ungated with the same titles-lens reason**. It selects `sensitivity`, which stays server-side
+  (it decides the G14 evidence rule); a route test walks every response and finds no sensitivity
+  key or value. A node with no row is dropped with its edges (fail closed).
+- `ui/queries_graph._CORPUS_FLAGS_SQL` / `_CORPUS_FLAGS_SQL_ANY` (`corpus_flags`): `EXISTS` over
+  `links` and `derived_links` with **both endpoints** gated on `draft = FALSE` and, in the strict
+  variant, the sensitivity predicate; the permissive variant is ungated on sensitivity for the
+  titles-lens reason. Two booleans, no title, so links that exist only among withheld documents
+  report `false`. Replaces `queries.corpus_has_links` (ungated, unchanged) on every graph route.
+- `ui/queries_graph._ROOT_STATE_SQL` (`root_state`): reads `sensitivity, draft` of the resolved root
+  to refuse it (403 `graph_withheld` / `graph_draft`); it filters nothing and returns no title.

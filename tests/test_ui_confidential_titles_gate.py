@@ -242,7 +242,15 @@ _PATH_ARGS_FIXED = {"tag": SEALED_TAG, "job_id": _SEALED_JOB_ID}
 #: so the one query matches the ordinary document AND the sealed one: the
 #: anti-vacuity test sees the ordinary title on the search route, and the gate
 #: sees whether the sealed title comes back.
-_QUERY_STRINGS = {"/api/search": "q=body"}
+#: ``depth=3`` on the rooted graph (PR-S): the new wire shape is served only when
+#: ``depth`` is present, and 3 is the deepest traversal, so the gate sees the
+#: shape and the reach the Graph tab uses. The ring's bare-request shape stays
+#: covered by ``test_the_rooted_graph_bare_request_hides_it_or_shows_it`` below
+#: until PR-U removes that shape.
+_QUERY_STRINGS = {
+    "/api/search": "q=body",
+    "/api/notes/{id_prefix}/graph": "depth=3",
+}
 
 #: Routes that may name a confidential document, with the ruling for each.
 #: The only hand-maintained EXEMPTION here (``_KNOWN_GATED`` below is also
@@ -279,6 +287,11 @@ _KNOWN_GATED = frozenset(
         # UI-01 (2026-12-02): moved here from _PROMPTED. A search result names
         # its document, so a confidential hit is a listing like any other.
         "/api/search",
+        # PR-S (U2-02): the Graph tab's two listing routes. The whole-corpus
+        # graph lists every gated document with its tags; the rooted graph
+        # lists the root's neighbourhood up to depth 3.
+        "/api/graph",
+        "/api/notes/{id_prefix}/graph",
     }
 )
 
@@ -525,6 +538,32 @@ def test_the_ordinary_document_reaches_every_surface_either_way(
         f"their half of the confidentiality assertions passes vacuously: "
         f"{blank}"
     )
+
+
+@pytest.mark.parametrize(("titles", "named"), [(False, False), (True, True)])
+def test_the_rooted_graph_bare_request_hides_it_or_shows_it(
+    test_db: psycopg.Connection[Any],
+    tmp_path: Path,
+    fake_embedder: Any,
+    corpus: dict[str, str],
+    titles: bool,
+    named: bool,
+) -> None:
+    """The ring's old shape (no ``depth``) answers to the same lens until PR-U.
+
+    ``_QUERY_STRINGS`` sends ``depth=3`` above, so without this case the bare
+    request, which the rail's ring still makes, would leave the gate's view.
+    """
+    client = _client(
+        test_db, tmp_path, fake_embedder, serve_confidential_titles=titles
+    )
+
+    response = client.get(f"/api/notes/{corpus['open']}/graph")
+
+    assert response.status_code == 200, response.text
+    assert "x" in response.json()["nodes"][0], "anti-vacuity: the ring's shape"
+    assert (SEALED_TITLE in response.text) is named
+    assert OPEN_TITLE in response.text
 
 
 def test_health_reports_both_gates_separately(

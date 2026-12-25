@@ -15,6 +15,18 @@ export function wireKeys() {
     if ((event.metaKey || event.ctrlKey) && event.key === "s") {
       event.preventDefault(); if (state.editing) saveNote(); return;
     }
+    /* ⌘G / Ctrl+G opens the Graph tab in Local mode around the open note, and
+       toggles back (v0.3.0's shortcut, GI:2229-2242; it shadows find-next, as the
+       old site did, ruling G12). The module is imported on first use, so the
+       graph costs nothing until it is asked for. ⇧⌘G (find-previous) is left alone. */
+    if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey
+        && (event.key === "g" || event.key === "G")) {
+      event.preventDefault();
+      if (!document.querySelector("dialog[open]")) {
+        import("/static/js/graph_tab.js").then((graph) => graph.toggleGraph()).catch(() => {});
+      }
+      return;
+    }
     if ((event.metaKey || event.ctrlKey) && event.key === "e") {
       event.preventDefault();
       if (state.note && state.note.editable) dispatch({ editing: !state.editing });
@@ -41,7 +53,15 @@ export function wireKeys() {
     if (event.key === "Escape" && !document.querySelector("dialog[open]")
         && closeDrawer()) { event.preventDefault(); return; }
     if (typing) return;                       /* single-key bindings only outside inputs */
-    if (event.key === "/") { event.preventDefault(); $("q").focus(); }
+    /* `/` focuses the search of the ACTIVE tab: the graph's on the Graph tab. */
+    if (event.key === "/") {
+      event.preventDefault();
+      if (document.body.dataset.tab === "graph") {
+        import("/static/js/graph_tab.js").then((graph) => graph.focusSearch()).catch(() => {});
+      } else {
+        $("q").focus();
+      }
+    }
     if (event.key === "Escape") { document.activeElement.blur(); }
   });
 }

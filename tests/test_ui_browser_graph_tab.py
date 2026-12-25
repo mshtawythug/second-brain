@@ -1,0 +1,522 @@
+"""The Graph tab in a real browser (U2-02 §2.4–§2.6, §2.11, §2.12, §2.13; PR-S S8).
+
+Runs the real ``index.html`` and the real ``css/`` and ``js/`` against stubbed
+APIs (``tests/ui_graph_tab_harness.py``): no Postgres, no Ollama. Each test
+names the parity row (§2.11 BT rows, §2.11a Ported/Superseded rows) or the
+degraded state (§2.12) it pins. State is read from the view's ``debug()``
+snapshot and from the DOM; the canvas pixels are never compared.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+
+from tests import ui_graph_tab_harness as H
+from tests.ui_boot import wait_for_boot
+from tests.ui_static_server import serve_static_tree
+
+pytestmark = pytest.mark.browser
+
+_NETWORK_NOISE = "Failed to load resource"
+_VIEWPORT = {"width": 1440, "height": 900}
+
+#: §2.13 CI floor: pan/drag at 1500 nodes / 6000 edges holds ≥ 20 fps over 2 s.
+FPS_FLOOR = 20
+FPS_WINDOW_S = 2.0
+
+
+@pytest.fixture(scope="module", name="origin")
+def _origin_fixture() -> Iterator[str]:
+    with serve_static_tree() as origin:
+        yield origin
+
+
+@pytest.fixture(scope="module", name="browser")
+def _browser_fixture() -> Iterator[Any]:
+    sync_api = pytest.importorskip(
+        "playwright.sync_api", reason='Playwright not installed — `pip install -e ".[browser]"`')
+    with sync_api.sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            yield browser
+        finally:
+            browser.close()
+
+
+class Page:
+    """One booted page with its stub table, request log and error log."""
+
+    def __init__(self, browser: Any, origin: str, api: H.Api, **context: Any) -> None:
+        self.api = api
+        self.errors: list[str] = []
+        self.ctx = browser.new_context(viewport=context.pop("viewport", _VIEWPORT), **context)
+        self.pg = self.ctx.new_page()
+        self.static: list[str] = []
+        self.pg.on("pageerror", lambda exc: self.errors.append(f"pageerror: {exc}"))
+        self.pg.on("console", lambda msg: (
+            self.errors.append(f"console: {msg.text}")
+            if msg.type == "error" and _NETWORK_NOISE not in msg.text else None))
+        self.pg.on("request", lambda req: self.static.append(req.url)
+                   if "/static/" in req.url else None)
+        self.pg.route("**/api/**", api.route)
+        self.pg.goto(f"{origin}/static/index.html")
+        wait_for_boot(self.pg)
+
+    def close(self) -> None:
+        self.ctx.close()
+
+
+@pytest.fixture(name="page_for")
+def _page_for(browser: Any, origin: str) -> Iterator[Any]:
+    opened: list[Page] = []
+
+    def make(api: H.Api | None = None, **context: Any) -> Page:
+        page = Page(browser, origin, api or H.Api(), **context)
+        opened.append(page)
+        return page
+
+    yield make
+    for page in opened:
+        page.close()
+
+
+def _notice(pg: Any) -> str:
+    text: str = pg.inner_text("#tab-graph .graph-notice")
+    return text
+
+
+def _wait_notice(pg: Any, fragment: str) -> None:
+    pg.wait_for_function(
+        "f => (document.querySelector('#tab-graph .graph-notice') || {}).textContent"
+        "?.includes(f)", arg=fragment, timeout=15_000)
+
+
+# ------------------------------------------------------------------ boot ---
+def test_nothing_graph_related_loads_until_the_tab_is_shown(page_for: Any) -> None:
+    """§2.13: no graph vendor (d3-force / d3-quadtree) and no graph module at boot.
+
+    ``vendor/lucide-icons.js`` is the one vendor file the shell itself loads at
+    boot (js/icons.js, foundation-owned); it is not the graph's.
+    """
+    page = page_for()
+    booted = list(page.static)
+
+    assert not [u for u in booted if "/static/vendor/d3-" in u], booted
+    assert not [u for u in booted if "graph_tab" in u or "graph_canvas" in u], booted
+
+    H.open_tab(page.pg)
+
+    assert any("/static/vendor/d3-force.js" in u for u in page.static)
+    assert page.errors == []
+
+
+def test_the_tab_sits_between_notes_and_ingest_and_shows_three_modes(page_for: Any) -> None:
+    """§2.6: Global / Local / Plain now; Workbench is registered later by PR-T."""
+    page = page_for()
+    H.open_tab(page.pg)
+
+    tabs = page.pg.eval_on_selector_all(".tab", "bs => bs.map(b => b.dataset.tab)")
+    modes = page.pg.eval_on_selector_all("#tab-graph .graph-modes .graph-chip",
+                                         "bs => bs.map(b => b.textContent)")
+
+    assert tabs[:3] == ["notes", "graph", "ingest"]
+    assert modes == ["Global", "Local", "Plain"]
+    assert page.pg.get_attribute('#tab-graph .graph-modes [data-value="global"]',
+                                 "aria-pressed") == "true"
+    assert page.pg.is_hidden("#tab-notes")
+
+
+# ------------------------------------------------------------ rendering ---
+def test_global_draws_every_connected_note_and_hides_the_orphan(page_for: Any) -> None:
+    """BT Global: all notes, orphans hidden by default; "Show unconnected" reveals them."""
+    page = page_for()
+    H.open_tab(page.pg)
+
+    drawn = {n["id"] for n in H.debug(page.pg)["nodes"]}
+    assert len(drawn) == 6 and H.nid(6) not in drawn
+
+    page.pg.click("#tab-graph .graph-switch")
+    drawn_all = {n["id"] for n in H.debug(page.pg)["nodes"]}
+
+    assert H.nid(6) in drawn_all
+    assert "7 notes" in page.pg.get_attribute("#tab-graph .graph-host", "aria-label")
+
+
+def test_the_legend_names_tier_and_link_kinds(page_for: Any) -> None:
+    """2.11a Ported: the legend (current / vault / ingested / written / derived)."""
+    page = page_for()
+    H.open_tab(page.pg)
+
+    legend = page.pg.inner_text("#tab-graph .graph-legend")
+
+    for label in ("Vault note", "Ingested note", "Written link", "Derived link"):
+        assert label in legend
+
+
+def test_chips_filter_in_place_without_a_relayout(page_for: Any) -> None:
+    """BT row 43: a tier chip filters what is drawn; positions do not move."""
+    page = page_for()
+    H.open_tab(page.pg)
+    before = {n["id"]: (round(n["x"]), round(n["y"])) for n in H.debug(page.pg)["nodes"]}
+
+    page.pg.click('#tab-graph .graph-tiers [data-value="vault"]')
+    after = {n["id"]: (round(n["x"]), round(n["y"])) for n in H.debug(page.pg)["nodes"]}
+
+    # Vault only: the ingested notes go, and so does nothing else connected.
+    assert set(after) == {H.ROOT_ID, H.nid(2), H.nid(4), H.nid(5)}
+    assert all(after[i] == before[i] for i in after)
+    focused = page.pg.evaluate("document.activeElement.dataset.value")
+    assert focused == "vault", "a chip click keeps keyboard focus on the chip"
+
+    page.pg.click('#tab-graph .graph-tiers [data-value="vault"]')
+    assert len(H.debug(page.pg)["nodes"]) == 6
+
+
+def test_filters_that_match_nothing_offer_a_reset(page_for: Any) -> None:
+    """§2.12: "No notes match these filters." with a Reset filters button."""
+    page = page_for()
+    H.open_tab(page.pg)
+
+    page.pg.click('#tab-graph .graph-tiers [data-value="ingested"]')
+    page.pg.click('#tab-graph .graph-sources [data-value="manual"]')
+    _wait_notice(page.pg, "No notes match these filters.")
+    page.pg.click("#tab-graph .graph-reset")
+
+    # Reset clears every chip AND shows the unconnected notes: everything is back.
+    assert len(H.debug(page.pg)["nodes"]) == 7
+    assert "No notes match" not in _notice(page.pg)
+
+
+# --------------------------------------------------------------- tooltip ---
+def test_hovering_a_node_shows_the_g14_derived_lines(page_for: Any) -> None:
+    """G14: "Same email thread · 1.00", "Same day with a shared participant · 0.70",
+    "3 shared participants · 0.40" — strongest first."""
+    page = page_for()
+    H.open_tab(page.pg)
+    x, y = H.node_at(page.pg, H.ROOT_ID)
+
+    page.pg.mouse.move(x, y)
+    page.pg.wait_for_selector("#tab-graph .graph-tooltip:not([hidden])")
+    lines = page.pg.eval_on_selector_all("#tab-graph .graph-tooltip > *",
+                                         "ns => ns.map(n => n.textContent)")
+
+    # The title is not repeated (design review m3): hover draws it as the label.
+    assert lines == [
+        "Vendor Evaluation — Same email thread · 1.00",
+        "Retro Notes — Same day with a shared participant · 0.70",
+        "Roadmap Draft — 3 shared participants · 0.40",
+    ]
+    page.pg.mouse.move(2, 2)
+    assert page.pg.is_hidden("#tab-graph .graph-tooltip")
+
+
+def test_an_edge_with_a_confidential_endpoint_shows_the_rule_name_only(page_for: Any) -> None:
+    """G14: the server omits ``evidence`` (and the weight is withheld from the line)."""
+    graph = H.small_graph()
+    for edge in graph["edges"]:
+        edge.pop("evidence", None)
+    page = page_for(H.Api(graph=graph))
+    H.open_tab(page.pg)
+    x, y = H.node_at(page.pg, H.ROOT_ID)
+
+    page.pg.mouse.move(x, y)
+    page.pg.wait_for_selector("#tab-graph .graph-tooltip:not([hidden])")
+    text = page.pg.inner_text("#tab-graph .graph-tooltip")
+
+    assert "Vendor Evaluation — Same email thread" in text
+    assert "Roadmap Draft — Shared participant" in text
+    assert "·" not in text and "3 shared" not in text
+
+
+# -------------------------------------------------------- search / keys ---
+def test_search_counts_matches_and_escape_clears_it(page_for: Any) -> None:
+    """BT search: title and tag match, a live count, Escape clears first."""
+    page = page_for()
+    H.open_tab(page.pg)
+
+    page.pg.fill("#graph-search", "planning")
+    page.pg.wait_for_function(
+        "() => document.getElementById('graph-count').textContent === '3 matches'")
+    page.pg.fill("#graph-search", "budget")
+    page.pg.wait_for_function(
+        "() => document.getElementById('graph-count').textContent === '1 match'")
+    page.pg.press("#graph-search", "Escape")
+
+    assert page.pg.input_value("#graph-search") == ""
+    assert page.pg.evaluate("document.body.dataset.tab") == "graph"
+
+
+def test_keyboard_moves_focus_and_announces_the_note(page_for: Any) -> None:
+    """2.11a Ported: arrows / ] [ move a focus ring; the announcer reads it."""
+    page = page_for()
+    H.open_tab(page.pg)
+
+    page.pg.focus("#tab-graph .graph-host")
+    page.pg.keyboard.press("ArrowRight")
+    focused = H.debug(page.pg)["focusedId"]
+    page.pg.keyboard.press("]")
+
+    assert focused
+    assert H.debug(page.pg)["focusedId"]
+    announced = page.pg.inner_text("#tab-graph p.graph-sr[aria-live]")
+    assert "link" in announced
+
+
+def test_escape_walks_back_to_the_previous_tab(page_for: Any) -> None:
+    """§2.6: Escape clears search, then focus, then returns to the tab you came from."""
+    page = page_for()
+    page.pg.click('.tab[data-tab="ingest"]')
+    H.open_tab(page.pg)
+
+    page.pg.focus("#tab-graph .graph-host")
+    page.pg.keyboard.press("Escape")
+
+    assert page.pg.evaluate("document.body.dataset.tab") == "ingest"
+    assert page.errors == []
+
+
+def test_cmd_g_toggles_the_graph(page_for: Any) -> None:
+    """2.11a Ported: ⌘G / Ctrl+G opens the graph (Global with no note open) and back."""
+    page = page_for()
+    page.pg.focus("body")
+
+    page.pg.keyboard.press("Control+g")
+    page.pg.wait_for_function(H.READY)
+    assert page.pg.evaluate("document.body.dataset.tab") == "graph"
+
+    page.pg.keyboard.press("Control+g")
+    page.pg.wait_for_function("() => document.body.dataset.tab === 'notes'")
+
+
+def test_cmd_g_opens_local_around_the_open_note(page_for: Any) -> None:
+    """BT row 35: with a note open, ⌘G opens Local rooted on THAT note."""
+    page = page_for()
+    page.pg.evaluate("async (id) => { window.__store = await import('/static/js/store.js');"
+                     " (await import('/static/js/inspector.js')).openNote(id); }", H.ROOT_ID)
+    page.pg.wait_for_function("(id) => window.__store.state.selectedId === id", arg=H.ROOT_ID)
+    page.pg.focus("body")
+
+    page.pg.keyboard.press("Control+g")
+    page.pg.wait_for_function(H.READY)
+
+    pressed = page.pg.get_attribute(
+        '#tab-graph .graph-modes [data-value="local"]', "aria-pressed")
+    assert pressed == "true"
+    assert any(r.startswith(f"/api/notes/{H.ROOT_ID}/graph?depth=1") for r in page.api.requests)
+    assert {n["id"] for n in H.debug(page.pg)["nodes"]} >= {H.ROOT_ID, H.nid(101)}
+
+
+def test_slash_focuses_the_graph_search_on_the_graph_tab(page_for: Any) -> None:
+    page = page_for()
+    H.open_tab(page.pg)
+    page.pg.focus("#tab-graph .graph-host")
+
+    page.pg.keyboard.press("/")
+    page.pg.wait_for_function("() => document.activeElement.id === 'graph-search'")
+
+
+# ------------------------------------------------------------- opening ---
+def test_clicking_a_node_opens_the_note_in_the_notes_tab(page_for: Any) -> None:
+    """BT Global: a click opens the note (through the inspector's draft guard)."""
+    page = page_for()
+    H.open_tab(page.pg)
+    x, y = H.node_at(page.pg, H.ROOT_ID)
+
+    page.pg.mouse.click(x, y)
+    page.pg.wait_for_function("() => document.body.dataset.tab === 'notes'")
+
+    assert any(r.startswith(f"/api/notes/{H.ROOT_ID}") and "graph" not in r
+               for r in page.api.requests)
+
+
+def test_a_drag_does_not_open_the_note(page_for: Any) -> None:
+    """GI:1797-1842: a press that moves ≥ 4 px is a drag; the node is pinned."""
+    page = page_for()
+    H.open_tab(page.pg)
+    x, y = H.node_at(page.pg, H.nid(4))
+
+    page.pg.mouse.move(x, y)
+    page.pg.mouse.down()
+    page.pg.mouse.move(x + 30, y + 20, steps=6)
+    page.pg.mouse.up()
+
+    assert page.pg.evaluate("document.body.dataset.tab") == "graph"
+    (moved,) = [n for n in H.debug(page.pg)["nodes"] if n["id"] == H.nid(4)]
+    assert moved["pinned"] is True
+
+
+# --------------------------------------------------------------- modes ---
+def test_local_mode_fetches_the_rooted_graph_and_depth_refetches(page_for: Any) -> None:
+    """BT Local: openGraph("local", id) → /api/notes/{id}/graph?depth=1; depth 2 refetches."""
+    page = page_for()
+    page.pg.evaluate(f"async () => (await import('/static/js/graph_tab.js'))"
+                     f".openGraph('local', '{H.ROOT_ID}')")
+    page.pg.wait_for_function(H.READY)
+
+    assert f"/api/notes/{H.ROOT_ID}/graph?depth=1" in page.api.requests
+    assert page.pg.is_visible("#tab-graph .graph-depth")
+    assert len(H.debug(page.pg)["nodes"]) == 13
+
+    page.pg.click('#tab-graph .graph-depth [data-value="2"]')
+    page.pg.wait_for_function("() => document.querySelector('#tab-graph .graph-root')"
+                              ".getAttribute('aria-busy') === 'false'")
+    page.pg.wait_for_function(H.READY)
+
+    assert f"/api/notes/{H.ROOT_ID}/graph?depth=2" in page.api.requests
+    assert len(H.debug(page.pg)["nodes"]) == 14
+
+
+def test_local_with_no_note_open_says_so(page_for: Any) -> None:
+    page = page_for()
+    H.open_tab(page.pg)
+
+    page.pg.click('#tab-graph .graph-modes [data-value="local"]')
+
+    _wait_notice(page.pg, "Open a note to see its local graph.")
+
+
+def test_plain_adds_tag_nodes_and_hides_the_chips(page_for: Any) -> None:
+    """BT Plain: notes plus ``#tag`` nodes; the tier/source chips do not apply."""
+    page = page_for()
+    H.open_tab(page.pg)
+
+    page.pg.click('#tab-graph .graph-modes [data-value="plain"]')
+    page.pg.wait_for_function(H.READY)
+    ids = {n["id"] for n in H.debug(page.pg)["nodes"]}
+
+    assert {"tag:planning", "tag:retro"} <= ids
+    assert page.pg.is_hidden("#tab-graph .graph-tiers")
+
+
+def test_the_list_view_is_the_text_alternative(page_for: Any) -> None:
+    """Gate 5: the List button shows a table of the visible notes, most linked first."""
+    page = page_for()
+    H.open_tab(page.pg)
+
+    page.pg.click("#graph-list-toggle")
+    rows = page.pg.eval_on_selector_all("#tab-graph .graph-table tbody tr",
+                                        "rs => rs.map(r => r.cells[0].textContent)")
+
+    assert rows[0] == "Planning Sync"
+    assert len(rows) == 6
+    assert page.pg.get_attribute("#graph-list-toggle", "aria-pressed") == "true"
+    page.pg.click("#tab-graph .graph-table .graph-link >> nth=0")
+    page.pg.wait_for_function("() => document.body.dataset.tab === 'notes'")
+
+
+# ------------------------------------------------------- degraded §2.12 ---
+@pytest.mark.parametrize(("stub", "expected"), [
+    ((403, {"error": {"code": "graph_withheld", "message": "x"}}),
+     "The graph is hidden for confidential notes on this server."),
+    ((503, {"error": {"code": "db_unavailable", "message": "x"}}),
+     "The graph could not be loaded: the database is unavailable."),
+    ((200, {"nodes": "nope"}), "The graph could not be drawn."),
+    ((200, H.payload([], [])), "Nothing to draw yet. Add a note or ingest something."),
+])
+def test_degraded_states_say_what_happened(page_for: Any, stub: Any, expected: str) -> None:
+    page = page_for(H.Api(graph=stub))
+    page.pg.click('.tab[data-tab="graph"]')
+
+    _wait_notice(page.pg, expected)
+
+    assert page.errors == []
+
+
+def test_a_503_retries(page_for: Any) -> None:
+    api = H.Api(graph=(503, {"error": {"code": "db_unavailable", "message": "x"}}))
+    page = page_for(api)
+    page.pg.click('.tab[data-tab="graph"]')
+    _wait_notice(page.pg, "database is unavailable")
+
+    api.stubs["/api/graph"] = H.small_graph()
+    page.pg.click("#tab-graph .graph-retry")
+    page.pg.wait_for_function(H.READY)
+
+    assert len(H.debug(page.pg)["nodes"]) == 6
+
+
+def test_draft_root_says_drafts_are_not_in_the_graph(page_for: Any) -> None:
+    api = H.Api(local=(403, {"error": {"code": "graph_draft", "message": "x"}}))
+    page = page_for(api)
+    page.pg.evaluate(f"async () => (await import('/static/js/graph_tab.js'))"
+                     f".openGraph('local', '{H.ROOT_ID}')")
+
+    _wait_notice(page.pg, "Drafts are not in the graph until published.")
+
+
+def test_unlinked_corpus_and_unbuilt_derived_links_are_explained(page_for: Any) -> None:
+    graph = H.small_graph()
+    graph.update(corpus_linked=False, derived_built=False, truncated_nodes=4, total_nodes=11)
+    page = page_for(H.Api(graph=graph))
+    H.open_tab(page.pg)
+
+    notice = _notice(page.pg)
+
+    assert "brain vault relink-derived" in notice
+    assert "Showing 7 of 11 notes, most connected first." in notice
+
+
+# -------------------------------------------------- layout / a11y gates ---
+def _contrast_script() -> str:
+    return """() => {
+      const probe = document.createElement('span');
+      document.body.append(probe);
+      const rgb = (token) => {
+        probe.style.color = `var(${token})`;
+        const c = getComputedStyle(probe).color;
+        const ctx = document.createElement('canvas').getContext('2d');
+        ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1);
+        return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3);
+      };
+      const lum = ([r, g, b]) => [r, g, b].map(v => v / 255)
+        .map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+        .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const ratio = (a, b) => { const [x, y] = [lum(rgb(a)), lum(rgb(b))].sort((p, q) => q - p);
+        return (x + 0.05) / (y + 0.05); };
+      const out = Object.fromEntries(['--tier-vault', '--tier-ingested', '--accent']
+        .map(t => [t, ratio(t, '--paper')]));
+      probe.remove();
+      return out;
+    }"""
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_tier_colours_hold_3_to_1_against_paper(page_for: Any, theme: str) -> None:
+    """Gate 4 (WCAG 1.4.11 non-text contrast): node fills ≥ 3:1 on --paper."""
+    page = page_for(color_scheme=theme)
+    page.pg.evaluate(f"document.documentElement.dataset.theme = '{theme}'")
+
+    ratios = page.pg.evaluate(_contrast_script())
+
+    assert all(r >= 3.0 for r in ratios.values()), ratios
+
+
+# ---------------------------------------------------------- perf floor ---
+def test_pan_holds_the_ci_fps_floor_at_1500_nodes(page_for: Any) -> None:
+    """§2.13 CI floor: pan ≥ 20 fps over 2 s at 1500 nodes / 6000 edges."""
+    page = page_for(H.Api(graph=H.big_graph(1500, 6000)))
+    page.pg.click('.tab[data-tab="graph"]')
+    page.pg.wait_for_function(H.READY, timeout=60_000)
+    box = page.pg.eval_on_selector("#tab-graph .graph-canvas",
+                                   "c => { const r = c.getBoundingClientRect();"
+                                   " return [r.x, r.y, r.width, r.height]; }")
+    x, y = box[0] + 8, box[1] + box[3] - 8  # a corner: background, so a pan
+
+    page.pg.mouse.move(x, y)
+    page.pg.mouse.down()
+    start_draws = int(page.pg.get_attribute("#tab-graph .graph-canvas", "data-draws") or 0)
+    started = time.monotonic()
+    step = 0
+    while time.monotonic() - started < FPS_WINDOW_S:
+        step += 1
+        page.pg.mouse.move(x + (step % 60) * 3, y - (step % 40) * 2)
+    elapsed = time.monotonic() - started
+    end_draws = int(page.pg.get_attribute("#tab-graph .graph-canvas", "data-draws") or 0)
+    page.pg.mouse.up()
+
+    fps = (end_draws - start_draws) / elapsed
+    assert fps >= FPS_FLOOR, f"{fps:.1f} fps over {elapsed:.2f}s"

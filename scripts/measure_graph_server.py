@@ -1,0 +1,179 @@
+"""Time ``GET /api/graph`` on a generated 3,000-document test database (U2-02 §2.13, PR-S S9).
+
+The server-time leg of the §2.13 budget (≤ 500 ms), beside ``measure_graph_view.py``'s
+layout and pan legs. It seeds synthetic documents, wiki links and derived links into a
+TEST database, times the real route through Starlette's test client (the same app the
+UI serves, ``create_app``), prints the numbers for the PR body, and TRUNCATEs what it
+seeded. No real data, no Ollama.
+
+It refuses any database that is not a scratch test database: the name must start with
+``second_brain_test``, the host and port must be explicit, and the port must not be
+5433 or 55432. It TRUNCATEs
+``documents`` and ``sources`` before and after, so never point it at anything you keep.
+
+Usage::
+
+    TEST_DATABASE_URL=postgresql://brain:brain@localhost:5434/second_brain_test_x \\
+        python scripts/measure_graph_server.py [--docs 3000 --links 15000 --derived 1500]
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import os
+import random
+import statistics
+import sys
+import tempfile
+import time
+import uuid
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any, cast
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "src")]
+
+TEST_DB_PREFIX = "second_brain_test"
+#: The owner's database (55432) and the old production port (5433, still refused by
+#: ``tests/conftest.py``).
+PROD_PORTS = frozenset({5433, 55432})
+RUNS = 7
+SEED = 7
+
+
+class NotATestDatabaseError(ValueError):
+    """The URL does not name a scratch test database."""
+
+
+def check_test_database(url: str) -> str:
+    """Return ``url`` if it names a scratch test database, else raise.
+
+    Parsed the way libpq parses it (``conninfo_to_dict``), so a ``?dbname=`` or
+    ``?port=`` in the query string, a key=value DSN or a multi-host list cannot
+    show one database to this check and connect to another (the bypass
+    ``tests/conftest.py``'s ``_assert_dsn_not_prod`` closed for the suite). Every
+    connection parameter the check relies on must be explicit, so ``PGHOST`` /
+    ``PGPORT`` / ``PGDATABASE`` / a service file can never fill one in: exactly one
+    host, one explicit port outside {5433, 55432}, and a ``second_brain_test*`` name.
+    """
+    from psycopg.conninfo import conninfo_to_dict
+
+    if not url:
+        raise NotATestDatabaseError("TEST_DATABASE_URL is not set")
+    try:
+        params = conninfo_to_dict(url)
+    except Exception as exc:  # noqa: BLE001 - any parse failure refuses
+        raise NotATestDatabaseError(f"unparseable database URL ({type(exc).__name__})") from exc
+    if "service" in params:
+        raise NotATestDatabaseError("refusing a service= DSN")
+    host, port, name = (str(params.get(key) or "") for key in ("host", "port", "dbname"))
+    if not host or "," in host or not port or "," in port:
+        raise NotATestDatabaseError("needs exactly one explicit host and one explicit port")
+    if not (port.isascii() and port.isdigit()) or int(port) in PROD_PORTS:
+        raise NotATestDatabaseError(f"refusing port {port!r} (a production port)")
+    if not name.startswith(TEST_DB_PREFIX):
+        raise NotATestDatabaseError(f"refusing database {name!r}: not a {TEST_DB_PREFIX}* name")
+    return url
+
+
+def _seed(conn: Any, docs: int, links: int, derived: int) -> list[str]:
+    rng = random.Random(SEED)
+    ids = [str(uuid.UUID(int=rng.getrandbits(128), version=4)) for _ in range(docs)]
+    conn.execute("TRUNCATE documents, sources CASCADE")
+    with conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO documents (id, title, content, content_hash, content_type, kind,"
+            " vault_path, tags) VALUES (%s, %s, %s, %s, 'note', %s, %s, %s)",
+            [(doc_id, f"Synthetic note {n}", "body", f"h-{doc_id}",
+              "vault" if n % 4 else "ingested", f"folder{n % 12}/note-{n}.md", [f"tag{n % 30}"])
+             for n, doc_id in enumerate(ids)],
+        )
+        wiki: set[tuple[str, str]] = set()
+        while len(wiki) < links:
+            a, b = rng.sample(ids, 2)
+            wiki.add((a, b))
+        cur.executemany(
+            "INSERT INTO links (src_document_id, dst_document_id, link_text, link_kind,"
+            " display_text) VALUES (%s, %s, '[[x]]', 'wiki', NULL)", sorted(wiki))
+        pairs: set[tuple[str, str]] = set()
+        while len(pairs) < derived:
+            low, high = sorted(rng.sample(ids, 2))
+            pairs.add((low, high))
+        cur.executemany(
+            "INSERT INTO derived_links (src_document_id, dst_document_id, rule, evidence, weight)"
+            " VALUES (%s, %s, 'shared_participant', %s::jsonb, 0.4)",
+            [(low, high, json.dumps({"shared_count": 2})) for low, high in sorted(pairs)])
+    return ids
+
+
+def _client(url: str, vault: Path) -> Any:
+    import psycopg
+    from starlette.testclient import TestClient
+
+    from brain.config import Config
+    from brain.ui.app import create_app
+    from brain.ui.context import UiContext
+
+    @contextlib.contextmanager
+    def factory() -> Iterator[Any]:
+        with psycopg.connect(url, autocommit=True, connect_timeout=5) as conn:
+            yield conn
+
+    ctx = UiContext(
+        cfg=Config(database_url="postgresql://unused", vault_path=vault, embedder="none"),
+        conn_factory=factory,
+        embedder=cast(Any, None),  # the graph routes never embed
+        search_fn=lambda *a, **k: [],
+        allowed_origin="http://127.0.0.1:8765", logging_enabled=False,
+    )
+    return TestClient(create_app(ctx), base_url="http://127.0.0.1:8765")
+
+
+def _time(client: Any, path: str) -> tuple[list[float], dict[str, Any]]:
+    times: list[float] = []
+    body: dict[str, Any] = {}
+    for _ in range(RUNS):
+        started = time.perf_counter()
+        response = client.get(path)
+        times.append(time.perf_counter() - started)
+        if response.status_code != 200:
+            raise RuntimeError(f"{path} answered {response.status_code}")
+        body = response.json()
+    return times, body
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--docs", type=int, default=3000)
+    parser.add_argument("--links", type=int, default=15000)
+    parser.add_argument("--derived", type=int, default=1500)
+    args = parser.parse_args(argv)
+    try:
+        url = check_test_database(os.environ.get("TEST_DATABASE_URL", ""))
+    except NotATestDatabaseError as exc:
+        print(f"measure_graph_server: {exc}", file=sys.stderr)
+        return 2
+    import psycopg
+
+    with psycopg.connect(url, autocommit=True, connect_timeout=5) as conn:
+        ids = _seed(conn, args.docs, args.links, args.derived)
+        try:
+            with tempfile.TemporaryDirectory() as vault:
+                client = _client(url, Path(vault))
+                times, body = _time(client, "/api/graph")
+                rooted, rbody = _time(client, f"/api/notes/{ids[5]}/graph?depth=3")
+        finally:
+            conn.execute("TRUNCATE documents, sources CASCADE")
+    print(f"/api/graph, {args.docs} docs / {args.links} links / {args.derived} derived: "
+          f"{len(body['nodes'])} nodes, {len(body['edges'])} edges shipped; "
+          f"median {statistics.median(times) * 1000:.0f} ms (min {min(times) * 1000:.0f})")
+    print(f"/api/notes/{{id}}/graph?depth=3: {len(rbody['nodes'])} nodes; "
+          f"median {statistics.median(rooted) * 1000:.0f} ms")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
