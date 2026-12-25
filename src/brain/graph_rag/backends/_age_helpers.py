@@ -6,7 +6,7 @@ file-size split, mirroring the G1 :mod:`brain.graph_rag.aggregates` / G2-c
 :class:`~brain.graph_rag.backends.age.AgeBackend` stays a focused class under the
 file-size cap. Everything here is free of ``AgeBackend`` instance state — module
 constants, agtype parsing, input validation, the inline Cypher property-map
-builder, the BTREE property-index DDL builder, and the **relational**
+builder, the BTREE and GIN property-index DDL builders, and the **relational**
 ``scope_person`` two-hop query. The :meth:`AgeBackend.scope_person` Protocol
 method delegates to :func:`_scope_person_relational` here; the rest of the
 backend imports the constants + validators by their original names, so this is a
@@ -66,6 +66,31 @@ _PROPERTY_INDEXES = (
     ("Entity", "entity_uuid", "idx_entity_entity_uuid"),
     ("Entity", "canonical_key", "idx_entity_canonical_key"),
     ("CO_OCCURS", "weight", "idx_cooccur_weight"),
+    # GP-01: the Document lookups (``WHERE d.document_uuid = $d``) had no index.
+    ("Document", "document_uuid", "idx_document_document_uuid"),
+    ("Document", "tenant_id", "idx_document_tenant_id"),
+)
+
+# GIN indexes on a vertex label's whole ``properties`` column: (label, index-name).
+# They serve the agtype containment (``properties @> {...}``) that AGE compiles a
+# ``MERGE (e:Entity {entity_uuid: ..., tenant_id: ...})`` property map to. MERGE
+# cannot take a ``WHERE``, so the btree indexes above can never serve it.
+#
+# GP-01 measured the two options on a synthetic 11.5k-Entity / 3k-Document graph
+# (best of 5 runs, each rolled back):
+#   * (a) this GIN index, the MERGE unchanged: 10-row UNWIND MERGE 1.0 ms; 1000 rows
+#     67 ms (all existing) / 57 ms (all new); Document MERGE 0.5 ms.
+#   * (b) an ``OPTIONAL MATCH ... WHERE`` probe, then ``CREATE`` only when it is
+#     absent: 10 rows 19 ms; 1000 rows 21 / 42 ms; Document 0.5 ms.
+#   * neither (the code before GP-01): 10 rows 179 ms; 1000 rows 17 s.
+# (a) is about 19x faster on the per-document path that reconcile and the watcher
+# run (about 10 entities a call). It is slower only on 1000-row batches, and
+# there both options finish in well under 0.1 s. (a) also keeps MERGE's
+# get-or-create semantics without any reliance on the caller holding the graph
+# write lock, and serves any property-map pattern that remains. So (a).
+_GIN_INDEXES = (
+    ("Entity", "idx_entity_properties_gin"),
+    ("Document", "idx_document_properties_gin"),
 )
 
 # Traversal correctness bound. The *functional* frontier cap is applied in
@@ -216,6 +241,25 @@ def _property_index_ddl(
         idx=sql.Identifier(idx_name),
         tbl=sql.Identifier(graph_name, label),
         prop=sql.Literal(f'"{prop}"'),
+    )
+
+
+def _gin_index_ddl(graph_name: str, label: str, idx_name: str) -> sql.Composed:
+    """Build the GIN ``properties`` index DDL for ``<graph>.<label>`` (see ``_GIN_INDEXES``).
+
+    ``fastupdate = off``: GIN's default pending list holds new entries unsorted
+    until a vacuum merges them, and the planner prices that list into every GIN
+    scan. On a graph written since its last vacuum (any fresh build), GP-01
+    measured the Document MERGE fall back to a ``Seq Scan`` with ``@>`` because
+    of it. The graph takes a handful of vertex writes per reconcile, so writing
+    each entry into the index straight away costs almost nothing.
+    """
+    return sql.SQL(
+        "CREATE INDEX IF NOT EXISTS {idx} ON {tbl} "
+        "USING gin (properties ag_catalog.gin_agtype_ops) WITH (fastupdate = off)"
+    ).format(
+        idx=sql.Identifier(idx_name),
+        tbl=sql.Identifier(graph_name, label),
     )
 
 
