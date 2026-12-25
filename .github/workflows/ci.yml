@@ -290,7 +290,11 @@ jobs:
   browser:
     name: UI browser harness (playwright chromium)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # At least 35, pinned by tests/test_ci_workflow.py. The apt half of the
+    # chromium install (`playwright install-deps`) runs on every job, because
+    # the cache below holds only the browser binaries; it has at times taken
+    # 11 to 13 min on a runner, and the job was cancelled twice at the previous limit of 20.
+    timeout-minutes: 35
 
     steps:
       - name: Checkout
@@ -384,6 +388,8 @@ jobs:
           tests/test_ui_browser_agent.py
           tests/test_ui_browser_api.py
           tests/test_ui_browser_ask_modes.py
+          tests/test_ui_browser_brand.py
+          tests/test_ui_browser_brand_guard.py
           tests/test_ui_browser_copy_path.py
           tests/test_ui_browser_discovery.py
           tests/test_ui_browser_draft_history.py
@@ -402,6 +408,7 @@ jobs:
           tests/test_ui_browser_inspector_blocks.py
           tests/test_ui_browser_lede.py
           tests/test_ui_browser_nav.py
+          tests/test_ui_browser_note_fill.py
           tests/test_ui_browser_pager.py
           tests/test_ui_browser_reading.py
           tests/test_ui_browser_refresh.py

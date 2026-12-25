@@ -543,11 +543,16 @@ def test_the_reading_measure_stays_in_the_classical_band(page: Any) -> None:
     The old guard asserted the literal string `48ch`. This measures the rendered
     column against the font actually in use, which is the property that was
     wrong at 68ch.
+
+    U2-34: the note view no longer uses the token (the owner's ruling: the note
+    body fills its column), so the probe applies `--measure` itself, in the note
+    body's reading face. The token still caps the Agent answers, the Ingest form
+    and the discovery caption.
     """
     width = page.evaluate("""async () => {
         const probe = document.createElement('div');
         probe.className = 'note-body';
-        probe.style.cssText = 'position:absolute;visibility:hidden';
+        probe.style.cssText = 'position:absolute;visibility:hidden;max-width:var(--measure)';
         probe.textContent = 'x';
         document.body.appendChild(probe);
         const first = getComputedStyle(probe);

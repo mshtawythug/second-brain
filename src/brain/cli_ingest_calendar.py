@@ -92,6 +92,16 @@ def calendar_gws_runner(args: list[str]) -> str:
     )
 
 
+def calendar_today() -> date:
+    """Today (UTC), the date the ``--until`` limit is measured from.
+
+    The command's only clock: tests replace it with ``monkeypatch.setattr``, as they
+    do :func:`calendar_gws_runner`, so the window a test builds and the limit the
+    command checks are measured from the same day.
+    """
+    return datetime.now(UTC).date()
+
+
 def ingest_calendar(
     since: str | None = typer.Option(None, "--since", help="First day, inclusive (YYYY-MM-DD)."),
     until: str | None = typer.Option(None, "--until", help="Last day, exclusive (YYYY-MM-DD)."),
@@ -111,7 +121,7 @@ def ingest_calendar(
 
     Stores private events as confidential.
     """
-    window = _window_or_exit(since, until, today=datetime.now(UTC).date())
+    window = _window_or_exit(since, until, today=calendar_today())
     try:
         events = calendar_ingest.list_events(calendar, *window, runner=calendar_gws_runner)
         batch = calendar_ingest.build_documents(

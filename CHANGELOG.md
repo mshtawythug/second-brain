@@ -59,6 +59,19 @@ to `compare/v0.4.0...HEAD`. -->
    corrected AGE image re-runs setup with the stack stopped (*Fixed — the `full` profile pulled
    the old AGE image*).
 
+### Fixed — `brain ui`: the logo and favicon, and the note fills the window (U2-01, U2-34)
+
+- The top bar shows the logo (a light and a dark version, one per theme) and the "Second Brain"
+  wordmark, and links home. The link asks before discarding an unsaved edit, like Back does, and
+  does nothing while a question is open or "Replace on disk" is still saving. The page title is
+  "Second Brain", the page carries icon links, and `/favicon.ico` no longer 404s.
+- The note body, header, summary, withheld notice, metadata and thread filter fill the note
+  column at every window width, with no 48ch cap. Wide tables and code still scroll inside their
+  own box, with table cells wrapping only between words. Pre-existing: a long URL or path ran
+  past the note's edge and the note scrolled sideways; it now wraps.
+- Pre-existing: a note that finished loading after you had moved on (to another note, or home)
+  could still appear, under an address that did not name it. A late answer is now ignored.
+
 ### Changed — `brain ui` search hides confidential documents unless titles are served
 
 - The Notes tab's search (`GET /api/search`) now returns a confidential document only when the
@@ -211,9 +224,27 @@ to `compare/v0.4.0...HEAD`. -->
   note" could turn **Discard changes** into a write or a delete.
 - "Replace on disk" saves the text as it was when you clicked it, to the note you clicked it on.
   Until its save answers, Back and Forward only put the address back, and opening another note or
-  Delete waits. Pre-existing: a reply that came back late could ask over another question, or
+  Delete is refused with the notice "Replace on disk is still in progress". Pre-existing: a reply that came back late could ask over another question, or
   save the open note's text over a different one. A failed save keeps your edit, and text typed
   after the click stays in the editor, unsaved.
+
+### Changed — internal: one class per error name, and steadier browser tests and CI
+
+No command's output, message or exit code changes.
+
+- `GraphModeUnavailable` is one class, `brain.errors.GraphModeUnavailable`; `brain.ask_connection`
+  raises it and re-exports it (PR #151). `ImageTooLargeError` is one class, defined in
+  `brain.ingest.image` as both an `OcrError` and an `ImageError`; `brain.ingest.pdf_image_scan` and
+  `brain.ingest.pdf` import it from there, so every earlier `isinstance` check still holds
+  (PR #152). A test now fails when two exception classes under `src/brain` share a name.
+- The browser tests serve `brain ui`'s static files from one shared test server with a listen
+  backlog of 128 (PR #153). The standard library's backlog of 5 (Python 3.11) reset some of the
+  module requests a page boot makes when the machine was busy, so the page never booted and the
+  test failed for a reason unrelated to what it checked.
+- `brain ingest-calendar` measures its "at most 14 days ahead" limit from one function,
+  `calendar_today()`, which the tests pin (PR #154). A test run that crossed midnight UTC could
+  fail before; the limits themselves are unchanged. CI's browser job may now run for 35 minutes
+  instead of 20: its system-package install cannot be cached and has at times taken 11 to 13 minutes.
 
 ### Fixed — the reranker's launchd job no longer refuses long passages (RM-14c)
 
