@@ -47,6 +47,7 @@ from brain.errors import GraphBackendError
 from brain.graph_rag.backends import AgeBackend
 from brain.graph_rag.backends import _age_cypher as cq
 from brain.graph_rag.backends._age_helpers import _inline_set_map
+from brain.graph_rag.reconcile import remove_document
 from tests.graphrag.benchmark_fixture import BenchmarkSpec, generate_benchmark_graph
 
 _TENANT = "default"
@@ -373,6 +374,71 @@ def test_vertex_gc_template_rejects_unknown_label(build: Any) -> None:
     """An unknown label raises GraphBackendError naming the allowlist, not a KeyError."""
     with pytest.raises(GraphBackendError, match=r"'Synthetic'.*\['Document', 'Entity'\]"):
         build("Synthetic")
+
+
+# --------------------------------------------------------------------------- #
+# The `brain rm` graph step, end to end
+# --------------------------------------------------------------------------- #
+def _sent_statements(spy: Any) -> list[_Case]:
+    """Every ``_cypher`` call the spy saw, as an EXPLAIN-able case (query + columns)."""
+    sent: list[_Case] = []
+    for call in spy.call_args_list:
+        query = str(call.args[1])
+        columns = str(call.kwargs.get("columns", _VOID_COLUMNS))
+        sent.append(_Case(query, query, columns, frozenset()))
+    return sent
+
+
+def _explain_sent(conn: psycopg.Connection, call: Any, case: _Case) -> dict[str, Any]:
+    """EXPLAIN one recorded call with the params it was actually sent with."""
+    params = call.args[2] if len(call.args) > 2 else call.kwargs.get("params")
+    statement, args = cq.cypher_statement(DEFAULT_GRAPH_NAME, case.query, params, case.columns)
+    conn.execute('SET search_path = ag_catalog, "$user", public')
+    try:
+        row = conn.execute(f"EXPLAIN (FORMAT JSON) {statement}", args).fetchone()
+    finally:
+        conn.execute("RESET search_path")
+    assert row is not None
+    plan: dict[str, Any] = row[0][0]["Plan"]
+    return plan
+
+
+def test_rm_graph_step_sends_only_index_served_vertex_lookups(
+    seeded: tuple[psycopg.Connection, _Ids], mocker: Any
+) -> None:
+    """``brain rm``'s graph step locates every vertex through an index.
+
+    ``brain rm`` -> ``delete_document`` -> ``GraphSyncer.remove`` ->
+    ``remove_document``. Before GP-01 its ``refresh_cooccur_edges`` ran the
+    property-map ``UNWIND ... MATCH (a:Entity {entity_uuid: row.s, ...})``, which
+    took minutes per deleted document. This records every Cypher statement the real
+    remove path sends against the seeded graph and checks each one, with the params
+    it was sent with, against the same text and plan rules as the template cases.
+    A new statement on this path is covered without anyone adding it to ``_cases``.
+    """
+    conn, _ = seeded
+    row = conn.execute(
+        "SELECT document_id::text FROM graph_entity_mentions WHERE tenant_id = %s "
+        "ORDER BY document_id LIMIT 1",
+        (_TENANT,),
+    ).fetchone()
+    assert row is not None
+    backend = AgeBackend()
+    spy = mocker.spy(backend, "_cypher")
+
+    result = remove_document(conn, row[0], backend=backend)
+
+    sent = _sent_statements(spy)
+    assert result.relationship_count > 0  # the CO_OCCURS rebuild ran with real rows
+    assert any("CO_OCCURS" in c.query and "UNWIND" in c.query for c in sent)
+    assert any(c.query == cq.vertex_detach_delete_query("Document") for c in sent)
+    assert [c.name for c in sent if _PROPERTY_MAP_MATCH.search(c.query)] == []
+    failures = {
+        case.name: problems
+        for call, case in zip(spy.call_args_list, sent, strict=True)
+        if (problems := _plan_violations(_explain_sent(conn, call, case)))
+    }
+    assert failures == {}
 
 
 # --------------------------------------------------------------------------- #
