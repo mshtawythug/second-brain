@@ -20,12 +20,22 @@ import psycopg
 import pytest
 
 from brain import chat, mcp_server, near_dup_store
-from brain.activity import BRIEF_PAGE_VAULT_PATH_RE, iter_ingested_docs, recent_captures
+from brain.activity import iter_ingested_docs, recent_captures
 from brain.brief import BriefData, is_empty, write_brief_to_vault
+from brain.brief_page import BRIEF_PAGE_VAULT_PATH_RE
 from brain.brief_publish import build_brief
 from brain.config import Config
 from brain.errors import OllamaUnavailable
+from brain.saved_search import (
+    MODE_LEXICAL,
+    MODE_SEMANTIC,
+    WatchFilters,
+    hits_since,
+    unnotified_view,
+)
+from brain.saved_search_check import Matcher, add_watch, check_watch, peek_watch
 from tests.near_dup_fakes import body, insert_doc, near_copy
+from tests.saved_search_fakes import WordEmbedder, ingest
 
 TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL",
@@ -314,3 +324,99 @@ def test_the_duplicates_line_still_shows_beside_real_content(
 
     assert written is not None
     assert "Possible duplicates (1)" in written.read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# Watches: a prior brief page is never a hit
+# ---------------------------------------------------------------------------
+
+
+def _word_matcher() -> Matcher:
+    words = WordEmbedder()
+    return Matcher(embedder=lambda: words, vector_sim_floor=0.25, min_cosine=0.45)
+
+
+def _add_watch(conn: psycopg.Connection[Any], name: str, mode: str) -> None:
+    add_watch(
+        conn, name=name, query="zephyr", filters=WatchFilters(), mode=mode,
+        matcher=_word_matcher(),
+    )
+
+
+def _synced_brief_page(conn: psycopg.Connection[Any]) -> str:
+    """A prior brief page listing a watch hit, ingested as the vault sync does."""
+    doc = ingest(
+        conn,
+        WordEmbedder(),
+        title=PRIOR_TITLE,
+        content=f"# {PRIOR_TITLE}\n\n## Watch hits\n\n- [zephyr] zephyr launch plan\n",
+    )
+    conn.execute(
+        "UPDATE documents SET kind = 'vault', vault_path = %s WHERE id = %s", (PRIOR_PATH, doc)
+    )
+    return doc
+
+
+def _hit_count(conn: psycopg.Connection[Any], doc: str) -> int:
+    row = conn.execute(
+        "SELECT count(*) FROM saved_search_hits WHERE document_id = %s", (doc,)
+    ).fetchone()
+    assert row is not None
+    return int(row[0])
+
+
+def test_a_prior_brief_matching_a_watch_does_not_publish_a_brief(
+    test_db: psycopg.Connection[Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _add_watch(test_db, "zephyr", MODE_LEXICAL)
+    prior = _synced_brief_page(test_db)
+    calls = _fake_model(monkeypatch, ["Review the watch hit"])
+    channel = _FakeChannel()
+
+    data, written = _build(
+        tmp_path, enrich=True, delivery_env=EMAIL_ENV, delivery_channel=channel
+    )
+
+    assert data.watch_hits == [] and data.captures == []
+    assert written is None and not _page_path(tmp_path).exists()
+    assert calls == []
+    assert channel.sent == []
+    assert _hit_count(test_db, prior) == 0
+
+
+@pytest.mark.parametrize("mode", [MODE_LEXICAL, MODE_SEMANTIC])
+def test_a_watch_check_and_peek_never_report_a_brief_page(
+    test_db: psycopg.Connection[Any], mode: str
+) -> None:
+    _add_watch(test_db, "zephyr", mode)
+    prior = _synced_brief_page(test_db)
+    real = ingest(test_db, WordEmbedder(), title="Zephyr memo", content="zephyr launch plan")
+
+    peeked = peek_watch(test_db, "zephyr", _word_matcher())
+    checked = check_watch(test_db, "zephyr", _word_matcher())
+
+    assert [m.document_id for m in peeked.matches] == [real]
+    assert [m.document_id for m in checked.matches] == [real]
+    assert _hit_count(test_db, prior) == 0 and _hit_count(test_db, real) == 1
+
+
+def test_a_brief_page_hit_recorded_earlier_is_never_listed_but_is_marked(
+    test_db: psycopg.Connection[Any],
+) -> None:
+    _add_watch(test_db, "zephyr", MODE_LEXICAL)
+    prior = _synced_brief_page(test_db)
+    row = test_db.execute("SELECT id::text FROM saved_searches WHERE name = 'zephyr'").fetchone()
+    assert row is not None
+    test_db.execute(
+        "INSERT INTO saved_search_hits (saved_search_id, document_id) VALUES (%s, %s)",
+        (row[0], prior),
+    )
+
+    listed = hits_since(test_db, hours=24)
+    view = unnotified_view(test_db)
+
+    assert listed == []
+    assert view.hits == [] and view.notes == []
+    assert view.pending == frozenset({(row[0], prior)})

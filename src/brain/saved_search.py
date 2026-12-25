@@ -26,6 +26,7 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
+from .brief_page import BRIEF_PAGE_VAULT_PATH_RE, IS_BRIEF_PAGE_SQL
 from .errors import BrainError
 from .sensitivity import not_confidential_sql
 
@@ -303,8 +304,14 @@ def hits_since(
     drops confidential documents in the predicate; it defaults to include, because the terminal
     is inside the trust boundary and MCP passes its lens.
     """
-    where = ["h.first_seen_at >= NOW() - make_interval(hours => %s)", NOT_SEED_SQL]
-    params: list[Any] = [hours]
+    # BF-01: a hit on a published brief page is never listed (one recorded before the check
+    # stopped recording them would otherwise still surface).
+    where = [
+        "h.first_seen_at >= NOW() - make_interval(hours => %s)",
+        NOT_SEED_SQL,
+        f"NOT {IS_BRIEF_PAGE_SQL}",
+    ]
+    params: list[Any] = [hours, BRIEF_PAGE_VAULT_PATH_RE]
     if name is not None:
         where.append("s.name = %s")
         params.append(name)
@@ -337,14 +344,16 @@ def unnotified_view(
     rows = conn.execute(
         f"""
         SELECT s.name, d.id::text, d.title, src.kind, h.first_seen_at, FALSE,
-               h.saved_search_id::text, NOT ({not_confidential_sql("d")})
+               h.saved_search_id::text, NOT ({not_confidential_sql("d")}),
+               {IS_BRIEF_PAGE_SQL}
         FROM   saved_search_hits h
         JOIN   saved_searches s ON s.id = h.saved_search_id
         JOIN   documents d ON d.id = h.document_id
         LEFT JOIN sources src ON src.id = d.source_id
         WHERE  h.notified_at IS NULL
         ORDER  BY s.name, h.first_seen_at DESC, d.id
-        """
+        """,
+        (BRIEF_PAGE_VAULT_PATH_RE,),
     ).fetchall()
     shown: list[WatchHit] = []
     per_watch: dict[str, int] = {}
@@ -352,7 +361,8 @@ def unnotified_view(
     pending: set[tuple[str, str]] = set()
     for row in rows:
         pending.add((row[6], row[1]))
-        if exclude_confidential and row[7]:
+        # BF-01: a brief-page hit is marked with the rest but never listed.
+        if row[8] or (exclude_confidential and row[7]):
             continue
         watch = row[0]
         per_watch[watch] = per_watch.get(watch, 0) + 1

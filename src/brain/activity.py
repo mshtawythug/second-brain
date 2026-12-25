@@ -20,6 +20,7 @@ from typing import Any
 
 import psycopg
 
+from .brief_page import BRIEF_PAGE_VAULT_PATH_RE, IS_BRIEF_PAGE_SQL
 from .queries import DocumentRow
 from .sensitivity import not_confidential_sql
 
@@ -27,11 +28,6 @@ from .sensitivity import not_confidential_sql
 # bare year is rejected before reaching ``datetime.fromisocalendar`` (which
 # would otherwise raise a less-actionable error).
 _ISO_WEEK_RE = re.compile(r"^(\d{4})-W(\d{2})$")
-
-#: The vault path of a published daily-brief page, ``daily/<YYYY>/<YYYY-MM-DD>-brief.md``
-#: (:func:`brain.brief.write_brief_to_vault`), as a regex valid in both Postgres (``~``) and
-#: Python ``re``. ``tests/test_brief_self_reference.py`` pins it against the writer.
-BRIEF_PAGE_VAULT_PATH_RE = r"^daily/[0-9]{4}/[0-9]{4}-[0-9]{2}-[0-9]{2}-brief\.md$"
 
 
 @dataclass(frozen=True)
@@ -234,7 +230,7 @@ def recent_captures(
     if exclude_confidential:
         where.append(not_confidential_sql("d"))
     if exclude_briefs:
-        where.append("(d.vault_path IS NULL OR d.vault_path !~ %s)")
+        where.append(f"NOT {IS_BRIEF_PAGE_SQL}")
         params.append(BRIEF_PAGE_VAULT_PATH_RE)
     rows = conn.execute(
         f"""
