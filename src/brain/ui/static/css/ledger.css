@@ -46,10 +46,12 @@ kbd.hint {
   display: flex; flex-wrap: nowrap; align-items: stretch; gap: var(--s-1);
   min-inline-size: 0;
 }
+/* Each control starts at its own content width ("Source" is never cut to "Sour…"
+   while space is left) and the rest of the row is shared out; a long chosen
+   value shrinks with an ellipsis rather than wrapping the row. */
 .filter-controls > .picker, .filter-controls > .date-range {
-  display: flex; flex: 1 1 0; min-inline-size: 0;
+  display: flex; flex: 1 1 auto; min-inline-size: 0;
 }
-.filter-controls > .date-range { flex-grow: 1.4; }
 .filters .filter-controls .picker-trigger, .date-trigger {
   inline-size: 100%; max-width: none; min-block-size: var(--target-fine);
 }
