@@ -247,7 +247,7 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
    js/shell.js gives each its state; `aria-pressed` on the rail's draws the
    pressed look, so the state is visible as well as announced. */
 body:not([data-tab="notes"]) .pane-toggle { display: none; }
-.aside-toggle[aria-pressed="true"] {
+.aside-toggle[aria-pressed="true"]:not(:disabled) {
   color: var(--ink); background: var(--accent-soft); border-color: var(--accent);
 }
 

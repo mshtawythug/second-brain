@@ -322,9 +322,13 @@ def test_with_no_note_open_the_rail_takes_no_column(
             "() => document.getElementById('inspector').getBoundingClientRect().right")
         assert abs(right - width) <= 1, f"the note column stops at {right}, not {width}"
         assert page.is_disabled("#aside-toggle"), "a rail toggle with nothing to show"
+        border = "() => getComputedStyle(document.getElementById('aside-toggle')).borderColor"
+        idle = page.evaluate(border)
 
         open_root(page)
         assert [p[0] for p in shown_panes(page)][-1] == "note-aside", shown_panes(page)
         assert page.is_enabled("#aside-toggle")
+        # The pressed look belongs to a live toggle, not to a disabled one.
+        assert page.evaluate(border) != idle, "the disabled toggle still looked pressed"
     finally:
         page.context.close()
