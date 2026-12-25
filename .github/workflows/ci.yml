@@ -413,6 +413,7 @@ jobs:
           tests/test_ui_browser_inspector_blocks.py
           tests/test_ui_browser_layout.py
           tests/test_ui_browser_lede.py
+          tests/test_ui_browser_middle_column.py
           tests/test_ui_browser_nav.py
           tests/test_ui_browser_note_fill.py
           tests/test_ui_browser_pager.py
