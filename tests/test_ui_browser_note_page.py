@@ -168,6 +168,22 @@ def test_the_tag_index_link_asks_for_the_tag_picker(browser: Any, static_origin:
     assert page.evaluate("window.__asked") == 1
 
 
+def test_an_id_link_that_is_not_id_shaped_is_ignored(browser: Any, static_origin: str) -> None:
+    page = boot(browser, static_origin, ApiStub(_notes()))
+    open_note(page, OTHER_ID, "Other Note")
+    before = page.url
+    page.evaluate(
+        """async () => {
+            const links = await import("/static/js/links.js");
+            window.__handled = links.followLink("?id=../../api/health");
+        }"""
+    )
+
+    assert page.evaluate("window.__handled") is True
+    assert page.text_content("#inspector .note-title") == "Other Note"
+    assert page.url == before
+
+
 def test_a_relative_path_link_opens_the_note_it_names(browser: Any, static_origin: str) -> None:
     page = boot(browser, static_origin, ApiStub(_notes()))
     open_note(page, OTHER_ID, "Other Note")
@@ -235,6 +251,35 @@ def test_a_link_card_is_one_target_and_a_static_card_is_none(
     )
 
 
+def test_a_link_card_shows_its_hover_border(browser: Any, static_origin: str) -> None:
+    """Design review @ 6f1c062b: `.note-body li.card` outranked the state rules."""
+    page = boot(browser, static_origin, ApiStub(_notes()))
+    _home_shown(page)
+    card = page.locator(".note-body li.card--link").first
+    border = "(el) => getComputedStyle(el).borderTopColor"
+    accent = page.evaluate(
+        """() => {
+            const probe = document.createElement('span');
+            document.body.appendChild(probe);
+            probe.style.color = 'var(--accent)';
+            const value = getComputedStyle(probe).color;
+            probe.remove();
+            return value;
+        }"""
+    )
+    before = card.evaluate(border)
+
+    card.hover()
+
+    assert before != accent
+    # The border colour transitions, so wait for it to settle on the accent.
+    page.wait_for_function(
+        """(accent) => getComputedStyle(
+            document.querySelector('.note-body li.card--link')).borderTopColor === accent""",
+        arg=accent, timeout=5000,
+    )
+
+
 def test_a_card_shows_its_icon_title_and_description(browser: Any, static_origin: str) -> None:
     page = boot(browser, static_origin, ApiStub(_notes()))
     _home_shown(page)
@@ -258,16 +303,21 @@ def test_the_heading_scale_steps_down_to_small_muted_labels(
     styles = page.evaluate(
         """() => {
             const body = getComputedStyle(document.querySelector('.note-body p'));
-            const out = { body: parseFloat(body.fontSize), muted: '' };
+            const root = parseFloat(getComputedStyle(document.documentElement).fontSize);
+            const out = { body: parseFloat(body.fontSize), root, muted: '', steps: [] };
             for (const tag of ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']) {
                 const s = getComputedStyle(document.querySelector('.note-body ' + tag));
                 out[tag] = [parseFloat(s.fontSize), s.fontWeight, s.textTransform, s.color,
-                            parseFloat(s.marginTop)];
+                            parseFloat(s.marginTop), parseFloat(s.marginBottom)];
             }
             const probe = document.createElement('span');
-            probe.style.color = 'var(--ink-muted)';
             document.body.appendChild(probe);
+            probe.style.color = 'var(--ink-muted)';
             out.muted = getComputedStyle(probe).color;
+            for (let n = 1; n <= 7; n += 1) {
+                probe.style.marginTop = `var(--s-${n})`;
+                out.steps.push(parseFloat(getComputedStyle(probe).marginTop));
+            }
             probe.remove();
             return out;
         }"""
@@ -279,5 +329,8 @@ def test_the_heading_scale_steps_down_to_small_muted_labels(
     for tag in ("h5", "h6"):
         assert styles[tag][2] == "uppercase"
         assert styles[tag][3] == styles["muted"]
-        assert styles[tag][0] < styles["body"]
-    assert all(styles[tag][4] > 0 for tag in ("h1", "h2", "h3", "h4", "h5", "h6"))
+        assert styles[tag][0] == 0.8 * styles["root"]
+    # Every heading margin is one of the --s-1 … --s-7 steps.
+    for tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
+        assert styles[tag][4] in styles["steps"], (tag, styles[tag][4], styles["steps"])
+        assert styles[tag][5] in styles["steps"], (tag, styles[tag][5], styles["steps"])

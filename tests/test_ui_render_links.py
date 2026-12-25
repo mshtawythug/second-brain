@@ -61,6 +61,9 @@ def _attr(tag: str, name: str) -> str | None:
         ("https://example.invalid/daily/", "external"),
         ("_ingested/krisp/note.md", "ingested"),
         ("notes/x.md", "wiki"),
+        # Review @ 6f1c062b: styled by where it opens, not by an infix.
+        ("projects/tags/", "folder"),
+        ("notes/tags/x", "tag"),
         ("../up/", "wiki"),
         ("/", "wiki"),
     ],
@@ -165,6 +168,25 @@ def test_a_markdown_link_is_decoded_once_before_it_is_encoded() -> None:
     """markdown-it percent-encodes an href; the value must not be encoded twice."""
     tag = _anchor(render_markdown("[t](<tags/a b>)"))
     assert _attr(tag, "href") == "?tag=a%20b"
+
+
+@pytest.mark.parametrize(
+    ("source", "href"),
+    [
+        ("[t](tags/retro#top)", "?tag=retro"),
+        ("[t](tags/retro?x=1)", "?tag=retro"),
+        ("[p](projects/#plans)", "?folder=projects"),
+        ("[p](projects/?a=b)", "?folder=projects"),
+        ("[[tags/retro#top]]", "?tag=retro"),
+        ("[[projects/#plans]]", "?folder=projects"),
+        # An encoded `#` is part of the name: the suffix is cut BEFORE decoding.
+        ("[t](tags/a%23b)", "?tag=a%23b"),
+    ],
+)
+def test_a_query_or_fragment_is_not_part_of_the_folder_or_tag(source: str, href: str) -> None:
+    """Review @ 6f1c062b: ``tags/x#frag`` used to open the tag ``x#frag``."""
+    tag = _anchor(render_markdown(source))
+    assert _attr(tag, "href") == href.replace("&", "&amp;")
 
 
 def test_a_wikilink_target_is_taken_literally() -> None:

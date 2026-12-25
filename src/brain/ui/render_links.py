@@ -124,15 +124,11 @@ def _has_scheme(target: str) -> bool:
 def _plain_path(target: str) -> str | None:
     """``target`` without its leading ``./`` or ``/``, if it is a plain relative path.
 
-    ``None`` for anything with a scheme, a protocol-relative ``//``, a blocked
-    scheme, or a ``.``/``..`` segment: those keep their old rendering.
+    ``None`` for anything with a scheme (allowlisted or blocked: ``_has_scheme``
+    sees both), a protocol-relative ``//``, or a ``.``/``..`` segment: those keep
+    their old rendering.
     """
-    if (
-        not target
-        or target.startswith(_PROTOCOL_RELATIVE)
-        or _has_scheme(target)
-        or not scheme_is_allowed(target)
-    ):
+    if not target or target.startswith(_PROTOCOL_RELATIVE) or _has_scheme(target):
         return None
     path = target[2:] if target.startswith("./") else target.removeprefix(_FOLDER_SEP)
     if any(segment in _DOT_SEGMENTS for segment in path.split(_FOLDER_SEP)):
@@ -175,8 +171,10 @@ def classify_link_kind(url: str) -> str:
     ``//host/…`` is external first, whatever it contains (U2-07). An absolute
     ``https://…/tags/x`` is both a tag URL and an external URL, and the overlay
     resolves that by testing ``tag`` first — flip the two and every absolute tag
-    link loses its tag treatment. ``folder`` (a plain relative target ending in
-    ``/``) comes before ``ingested`` so that ``_ingested/`` itself opens the
+    link loses its tag treatment. Before both, an in-app target (U2-07) takes
+    the kind of where it opens: ``folder`` for a plain relative target ending in
+    ``/`` (``projects/tags/`` included), ``tag`` for ``tags/…``. ``folder`` comes
+    before ``ingested`` so that ``_ingested/`` itself opens the
     folder view; ``ingested`` is a refinement of ``wiki`` and precedes the
     fallback.
 
@@ -187,16 +185,28 @@ def classify_link_kind(url: str) -> str:
     """
     if url.startswith(_PROTOCOL_RELATIVE):
         return "external"
+    # An in-app target is styled by where it goes: `projects/tags/` opens a
+    # folder, so it is a folder link even though it contains `tags/`.
+    found = _internal_target(url)
+    if found is not None:
+        return "folder" if found[0] == "folder" else "tag"
     if _is_tag_url(url):
         return "tag"
     if _starts_with_any(url, _EXTERNAL_PREFIXES):
         return "external"
-    found = _internal_target(url)
-    if found is not None and found[0] == "folder":
-        return "folder"
     if _starts_with_any(url, _INGESTED_PREFIXES):
         return "ingested"
     return "wiki"
+
+
+def _without_suffix(target: str) -> str:
+    """``target`` without its ``?query`` or ``#fragment``.
+
+    Neither is part of a folder or tag name: ``tags/x#top`` opens the tag ``x``
+    and ``projects/#plans`` the folder ``projects``. Applied to the RAW target,
+    before any percent-decoding, so a ``%23`` written into a tag name stays in it.
+    """
+    return target.split("#", 1)[0].split("?", 1)[0]
 
 
 def render_wikilink(
@@ -215,10 +225,11 @@ def render_wikilink(
     # A wiki link has no href to classify, so the TARGET is what gets bucketed —
     # `[[tags/retro]]` is a tag link however it was aliased. The value is one of
     # five literals, never caller text, so the attribute cannot be broken out of.
-    kind = f'{LINK_KIND_ATTR}="{classify_link_kind(target)}"'
-    in_app = internal_href(target)
+    in_app = internal_href(_without_suffix(target))
     if in_app is not None:
+        kind = f'{LINK_KIND_ATTR}="{classify_link_kind(_without_suffix(target))}"'
         return f'<a class="{LINK_CLASS}" {kind} href="{escapeHtml(in_app)}">{label}</a>'
+    kind = f'{LINK_KIND_ATTR}="{classify_link_kind(target)}"'
     resolver = env.get("wikilink_resolver")
     doc_id = resolver(target) if resolver is not None else None
     if doc_id is None:
@@ -252,8 +263,10 @@ def render_link_open(
         token.attrSet("class", "link--blocked")
         return str(self.renderToken(tokens, idx, options, env))
     decoded = unquote(href)
-    in_app = internal_href(decoded)
+    bare = unquote(_without_suffix(href))
+    in_app = internal_href(bare)
     if in_app is not None:
         token.attrSet("href", in_app)
+        decoded = bare
     token.attrSet(LINK_KIND_ATTR, classify_link_kind(decoded))
     return str(self.renderToken(tokens, idx, options, env))

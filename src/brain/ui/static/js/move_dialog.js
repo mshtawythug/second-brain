@@ -51,9 +51,18 @@ function folderSelect(note) {
   select.dataset.upgrade = "picker";
   select.id = "move-folder";
   select.appendChild(new Option(ROOT_LABEL, ""));
-  for (const path of folderPaths(state.tree)) select.appendChild(new Option(path, path));
+  const folders = folderPaths(state.tree);
+  /* The note's own folder is always offered, and chosen. The tree can lack it
+     (a folder holding only confidential notes is hidden from the strict tree,
+     or the tree failed to load), and an unlisted value would leave the select
+     on "" — the vault root — so Move would move the note there unasked
+     (review @ 6f1c062b). The folder is the open note's own, so listing it
+     reveals nothing. */
+  const here = currentFolder(note);
+  if (here && !folders.includes(here)) folders.unshift(here);
+  for (const path of folders) select.appendChild(new Option(path, path));
   select.appendChild(new Option("New folder…", NEW_FOLDER));
-  select.value = currentFolder(note);
+  select.value = here;
   return select;
 }
 
@@ -107,6 +116,12 @@ function showNewField(dialog, shown) {
   for (const row of dialog.querySelectorAll(".move-new-field")) row.hidden = !shown;
 }
 
+/* Move is offered only when the form names a folder other than the note's
+   own: moving a note to where it already is does nothing. */
+function syncSubmit(parts, note) {
+  parts.submit.disabled = chosenFolder(parts) === currentFolder(note);
+}
+
 /* The folder the form names, or null when "New folder…" is chosen and empty. */
 function chosenFolder(parts) {
   if (parts.select.value !== NEW_FOLDER) return parts.select.value;
@@ -116,6 +131,7 @@ function chosenFolder(parts) {
 
 async function submitMove(note, parts, onMoved) {
   const folder = chosenFolder(parts);
+  if (folder === currentFolder(note)) return;
   if (folder === null) {
     showError(parts, "Name the new folder.");
     parts.newInput.focus();
@@ -128,7 +144,7 @@ async function submitMove(note, parts, onMoved) {
       method: "POST", body: { confirm: true, new_folder: folder },
     });
   } catch (error) {
-    parts.submit.disabled = false;
+    syncSubmit(parts, note);
     showError(parts, error.message || "The note could not be moved.");
     return;
   }
@@ -148,8 +164,11 @@ export function openMoveDialog(note, { returnFocus, onMoved }) {
   parts.select.addEventListener("change", () => {
     const wanted = parts.select.value === NEW_FOLDER;
     showNewField(parts.dialog, wanted);
+    syncSubmit(parts, note);
     if (wanted) parts.newInput.focus();
   });
+  parts.newInput.addEventListener("input", () => syncSubmit(parts, note));
+  syncSubmit(parts, note);
   parts.cancel.addEventListener("click", () => parts.dialog.close("cancel"));
   parts.form.addEventListener("submit", (event) => {
     event.preventDefault();

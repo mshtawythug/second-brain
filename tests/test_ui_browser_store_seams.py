@@ -109,9 +109,15 @@ def test_moving_a_note_moves_the_corpus_revision(browser: Any, origin: str) -> N
     try:
         open_root(page)
         before = _rev(page)
-        # PR-R (U2-11): the Move dialog replaced prompt(); "Vault root" is chosen.
+        # PR-R (U2-11): the Move dialog replaced prompt(); a new folder is named.
         page.click(".note-head button:has-text('Move')")
         page.wait_for_selector("dialog.move-dialog[open]")
+        page.evaluate("""() => {
+            const select = document.getElementById('move-folder');
+            select.value = select.options[select.options.length - 1].value;
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+        }""")
+        page.fill("#move-new", "moved-synthetic")
         page.click("dialog.move-dialog button[type='submit']")
         _wait_rev_above(page, before)
     finally:

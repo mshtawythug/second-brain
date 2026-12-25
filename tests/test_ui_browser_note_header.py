@@ -21,6 +21,7 @@ from tests.ui_note_page_harness import (
     note_payload,
     open_note,
     store_state,
+    tree_for,
 )
 from tests.ui_static_server import serve_static_tree
 
@@ -102,10 +103,15 @@ def test_the_breadcrumb_is_one_line_and_never_starts_with_a_separator(
         """() => {
             const items = [...document.querySelectorAll('.crumbs .crumb')]
                 .filter((node) => !node.hidden);
-            const tops = new Set(items.map((node) => Math.round(node.getBoundingClientRect().top)));
+            // Middles, not tops: the crumbs are centred on one line, and a
+            // 44px touch-sized link and the "…" item have different heights.
+            const mids = new Set(items.map((node) => {
+                const box = node.getBoundingClientRect();
+                return Math.round(box.top + box.height / 2);
+            }));
             const nav = document.querySelector('.crumbs');
             return {
-                lines: tops.size,
+                lines: mids.size,
                 first: items[0].textContent.trim(),
                 last: items[items.length - 1].querySelector('.crumb-link').textContent,
                 fits: nav.scrollWidth <= nav.clientWidth + 1
@@ -185,6 +191,22 @@ def test_a_tag_chip_sets_the_tag_filter(browser: Any, static_origin: str) -> Non
 # ----------------------------------------------------------- Draft switch --
 
 
+@pytest.mark.parametrize("width", [375, 1024])
+def test_header_touch_targets_are_44px_below_1280(
+    browser: Any, static_origin: str, width: int
+) -> None:
+    """Gate 1; design review @ 6f1c062b found the Draft switch 18px tall."""
+    page = boot(browser, static_origin, ApiStub(_notes()), width=width)
+    open_note(page, OTHER_ID, "Other Note")
+
+    heights = page.evaluate(
+        """() => ['.draft-switch', '.tag-chip', '.crumb-link'].map(
+            (sel) => document.querySelector(sel).getBoundingClientRect().height)"""
+    )
+
+    assert all(height >= 44 for height in heights), heights
+
+
 def test_the_draft_switch_is_a_switch_with_a_hint(browser: Any, static_origin: str) -> None:
     stub = ApiStub(_notes())
     page = boot(browser, static_origin, stub)
@@ -233,6 +255,37 @@ def test_move_picks_a_folder_and_posts_it(browser: Any, static_origin: str) -> N
     assert ("POST", f"/api/notes/{OTHER_ID}/move",
             {"confirm": True, "new_folder": "archive"}) in stub.writes
     assert dialogs == []
+    # After the note reopens, focus lands back on the (new) Move button.
+    page.wait_for_function(
+        "() => document.activeElement?.classList.contains('move-btn')", timeout=5000,
+    )
+
+
+def test_move_starts_on_the_notes_own_folder_even_when_the_tree_lacks_it(
+    browser: Any, static_origin: str
+) -> None:
+    """Review @ 6f1c062b: a folder missing from the gated tree (only confidential
+    notes in it, or no tree at all) left the picker on "" — the vault root — so
+    one press of Move moved the note there unasked."""
+    notes = _notes()
+    hidden = note_payload(LONG_ID, "Long", LONG_BODY, vault_path="secret-only/long.md")
+    visible = {OTHER_ID: notes[OTHER_ID]}
+    stub = ApiStub({**visible, LONG_ID: hidden}, tree=tree_for(list(visible.values()), FOLDERS))
+    page = boot(browser, static_origin, stub)
+    open_note(page, LONG_ID, "Long")
+    page.click("#inspector .move-btn")
+    page.wait_for_selector("dialog.move-dialog[open]")
+
+    state = page.evaluate(
+        """() => ({
+            value: document.getElementById('move-folder').value,
+            disabled: document.querySelector('dialog.move-dialog button[type=submit]').disabled,
+        })"""
+    )
+    page.keyboard.press("Enter")
+
+    assert state == {"value": "secret-only", "disabled": True}
+    assert not any(path.endswith("/move") for _, path, _ in stub.writes)
 
 
 def test_move_offers_a_new_folder_field(browser: Any, static_origin: str) -> None:
@@ -353,10 +406,19 @@ def test_the_reading_position_survives_edit_and_back(browser: Any, static_origin
     assert in_view
 
 
+_BAR_BOXES = """() => [...document.querySelectorAll('.note-bar > *')].map((node) => {
+    const box = node.getBoundingClientRect();
+    return [box.x, box.y, box.width, box.height].map(Math.round).join(',');
+})"""
+
+
 def test_a_copy_failure_toasts_and_keeps_the_bar(browser: Any, static_origin: str) -> None:
+    """Every control in the bar keeps its box, and nothing is written inline
+    (an inline "Copy failed…" status widens the copy control and shifts the
+    rest — the bar's own width does not change, so it is not the measure)."""
     page = boot(browser, static_origin, ApiStub(_notes()), init_script=_DENY_WRITE)
     open_note(page, OTHER_ID, "Other Note")
-    before = page.evaluate("document.querySelector('.note-bar').getBoundingClientRect().width")
+    before = page.evaluate(_BAR_BOXES)
 
     page.click('.note-bar button:has-text("Copy path")')
 
@@ -364,5 +426,5 @@ def test_a_copy_failure_toasts_and_keeps_the_bar(browser: Any, static_origin: st
     assert page.text_content("#toast") == (
         "Couldn't copy — your browser blocked clipboard access."
     )
-    after = page.evaluate("document.querySelector('.note-bar').getBoundingClientRect().width")
-    assert after == before
+    assert page.text_content(".note-bar .copy-path-state") == ""
+    assert page.evaluate(_BAR_BOXES) == before

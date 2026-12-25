@@ -82,6 +82,8 @@ class ApiStub:
     read_only: bool = False
     move_status: int = 200
     move_error: str = "a note with that name already exists there"
+    #: A fixed ``/api/tree`` answer, for a tree that lacks some open note's folder.
+    tree: dict[str, Any] | None = None
     writes: list[tuple[str, str, Any]] = field(default_factory=list)
 
     def handle(self, route: Any) -> None:
@@ -102,6 +104,8 @@ class ApiStub:
         if path == "/api/health":
             return {"status": "ok", "read_only": self.read_only, "notices": []}
         if path == "/api/tree":
+            if self.tree is not None:
+                return self.tree
             return tree_for(list(self.notes.values()), self.folders)
         if path == "/api/facets":
             return FACETS

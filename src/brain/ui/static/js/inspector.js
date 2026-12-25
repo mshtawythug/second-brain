@@ -434,7 +434,9 @@ function moveNote(button) {
       bumpCorpusRevision();
       toast("Moved");
       await openNote(note.id);
-      loadTree();
+      /* Awaited: the tree's dispatch redraws the note bar, and focus given to
+         the Move button before that would go with the old button. */
+      await loadTree();
       const again = document.querySelector("#inspector .move-btn");
       if (again) again.focus();
     },

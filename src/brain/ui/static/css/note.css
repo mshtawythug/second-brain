@@ -228,8 +228,17 @@
    than the header, note_header.js hides middle segments behind one "…"; only
    when even that does not fit (`crumbs--tight`) may a segment wrap inside
    itself. The last segment's separator is not drawn: the title follows. */
-.crumbs { overflow: hidden; margin-bottom: var(--s-1); font-family: var(--font-ui); font-size: var(--t-meta); }
-.crumb-list { display: flex; flex-wrap: nowrap; list-style: none; margin: 0; padding: 0; white-space: nowrap; }
+/* `overflow: hidden` clips what the fold cannot; the padding keeps a crumb's
+   focus ring (2px + 1px offset) inside the clip. */
+.crumbs {
+  overflow: hidden; margin-bottom: var(--s-1); padding: var(--s-1);
+  margin-inline: calc(-1 * var(--s-1));
+  font-family: var(--font-ui); font-size: var(--t-meta);
+}
+.crumb-list {
+  display: flex; flex-wrap: nowrap; align-items: center;
+  list-style: none; margin: 0; padding: 0; white-space: nowrap;
+}
 .crumb { display: inline-flex; align-items: baseline; flex: none; }
 .crumb[hidden] { display: none; }
 .crumb:last-child .crumb-sep { display: none; }
@@ -316,10 +325,16 @@
 .card--link .card-title a::after { content: ""; position: absolute; inset: 0; }
 .note-body .card--link a:not(.card-title a) { position: relative; z-index: 1; }
 .card--link .card-title a:focus-visible { outline: none; }
-.card--link:hover { border-color: var(--accent); }
-.card--link:hover .card-title a[data-brain-link-kind] { color: var(--accent); }
-.card--link:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
-.card--link:active { background: var(--accent-soft); }
+/* The states carry `.note-body li` so they outrank `.note-body li.card`'s own
+   border and background (design review @ 6f1c062b: they never showed). */
+.note-body li.card--link:hover { border-color: var(--accent); }
+.note-body li.card--link:hover .card-title a[data-brain-link-kind] { color: var(--accent); }
+.note-body li.card--link:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.note-body li.card--link:active { background: var(--accent-soft); }
+/* A tag link as a card title is the card's title, not a chip. */
+.note-body .card-title a[data-brain-link-kind="tag"],
+.note-body .card-title a[data-brain-link-kind="tag"]:hover,
+.note-body .card-title a[data-brain-link-kind="tag"]:focus-visible { background: none; padding: 0; }
 
 /* ---------------------------------------------------------- move dialog --- */
 
@@ -349,11 +364,11 @@
    gate's two halves; see controls.css for why one comma-listed query is not. */
 @media (max-width: 1279px) {
   .tag-chip { min-height: 2.75rem; }
-  .crumb-link { display: inline-flex; align-items: center; min-height: 2.75rem; }
+  .crumb-link, .draft-switch { display: inline-flex; align-items: center; min-height: 2.75rem; }
 }
 @media (pointer: coarse) {
   .tag-chip { min-height: 2.75rem; }
-  .crumb-link { display: inline-flex; align-items: center; min-height: 2.75rem; }
+  .crumb-link, .draft-switch { display: inline-flex; align-items: center; min-height: 2.75rem; }
 }
 
 /* Motion is opt-in (U2-32): see components.css. */
