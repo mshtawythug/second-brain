@@ -257,10 +257,12 @@ train)." This supersedes the 2026-12-10 rulings "four verdicts on every UI PR, e
     test-guard variables): `env -u BRAIN_PROD_DATABASE_URL -u BRAIN_SKIP_CANARY nohup
     ~/.local/bin/brain ui --no-auto-port --no-open` (the default port, 8765), logging to
     `~/.brain/logs/ui.log`.
-  - :8766, the preview, from the integration-branch worktree's venv, same environment:
-    `env -u BRAIN_PROD_DATABASE_URL -u BRAIN_SKIP_CANARY nohup <preview venv>/bin/brain ui --read-only
-    --port 8766 --no-auto-port --no-open`, logging to
-    `~/.brain/logs/ui-preview.log`; restarted after every merge into `feat/ui-round-2`.
+  - :8766, the preview, from the integration-branch worktree's venv, same environment, run from `~`:
+    `env -u BRAIN_PROD_DATABASE_URL -u BRAIN_SKIP_CANARY BRAIN_HOME=$HOME/.brain
+    BRAIN_IGNORE_CWD_DOTENV=1 nohup <preview venv>/bin/brain ui --read-only --port 8766
+    --no-auto-port --no-open`, logging to `~/.brain/logs/ui-preview.log`; restarted after every merge
+    into `feat/ui-round-2`. The two variables are required: an editable install otherwise takes the
+    checkout as `BRAIN_HOME` and exits with "DATABASE_URL is not set".
   - Both bind the loopback default host. Forbidden on either: `--host`, `--lan` and
     `--include-confidential`; `ui_serve_confidential_titles` (`BRAIN_UI_SERVE_CONFIDENTIAL_TITLES`)
     stays at its default. On loopback the two-flag model then applies unchanged: bodies are served as
