@@ -253,6 +253,22 @@ function revealTargets(view) {
   return scrollTo;
 }
 
+/* Scrolls a revealed row into the rail's visible band: below the sticky
+   .rail-head, which a plain `scrollIntoView` ignores (scrolling up, `nearest`
+   parks the row underneath it). A row already in that band does not move, so
+   opening a note the reader can see never jumps the rail; otherwise the row is
+   centred. */
+function scrollIntoRail(node) {
+  const rail = node ? node.closest(".rail") : null;
+  if (!rail) return;
+  const head = rail.querySelector(".rail-head");
+  const band = rail.getBoundingClientRect();
+  const top = head ? head.getBoundingClientRect().bottom : band.top;
+  const box = node.getBoundingClientRect();
+  if (box.top >= top && box.bottom <= band.bottom) return;
+  node.scrollIntoView({ block: "center" });
+}
+
 /* A folder's label: the stored name, minus ONE leading "_" (`_ingested` →
    "ingested"), with no other change of case or spelling (U2-10 ruling). The
    path, and so every key and link, is unchanged. */
@@ -295,9 +311,7 @@ export function renderTree() {
     ...nodes.get(descriptor.id),
   }));
   applyRovingTabindex();
-  /* `nearest`: a row already in view does not move, so a reveal never jumps
-     the rail further than it has to. */
-  if (scrollTo !== null) nodes.get(scrollTo)?.node.scrollIntoView({ block: "nearest" });
+  if (scrollTo !== null) scrollIntoRail(nodes.get(scrollTo)?.node);
   /* U2-17's rule, on the tree: a row's tooltip is its full label, and only while
      the one-line label is cut. Re-measured when the rail changes width. */
   syncTruncationTitles(host, ".tree-label", ".tree-title");

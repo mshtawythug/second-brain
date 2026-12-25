@@ -39,6 +39,8 @@ EXT_ID = "1a1a1a1a-0000-4000-8000-00000000001a"
 INGESTED_ID = "1b1b1b1b-0000-4000-8000-00000000001b"
 
 DEEP_TITLE = "Synthetic Deep Note"
+FIRST_ID = "1c1c1c1c-0000-4000-8000-00000000001c"
+FIRST_TITLE = "Synthetic First Note"
 LONG_TITLE = "Synthetic " + " ".join(["quarterly planning review"] * 10)
 
 #: Enough sibling folders above ``zeta/`` that its rows start below the rail's fold.
@@ -66,6 +68,7 @@ def _tree() -> dict[str, Any]:
         _leaf(INGESTED_ID, "Synthetic Mirror", "_ingested/manual/mirror.md", "ingested")])])
     fillers = [_folder(name, [_leaf(f"f-{name}", f"Filler {name}", f"{name}/n.md")])
                for name in FILLER]
+    fillers[0] = _folder(FILLER[0], [_leaf(FIRST_ID, FIRST_TITLE, f"{FILLER[0]}/first.md")])
     media = _folder("media", [
         _leaf(QUERY_ID, "10300?size=medium", "media/10300.md"),
         _leaf(EXT_ID, "Synthetic Report.pdf", "media/synthetic-report.md"),
@@ -84,6 +87,8 @@ def _stub() -> ApiStub:
                               vault_path="zeta/deep/deep.md"),
         LONG_ID: note_payload(LONG_ID, LONG_TITLE, "A synthetic body.",
                               vault_path="zeta/deep/long.md"),
+        FIRST_ID: note_payload(FIRST_ID, FIRST_TITLE, "A synthetic body.",
+                               vault_path=f"{FILLER[0]}/first.md"),
     }
     return ApiStub(notes=notes, tree=_tree())
 
@@ -149,17 +154,29 @@ def _note_row(page: Any, note_id: str) -> Any:
     return page.locator(f'#tree a.tree-label[href="?id={note_id}"]')
 
 
-def _in_rail_view(page: Any, selector_js: str) -> bool:
-    """True when the element ``selector_js`` returns is inside the rail's visible box."""
+#: True when ``node`` is inside the rail's visible band: below the sticky head,
+#: above the rail's bottom edge.
+_VISIBLE_JS = """(node) => {
+  if (!node) return false;
+  const rail = document.querySelector('.rail').getBoundingClientRect();
+  const head = document.querySelector('.rail-head').getBoundingClientRect();
+  const box = node.getBoundingClientRect();
+  return box.height > 0 && box.top >= head.bottom - 1 && box.bottom <= rail.bottom + 1;
+}"""
+
+
+def _note_visible(page: Any, note_id: str) -> bool:
     return bool(page.evaluate(
-        f"""() => {{
-          const node = {selector_js};
-          if (!node) return false;
-          const rail = document.querySelector('.rail').getBoundingClientRect();
-          const box = node.getBoundingClientRect();
-          return box.height > 0 && box.top >= rail.top - 1 && box.bottom <= rail.bottom + 1;
-        }}"""
+        f"(id) => ({_VISIBLE_JS})(document.querySelector(`#tree a[href=\"?id=${{id}}\"]`))",
+        note_id,
     ))
+
+
+def _wait_note_visible(page: Any, note_id: str) -> None:
+    page.wait_for_function(
+        f"(id) => ({_VISIBLE_JS})(document.querySelector(`#tree a[href=\"?id=${{id}}\"]`))",
+        arg=note_id, timeout=4000,
+    )
 
 
 def _wait_selected(page: Any, note_id: str) -> None:
@@ -174,13 +191,7 @@ def test_open_note_in_a_collapsed_folder_is_revealed_on_load(make_page: Any) -> 
     _wait_selected(page, DEEP_ID)
     assert _folder_state(page, "zeta") == "true"
     assert _folder_state(page, "deep") == "true"
-    page.wait_for_function(
-        """(id) => { const n = document.querySelector(`#tree a[href="?id=${id}"]`);
-                    const r = document.querySelector('.rail').getBoundingClientRect();
-                    const b = n.getBoundingClientRect();
-                    return b.top >= r.top - 1 && b.bottom <= r.bottom + 1; }""",
-        arg=DEEP_ID, timeout=4000,
-    )
+    _wait_note_visible(page, DEEP_ID)
     assert _note_row(page, DEEP_ID).get_attribute("tabindex") == "0"
     stored = json.loads(page.evaluate("localStorage.getItem('brain-ui-expanded')") or "[]")
     assert {"zeta", "zeta/deep"} <= set(stored), stored
@@ -192,8 +203,30 @@ def test_opening_a_note_in_app_reveals_it(make_page: Any) -> None:
     open_note(page, DEEP_ID, DEEP_TITLE)
     _wait_selected(page, DEEP_ID)
     assert _folder_state(page, "deep") == "true"
-    assert _in_rail_view(page, f'document.querySelector(\'#tree a[href="?id={DEEP_ID}"]\')')
+    assert _note_visible(page, DEEP_ID)
     assert _note_row(page, DEEP_ID).get_attribute("tabindex") == "0"
+
+
+def test_a_reveal_above_the_fold_clears_the_sticky_head(make_page: Any) -> None:
+    page = make_page(query=f"?id={DEEP_ID}")
+    _wait_selected(page, DEEP_ID)
+    page.evaluate("() => { const r = document.querySelector('.rail');"
+                  " r.scrollTop = r.scrollHeight; }")
+    assert not _note_visible(page, FIRST_ID)
+    open_note(page, FIRST_ID, FIRST_TITLE)
+    _wait_selected(page, FIRST_ID)
+    _wait_note_visible(page, FIRST_ID)
+
+
+def test_opening_a_visible_note_does_not_move_the_rail(make_page: Any) -> None:
+    page = make_page(query=f"?id={DEEP_ID}")
+    _wait_selected(page, DEEP_ID)
+    _wait_note_visible(page, DEEP_ID)
+    before = page.evaluate("() => document.querySelector('.rail').scrollTop")
+    assert _note_visible(page, LONG_ID)
+    open_note(page, LONG_ID, LONG_TITLE)
+    _wait_selected(page, LONG_ID)
+    assert page.evaluate("() => document.querySelector('.rail').scrollTop") == before
 
 
 def test_the_open_notes_folder_can_still_be_collapsed(make_page: Any) -> None:
@@ -214,13 +247,7 @@ def test_a_followed_folder_link_reveals_that_folder(make_page: Any) -> None:
     page.wait_for_function(f"() => ({_FOLDER_JS})('deep') !== null", timeout=8000)
     assert _folder_state(page, "zeta") == "true"
     assert _folder_state(page, "deep") == "true"
-    page.wait_for_function(
-        f"""() => {{ const n = ({_FOLDER_JS})('deep');
-                    const r = document.querySelector('.rail').getBoundingClientRect();
-                    const b = n.getBoundingClientRect();
-                    return b.top >= r.top - 1 && b.bottom <= r.bottom + 1; }}""",
-        timeout=4000,
-    )
+    page.wait_for_function(f"() => ({_VISIBLE_JS})(({_FOLDER_JS})('deep'))", timeout=4000)
 
 
 def test_setting_the_folder_in_app_reveals_it(make_page: Any) -> None:
