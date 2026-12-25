@@ -349,7 +349,8 @@ def _synced_brief_page(conn: psycopg.Connection[Any]) -> str:
         conn,
         WordEmbedder(),
         title=PRIOR_TITLE,
-        content=f"# {PRIOR_TITLE}\n\n## Watch hits\n\n- [zephyr] zephyr launch plan\n",
+        # Dense in the query word, so the bag-of-words cosine clears the semantic floor.
+        content=f"# {PRIOR_TITLE}\n\n- [zephyr] zephyr zephyr zephyr\n",
     )
     conn.execute(
         "UPDATE documents SET kind = 'vault', vault_path = %s WHERE id = %s", (PRIOR_PATH, doc)
