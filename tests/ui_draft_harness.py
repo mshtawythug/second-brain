@@ -178,7 +178,10 @@ def _page_fixture(
 
 
 def _shown_title(page: Any) -> str | None:
-    return page.evaluate("() => document.querySelector('.note-title')?.textContent ?? null")
+    title: str | None = page.evaluate(
+        "() => document.querySelector('.note-title')?.textContent ?? null"
+    )
+    return title
 
 
 def _settle(page: Any, title: str) -> None:
@@ -210,9 +213,10 @@ def _draft(page: Any, *, preview: bool) -> None:
 
 
 def _draft_body(page: Any) -> str:
-    return page.evaluate(
+    body: str = page.evaluate(
         "async () => (await import('/static/js/store.js')).state.draftBody"
     )
+    return body
 
 
 def _url_id(page: Any) -> str | None:
@@ -225,7 +229,8 @@ def _url_id(page: Any) -> str | None:
 
 
 def _prompt_open(page: Any) -> bool:
-    return page.evaluate("() => document.getElementById('confirm-dialog').open")
+    is_open: bool = page.evaluate("() => document.getElementById('confirm-dialog').open")
+    return is_open
 
 
 def _wait_for_dialog(page: Any, title: str) -> None:
@@ -291,7 +296,8 @@ def _back(page: Any) -> None:
 
 
 def _title(page: Any) -> str | None:
-    return page.locator("#confirm-title").text_content()
+    title: str | None = page.locator("#confirm-title").text_content()
+    return title
 
 
 def _cancel(page: Any) -> None:

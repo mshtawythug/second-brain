@@ -29,6 +29,7 @@ import {
 import { renderResults, runSearch, scheduleSearch, wirePager } from "/static/js/results.js";
 import {
   confirmDiscardDraft, confirmIsOpen, openNote, renderInspector, replaceIsInFlight,
+  REPLACE_IN_PROGRESS,
 } from "/static/js/inspector.js";
 import { wireKeys } from "/static/js/keys.js";
 /* palette.js registers its OWN ⌘P listener and builds its own <dialog>, so this
@@ -202,6 +203,34 @@ async function onPopState() {
   runSearch();
 }
 
+/* The brand link (U2-01) goes home through the same draft-safety rules as Back
+   (UI-13): held while a confirm dialog is open or a Replace is in flight, and
+   an unsaved draft is asked about first; Cancel leaves everything as it was.
+   Held during a Replace, the click says why, as opening a note does.
+   Home is the Notes tab with no note, query or filter, reached in-app (one
+   pushed entry, so Back returns to the note) rather than by a reload, which
+   would drop the draft without asking. A modified or middle click is left to
+   the browser: it opens a new tab and this page loses nothing. */
+async function goHome(event) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+    return;
+  }
+  event.preventDefault();
+  if (confirmIsOpen()) return;
+  if (replaceIsInFlight()) { toast(REPLACE_IN_PROGRESS, "error"); return; }
+  if (!(await confirmDiscardDraft())) return;
+  document.querySelector('.tab[data-tab="notes"]').click();
+  state.q = "";
+  for (const key of Object.keys(state.filters)) state.filters[key] = "";
+  state.selectedId = null;
+  state.offset = 0;
+  seedControls();
+  document.body.dataset.view = "list";
+  dispatch({ note: null });
+  restoreUrl();
+  runSearch();
+}
+
 function wireControls() {
   $("q").addEventListener("input", (event) => {
     state.q = event.target.value; syncUrl(); scheduleSearch();
@@ -215,6 +244,7 @@ function wireControls() {
      children are replaced wholesale, the container never is. */
   $("tree").addEventListener("keydown", onTreeKeydown);
   $("new-note").addEventListener("click", newNote);
+  document.querySelector(".brand").addEventListener("click", goHome);
   $("rail-toggle").addEventListener("click", () => {
     document.querySelector(".rail").classList.toggle("is-open");
   });

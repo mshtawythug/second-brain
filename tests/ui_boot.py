@@ -10,11 +10,11 @@ that dead boot into a clear boot timeout instead of a misleading assertion.
 URL's search, reopens the URL's note and dispatches once more, with no further
 ``await``. ``loadTree`` draws the tree rail inside its own dispatch (the store
 calls its listeners synchronously) and ``loadFacets`` fills the source filter
-directly, so the tree rail has a child (a ``treeitem`` or its empty hint; the
-markup ships it empty) and the source filter holds more than its placeholder
-option only once both have resolved. The check below runs in its own task, after
-the microtasks that resume ``boot()``, so when it sees both, ``boot()`` has run
-to its end (a search or note fetch it started may still be in flight).
+directly, so the tree rail has a child (its top-level branch list or its empty
+hint; the markup ships it empty) and the source filter holds more than its placeholder
+option only once both have resolved. Playwright polls the check below until the
+tree and facets have rendered; by then ``boot()`` has completed (a search or note
+fetch it started may still be in flight).
 
 The caller's ``/api/facets`` stub must therefore carry at least one source bucket,
 or the filter never grows and the wait times out.

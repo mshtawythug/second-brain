@@ -46,7 +46,12 @@
    only a flex BASE size under `flex-grow`: measured in a browser, a drag to
    180px left a flex child at 456px and moved a grid child to exactly 180px.
    That is what makes `resize: vertical` on .editor mean anything at all. */
-.inspector { padding: var(--s-6) var(--s-7); display: grid; grid-template-rows: auto 1fr; }
+/* ONE column, `minmax(0, 1fr)` (U2-34). The note view fills it at every width
+   with no measure cap, so the column must not grow to its content's min-content
+   width: an implicit `auto` track did, and a long code line or a wide table
+   pushed the whole note past the pane's edge. Wide content scrolls inside its
+   own box (components.css, tables and `pre`). */
+.inspector { padding: var(--s-6) var(--s-7); display: grid; grid-template-rows: auto 1fr; grid-template-columns: minmax(0, 1fr); }
 
 /* STRETCHING IS OPT-IN. The 1fr track hands its full height to whichever child
    lands on it, and only .editor wants that. `.withheld` was measured at 404px

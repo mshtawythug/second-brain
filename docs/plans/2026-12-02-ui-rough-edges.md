@@ -142,7 +142,8 @@ PR-G (test infrastructure, spec §2.1).
   instrumented for the cause. Keep the `getfqdn` skip only if a measurement justifies it (it did not:
   dropped). The spec §2.1 claim states what was measured.
 - [ ] G5. Checks: `ruff check`, `mypy src/`, the new test, the full `tests/test_ui_browser*.py` run;
-  no CHANGELOG line (test infrastructure only). PR, CI, rule-14 loop (no security audit).
+  no CHANGELOG line of its own (test infrastructure only); since 2026-12-10 the 0.4.0
+  "Changed — internal" entry notes it with #151–#154. PR, CI, rule-14 loop (no security audit).
 
 ## After the last merge
 

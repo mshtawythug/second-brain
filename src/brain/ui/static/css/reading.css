@@ -69,7 +69,6 @@
   font-size: var(--t-body);
   font-style: italic;
   line-height: var(--lead-read);
-  max-width: var(--measure);
 }
 
 /* ----------------------------------------------------- the source glyph --- */
