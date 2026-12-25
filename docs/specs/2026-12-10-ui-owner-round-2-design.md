@@ -300,15 +300,26 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
    gets the full security audit under §0.5's rule for touched `.py` files.
 2. **Searchable pickers (amends U2-08 and U2-09, PR-M + PR-P).** The Source, Type **and** Tag pickers
    each always show a filter input, filter as you type and show a "No … match" empty state. The owner
-   called out Tags in particular ("way too many values"). The always-on filter is generic in PR-M's
-   `picker.js` (M5); PR-P configures the three pickers and must not turn it off (P1, P3). Amendment in
-   U2-08 below.
+   called out Tags in particular ("way too many values"). Ruling: the always-on filter applies to the
+   three Notes filter pickers (`#f-source`, `#f-type`, `#f-tag`), whatever their option count; every
+   other picker (Ingest, Agent) keeps the automatic threshold (a filter input above 8 options). The
+   Notes pickers declare it in markup (`data-filter-noun`), PR-M's `picker.js` honours it (M5), and PR-P
+   keeps it (P1, P3). Amendment in U2-08 below.
 3. **BF-01 Brief self-reference (not a UI ticket; recorded so nothing is dropped).** The daily brief
    listed only the previous brief as its recent capture, so each day wrote a brief about the last brief.
    Fix: prior briefs never count as captures, and a brief with nothing new is not generated (the
    standing count of duplicate candidates alone is not news). A separate PR to **master** on
-   `fix/brief-skip-self-reference`; it does not block this round. Existing briefs are left untouched
-   (the owner is cleaning their own data).
+   `fix/brief-skip-self-reference` (#161); it does not block this round.
+   - *Acceptance:* prior briefs never count as captures; a brief with nothing new is not generated, and
+     a duplicates count alone is not news; the brief's `is_empty` is the single decider of "nothing
+     new"; existing briefs are untouched (checked: the run neither edits nor deletes any stored brief).
+   - *E2E proof, on the test DB or the `brain demo` sandbox, never prod (four scenarios):* (1) only a
+     prior brief since the last run → no page; (2) a real capture plus a prior brief → a page that lists
+     only the real capture and has no "review Brain Brief" suggestion; (3) duplicates only → no page;
+     (4) an open todo only → a page.
+   - *CHANGELOG:* `## 0.4.0 - 2026-11-08`, "Fixed".
+   - *Gate:* a `.py` change to master, so CI 5/5, code review, completion audit and the **full**
+     security audit (§0.5). Plan BF1-BF3.
 4. **PR-L merged** as #159 → `1356b7d8` into `feat/ui-round-2` (§3, plan L1-L6 ticked). That PR also
    confirmed IB1's check: CI runs on PRs into the integration branch.
 5. **Deferred security notes from PR-L's audit (non-blocking).** Target: the post-release backlog, unless
@@ -319,8 +330,14 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
    - **D2.** A `.env` in the preview worktree would override `~/.brain/.env` (config layer 2): the
      wrong database, not a leak. Ops rule: never create a `.env` in the preview worktree (plan IB2).
 6. **Held for the release discussion (not round-2 work).** These wait for the owner's go after the
-   round: the 55 skipped worktrees, the old `data/postgres` copies, Dependabot PRs #144, #134 and #71,
-   backlog items BL-57 … BL-98, and the GraphRAG docs fix. Nothing in this round acts on them.
+   round: the 55 skipped worktrees, the old `data/postgres` copies, every open Dependabot PR (currently
+   #157, #144 and #134; #71 has since closed), backlog items BL-57 … BL-98, and the GraphRAG docs fix.
+   Nothing in this round acts on them.
+7. **The owner's temporary hold on prod-side actions (2026-12-24).** While the owner's own data clean-up
+   runs: no watcher kickstart, no daemon reinstall, no :8765 or :8766 restart, and no ops access to
+   :55432, `~/brain-vault` or `~/.brain`. Merges continue; each merge's post-merge steps (IB2's preview
+   restart, a daemon reinstall, FIN4's reinstall and restart) are queued as **owed** and run when the
+   owner lifts the hold.
 
 ## 1. Tickets
 
@@ -520,10 +537,12 @@ type, a title, a 2-line clean snippet. (d) Some titles render as raw slugs (`che
   icon from the one icon set, the display title (600 weight, one line, ellipsis), the snippet clamped to 2
   lines; the list scrolls within `max-height: 32vh`; up to 10 rows.
 - (d) Display titles everywhere go through one pure function, `static/display_name.js`
-  `displayTitle(title, vaultPath)`: strips a trailing `?query`; strips a known document extension
-  (`.md .txt .pdf .docx .doc .pptx .xlsx .csv .png .jpg .jpeg .gif .webp .heic`); and when the title has
-  no spaces, contains `-` or `_`, and equals the path's file stem, replaces the separators with spaces.
-  Stored titles are never rewritten (U2-18's rule: no data change without an owner command).
+  `displayTitle(title, vaultPath)`: strips a trailing `?query`; strips a known document extension (`.md
+  .txt .pdf .docx .doc .pptx .xlsx .csv .png .jpg .jpeg .gif .webp .heic`); and when the title has no
+  spaces, contains `-` or `_`, and equals the path's file stem, replaces the separators with spaces. An
+  ISO-date stem (`YYYY-MM-DD`, such as a daily note `2026-12-09`) is left as it is, never turned into
+  "2026 12 09" (PR-M design review). Stored titles are never rewritten (U2-18's rule: no data change
+  without an owner command).
 **Rulings.** Plain-text snippets server-side (Q16's own ruling, finally implemented). Exclude generated
 pages (digests, People Hub, home) from Related candidates rather than down-weighting: they relate to
 everything by construction. Display-only title cleanup.
@@ -691,11 +710,14 @@ hidden under the filter bar by keyboard navigation.
 **Tests.** Browser: filter narrows, keyboard path, scroll containment, counts sorted, facets refill after
 a search, separators present; the URL `tag` param still round-trips (`main.js:67-70` `FILTERS`).
 **Amendment (owner, 2026-12-24, §0.6 item 2): every filter picker is searchable.** The Source, Type and
-Tag pickers each have a filter input that is **always present** (never hidden below some option count),
-with the placeholders "Filter sources…", "Filter types…" and "Filter tags…"; typing narrows the options
-as you type; when nothing matches, the list shows "No sources match", "No types match" or "No tags
-match". The owner called out Tags ("way too many values"). The always-on input is generic in
-`picker.js` (PR-M); PR-P configures the three pickers and does not turn it off.
+Tag pickers (`#f-source`, `#f-type`, `#f-tag`) each have a filter input that is **always present**
+(never hidden below some option count), with the placeholders "Filter sources…", "Filter types…" and
+"Filter tags…"; typing narrows the options as you type; when nothing matches, the list shows "No sources
+match", "No types match" or "No tags match". The owner called out Tags ("way too many values").
+*Ruling:* the always-on input is for these three Notes pickers only; every other picker (Ingest, Agent)
+keeps the automatic threshold, a filter input above 8 options. The three selects declare it in markup
+with `data-filter-noun="sources"`, `"types"` and `"tags"`; `picker.js` (PR-M) then always shows the
+filter and ignores `config.filter`; PR-P configures the three pickers and keeps the attribute.
 *Acceptance:* each of the three pickers opens with its filter input focused or focusable, typing
 narrows its list, and a non-matching string shows its "No … match" state.
 *Test (browser, PR-P, shown to fail before the change):* for Source, Type and Tag in turn, open the

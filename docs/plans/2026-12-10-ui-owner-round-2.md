@@ -104,12 +104,14 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       `second-brain/master` and push it; confirm CI runs on a PR into it. (Done: CI ran on #159.)
 - [ ] IB2 Start the :8766 preview exactly per spec §0.5's launch contract (`env -u
       BRAIN_PROD_DATABASE_URL -u BRAIN_SKIP_CANARY BRAIN_HOME=$HOME/.brain BRAIN_IGNORE_CWD_DOTENV=1
-      nohup <preview venv>/bin/brain ui --read-only --port 8766 --no-auto-port --no-open`, run from
-      `~`, from the integration worktree's venv (never with a `.env` in it: spec §0.6 D2), loopback, log
+      nohup <preview venv>/bin/brain ui --read-only --port 8766 --no-auto-port --no-open`, run from `~`,
+      from the integration worktree's venv (never with a `.env` in it: spec §0.6 D2), loopback, log
       `~/.brain/logs/ui-preview.log`; no `--host`, `--lan`, `--include-confidential`; no watcher,
       daemon, `brain init` or migration). After every merge into `feat/ui-round-2`: update that
       worktree, reinstall its venv, restart the preview (kill the old one by PID), check it answers on
-      127.0.0.1:8766, and ping the owner with what changed.
+      127.0.0.1:8766, and ping the owner with what changed. While the owner's 2026-12-24 hold on
+      prod-side actions is in force (spec §0.6 item 7), the restart is queued as owed and runs when it
+      lifts.
 
 ## PR-L — vendored static (`feat/vendor-static`, merged as #159 → `1356b7d8`): U2-02 §2.9
 
@@ -135,9 +137,13 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       source-emoji tables; static glyph guard (with a guard-the-guard sample).
 - [ ] M5 `js/picker.js` (APG combobox + listbox; `upgradeSelect`; generic sections, filter input,
       counts, a collapsed "Show N more" group, a footer slot) with node + browser tests; all five
-      `<select>`s get `data-upgrade="picker"` and are upgraded at boot. The filter input is always
-      rendered (no option-count threshold, no opt-out), with a configurable placeholder and "No …
-      match" empty state (spec U2-08 amendment, §0.6).
+      `<select>`s get `data-upgrade="picker"` and are upgraded at boot. Always-on filter (spec U2-08
+      amendment, §0.6): the Notes pickers declare it in markup with
+      `data-filter-noun="sources|types|tags"` on `#f-source`, `#f-type` and `#f-tag`; `picker.js` then
+      always shows the filter (placeholder "Filter <noun>…", empty state "No <noun> match") and ignores
+      `config.filter`; every other picker keeps the automatic threshold (a filter above 8 options). A
+      test pins both: the three Notes pickers show the filter with fewer than 8 options, and a short
+      Ingest/Agent picker does not.
 - [ ] M5b CSS-drawn controls: checkboxes used as settings get `role="switch"` (`index.html:269,331`,
       `tree.js:413-431`, `thread.js:121-126`) and a token switch; radios become a segmented control /
       radio cards; task-list boxes styled.
@@ -277,7 +283,8 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 ## PR-P — middle column (`feat/ui-middle-column`): U2-16, U2-08, U2-09, U2-14, U2-18, U2-24, U2-31, U2-22 (tag view back button)
 
 - [ ] P1 Tag picker configuration through `picker.js`'s API (filter input, counts, facets refill,
-      one-offs); `picker.js` itself is not edited, and its always-on filter input is never turned off
+      one-offs); `picker.js` itself is not edited; keep `data-filter-noun` on `#f-source`, `#f-type` and
+      `#f-tag` if those selects move, so the always-on filter input is never turned off
       (placeholder "Filter tags…", empty state "No tags match"). Tests (browser, U2-08): picker opens
       from the Tag control and from `requestUi("tag-picker")`, filters as typed, shows counts sorted by
       count, keyboard-operable, its list scrolls inside the popover (scroll containment).
@@ -476,16 +483,28 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 - [ ] FIN3 CI 5/5 and the four verdicts at the exact head SHA: code review, a completion audit against
       the whole plan, security audit, design review. Any new commit re-runs them.
 - [ ] FIN4 Merge; reinstall :8765 from master per the launch contract; stop the :8766 preview by PID;
-      ping the owner that the round is on :8765 for their approval (§0.4). No tag, no release.
+      ping the owner that the round is on :8765 for their approval (§0.4). No tag, no release. Under
+      the owner's hold (spec §0.6 item 7) the merge goes ahead and the reinstall and restarts are owed.
 
 ## Outside the round (spec §0.6)
 
-- BF-01 brief self-reference: a separate PR to master on `fix/brief-skip-self-reference` (teammate
-  brief-skip); not part of `feat/ui-round-2` and not blocking it.
+- BF-01 brief self-reference (spec §0.6 item 3): a separate PR to master, #161 on
+  `fix/brief-skip-self-reference` (teammate brief-skip); not part of `feat/ui-round-2`, not blocking it.
+  - [ ] BF1 Tests first, each proven to fail and mutation-checked: prior briefs never count as captures;
+        `is_empty` is the single decider, and a duplicates count alone keeps it empty; an open todo
+        alone does not; no stored brief is edited or deleted.
+  - [ ] BF2 The fix, then the E2E proof on the test DB or the `brain demo` sandbox (never prod), quoted
+        in the PR body: only a prior brief → no page; a real capture plus a prior brief → a page listing
+        only the real capture, with no "review Brain Brief" suggestion; duplicates only → no page; an
+        open todo only → a page. CHANGELOG `## 0.4.0 - 2026-11-08` "Fixed".
+  - [ ] BF3 Gate: CI 5/5, code review, completion audit and the full security audit (a `.py` change);
+        merge to master; then the daemon reinstall and the :8765 restart, owed while any owner hold is
+        in force.
 - PR-L's deferred notes D1 (redirects in `scripts/vendor_static.py`) and D2 (no `.env` in the preview
   worktree; IB2 ops rule): post-release backlog unless a later PR touches the file.
-- Held for the release discussion: the 55 skipped worktrees, old `data/postgres` copies, Dependabot
-  #144/#134/#71, BL-57 … BL-98, the GraphRAG docs fix.
+- Held for the release discussion: the 55 skipped worktrees, old `data/postgres` copies, every open
+  Dependabot PR (currently #157, #144, #134; #71 closed), BL-57 … BL-98, the GraphRAG docs fix.
+- The owner's hold on prod-side actions (spec §0.6 item 7): merges continue; post-merge steps are owed.
 
 ## Order and parallelism
 
