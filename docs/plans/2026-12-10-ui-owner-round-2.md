@@ -2,8 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use team-driven-development to implement this plan task-by-task.
 
-**Spec:** `docs/specs/2026-12-10-ui-owner-round-2-design.md` (tickets U2-01 … U2-34, the graph in §2,
-the quality gates in §0.3, PRs in §3).
+**Spec:** `docs/specs/2026-12-10-ui-owner-round-2-design.md` (tickets U2-01 … U2-35, the graph in §2,
+the quality gates in §0.3, PRs in §3, owner additions after the merge in §0.6).
 **Goal:** the owner's identity back (logo, wordmark, favicon); a three-column-plus-rail layout like the
 old site's; a graph at full parity with v0.3.0; and every display defect from the owner's review fixed.
 Thirteen PRs (K to W) after one PR-free audit step: docs and a quick-wins PR to master, then, into the
@@ -73,11 +73,11 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 - [x] 0.4 Opus design review (`design-review`): 19 new findings → spec U2-19 … U2-33, with extra detail
       folded into U2-03, U2-10, U2-16, U2-30 and gate 3.
 
-## PR-K — spec and plan (`docs/ui-owner-round-2`)
+## PR-K — spec and plan (`docs/ui-owner-round-2`, merged as #156 → `4bb4aeac`)
 
-- [ ] K1 This spec and plan, with task 0's U2-19+ tickets; bidi/control-character scan; PII review.
-- [ ] K2 Rule-14 loop on docs (review + audit) until clean; open the PR when the coordinator says.
-- [ ] K3 Draft 7 (2026-12-24): the third round's audit, security and review findings; the owner approval
+- [x] K1 This spec and plan, with task 0's U2-19+ tickets; bidi/control-character scan; PII review.
+- [x] K2 Rule-14 loop on docs (review + audit) until clean; open the PR when the coordinator says.
+- [x] K3 Draft 7 (2026-12-24): the third round's audit, security and review findings; the owner approval
       gate (spec §0.4); the owner's U2-34 (note body fills the window), assigned to PR-W by draft 11.
 
 ## PR-W — quick wins (`feat/ui-quick-wins`, merged as #158 → `10727e57`): U2-01, U2-34 (spec §0.5)
@@ -100,31 +100,31 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 
 ## IB — integration branch (spec §0.5; ops-merge)
 
-- [ ] IB1 After PR-K (#156) merges to master (PR-W is already in, `10727e57`): cut `feat/ui-round-2` from
-      `second-brain/master` and push it; confirm CI runs on a PR into it.
+- [x] IB1 After PR-K (#156) merges to master (PR-W is already in, `10727e57`): cut `feat/ui-round-2` from
+      `second-brain/master` and push it; confirm CI runs on a PR into it. (Done: CI ran on #159.)
 - [ ] IB2 Start the :8766 preview exactly per spec §0.5's launch contract (`env -u
       BRAIN_PROD_DATABASE_URL -u BRAIN_SKIP_CANARY BRAIN_HOME=$HOME/.brain BRAIN_IGNORE_CWD_DOTENV=1
-      nohup <preview venv>/bin/brain ui --read-only --port 8766 --no-auto-port --no-open`, run from
-      `~`, from the integration worktree's venv, loopback, log
-      `~/.brain/logs/ui-preview.log`; no `--host`, `--lan`, `--include-confidential`; no watcher,
-      daemon, `brain init` or migration). After every merge into `feat/ui-round-2`: update that
-      worktree, reinstall its venv, restart the preview (kill the old one by PID), check it answers on
-      127.0.0.1:8766, and ping the owner with what changed.
+      nohup <preview venv>/bin/brain ui --read-only --port 8766 --no-auto-port --no-open`, run from `~`,
+      from the integration worktree's venv, loopback, log `~/.brain/logs/ui-preview.log`; no `--host`,
+      `--lan`, `--include-confidential`; no watcher, daemon, `brain init` or migration). After every
+      merge into `feat/ui-round-2`: update that worktree, reinstall its venv, restart the preview (kill
+      the old one by PID), check it answers on 127.0.0.1:8766, and ping the owner with what changed.
+      Never create a `.env` in the preview worktree (spec §0.6, D2: it would override `~/.brain/.env`).
 
-## PR-L — vendored static (`feat/vendor-static`): U2-02 §2.9
+## PR-L — vendored static (`feat/vendor-static`, merged as #159 → `1356b7d8`): U2-02 §2.9
 
-- [ ] L1 `tests/test_ui_vendor.py` (upstream hashes and integrities as literals, hashes vs SOURCE.txt,
+- [x] L1 `tests/test_ui_vendor.py` (upstream hashes and integrities as literals, hashes vs SOURCE.txt,
       rewrite reversal, licences, import containment, banned network/eval APIs, Lucide element/attribute
       allowlist, node determinism) — fails.
-- [ ] L2 `scripts/vendor_static.py` (pinned table, sha512 integrity, `.mjs` → `.js`, the three-specifier
+- [x] L2 `scripts/vendor_static.py` (pinned table, sha512 integrity, `.mjs` → `.js`, the three-specifier
       rewrite, the complete Lucide list of spec §2.9 → `lucide-icons.js`, failing on a missing name;
       `--verify` mode; SOURCE.txt); run it; commit the outputs.
-- [ ] L3 `package-data` globs for `static/vendor/*.js`, `*.txt`; wheel check.
-- [ ] L4 `JS_OPT_OUT` entries; offline-URL scan passes (comment-only URLs).
-- [ ] L5 Browser: no `/static/vendor/` request at boot (nothing imports it yet).
-- [ ] L6 Security audit + rule-14 loop (no UI change, so no design verdict).
+- [x] L3 `package-data` globs for `static/vendor/*.js`, `*.txt`; wheel check.
+- [x] L4 `JS_OPT_OUT` entries; offline-URL scan passes (comment-only URLs).
+- [x] L5 Browser: no `/static/vendor/` request at boot (nothing imports it yet).
+- [x] L6 Security audit + rule-14 loop (no UI change, so no design verdict).
 
-## PR-M — foundations (`feat/ui-foundations`): U2-04, U2-17, U2-20, U2-23, U2-29, U2-32; shared pieces of U2-03, U2-05, U2-11, U2-14
+## PR-M — foundations (`feat/ui-foundations`): U2-04, U2-17, U2-20, U2-23, U2-29, U2-32, U2-35; shared pieces of U2-03, U2-05, U2-11, U2-14
 
 - [ ] M1 (U2-01 moved to PR-W, tasks W1-W2.)
 - [ ] M3 Semantic tokens in all three theme scopes (`--tier-*`, `--graph-*`, `--source-1..8`,
@@ -135,7 +135,9 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       source-emoji tables; static glyph guard (with a guard-the-guard sample).
 - [ ] M5 `js/picker.js` (APG combobox + listbox; `upgradeSelect`; generic sections, filter input,
       counts, a collapsed "Show N more" group, a footer slot) with node + browser tests; all five
-      `<select>`s get `data-upgrade="picker"` and are upgraded at boot.
+      `<select>`s get `data-upgrade="picker"` and are upgraded at boot. The filter input is always
+      rendered (no option-count threshold, no opt-out), with a configurable placeholder and "No …
+      match" empty state (spec U2-08 amendment, §0.6).
 - [ ] M5b CSS-drawn controls: checkboxes used as settings get `role="switch"` (`index.html:269,331`,
       `tree.js:413-431`, `thread.js:121-126`) and a token switch; radios become a segmented control /
       radio cards; task-list boxes styled.
@@ -177,6 +179,10 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       `graph_format.to_json`'s node keys stay `id`, `title`, `kind`; `doc_date` on `fetch_document`'s row (+
       `brain/queries.py` growth record and trail hop); F6 audit rows; fix the `brief.py:340-342` docstring.
 - [ ] M11 Spacing `px` guard over new CSS.
+- [ ] M14 U2-35 reload freshness (spec §0.6). Test first: `GET /`, one static `.css` and one `.js`
+      carry `Cache-Control: no-cache` and an `ETag`, and a matching `If-None-Match` gets 304; show it
+      fails on `1356b7d8`. Then set the header on the `index` route and in `_StaticAssets`
+      (`app.py:130-144,160`). Full security audit of the touched `app.py` (§0.5).
 - [ ] M12 Write `scripts/ui_screens.py` (task 0's copy is gone; PR-W's local
       `~/workspace/brain-qa/scripts/pr_w_screens.py` may seed it); capture gate-2 screenshots; CHANGELOG
       "Fixed".
@@ -271,9 +277,10 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 ## PR-P — middle column (`feat/ui-middle-column`): U2-16, U2-08, U2-09, U2-14, U2-18, U2-24, U2-31, U2-22 (tag view back button)
 
 - [ ] P1 Tag picker configuration through `picker.js`'s API (filter input, counts, facets refill,
-      one-offs); `picker.js` itself is not edited. Tests (browser, U2-08): picker opens from the Tag
-      control and from `requestUi("tag-picker")`, filters as typed, shows counts sorted by count,
-      keyboard-operable, its list scrolls inside the popover (scroll containment).
+      one-offs); `picker.js` itself is not edited, and its always-on filter input is never turned off
+      (placeholder "Filter tags…", empty state "No tags match"). Tests (browser, U2-08): picker opens
+      from the Tag control and from `requestUi("tag-picker")`, filters as typed, shows counts sorted by
+      count, keyboard-operable, its list scrolls inside the popover (scroll containment).
 - [ ] P2 `js/date_range.js` (presets, typed From/To, APG date-grid dialog). Tests (U2-09): node,
       parse/validate (valid, invalid, reversed, leap day); browser, presets set the `after`/`before`
       params, a typed range applies, the grid keyboard path (arrows, PageUp/PageDown, Enter, Escape
@@ -281,7 +288,10 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 - [ ] P3 Filter row (`filters.js`): Source / Type / Tag pickers + Date; active-filter chips; one row at
       ≥21rem; URL params round-trip; delete the date inputs' `u2-native-ok` marker in `filters.js`. Tests
       (browser, U2-08/U2-09): one row at 1280 and 1920, the `tag`, `after` and `before` URL params
-      round-trip, no `input[type=date]` in the DOM.
+      round-trip, no `input[type=date]` in the DOM. Source and Type pickers keep the always-on filter
+      ("Filter sources…", "Filter types…"; "No sources match", "No types match"). Test (browser, U2-08
+      amendment, shown to fail first): for Source, Type and Tag, the filter input is present with its
+      placeholder, typing narrows the list, and a non-matching string shows the empty state.
 - [ ] P4 Tag picker refills from search facets; fix the `routes_meta.py:127-130` docstring; one-off
       toggle and the `brain tags suggest-merges` hint (U2-18). Tests (browser): after a search the picker's
       counts are the response's facets, not the corpus counts (U2-08); one-offs hidden by default behind
@@ -467,6 +477,15 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       the whole plan, security audit, design review. Any new commit re-runs them.
 - [ ] FIN4 Merge; reinstall :8765 from master per the launch contract; stop the :8766 preview by PID;
       ping the owner that the round is on :8765 for their approval (§0.4). No tag, no release.
+
+## Outside the round (spec §0.6)
+
+- BF-01 brief self-reference: a separate PR to master on `fix/brief-skip-self-reference` (teammate
+  brief-skip); not part of `feat/ui-round-2` and not blocking it.
+- PR-L's deferred notes D1 (redirects in `scripts/vendor_static.py`) and D2 (no `.env` in the preview
+  worktree; IB2 ops rule): post-release backlog unless a later PR touches the file.
+- Held for the release discussion: the 55 skipped worktrees, old `data/postgres` copies, Dependabot
+  #144/#134/#71, BL-57 … BL-98, the GraphRAG docs fix.
 
 ## Order and parallelism
 
