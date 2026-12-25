@@ -472,3 +472,112 @@ def test_the_counts_follow_the_gate(
     assert strict["counts"] == {"backlinks": 1, "outgoing": 1}, strict["counts"]
     assert strict["counts"]["backlinks"] == len(strict["backlinks"])
     assert strict["counts"]["outgoing"] == len(strict["outgoing"])
+
+
+# ------------------------------------------------- U2-03: one row per document --
+
+DOC_D = "dddddddd-0000-4000-8000-00000000000d"
+DOC_E = "eeeeeeee-0000-4000-8000-00000000000e"
+
+
+def _doc_at(
+    conn: psycopg.Connection[Any], *, doc_id: str, title: str, vault_path: str, draft: bool
+) -> str:
+    """A document with an explicit path and draft flag (``_make_doc`` derives both)."""
+    conn.execute(
+        """
+        INSERT INTO documents
+          (id, title, content, content_hash, content_type, kind, vault_path, draft)
+        VALUES (%s, %s, %s, %s, 'note', 'vault', %s, %s)
+        """,
+        (doc_id, title, f"body of {title}", f"hash-{doc_id}", vault_path, draft),
+    )
+    return doc_id
+
+
+def _link_kind(
+    conn: psycopg.Connection[Any], *, src: str, dst: str, text: str, kind: str
+) -> None:
+    conn.execute(
+        """
+        INSERT INTO links
+          (src_document_id, dst_document_id, link_text, link_kind, display_text)
+        VALUES (%s, %s, %s, %s, %s)
+        """,
+        (src, dst, text, kind, None),
+    )
+
+
+def test_two_link_rows_from_one_document_are_one_backlink(
+    test_db: psycopg.Connection[Any],
+    client: TestClient, linked_corpus: dict[str, str]
+) -> None:
+    """U2-03: a page that links here in two forms is listed once, with both texts."""
+    a, b = linked_corpus["A"], linked_corpus["B"]
+    _link(test_db, src=a, dst=b, text="[[notes/vendor-evaluation|the vendor doc]]")
+    _link_kind(test_db, src=a, dst=b, text="![[Vendor Evaluation]]", kind="embed")
+
+    payload = _links_of(client, b)
+
+    assert [row["id"] for row in payload["backlinks"]] == [a]
+    row = payload["backlinks"][0]
+    assert row["link_kind"] == "wiki"
+    assert row["link_texts"] == [
+        "[[Vendor Evaluation]]",
+        "[[notes/vendor-evaluation|the vendor doc]]",
+        "![[Vendor Evaluation]]",
+    ]
+    assert payload["counts"]["backlinks"] == 1
+
+
+def test_an_authored_and_a_derived_edge_from_one_document_keep_the_authored_kind(
+    test_db: psycopg.Connection[Any],
+    client: TestClient, linked_corpus: dict[str, str]
+) -> None:
+    a, c = linked_corpus["A"], linked_corpus["C"]
+    _link(test_db, src=c, dst=a, text="[[Planning Sync]]")  # C ~ A is derived too
+
+    backlinks = _links_of(client, a)["backlinks"]
+
+    assert [(row["id"], row["link_kind"]) for row in backlinks] == [(c, "wiki")]
+    assert backlinks[0]["rule"] is None
+    assert backlinks[0]["weight"] is None
+
+
+def test_two_documents_with_one_title_stay_two_rows_told_apart_by_path(
+    test_db: psycopg.Connection[Any],
+    client: TestClient, linked_corpus: dict[str, str]
+) -> None:
+    b = linked_corpus["B"]
+    db = test_db
+    d = _doc_at(db, doc_id=DOC_D, title="Sam Sample", vault_path="people/Sam Sample.md",
+                draft=False)
+    e = _doc_at(db, doc_id=DOC_E, title="Sam Sample", vault_path="archive/Sam Sample.md",
+                draft=True)
+    _link(db, src=d, dst=b, text="[[Vendor Evaluation]]")
+    _link(db, src=e, dst=b, text="[[Vendor Evaluation]]")
+
+    payload = _links_of(client, b)
+    same = {row["id"]: row for row in payload["backlinks"] if row["title"] == "Sam Sample"}
+
+    assert set(same) == {d, e}
+    assert same[d]["vault_path"] == "people/Sam Sample.md"
+    assert same[e]["vault_path"] == "archive/Sam Sample.md"
+    assert (same[d]["draft"], same[e]["draft"]) == (False, True)
+    assert payload["counts"]["backlinks"] == len(payload["backlinks"]) == 3
+
+
+def test_no_shipped_backlink_has_an_unfilled_draft_or_path(
+    client: TestClient, linked_corpus: dict[str, str]
+) -> None:
+    """``None`` means "not filled", never "published" (spec U2-03): every row the
+    route ships, authored and derived alike, has both fields filled."""
+    rows = [
+        row
+        for key in ("A", "B", "C")
+        for row in _links_of(client, linked_corpus[key])["backlinks"]
+    ]
+
+    assert {row["link_kind"] for row in rows} == {"wiki", "derived"}
+    assert all(isinstance(row["draft"], bool) for row in rows), rows
+    assert all(isinstance(row["vault_path"], str) and row["vault_path"] for row in rows), rows
