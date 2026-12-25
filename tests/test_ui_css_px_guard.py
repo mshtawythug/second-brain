@@ -43,11 +43,11 @@ _MAX_STROKE = 3.0
 
 #: The ad-hoc px that shipped before this guard. Shrink only.
 FROZEN = frozenset({
-    ("components.css", ".tree-label", "padding", "2px var(--s-4)"),
-    ("components.css", ".filters select", "padding", "2px var(--s-1)"),
-    ("components.css", ".filters input", "padding", "2px var(--s-1)"),
-    ("components.css", ".result-snippet", "margin-top", "2px"),
-    ("components.css", ".frontmatter", "gap", "2px"),
+    ("tree.css", ".tree-label", "padding", "2px var(--s-4)"),
+    ("ledger.css", ".filters select", "padding", "2px var(--s-1)"),
+    ("ledger.css", ".filters input", "padding", "2px var(--s-1)"),
+    ("ledger.css", ".result-snippet", "margin-top", "2px"),
+    ("note.css", ".frontmatter", "gap", "2px"),
     ("components.css", ".modal", "box-shadow", "0 12px 40px oklch(0% 0 0 / 0.28)"),
     ("palette.css", ".palette", "box-shadow", "0 12px 40px oklch(0% 0 0 / 0.28)"),
     ("graph.css", ".local-graph .node text", "font-size", "13.5px"),
@@ -113,10 +113,10 @@ def test_a_wide_stroke_and_a_non_icon_size_fail() -> None:
 
 def test_a_stale_frozen_entry_fails() -> None:
     sheets = dict(CSS)
-    sheets["components.css"] = sheets["components.css"].replace(
+    sheets["ledger.css"] = sheets["ledger.css"].replace(
         "margin-top: 2px;", "margin-top: var(--s-1);", 1
     )
     assert px_failures(sheets, FROZEN) == [
         "stale frozen entry (no longer in the CSS): "
-        "('components.css', '.result-snippet', 'margin-top', '2px')"
+        "('ledger.css', '.result-snippet', 'margin-top', '2px')"
     ]

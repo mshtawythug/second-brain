@@ -1,10 +1,14 @@
-/* components — everything with a name: chrome, rail, ledger, inspector
- * contents, buttons, modals, toast. Then, LAST, the
- * responsive overrides and the motion block.
+/* components — the shared chrome: icons, the top bar, buttons, modals, the
+ * token notice and the toast. Then, LAST, this sheet's own responsive overrides
+ * and its motion block.
  *
- * Loads fourth and last. Two sections at the end of this file depend on that
- * position and are commented where they sit. Internal order matches the
- * original single-file stylesheet, because several of these rules are
+ * PR-N split the old single components sheet in four: the tree's rules live in
+ * tree.css, the ledger's in ledger.css and the note view's in note.css. Each
+ * sheet ends with ITS OWN responsive block and ITS OWN motion block, after the
+ * base rules they override, so no override depends on another file's load
+ * order: a media query adds no specificity, and an override placed in a sheet
+ * that loads BEFORE its base rule loses silently. Internal order within each
+ * part is the original single file's, because several rules are
  * same-specificity neighbours whose order is the only thing separating them.
  */
 
@@ -110,378 +114,9 @@
 .watcher-status[data-tone="muted"] { color: var(--ink-muted); }
 .watcher-short { display: none; }
 
-/* ----------------------------------------------------------------- rail --- */
-
-.rail-head {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: var(--s-3) var(--s-4);
-  border-bottom: var(--hair);
-  position: sticky; top: 0; background: var(--paper); z-index: 1;
-}
-.rail-title {
-  font-family: var(--font-mono); font-size: var(--t-meta);
-  text-transform: uppercase; letter-spacing: 0.09em; color: var(--ink-muted);
-}
-.tree { padding: var(--s-2) 0 var(--s-6); }
-.tree-group { margin: 0; padding: 0 0 0 var(--s-3); list-style: none; }
-.tree-folder > .tree-label { cursor: pointer; font-weight: 600; }
-.tree-label {
-  display: flex; align-items: center; gap: var(--s-1);
-  padding: 2px var(--s-4); color: var(--ink-muted);
-  text-decoration: none; border-radius: var(--radius);
-}
-.tree-label:hover { background: var(--paper-sunk); color: var(--ink); }
-.tree-note.is-selected > .tree-label,
-.tree-label.is-selected { background: var(--accent-soft); color: var(--ink); }
-/* --ink-faint is TEXT-UNSAFE on every ground in BOTH themes — measured against
-   the three paper tokens: 2.69-3.03:1 light, 3.34-3.84:1 dark. Every rule below
-   that renders READING MATTER therefore points at --ink-muted, which is
-   5.66-7.27:1 across the same six pairings. The token itself is left alone: it
-   is one tier of a three-tier ink scale a later redesign re-cuts, and darkening
-   it enough to pass AA would collapse it into --ink-muted. Its one surviving
-   use is .search-glyph, aria-hidden decoration and therefore exempt.
-   .twisty is a UI glyph judged at 3:1, not 4.5:1 — but at 2.90:1 on the rail's
-   --paper it failed even that, so this is a repair, not a tidy-up.
-   The token DEFINITIONS live in tokens.css; only the uses are here. */
-.twisty { width: 0.8em; display: inline-block; color: var(--ink-muted); }
-.tree-note .tree-label { padding-left: var(--s-5); }
-.dot-draft { color: var(--flag-draft); font-size: 0.7em; }
-
-/* --------------------------------------------------------------- ledger --- */
-
-.search-head {
-  position: sticky; top: 0; z-index: 1;
-  background: var(--paper-sunk);
-  padding: var(--s-3) var(--s-4) var(--s-2);
-  border-bottom: var(--hair);
-}
-.search-box {
-  display: flex; align-items: center; gap: var(--s-2);
-  border: 1px solid var(--rule-strong); border-radius: var(--radius);
-  background: var(--paper); padding: var(--s-2) var(--s-3);
-}
-/* U2-29: the search field's focus is the app's 2px accent ring, drawn on the box
-   that holds the glyph, the field and the hint, so the ring frames all three. The
-   field's own ring is made transparent, not removed: a transparent outline is
-   still painted in forced-colors (Windows high contrast) mode, where the box's
-   ring may not be, so keyboard focus stays visible there too. */
-.search-box:focus-within {
-  border-color: var(--accent);
-  outline: 2px solid var(--accent); outline-offset: 2px;
-}
-.search-box #q:focus-visible { outline: 2px solid transparent; }
-.search-glyph { color: var(--ink-faint); }
-#q { flex: 1; border: 0; background: none; min-width: 0; }
-#q::placeholder { color: var(--ink-muted); }
-kbd.hint {
-  font-family: var(--font-mono); font-size: var(--t-meta);
-  color: var(--ink-muted); border: var(--hair);
-  border-radius: var(--radius-chip); padding: 0 var(--s-1);
-}
-.filters {
-  display: flex; flex-wrap: wrap; gap: var(--s-1);
-  margin-top: var(--s-2);
-}
-.filters select, .filters input {
-  font-size: var(--t-meta); font-family: var(--font-mono);
-  border: 1px solid var(--rule-strong); border-radius: var(--radius);
-  background: var(--paper); padding: 2px var(--s-1);
-  color: var(--ink-muted); max-width: 9rem;
-}
-.meta-line {
-  margin-top: var(--s-2);
-  font-family: var(--font-mono); font-size: var(--t-meta);
-  color: var(--ink-muted);
-}
-.meta-sub {
-  font-family: var(--font-mono); font-size: var(--t-meta);
-  color: var(--ink-muted);
-}
-/* The text-only fallback notice (RM-03). Amber, the draft flag's colour,
-   because it qualifies the results rather than reporting a failure: the
-   oxide danger colour is reserved for destructive actions. No author
-   `display` competes today; `[hidden]` is restated so that one added later
-   cannot beat the UA rule on origin (see `.thread-message[hidden]` in
-   thread.css). It is standing insurance, not a fix for today. */
-.search-fallback {
-  margin-top: var(--s-2);
-  padding: var(--s-1) var(--s-2);
-  border-left: 3px solid var(--flag-draft);
-  background: var(--paper);
-  font-size: var(--t-meta);
-  color: var(--ink);
-}
-.search-fallback[hidden] { display: none; }
-
-.results { list-style: none; margin: 0; padding: 0; }
-.result {
-  display: grid; grid-template-columns: var(--gutter-w) 1fr;
-  gap: var(--s-2);
-  padding: var(--s-2) var(--s-4) var(--s-3);
-  border-bottom: var(--hair);
-  cursor: pointer;
-  text-decoration: none; color: inherit;
-}
-.result:hover { background: var(--paper); }
-.result.is-selected { background: var(--accent-soft); }
-.gutter {
-  font-family: var(--font-mono); font-size: var(--t-meta);
-  color: var(--ink-muted); line-height: 1.5;
-}
-/* One line with an ellipsis (U2-17: the row's tooltip carries the full title,
-   and only while it is cut). `.result-main` lets the 1fr track shrink below the
-   title's unbroken width instead of overflowing the ledger. */
-.result-main { min-width: 0; }
-.result-title {
-  font-size: var(--t-title); font-weight: 600;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.result-snippet {
-  color: var(--ink-muted); margin-top: 2px;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.chips { display: flex; flex-wrap: wrap; gap: var(--s-1); margin-top: var(--s-1); }
-.chip {
-  font-family: var(--font-mono); font-size: var(--t-chip);
-  border: var(--hair); border-radius: var(--radius-chip);
-  padding: 0 var(--s-1); color: var(--ink-muted);
-}
-
-/* ---------------------------------------------------- inspector contents --- */
-
-/* The pane itself — its grid, and the opt-in stretch that grid requires — is
-   in layout.css. What follows is only what goes INSIDE it. */
-
+/* The muted voice of an empty or failed pane, shared by the ledger and the
+   note view. */
 .empty, .error-state { color: var(--ink-muted); font-style: italic; }
-/* The end-of-ranked-results note (#27). Shares the muted voice of the
-   empty state — it is an explanation, not a result — but keeps its own
-   selector so it can gain a rule (a top border, say) without dragging
-   the empty and error states along with it. */
-.ledger-note { color: var(--ink-muted); font-style: italic; padding: var(--s-3) 0; }
-
-/* The pagination control. Sits below .results inside the .ledger column, and is
-   the ledger's LAST row rather than a sticky bar: the ledger scrolls as one
-   column, and a bar pinned over it would cover a result on every short
-   viewport. */
-.pager {
-  display: flex; align-items: center; justify-content: space-between;
-  gap: var(--s-2);
-  padding: var(--s-3) var(--s-4) var(--s-4);
-  border-top: var(--hair);
-}
-/* THE `[hidden]` TRAP, fourth instance in this codebase — see `.field[hidden]`
-   below and `.shell[hidden]` in layout.css, which carries the full explanation.
-   `.pager { display: flex }` is an AUTHOR declaration and the UA sheet's
-   `[hidden] { display: none }` is not, so the author rule wins on cascade
-   ORIGIN and js/results.js setting the attribute would hide NOTHING. The equal
-   (0,1,0) specificity this comment used to cite is real and irrelevant: origin
-   is sorted first, so the comparison never happens.
-   The control would sit under every idle ledger with both buttons dead. */
-.pager[hidden] { display: none; }
-/* Centred between the two buttons and allowed to shrink, so a long boundary
-   phrase wraps rather than pushing Next off the column on a narrow ledger. */
-.pager-status {
-  font-family: var(--font-mono); font-size: var(--t-meta);
-  color: var(--ink-muted); text-align: center; min-width: 0;
-}
-.note-title { font-size: var(--t-h1); font-family: var(--font-read); line-height: 1.15; }
-.note-bar {
-  display: flex; align-items: center; gap: var(--s-3);
-  margin: var(--s-3) 0; padding-bottom: var(--s-3);
-  border-bottom: var(--hair); flex-wrap: wrap;
-}
-.frontmatter {
-  font-family: var(--font-mono); font-size: var(--t-meta);
-  color: var(--ink-muted); display: grid; gap: 2px;
-  padding-bottom: var(--s-4); border-bottom: var(--hair); margin-bottom: var(--s-5);
-}
-.save-state { font-family: var(--font-mono); font-size: var(--t-meta); }
-.save-state[data-state="saved"]  { color: var(--flag-ok-ink); }
-.save-state[data-state="dirty"]  { color: var(--flag-draft-ink); }
-.save-state[data-state="saving"] { color: var(--ink-muted); }
-.save-state[data-state="error"],
-.save-state[data-state="conflict"] { color: var(--flag-danger-ink); }
-/* RM-23: "Copy path" and its status, kept together when the bar wraps. */
-.copy-path { display: inline-flex; align-items: center; gap: var(--s-2); }
-.copy-path-state { font-family: var(--font-mono); font-size: var(--t-meta); color: var(--ink-muted); }
-
-/* `overflow-wrap: anywhere` on the three note-view blocks (U2-34, design review):
-   the body fills its column with no cap, so a long URL, path or token must wrap
-   inside it rather than run past the pane and scroll it sideways. `.note-head`
-   carries it for the title, the metadata and the lede, which inherit it. The
-   Agent, Ingest and discovery sheets already do the same. */
-.note-head { overflow-wrap: anywhere; }
-.note-body {
-  font-family: var(--font-read);
-  font-size: var(--t-body);
-  line-height: var(--lead-read);
-  overflow-wrap: anywhere;
-}
-.note-body h1, .note-body h2, .note-body h3 { margin: var(--s-6) 0 var(--s-2); }
-.note-body p, .note-body ul, .note-body ol { margin: 0 0 var(--s-4); }
-.note-body pre {
-  font-family: var(--font-mono); font-size: var(--t-ui);
-  background: var(--paper-sunk); border: var(--hair);
-  border-radius: var(--radius); padding: var(--s-3);
-  overflow-x: auto;
-}
-.note-body code { font-family: var(--font-mono); font-size: 0.9em; }
-.note-body a { color: var(--accent); }
-
-/* Phase 1: tables. The parser gained `table` in render.py; without these the
-   466 documents that use one render as unstyled rows with no cell boundaries,
-   which fails the "renders correctly" bar as surely as not parsing them.
-
-   `display: block; overflow-x: auto` is the load-bearing part. The reading
-   column fills the note column (U2-34, no measure cap), and a data table is
-   still routinely wider than that on a narrow window — a 6-column meeting grid
-   does not fit a phone and never will. Letting the table scroll INSIDE its own
-   box keeps the wide content reachable without the page itself scrolling
-   sideways, which would move the whole reading column and is the failure this
-   avoids. `max-width: 100%` stops
-   it widening its parent in the first place.
-
-   `overflow-wrap: normal` undoes the `anywhere` the cells would inherit from
-   `.note-body`. `anywhere` counts its break points in min-content sizing, so
-   every cell shrank to about one character, the table squeezed to fit instead
-   of scrolling, and words split mid-letter. Cells wrap at spaces only. */
-.note-body table {
-  display: block;
-  overflow-x: auto;
-  max-width: 100%;
-  overflow-wrap: normal;
-  border-collapse: collapse;
-  margin: 0 0 var(--s-4);
-  font-size: var(--t-ui);
-  font-family: var(--font-ui);
-}
-.note-body th, .note-body td {
-  border: var(--hair);
-  padding: var(--s-1) var(--s-2);
-  text-align: left;
-  vertical-align: top;
-}
-.note-body thead th {
-  background: var(--paper-sunk);
-  font-weight: 600;
-  white-space: nowrap;
-}
-/* Column alignment from `:---:` / `---:` delimiter rows. markdown-it emits this
-   as `style="text-align:..."`, which the CSP (`style-src 'self'`, no
-   `unsafe-inline`) makes the browser DROP — so `render.py` rewrites those
-   inline styles into these classes. Styling the raw `style` attribute here, or
-   an `align` attribute the parser never emits, would look correct in the
-   stylesheet and do nothing in the page. */
-.note-body .cell--center { text-align: center; }
-.note-body .cell--right  { text-align: right; }
-.note-body .cell--left   { text-align: left; }
-
-/* Phase 1: task lists (180 documents, 6,745 items). The plugin emits
-   `<ul class="contains-task-list">` with `<input type="checkbox" disabled>`,
-   class-based and with no inline styles — verified before this was written.
-
-   The bullet has to go. A task list is still a `<ul>`, so without
-   `list-style: none` every row renders as "• ☐ text" — two markers competing
-   for the same job. The negative indent pulls the checkbox back into the space
-   the bullet vacated so the text edge stays aligned with surrounding prose.
-
-   The checkboxes are `disabled` by design (see render.py): this is a read
-   surface and nothing persists a click. They are DRAWN in controls.css
-   (gate 3: a token box and check, full opacity, default cursor), so they read
-   as informational rather than broken. */
-.note-body .contains-task-list {
-  list-style: none;
-  padding-left: var(--s-4);
-}
-.note-body .task-list-item { margin-left: calc(var(--s-4) * -1); }
-
-/* Phase 1: syntax highlighting (212 documents with a language-tagged fence).
-   Pygments tokenises into CLASSES — `noclasses=True` would emit inline styles
-   that `style-src 'self'` drops silently, so `render.py` pins the class-based
-   formatter and the test asserts no `style=` survives.
-
-   DELIBERATELY MINIMAL AND NEUTRAL. Phase 3 owns the token system and its
-   contrast work is already measured; picking a Pygments colour scheme here
-   would mean re-doing it there. So this uses only existing tokens and only the
-   distinctions that carry meaning at a glance — comments recede, keywords and
-   strings separate from identifiers. Everything else inherits, which is why
-   there is no rule for `.n`, `.p`, `.w` and the rest: unstyled is the correct
-   state for them until phase 3 decides otherwise, not an omission.
-
-   Class names are Pygments' short forms: c=comment, k=keyword, s=string,
-   m=number, o=operator, nf=function name, nc=class name, err=error token. */
-.note-body pre code .c, .note-body pre code .c1, .note-body pre code .cm,
-.note-body pre code .cs, .note-body pre code .cp {
-  color: var(--ink-muted);
-  font-style: italic;
-}
-.note-body pre code .k, .note-body pre code .kd, .note-body pre code .kn,
-.note-body pre code .kt, .note-body pre code .kc, .note-body pre code .kr {
-  font-weight: 600;
-}
-.note-body pre code .s, .note-body pre code .s1, .note-body pre code .s2,
-.note-body pre code .sb, .note-body pre code .sd, .note-body pre code .se,
-.note-body pre code .sh, .note-body pre code .si, .note-body pre code .sx,
-.note-body pre code .sr, .note-body pre code .ss {
-  color: var(--accent);
-}
-.note-body pre code .m, .note-body pre code .mi, .note-body pre code .mf,
-.note-body pre code .mh, .note-body pre code .mo, .note-body pre code .il {
-  color: var(--accent);
-}
-.note-body pre code .nf, .note-body pre code .nc { font-weight: 600; }
-/* An unlexable token. Marked rather than hidden: silently rendering it as
-   ordinary text is how a broken lexer looks like working code. */
-.note-body pre code .err { text-decoration: underline wavy var(--flag-danger); }
-
-/* Phase 1: strikethrough (31 documents). markdown-it emits `<s>`.
-   Set explicitly rather than left to the browser default so the struck text
-   recedes with the rest of this UI's de-emphasised matter.
-
-   HONEST LIMITATION, because the first version of this comment claimed the
-   opposite. It said the unresolved-link treatment "stays distinguishable by
-   colour". It does not: `.wikilink--unresolved` immediately below resolves to
-   exactly `color: var(--ink-muted); text-decoration: line-through` — the same
-   two declarations, and `--ink-muted` is one token with one value per theme. At
-   rest the two are PIXEL-IDENTICAL. They are separated only by `cursor: help`
-   on hover and by context (one sits in prose, one is a link).
-
-   Left as-is deliberately: phase 3 owns the token system and its contrast work
-   is already measured, so inventing a third ink here would be pre-empting a
-   decision that belongs there. **Recorded for phase 3:** struck prose and a
-   broken wiki link currently look the same, and if that matters it is a palette
-   decision, not a rule to add here. A stylesheet that claims a visual
-   distinction it does not produce is the same defect class this phase's report
-   catalogues — hence stating it rather than quietly keeping the nicer sentence. */
-.note-body s, .note-body del {
-  color: var(--ink-muted);
-  text-decoration: line-through;
-}
-.wikilink--unresolved { color: var(--ink-muted); text-decoration: line-through; cursor: help; }
-.link--blocked { color: var(--flag-danger-ink); cursor: not-allowed; }
-
-/* Height comes from .inspector's grid — see the note in layout.css; it is the
-   ONLY account of this mechanism on purpose. `min-height` is just a
-   short-viewport floor, and `resize: vertical` works because grid honours an
-   explicit height.
-   (This block previously carried a second, contradictory explanation citing a
-   flex column and a `flex: 0 0 auto` handoff in app.js that never existed.
-   Two accounts of one mechanism drift; one is maintainable.) */
-.editor {
-  width: 100%; min-height: 26rem;
-  font-family: var(--font-mono); font-size: var(--t-ui); line-height: 1.6;
-  border: 1px solid var(--rule-strong); border-radius: var(--radius);
-  background: var(--paper); padding: var(--s-3);
-  resize: vertical;
-}
-.withheld {
-  border-left: 3px solid var(--flag-draft);
-  padding: var(--s-3) var(--s-4);
-  background: var(--paper-sunk);
-  color: var(--ink-muted);
-  overflow-wrap: anywhere;
-}
 
 /* -------------------------------------------------------------- buttons --- */
 
@@ -598,33 +233,13 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
 
 /* ----------------------------------------------------------- responsive --- */
 
-/* ORDER-DEPENDENT — this section must be LAST in the last stylesheet.
-   It overrides rules from BOTH layout.css (`.shell`, `.rail`, `.ledger`,
-   `.inspector`) and this file (`.topbar`, `.filters select`), and a media
-   query adds NO specificity. `@media (max-width: 780px) { .filters select {
-   max-width: 7rem } }` is (0,1,1) and so is the base `.filters select` rule
-   above — so if this block were moved into layout.css, the base rule would
-   load afterwards and quietly win, and the filters would stay 9rem wide on a
-   phone with the override sitting right there looking correct.
-   That is the whole reason the responsive rules are not in the layout file
-   despite being layout. Keep them here, at the bottom. */
+/* The menu button is hidden at desktop width and revealed below. Every keyboard
+   shortcut needs a visible, clickable equivalent — a drawer that only Cmd+B can
+   open is unusable on a touch device. */
+.rail-toggle { display: none; }
 
-/* Both of these are hidden at desktop width and revealed by the breakpoints
-   below. Every keyboard shortcut needs a visible, clickable equivalent — a
-   drawer that only Cmd+B can open, or a note view with no way back to the
-   list, is unusable on a touch device. */
-.rail-toggle, .back-btn { display: none; }
-
-/* Below 1100px the rail becomes an overlay drawer (Cmd+B, or the menu button). */
 @media (max-width: 1100px) {
   .rail-toggle { display: inline-block; }
-  .shell { grid-template-columns: var(--ledger-w) 1fr; }
-  .rail {
-    position: fixed; top: 2.75rem; bottom: 0; left: 0; width: var(--rail-w);
-    z-index: 5; border-right: var(--hair); background: var(--paper);
-    transform: translateX(-101%);
-  }
-  .rail.is-open { transform: none; }
   /* The A9 sentence does not fit this top bar beside the badge (measured: it
      squeezed READ-ONLY onto two lines at 900px). Show the short form and keep
      the full one VISUALLY hidden — not display:none — so it stays the live
@@ -636,19 +251,7 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
   }
 }
 
-/* Below 780px the ledger and inspector become a two-view stack. */
 @media (max-width: 780px) {
-  .shell { grid-template-columns: 1fr; }
-  .ledger { border-right: 0; }
-  body[data-view="note"] .ledger { display: none; }
-  body[data-view="list"] .inspector { display: none; }
-  .inspector { padding: var(--s-5) var(--s-4); }
-  /* No align-self needed: .back-btn sits inside .note-head, an ordinary block
-     container, so it shrink-wraps. It was briefly full-bleed when .inspector
-     was a flex column and this button was a direct child with nothing capping
-     its width — the grid + .note-head structure removes the cause rather than
-     counteracting it. Measured at 77px with the wrapper in place. */
-  .back-btn { display: inline-block; margin-bottom: var(--s-4); }
   /* Tighten the chrome so the tab strip needs as little scrolling as possible. */
   .topbar { gap: var(--s-3); padding: 0 var(--s-2); }
   /* The wordmark is VISUALLY hidden, not removed: it stays the brand link's
@@ -657,20 +260,14 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
     position: absolute; width: 1px; height: 1px; overflow: hidden;
     clip-path: inset(50%); white-space: nowrap;
   }
-  .filters select, .filters input { max-width: 7rem; }
 }
 
 /* Motion is opt-IN: every transition lives inside this block, so the
    reduced-motion default is no animation at all rather than an override that
    can be missed. Only opacity and transform are animated. */
 @media (prefers-reduced-motion: no-preference) {
-  .tab, .icon-btn, .ghost-btn, .accent-btn, .danger-btn,
-  .tree-label, .result {
+  .tab, .icon-btn, .ghost-btn, .accent-btn, .danger-btn {
     transition: background-color var(--dur-fast) var(--ease),
                 color var(--dur-fast) var(--ease);
   }
-  .rail { transition: transform var(--dur) var(--ease); }
-  .note-body { animation: fade var(--dur) var(--ease); }
-  .save-state { transition: color var(--dur-fast) var(--ease); }
-  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 }

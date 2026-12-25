@@ -35,17 +35,20 @@
   go stale, which is the defect class that has already produced two false
   comments in this phase.
 
-  THIS BLOCK AND `CSS_ORDER` IN tests/test_ui_static_behaviour.py ARE ONE FACT
-  STORED TWICE. `check_every_stylesheet_is_linked_in_order` asserts they are
-  equal as SEQUENCES — exact, not a superset — so adding a sheet to one without
-  the other reddens the suite immediately. That is deliberate: a sheet linked
-  but unrostered escapes every `css/*` guard, and marginalia.css shipped a real
-  WCAG contrast defect for exactly as long as it sat outside the roster.
+  THIS LIST IS THE ROSTER (PR-N). tests/test_ui_static_behaviour.py reads
+  `CSS_ORDER` from it, and `check_every_stylesheet_is_linked_in_order` requires
+  it to be exactly the sheets under css/, each once, the four shared tiers
+  first. A sheet added to css/ without a link here reddens the suite at once:
+  a sheet linked but unrostered escapes every `css/*` guard, and marginalia.css
+  shipped a real WCAG contrast defect for exactly as long as it sat outside.
 -->
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/base.css">
 <link rel="stylesheet" href="/static/css/layout.css">
 <link rel="stylesheet" href="/static/css/components.css">
+<link rel="stylesheet" href="/static/css/tree.css">
+<link rel="stylesheet" href="/static/css/ledger.css">
+<link rel="stylesheet" href="/static/css/note.css">
 <link rel="stylesheet" href="/static/css/controls.css">
 <link rel="stylesheet" href="/static/css/palette.css">
 <link rel="stylesheet" href="/static/css/marginalia.css">
