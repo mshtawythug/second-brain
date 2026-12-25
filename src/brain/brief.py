@@ -156,12 +156,14 @@ def is_empty(brief: BriefData) -> bool:
     otherwise-empty brief. The fixed sections' placeholder lines are rendering, not data.
 
     Only fresh news makes a brief (owner ruling, BF-01: "if there are no recent captures a daily
-    brief shouldn't have been generated anyway"): a recent capture, or a watch hit, which is a
-    match on a document new or changed in the window. A prior brief page is neither
-    (:mod:`brain.brief_page`). Everything else is standing state, the same morning after morning
-    until the owner acts: open todos, pins (no window at all), new entities (a 7-day window),
-    watch notes (a skipped watch, e.g. while the embedder is down) and the possible-duplicates
-    count. Those are shown whenever a brief is made, and never make one on their own.
+    brief shouldn't have been generated anyway"): a recent capture, or a watch hit the owner has
+    not yet been sent. The published payload's hits are the unnotified ones, so a hit held over
+    from a failed delivery still counts; the owner has not seen it. A prior brief page is
+    neither (:mod:`brain.brief_page`). Everything else is standing state, the same morning after
+    morning until the owner acts: open todos, pins (no window at all), new entities (a 7-day
+    window), watch notes (a skipped watch, e.g. while the embedder is down) and the
+    possible-duplicates count. Those are shown whenever a brief is made, and never make one on
+    their own.
     """
     return not (brief.captures or brief.watch_hits)
 

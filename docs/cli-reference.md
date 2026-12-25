@@ -2128,7 +2128,7 @@ document bodies**. On macOS the installer wires a launchd agent
 day and writes the digest to `<vault>/daily/<YYYY>/<date>-brief.md`.
 
 **An empty brief writes no page.** A brief needs fresh news: a recent capture or a
-watch hit, counted with confidential documents excluded. Open todos, pins, new
+watch hit not yet sent, counted with confidential documents excluded. Open todos, pins, new
 entities, watch notes and the possible-duplicates count are standing state: they are
 shown beside fresh news but never make a brief alone. An earlier brief page synced
 from the vault is never a capture or a watch hit. Without fresh news, `--wiki` writes

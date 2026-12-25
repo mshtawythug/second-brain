@@ -75,8 +75,9 @@ to `compare/v0.4.0...HEAD`. -->
     cap.
   - It is not a mention for *New this week*, so a draft's title on a page cannot surface a name.
   - A brief page moved or renamed elsewhere in the vault is treated as an ordinary note.
-- Owner ruling: if there is no recent capture, no brief is made. A brief needs fresh news: a
-  recent capture or a watch hit. Open todos, pins, new entities, watch notes (such as a skipped
+- Owner ruling: a brief is made only for fresh news, meaning a recent capture or a watch hit
+  the owner has not yet been sent. That includes an unnotified hit held over from an earlier run
+  without `--wiki` or a failed delivery, because the owner has not seen it. Open todos, pins, new entities, watch notes (such as a skipped
   watch) and the possible-duplicates count are standing state; they are still shown whenever a
   brief is made, but on their own they write no page, send nothing and ask the model nothing.
   The terminal `brain brief` still prints them, and MCP `brain_brief` still returns them.
