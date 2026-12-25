@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import psycopg
 import pytest
@@ -29,7 +30,12 @@ from pytest_mock import MockerFixture
 from typer.testing import CliRunner
 
 from brain.cli import app
+from brain.errors import GraphBackendError
+from brain.graph_rag import build as build_module
+from brain.graph_rag.reconcile import ReconcileConfig
+from brain.graph_rag.sync import GraphSyncer
 from brain.ingest import ExtractedDoc, ingest_document
+from tests.graph_fakes import NullBackend
 
 
 def _gmail_doc(
@@ -614,3 +620,114 @@ def test_relink_derived_people_emit_runs_on_empty_corpus(
     assert index.is_file()
     body = index.read_text(encoding="utf-8")
     assert "no people yet" in body.lower()
+
+
+# --------------------------------------------------------------------------- #
+# GP-02: Step 5.5 reconciles the graph in ONE batch, with progress
+# --------------------------------------------------------------------------- #
+class _CountingBackend(NullBackend):
+    """A no-op graph backend that tallies the tenant-wide ``CO_OCCURS`` rebuilds."""
+
+    def __init__(self) -> None:
+        self.cooccur_calls = 0
+
+    def refresh_cooccur_edges(self, conn: Any, tenant_id: str) -> int:
+        self.cooccur_calls += 1
+        return 0
+
+
+def _seed_three_gmail(conn: psycopg.Connection[Any], embedder: Any) -> list[str]:
+    return sorted(
+        _seed_gmail(conn, embedder, external_id=f"gp02-{i}", body=f"synthetic body {i}")
+        for i in range(3)
+    )
+
+
+def _counting_syncer(
+    monkeypatch: pytest.MonkeyPatch, backend: _CountingBackend
+) -> None:
+    """Route the command's one syncer factory to a counting backend."""
+    syncer = GraphSyncer(ReconcileConfig(), enabled=True, backend=backend)
+    monkeypatch.setattr("brain.cli._build_graph_syncer", lambda cfg: syncer)
+
+
+def test_relink_derived_refreshes_graph_tenant_once(
+    test_db: psycopg.Connection,
+    fake_embedder: Any,
+    patch_embedder: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """REGRESSION (GP-02): Step 5.5 rebuilt every CO_OCCURS edge once PER document.
+
+    Three changed docs must cost one tenant refresh, not three, and the step
+    must print a progress line and a final tally.
+    """
+    # Arrange
+    patch_embedder(fake_embedder)
+    _seed_three_gmail(test_db, fake_embedder)
+    backend = _CountingBackend()
+    _counting_syncer(monkeypatch, backend)
+
+    # Act
+    result = CliRunner().invoke(app, ["vault", "relink-derived"])
+
+    # Assert
+    assert result.exit_code == 0, result.stdout
+    assert backend.cooccur_calls == 1
+    assert "  - Graph: 3/3 docs" in result.stdout
+    assert "3 reconciled, 0 skipped, 0 failed of 3" in result.stdout
+
+
+def test_relink_derived_graph_failure_is_counted_not_fatal(
+    test_db: psycopg.Connection,
+    fake_embedder: Any,
+    patch_embedder: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One document's graph failure is counted; the other two still reconcile."""
+    # Arrange
+    patch_embedder(fake_embedder)
+    ids = _seed_three_gmail(test_db, fake_embedder)
+    backend = _CountingBackend()
+    _counting_syncer(monkeypatch, backend)
+    real = build_module.reconcile_document
+
+    def _fail_middle(conn: Any, document_id: str, **kwargs: Any) -> Any:
+        if document_id == ids[1]:
+            raise GraphBackendError("synthetic failure")
+        return real(conn, document_id, **kwargs)
+
+    # Act
+    with patch("brain.graph_rag.build.reconcile_document", side_effect=_fail_middle):
+        result = CliRunner().invoke(app, ["vault", "relink-derived"])
+
+    # Assert
+    assert result.exit_code == 0, result.stdout
+    assert "2 reconciled, 0 skipped, 1 failed of 3" in result.stdout
+    assert backend.cooccur_calls == 1
+    assert "done" in result.stdout.lower()
+
+
+def test_relink_derived_unchanged_rerun_skips_tenant_refresh(
+    test_db: psycopg.Connection,
+    fake_embedder: Any,
+    patch_embedder: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A rerun over an unchanged corpus (every watermark matches) refreshes nothing."""
+    # Arrange
+    patch_embedder(fake_embedder)
+    _seed_three_gmail(test_db, fake_embedder)
+    backend = _CountingBackend()
+    _counting_syncer(monkeypatch, backend)
+    first = CliRunner().invoke(app, ["vault", "relink-derived"])
+    assert first.exit_code == 0, first.stdout
+    backend.cooccur_calls = 0
+
+    # Act
+    result = CliRunner().invoke(app, ["vault", "relink-derived"])
+
+    # Assert
+    assert result.exit_code == 0, result.stdout
+    assert backend.cooccur_calls == 0
+    assert "0 reconciled, 3 skipped, 0 failed of 3" in result.stdout
