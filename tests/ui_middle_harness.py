@@ -63,9 +63,14 @@ def result_row(n: int, **extra: Any) -> dict[str, Any]:
 
 def boot(browser: Any, origin: str, *, stubs: dict[str, Any] | None = None,
          search: SearchFn | None = None, hold_search: bool = False,
+         hold: frozenset[str] = frozenset(), wait_boot: bool = True,
          width: int = 1440, height: int = 900, query: str = "",
          scheme: str = "light", has_touch: bool = False) -> Page:
-    """Boot ``index.html`` with the stubs; fail on any page error."""
+    """Boot ``index.html`` with the stubs; fail on any page error.
+
+    ``hold`` names API paths left unanswered (in ``Page.held``) so a loading
+    state can be seen; a held boot path needs ``wait_boot=False``.
+    """
     table = {**STUBS, **(stubs or {})}
     context = browser.new_context(viewport={"width": width, "height": height},
                                   color_scheme=scheme, has_touch=has_touch)
@@ -78,7 +83,7 @@ def boot(browser: Any, origin: str, *, stubs: dict[str, Any] | None = None,
         url = urlparse(route.request.url)
         params = parse_qs(url.query)
         loaded.requests.append((url.path, params))
-        if url.path == "/api/search" and hold_search:
+        if (url.path == "/api/search" and hold_search) or url.path in hold:
             loaded.held.append(route)
             return
         if url.path == "/api/search" and search is not None:
@@ -91,7 +96,8 @@ def boot(browser: Any, origin: str, *, stubs: dict[str, Any] | None = None,
 
     page.route("**/api/**", route)
     page.goto(f"{origin}/static/index.html{query}")
-    wait_for_boot(page)
+    if wait_boot:
+        wait_for_boot(page)
     assert not errors, errors
     page.on("pageerror", lambda exc: pytest.fail(f"page error: {exc}"))
     return loaded

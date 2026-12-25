@@ -79,7 +79,7 @@
   display: grid;
   /* icon | title | the one-line date in the mono gutter (U2-16). */
   grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: baseline;
+  align-items: center;
   gap: var(--s-3);
   padding: var(--s-2) var(--s-2);
   border-radius: var(--radius);
@@ -143,7 +143,9 @@
 
 .disc-tag {
   display: inline-flex;
-  align-items: baseline;
+  /* Centred, not baseline: at 44px (<=1279px, touch) baseline left the words
+     at the top of the chip (design review H2). */
+  align-items: center;
   gap: var(--s-2);
   font-family: var(--font-ui);
   font-size: var(--t-chip);
@@ -191,10 +193,11 @@
 
 /* A view's heading (the tag view U2-31, the folder view): the ledger's title
    size, an icon, the name and its count. */
+/* The view's heading outranks its rows (serif, a step above --t-body). */
 .view-head {
   display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s-2);
   margin: 0;
-  font-family: var(--font-ui); font-size: var(--t-title); font-weight: 600;
+  font-family: var(--font-read); font-size: calc(var(--t-body) * 1.25); font-weight: 600;
   color: var(--ink);
 }
 .view-head-icon { align-self: center; color: var(--ink-muted); }
@@ -204,9 +207,10 @@
   color: var(--ink-muted);
 }
 
-/* The pinned newest-brief row (U2-14) leads Recent, in the accent's quiet ground. */
-.disc-pinned > .disc-row { background: var(--accent-soft); }
-.disc-pinned > .disc-row:hover { background: var(--paper-raised); }
+/* The pinned newest-brief row (U2-14) leads Recent, marked by an accent rule
+   and icon rather than a fill, which is the selected-row look (design M3). */
+.disc-pinned > .disc-row { box-shadow: inset 2px 0 0 var(--accent); }
+.disc-pinned .disc-icon { color: var(--accent); }
 
 /* "All briefs", "All tags…": text links in the accent, full-size on touch. */
 .disc-link {
@@ -224,6 +228,9 @@
 .disc-tag.is-heavy { font-weight: 600; border-color: var(--ink-muted); }
 
 .disc-empty-state, .disc-error { display: grid; gap: var(--s-3); justify-items: start; }
+/* The idle column's load error reads as the search error does: danger ink,
+   upright (design review M7). */
+.disc-error > .disc-empty { color: var(--flag-danger-ink); font-style: normal; }
 .disc-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .disc-action, .disc-error .state-retry {
   display: inline-flex; align-items: center; gap: var(--s-1);
@@ -232,7 +239,14 @@
 /* The skeleton, in the rows' own shape (no layout shift when they land). */
 .disc-skeleton-row {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--s-3);
-  align-items: center; padding: var(--s-2);
+  align-items: center; padding: var(--s-2); border-bottom: var(--hair);
+}
+.disc-skeleton .skeleton-text { display: flex; align-items: center; min-block-size: 1lh; }
+/* A tag chip's box: one chip line, its padding and its hairline border. */
+.disc-tag-skeleton {
+  display: block; inline-size: 5.5em; font-size: var(--t-chip);
+  box-sizing: content-box; block-size: 1lh; padding-block: var(--s-1);
+  border: var(--hair); border-radius: var(--radius-chip); background: var(--rule);
 }
 .disc-skeleton .skeleton-icon { inline-size: 1em; }
 .disc-skeleton .skeleton-date { inline-size: 3em; }
@@ -242,13 +256,15 @@
   .disc-back, .disc-link, .disc-tag, .disc-action, .disc-error .state-retry {
     min-block-size: 2.75rem;
   }
-  .disc-row { min-block-size: 2.75rem; align-items: center; }
+  .disc-row, .disc-skeleton-row { min-block-size: 2.75rem; }
+  .disc-tag-skeleton { box-sizing: border-box; block-size: 2.75rem; }
 }
 @media (pointer: coarse) {
   .disc-back, .disc-link, .disc-tag, .disc-action, .disc-error .state-retry {
     min-block-size: 2.75rem;
   }
-  .disc-row { min-block-size: 2.75rem; align-items: center; }
+  .disc-row, .disc-skeleton-row { min-block-size: 2.75rem; }
+  .disc-tag-skeleton { box-sizing: border-box; block-size: 2.75rem; }
 }
 
 .disc-back:hover { color: var(--ink); }

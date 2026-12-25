@@ -66,6 +66,20 @@ export function resultCount(meta, rows) {
   return `${total} ${total === 1 ? "note" : "notes"}`;
 }
 
+/* A failed search in plain words (design review M7): a server error or no answer
+   gets a sentence, never the HTTP reason ("Internal Server Error"); a 4xx keeps
+   the route's own message, which is written for the reader (a bad date, an
+   unknown filter). `error` is api.js's: `status` is 0 or absent without a
+   response. */
+export function searchErrorText(error) {
+  const status = error && error.status;
+  if (!status) return "The search got no answer from brain ui. Is it still running?";
+  if (status >= 500) {
+    return "The search failed on the server. Run brain doctor if it keeps happening.";
+  }
+  return (error && error.message) || "The search could not run.";
+}
+
 /* The text-only notice for a `fallback_code` (U2-24): plain words, no exception
    or class name (the server no longer sends any). */
 export const FALLBACK_COPY = Object.freeze({

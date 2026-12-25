@@ -53,7 +53,8 @@ export function folderNotes(node) {
 export function renderFolderView(host, { onClose, focusBack = false }) {
   const section = el("section", "disc-panel disc-folder-view");
   section.setAttribute("aria-labelledby", "disc-folder-head");
-  const back = withIcon(el("button", "disc-back"), "arrow-left", "Back");
+  /* It returns to the column's idle view, which is headed "Recent". */
+  const back = withIcon(el("button", "disc-back"), "arrow-left", "Recent");
   back.type = "button";
   back.addEventListener("click", onClose);
   section.appendChild(back);
@@ -79,7 +80,8 @@ export function renderFolderView(host, { onClose, focusBack = false }) {
     for (const note of notes) {
       list.appendChild(documentRow(
         { id: note.id, title: note.title, vault_path: note.path, date: note.date,
-          source_kind: null, content_type: null },
+          /* Tree notes are vault notes: the note icon, as in Recent. */
+          source_kind: null, content_type: "note" },
         { draft: Boolean(note.draft) },
       ));
     }

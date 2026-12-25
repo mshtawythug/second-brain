@@ -118,8 +118,9 @@ kbd.hint {
    and only while it is cut). `.result-main` lets the 1fr track shrink below the
    title's unbroken width instead of overflowing the ledger. */
 .result-main { min-width: 0; }
+/* The same serif as the Recent rows, so a hit and a recent note read alike. */
 .result-title {
-  font-size: var(--t-title); font-weight: 600;
+  font-family: var(--font-read); font-size: var(--t-body); font-weight: 600;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .result-snippet {
@@ -188,6 +189,9 @@ kbd.hint {
 /* Fixed to the window by date_range.js, like the picker's popover. */
 .date-popover {
   position: fixed; z-index: 40;
+  /* Never taller than the window: a short phone scrolls the popover instead of
+     pushing Apply off-screen (design review H1). */
+  max-block-size: calc(100dvh - var(--s-4)); overflow-y: auto; overscroll-behavior: contain;
   display: grid; gap: var(--s-2);
   inline-size: min(22rem, calc(100vw - var(--s-4)));
   padding: var(--s-3);
@@ -223,6 +227,10 @@ kbd.hint {
   outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent);
 }
 .date-popover.has-error .date-input { border-color: var(--flag-danger); }
+/* The error line keeps its room when empty, on purpose (design review L5 was
+   tried and reverted): blurring a field clears the error, and a line that
+   collapsed then would move Apply between mousedown and mouseup and eat the
+   click (test_a_typed_range_applies_and_an_invalid_one_does_not). */
 .date-error { margin: 0; min-block-size: 1lh; color: var(--flag-danger-ink); font-size: var(--t-meta); }
 .date-nav { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); }
 .date-month { margin: 0; font-size: var(--t-ui); font-weight: 600; }
@@ -250,6 +258,10 @@ kbd.hint {
 /* Active filters as removable chips, under the row, only when set. */
 .filter-chips { display: flex; flex-wrap: wrap; gap: var(--s-1); }
 .filter-chips[hidden] { display: none; }
+.filter-idle-hint {
+  margin: 0; font-family: var(--font-ui); font-size: var(--t-meta); color: var(--ink-muted);
+}
+.filter-idle-hint[hidden] { display: none; }
 .filter-chip {
   display: inline-flex; align-items: center; gap: var(--s-1);
   border: 1px solid var(--accent); border-radius: var(--radius-chip);
@@ -286,6 +298,9 @@ kbd.hint {
   display: grid; gap: var(--s-2); justify-items: start;
   padding: var(--s-4);
 }
+/* components.css sets `.error-state` italic (its older, one-line use); the
+   designed state's sentence and Retry are upright (design review M7). */
+.error-state > .state-text, .error-state > .state-retry { font-style: normal; }
 .empty-state { color: var(--ink-muted); }
 .state-text { margin: 0; color: var(--ink); }
 .state-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); }

@@ -37,6 +37,7 @@ LEDGER_STATUS = Path(str(static_dir())) / "js" / "ledger_status.js"
 HARNESS = """\
 import {
   emptyLedgerMessage, ceilingNote, CEILING, UNKNOWN, FALLBACK_COPY, fallbackNotice, resultCount,
+  searchErrorText,
 } from "./ledger_status.mjs";
 
 const failures = [];
@@ -160,6 +161,14 @@ eq(resultCount({ total_documents: null }, 4), "4 notes", "an unknown total count
 eq(fallbackNotice("transient"), FALLBACK_COPY.transient, "transient copy");
 eq(fallbackNotice("permanent"), FALLBACK_COPY.permanent, "permanent copy");
 eq(fallbackNotice("toString"), FALLBACK_COPY.transient, "an unknown code: never a prototype key");
+// Design review M7: a failed search in plain words, never the HTTP reason.
+const e500 = Object.assign(new Error("Internal Server Error"), { status: 500 });
+eq(searchErrorText(e500).includes("Internal Server Error"), false, "no HTTP reason on a 5xx");
+eq(searchErrorText(e500).startsWith("The search failed on the server"), true, "5xx sentence");
+eq(searchErrorText(new Error("fetch failed")).startsWith("The search got no answer"), true,
+   "no response");
+const e400 = Object.assign(new Error("after must be YYYY-MM-DD"), { status: 400 });
+eq(searchErrorText(e400), "after must be YYYY-MM-DD", "a 4xx keeps the route's message");
 has(FALLBACK_COPY.transient, "embedding model isn't running", "the owner's wording");
 for (const text of Object.values(FALLBACK_COPY)) {
   lacks(text, "Error", "no exception class name in the notice");

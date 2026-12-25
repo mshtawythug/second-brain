@@ -316,10 +316,15 @@ export function mountDateRange(host, { read, apply }) {
     const height = pop.offsetHeight;
     const left = Math.max(EDGE_PX, Math.min(box.left, window.innerWidth - width - EDGE_PX));
     const below = box.bottom + GAP_PX;
-    const fits = below + height <= window.innerHeight - EDGE_PX;
     const above = box.top - GAP_PX - height;
+    const room = window.innerHeight - EDGE_PX;
+    /* Below the button if it fits, else above it, else pinned so its bottom
+       (Clear and Apply) stays on screen; the CSS caps its height at the window's
+       and it scrolls inside (design review H1). */
+    let top = below;
+    if (below + height > room) top = above >= EDGE_PX ? above : Math.max(EDGE_PX, room - height);
     pop.style.left = `${Math.round(left)}px`;
-    pop.style.top = `${Math.round(fits || above < EDGE_PX ? Math.max(EDGE_PX, below) : above)}px`;
+    pop.style.top = `${Math.round(top)}px`;
   }
 
   const onOutside = (event) => { if (!root.contains(event.target)) close(false); };

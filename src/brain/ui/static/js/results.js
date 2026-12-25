@@ -14,9 +14,9 @@ import { icon, rowIconName, withIcon } from "/static/js/icons.js";
 import { displayTitle } from "/static/display_name.js";
 import { dispatch, state } from "/static/js/store.js";
 import { openNote } from "/static/js/inspector.js";
-import { drawChips } from "/static/js/filters.js";
+import { activeChips, clearFilters } from "/static/js/filters.js";
 import {
-  ceilingNote, emptyLedgerMessage, fallbackNotice, resultCount,
+  ceilingNote, emptyLedgerMessage, fallbackNotice, resultCount, searchErrorText,
 } from "/static/js/ledger_status.js";
 import { pagerModel } from "/static/js/pager.js";
 
@@ -55,14 +55,20 @@ function renderError(host) {
   host.appendChild(item);
 }
 
-/* No results: the query, why, and the filters that may be the cause (U2-16). */
+/* No results: the query, why, and — when filters are set — "Clear filters"
+   (U2-16). The filters themselves are the row's chips just above, so they are
+   not drawn a second time here. */
 function renderEmpty(host, meta) {
   const item = el("li", "empty-state");
-  const chips = el("div", "state-chips");
-  const filtered = drawChips(chips, state.filters, { withClear: true }) > 0;
+  const filtered = activeChips(state.filters).length > 0;
   item.appendChild(el("p", "state-text",
     emptyLedgerMessage(meta, { filtered, query: state.q.trim() })));
-  if (filtered) item.appendChild(chips);
+  if (filtered) {
+    const clear = el("button", "ghost-btn filter-clear", "Clear filters");
+    clear.type = "button";
+    clear.addEventListener("click", clearFilters);
+    item.appendChild(clear);
+  }
   host.appendChild(item);
 }
 
@@ -100,7 +106,8 @@ export function renderResults() {
   const meta = state.meta || {};
   /* The count alone (U2-24): the route ships no timings, and a stub or an older
      server that still sends `timing_ms` is ignored. */
-  $("meta").textContent = resultCount(meta, state.results.length);
+  /* Nothing matched: the empty state says so, so no "0 notes" above it. */
+  $("meta").textContent = meta.total_documents === 0 ? "" : resultCount(meta, state.results.length);
 
   if (state.results.length === 0) {
     /* WHICH empty page this is (#27). Both ranking legs cap their candidate
@@ -142,7 +149,8 @@ export function renderResults() {
        is duplication, not information. */
     const source = el("div", "source-cell");
     source.appendChild(icon(rowIconName(result), { className: "source-icon" }));
-    source.appendChild(el("span", null, result.source_kind || "—"));
+    /* A vault note has no source kind: its word is "vault", never a dash. */
+    source.appendChild(el("span", null, result.source_kind || (result.vault_path ? "vault" : "")));
     gutter.appendChild(source);
     /* One line, the app's one format (U2-04): `<time>` via formatDay, never a
        raw timestamp. */
@@ -309,7 +317,7 @@ export async function runSearch() {
     });
   } catch (error) {
     if (error.name === "AbortError") return;
-    state.searchError = error.message;
+    state.searchError = searchErrorText(error);
     dispatch({ searchStatus: "error" });
   }
 }

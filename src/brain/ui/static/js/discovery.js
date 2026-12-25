@@ -66,6 +66,7 @@ export const TOP_TAGS = 15;
 const HEAVY_SHARE = 1 / 3;
 /* Skeleton rows while the rail loads. */
 const SKELETON_ROWS = 3;
+const SKELETON_TAGS = 6;
 /* The folder "All briefs" opens (U2-14): the brief writer's `daily/YYYY/…`. */
 export const BRIEF_FOLDER = "daily";
 
@@ -103,7 +104,8 @@ function tagScopeNote(tag, shown) {
 }
 
 /* One browse row. `options.label` replaces the title (the pinned brief row);
-   `options.draft` badges a draft (the folder view). */
+   `options.draft` badges a draft (the folder view); `options.date: false` drops
+   the gutter date (the pinned brief, whose label already names the day). */
 export function documentRow(doc, options = {}) {
   const item = document.createElement("li");
   const row = el("a", "disc-row");
@@ -122,7 +124,7 @@ export function documentRow(doc, options = {}) {
   /* One line, the app's one format (U2-04), in the mono gutter: never raw. */
   const meta = el("div", "disc-meta");
   if (options.draft) meta.appendChild(el("span", "badge disc-draft", "draft"));
-  meta.appendChild(dayTime(doc.date) || document.createTextNode("—"));
+  if (options.date !== false) meta.appendChild(dayTime(doc.date) || document.createTextNode("—"));
   row.appendChild(meta);
 
   row.addEventListener("click", (event) => {
@@ -139,9 +141,25 @@ export function skeletonList(rows = SKELETON_ROWS) {
   const list = el("ol", "disc-list disc-skeleton");
   list.setAttribute("aria-hidden", "true");
   for (let i = 0; i < rows; i += 1) {
+    /* The title bar sits in a line box of the real title's type, so a skeleton
+       row is as tall as the row that replaces it (design review L2). */
+    const text = el("span", "disc-title skeleton-text");
+    text.appendChild(el("span", "skeleton-bar skeleton-title"));
     const item = el("li", "disc-skeleton-row");
-    item.append(el("span", "skeleton-bar skeleton-icon"), el("span", "skeleton-bar skeleton-title"),
+    item.append(el("span", "skeleton-bar skeleton-icon"), text,
       el("span", "skeleton-bar skeleton-date"));
+    list.appendChild(item);
+  }
+  return list;
+}
+
+/* Placeholder chips in the tags' own box, while the tag index loads. */
+function skeletonTags(count = SKELETON_TAGS) {
+  const list = el("ul", "disc-tags disc-skeleton");
+  list.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < count; i += 1) {
+    const item = document.createElement("li");
+    item.appendChild(el("span", "disc-tag-skeleton"));
     list.appendChild(item);
   }
   return list;
@@ -184,7 +202,7 @@ function renderRecent(host) {
     const list = el("ol", "disc-list");
     if (brief) {
       const label = `Daily brief · ${formatDay(brief.date) || "latest"}`;
-      const pinned = documentRow(brief, { label, icon: "calendar-days" });
+      const pinned = documentRow(brief, { label, icon: "calendar-days", date: false });
       pinned.classList.add("disc-pinned");
       list.appendChild(pinned);
     }
@@ -229,7 +247,7 @@ function renderTopTags(host) {
   section.setAttribute("aria-labelledby", "disc-tags-head");
   section.appendChild(sectionHead("Top tags", "disc-tags-head"));
   if (!tagIndex) {
-    section.appendChild(skeletonList(1));
+    section.appendChild(skeletonTags());
     host.appendChild(section);
     return;
   }
@@ -345,7 +363,9 @@ export function render() {
   } else {
     shownTagView = null;
     renderRecent(host);
-    renderTopTags(host);
+    /* An empty corpus says one sentence (U2-16), not a second "No tags yet." */
+    const emptyCorpusShown = recent && recent.length === 0 && !brief;
+    if (!(emptyCorpusShown && tagIndex && tagIndex.length === 0)) renderTopTags(host);
   }
   syncTruncationTitles(host, ".disc-row", ".disc-title");
   watchTruncation(host, ".disc-row", ".disc-title");

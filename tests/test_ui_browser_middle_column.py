@@ -428,7 +428,9 @@ def test_no_results_names_the_query_and_offers_the_filters(browser: Any, origin:
         type_query(page, "kelp")
         state = page.locator("#results .empty-state")
         assert "“kelp”" in state.inner_text() and "Try fewer filters" in state.inner_text()
-        assert state.locator(".filter-chip").count() == 1
+        assert state.locator(".filter-chip").count() == 0, "the row's chips are not repeated"
+        assert page.locator("#filter-chips .filter-chip").count() == 1
+        assert page.text_content("#meta") == "", "the empty state says it; no '0 notes'"
         state.locator(".filter-clear").click()
         page.wait_for_function("() => !new URLSearchParams(location.search).has('tag')")
         page.wait_for_selector("#results .empty-state")
@@ -453,7 +455,11 @@ def test_an_error_gives_the_reason_and_retry(browser: Any, origin: str) -> None:
     try:
         page.fill("#q", "kelp")
         page.wait_for_selector("#results .error-state .state-retry")
-        assert "synthetic failure" in page.locator("#results .error-state").inner_text()
+        text = page.locator("#results .error-state").inner_text()
+        assert "The search failed on the server" in text
+        assert "synthetic failure" not in text, "a 5xx's server text is not shown"
+        assert page.evaluate("""() => getComputedStyle(document.querySelector(
+            '#results .state-retry')).fontStyle""") == "normal"
         page.click("#results .state-retry")
         page.wait_for_selector("#results .result")
     finally:
@@ -620,5 +626,197 @@ def test_the_tag_filter_field_spans_its_popover(browser: Any, origin: str, width
             list.getBoundingClientRect().width, getComputedStyle(f).fontFamily]; }""")
         assert got[0] >= got[1] - 2, got
         assert "mono" not in got[2].lower(), got
+    finally:
+        _close(loaded)
+
+
+# ------------------------------------------- design review (b18d1915) fixes --
+
+
+def test_the_date_popover_fits_a_short_phone(browser: Any, origin: str) -> None:
+    # H1: at 375x667 the popover ran off the bottom and Apply was unreachable.
+    # 480 high (a phone held sideways) is shorter than the popover itself, so
+    # placement alone cannot save it: it must scroll inside.
+    loaded = boot(browser, origin, stubs=IDLE, width=375, height=480)
+    page = loaded.page
+    try:
+        _open_dates(page)
+        box = page.locator(".date-popover").bounding_box()
+        assert box["y"] >= 0 and box["y"] + box["height"] <= 480, box
+        page.locator(".date-apply").scroll_into_view_if_needed()
+        apply = page.locator(".date-apply").bounding_box()
+        assert apply["y"] >= 0 and apply["y"] + apply["height"] <= 480, apply
+    finally:
+        _close(loaded)
+
+
+@pytest.mark.parametrize("width", [375, 1440])
+def test_a_tag_chip_centres_its_words(browser: Any, origin: str, width: int) -> None:
+    # H2: baseline alignment left the words at the top of a 44px chip.
+    loaded = boot(browser, origin, stubs=IDLE, width=width)
+    page = loaded.page
+    try:
+        page.wait_for_selector("#discovery .disc-tag")
+        got = page.evaluate("""() => { const chip = document.querySelector('#discovery .disc-tag');
+            const name = chip.querySelector('.disc-tag-name').getBoundingClientRect();
+            const box = chip.getBoundingClientRect();
+            return [(name.top + name.bottom) / 2, (box.top + box.bottom) / 2]; }""")
+        assert abs(got[0] - got[1]) <= 2, got
+    finally:
+        _close(loaded)
+
+
+def test_a_vault_hit_reads_like_a_recent_row(browser: Any, origin: str) -> None:
+    # M1: a vault hit's gutter said "-" and its title was in the UI sans.
+    def search(_params: dict[str, list[str]]) -> tuple[int, dict[str, Any]]:
+        return 200, search_payload([result_row(1, source_kind=None)])
+
+    loaded = boot(browser, origin, stubs=IDLE, search=search)
+    page = loaded.page
+    try:
+        type_query(page, "kelp")
+        assert page.locator("#results .source-cell").inner_text().strip() == "vault"
+        fonts = page.evaluate("""() => [getComputedStyle(document.querySelector(
+            '#results .result-title')).fontFamily, getComputedStyle(document.body)
+            .getPropertyValue('--font-read')]""")
+        assert fonts[0].split(",")[0].strip('" ') == fonts[1].split(",")[0].strip(' "'), fonts
+    finally:
+        _close(loaded)
+
+
+def test_view_headings_outrank_their_rows(browser: Any, origin: str) -> None:
+    # M2: the view heading was smaller than the rows under it.
+    loaded = boot(browser, origin, stubs=IDLE, query="?folder=daily")
+    page = loaded.page
+    try:
+        page.wait_for_selector("#discovery .disc-folder-view .disc-title")
+        sizes = page.evaluate("""() => [document.querySelector('#discovery .view-head'),
+            document.querySelector('#discovery .disc-title')].map((n) =>
+            parseFloat(getComputedStyle(n).fontSize))""")
+        assert sizes[0] > sizes[1], sizes
+    finally:
+        _close(loaded)
+
+
+def test_the_pinned_brief_is_not_dressed_as_selected(browser: Any, origin: str) -> None:
+    # M3: the pinned brief had the selected row's fill and a repeated date.
+    loaded = boot(browser, origin, stubs=IDLE)
+    page = loaded.page
+    try:
+        page.wait_for_selector("#discovery .disc-pinned")
+        got = page.evaluate("""() => { const row = document.querySelector(
+            '#discovery .disc-pinned .disc-row'); const s = getComputedStyle(row);
+            return [s.backgroundColor, s.boxShadow,
+                    row.querySelector('.disc-meta').textContent]; }""")
+        assert got[0] in ("rgba(0, 0, 0, 0)", "transparent"), got
+        assert "inset" in got[1] or "2px" in got[1], got
+        assert got[2] == "", got
+    finally:
+        _close(loaded)
+
+
+def test_the_idle_tag_picker_counts_match_top_tags(browser: Any, origin: str) -> None:
+    # M4: the picker showed /api/facets counts, Top tags /api/tags counts.
+    index = [{"value": "syn-index-a", "count": 9}, {"value": "syn-index-b", "count": 4}]
+    stubs = {**IDLE, "/api/tags": {"tags": index, "count": 2}}
+    loaded = boot(browser, origin, stubs=stubs)
+    page = loaded.page
+    try:
+        page.click("#f-tag-picker")
+        assert _tag_options(page)[1:] == [["syn-index-a", "9"], ["syn-index-b", "4"]]
+    finally:
+        _close(loaded)
+
+
+def test_source_picker_by_count_without_empties_and_named_vault(
+        browser: Any, origin: str) -> None:
+    # M5: alphabetical, empty sources listed, and a raw "none".
+    facets = {**TAG_FACETS, "sources": [
+        {"value": "gmail", "count": 0}, {"value": "krisp", "count": 3},
+        {"value": "none", "count": 12}, {"value": "slack", "count": 5}]}
+    loaded = boot(browser, origin, stubs={**IDLE, "/api/facets": facets},
+                  query="?source=none")
+    page = loaded.page
+    try:
+        page.click("#f-source-picker")
+        labels = page.locator('#f-source + .picker [role="option"] .picker-option-label')
+        assert labels.all_inner_texts() == ["Source", "Vault notes", "slack", "krisp"]
+        assert page.locator("#filter-chips .filter-chip").inner_text().strip() == (
+            "Source: Vault notes")
+    finally:
+        _close(loaded)
+
+
+def test_a_filter_without_a_search_says_when_it_applies(browser: Any, origin: str) -> None:
+    # M6: chips showed but the idle column did not change.
+    def search(_params: dict[str, list[str]]) -> tuple[int, dict[str, Any]]:
+        return 200, search_payload([result_row(1)])
+
+    loaded = boot(browser, origin, stubs=IDLE, search=search, query="?tag=syn-tag-02")
+    page = loaded.page
+    try:
+        hint = page.locator("#filter-idle-hint")
+        assert hint.is_visible() and hint.inner_text() == "Filters apply when you search."
+        type_query(page, "kelp")
+        assert hint.is_hidden()
+    finally:
+        _close(loaded)
+
+
+def test_folder_rows_carry_the_note_icon_and_back_says_recent(
+        browser: Any, origin: str) -> None:
+    # M8: every folder row had the vault sprout, and the button said only "Back".
+    loaded = boot(browser, origin, stubs=IDLE)
+    page = loaded.page
+    try:
+        page.wait_for_selector("#discovery .disc-row")
+        note_icon = page.evaluate("""() => [...document.querySelectorAll(
+            '#discovery .disc-list .disc-row')].find((r) => r.querySelector('.disc-title')
+            .textContent === 'Garden plan').querySelector('.disc-icon').innerHTML""")
+        page.click("#discovery .disc-all-briefs")
+        page.wait_for_selector("#discovery .disc-folder-view .disc-row")
+        assert page.locator("#discovery .disc-back").inner_text().strip() == "Recent"
+        icons = page.evaluate("""() => [...document.querySelectorAll(
+            '#discovery .disc-folder-view .disc-icon')].map((s) => s.innerHTML)""")
+        assert icons and all(i == note_icon for i in icons)
+    finally:
+        _close(loaded)
+
+
+@pytest.mark.parametrize("width", [375, 1440])
+def test_skeleton_rows_are_as_tall_as_rows(browser: Any, origin: str, width: int) -> None:
+    # L2: skeleton rows were ~29px against ~43px rows, and the tags a bar.
+    loaded = boot(browser, origin, stubs=IDLE, width=width,
+                  hold=frozenset({"/api/recent"}))
+    page = loaded.page
+    try:
+        page.wait_for_selector("#discovery .disc-skeleton-row")
+        assert page.locator("#discovery .disc-tag-skeleton").count() > 0
+        skeleton = page.evaluate("""() => document.querySelector(
+            '#discovery .disc-skeleton-row').getBoundingClientRect().height""")
+        held = list(loaded.held)
+        loaded.held.clear()
+        for route in held:
+            path = route.request.url.split("?")[0].rsplit("/api", 1)[1]
+            route.fulfill(status=200, content_type="application/json",
+                          body=json.dumps(IDLE[f"/api{path}"]))
+        page.wait_for_selector("#discovery .disc-list .disc-row")
+        row = page.evaluate("""() => document.querySelectorAll(
+            '#discovery .disc-list .disc-row')[1].getBoundingClientRect().height""")
+        assert abs(skeleton - row) <= 2, (skeleton, row)
+    finally:
+        _close(loaded)
+
+
+def test_an_empty_corpus_says_one_sentence(browser: Any, origin: str) -> None:
+    # L3: an empty corpus also said "No tags yet."
+    stubs = {**IDLE, "/api/recent": {"documents": [], "count": 0, "brief": None},
+             "/api/tags": {"tags": [], "count": 0}}
+    loaded = boot(browser, origin, stubs=stubs)
+    page = loaded.page
+    try:
+        page.wait_for_selector("#discovery .disc-empty-state")
+        assert page.locator("#discovery .disc-empty").count() == 1
+        assert page.locator("#discovery-tags-head, #disc-tags-head").count() == 0
     finally:
         _close(loaded)

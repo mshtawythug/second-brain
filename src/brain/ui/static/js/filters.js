@@ -12,9 +12,13 @@
  * THE TAG PICKER (U2-08, U2-18): options sorted by count, highest first, with the
  * count right-aligned; tags used once folded behind "Show N tags used once"; a
  * footer pointing at `brain tags suggest-merges` (text only: no write path from
- * the UI). Before a search its counts are the corpus's (`/api/facets`); after
- * one they are the response's match-scoped `facets.tag`, so the numbers describe
- * the results (routes_meta.facets' docstring).
+ * the UI). Before a search its counts are the browseable corpus's (`/api/tags`,
+ * the same numbers as Top tags, so the two lists agree); after one they are the
+ * response's match-scoped `facets.tag`, so the numbers describe the results
+ * (routes_meta.facets' docstring).
+ *
+ * THE SOURCE AND TYPE PICKERS: sorted by count, values with no notes left out,
+ * and the vault's `none` source named "Vault notes".
  *
  * THE DATE (U2-09) is js/date_range.js's designed range picker: there is no
  * native date input. `state.filters.after` / `before` are its values, and the
@@ -51,10 +55,21 @@ const PICKERS = [
 /* The words a chip says before a filter's value. */
 const CHIP_NAMES = { source: "Source", type: "Type", tag: "Tag" };
 
+/* Display names for facet values that are not words (the value is unchanged). */
+const VALUE_LABELS = { source: { none: "Vault notes" } };
+
+/* The line under the chips while filters are set but no search runs. */
+export const IDLE_FILTER_HINT = "Filters apply when you search.";
+
+function valueLabel(key, value) {
+  return (VALUE_LABELS[key] && VALUE_LABELS[key][value]) || value;
+}
+
 let mounted = false;
 let dateRange = null;
-/* The corpus vocabularies from /api/facets, kept so an idle ledger can put the
-   Tag picker's corpus counts back after a search showed match-scoped ones. */
+/* The corpus vocabularies from /api/facets, with `tags` replaced by /api/tags'
+   browseable counts, kept so an idle ledger can put the Tag picker's corpus
+   counts back after a search showed match-scoped ones. */
 let corpus = null;
 /* Which tag buckets the Tag picker shows now: "corpus" or the facets object. */
 let tagSource = null;
@@ -84,6 +99,12 @@ export function configureTagPicker() {
       node.appendChild(hint);
     },
   });
+}
+
+/* The Source and Type pickers: by count, like the Tag picker. */
+function configureCountPicker(id) {
+  const select = $(id);
+  return select ? upgradeSelect(select, { sort: "count" }) : null;
 }
 
 /* Open the Tag picker, as "All tags…" and `requestUi("tag-picker")` do. */
@@ -123,11 +144,17 @@ export function mountFilterRow() {
   for (const [id, key] of FILTERS) {
     $(id).addEventListener("change", (event) => { writeFilters({ [key]: event.target.value }); });
   }
+  configureCountPicker("f-source");
+  configureCountPicker("f-type");
   configureTagPicker();
+  const hint = el("p", "filter-idle-hint", IDLE_FILTER_HINT);
+  hint.id = "filter-idle-hint";
+  row.appendChild(hint);
   onUiRequest("tag-picker", openTagPicker);
   measureSearchHead(row);
   subscribe(syncFilterControls);
   subscribe(refillTagsFromSearch);
+  syncFilterControls();
 }
 
 /* The sticky head's height, as `--search-head-h` on the ledger, so its
@@ -148,7 +175,9 @@ function measureSearchHead(row) {
 export function activeChips(filters) {
   const chips = [];
   for (const [, key] of FILTERS) {
-    if (filters[key]) chips.push({ keys: [key], label: `${CHIP_NAMES[key]}: ${filters[key]}` });
+    if (filters[key]) {
+      chips.push({ keys: [key], label: `${CHIP_NAMES[key]}: ${valueLabel(key, filters[key])}` });
+    }
   }
   if (filters.after || filters.before) {
     chips.push({ keys: DATE_KEYS, label: rangeLabel(filters.after, filters.before) });
@@ -156,10 +185,9 @@ export function activeChips(filters) {
   return chips;
 }
 
-/* Draw removable chips for `filters` into `host` (the row's, and the no-results
-   state's in results.js). Each chip clears its filter; with `withClear` a
-   "Clear filters" button clears them all. */
-export function drawChips(host, filters, { withClear = false } = {}) {
+/* Draw removable chips for `filters` into `host` (the row's); each chip clears
+   its filter, and "Clear filters" clears them all. */
+export function drawChips(host, filters) {
   const chips = activeChips(filters);
   for (const chip of chips) {
     const button = el("button", "filter-chip");
@@ -171,7 +199,7 @@ export function drawChips(host, filters, { withClear = false } = {}) {
     });
     host.appendChild(button);
   }
-  if (withClear && chips.length) {
+  if (chips.length) {
     const clear = el("button", "ghost-btn filter-clear", "Clear filters");
     clear.type = "button";
     clear.addEventListener("click", clearFilters);
@@ -193,22 +221,32 @@ export function syncFilterControls() {
     /* A value the options do not hold yet (a tag link to a tag the match-scoped
        list lacks) gets an option, or the select would silently stay on "". */
     if (value && ![...node.options].some((option) => option.value === value)) {
-      node.appendChild(bucketOption({ value, count: null }));
+      node.appendChild(bucketOption({ value, count: null }, key));
     }
     node.value = value;
   }
   if (dateRange) dateRange.sync();
+  let set = 0;
   for (const chips of document.querySelectorAll(".filter-chips")) {
     chips.textContent = "";
-    chips.hidden = drawChips(chips, state.filters) === 0;
+    set = drawChips(chips, state.filters);
+    chips.hidden = set === 0;
+  }
+  /* A filter with no search changes nothing on screen yet: say so (design M6). */
+  for (const hint of document.querySelectorAll(".filter-idle-hint")) {
+    hint.hidden = set === 0 || state.searchStatus !== "idle";
   }
 }
 
 export async function loadFacets() {
   try {
-    corpus = await api("/api/facets");
-    fillSelect($("f-source"), "Source", corpus.sources);
-    fillSelect($("f-type"), "Type", corpus.content_types);
+    const [facets, index] = await Promise.all([
+      api("/api/facets"),
+      api("/api/tags").catch(() => null),
+    ]);
+    corpus = { ...facets, tags: index && Array.isArray(index.tags) ? index.tags : facets.tags };
+    fillSelect($("f-source"), "Source", corpus.sources, { key: "source", dropEmpty: true });
+    fillSelect($("f-type"), "Type", corpus.content_types, { dropEmpty: true });
     fillSelect($("f-tag"), "Tag", corpus.tags);
     tagSource = "corpus";
     /* Options arrived after the URL seeded the value: re-apply it. */
@@ -237,20 +275,25 @@ export function refillTagsFromSearch() {
   syncFilterControls();
 }
 
-function bucketOption(bucket) {
-  const option = new Option(bucket.value, bucket.value);
+function bucketOption(bucket, key = "") {
+  const option = new Option(valueLabel(key, bucket.value), bucket.value);
   if (bucket.count != null) option.dataset.count = String(bucket.count);
   return option;
 }
 
-function fillSelect(node, label, buckets) {
+/* Refill `node` with `buckets`; `dropEmpty` leaves out values no note carries
+   (the chosen one stays). */
+function fillSelect(node, label, buckets, { key = "", dropEmpty = false } = {}) {
   if (!node) return;
   const keep = node.value;
   const options = [new Option(label, "")];
-  for (const bucket of buckets || []) options.push(bucketOption(bucket));
+  for (const bucket of buckets || []) {
+    if (dropEmpty && bucket.count === 0 && bucket.value !== keep) continue;
+    options.push(bucketOption(bucket, key));
+  }
   /* The chosen value survives a refill even when the new buckets lack it. */
   if (keep && !options.some((option) => option.value === keep)) {
-    options.push(bucketOption({ value: keep, count: null }));
+    options.push(bucketOption({ value: keep, count: null }, key));
   }
   node.replaceChildren(...options);
   node.value = keep;
