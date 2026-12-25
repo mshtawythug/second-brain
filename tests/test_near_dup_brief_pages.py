@@ -119,10 +119,13 @@ def recorded(test_db: psycopg.Connection[Any]) -> dict[str, str]:
     text = body(400, 12)
     real_a = insert_doc(test_db, text, title="Real first")
     real_b = insert_doc(test_db, near_copy(text), title="Real second")
+    # Everything signed and the real pair found, so no read below refreshes anything; then the
+    # brief-page rows an older scan would have left.
+    near_dup_store.scan(test_db)
+    assert pairs(test_db) == [(*near_dup.ordered_pair(real_a, real_b), "open")]
     _record(test_db, page_a, page_b)
     _record(test_db, page_b, note)
     _record(test_db, page_a, kept, "confirmed")
-    _record(test_db, real_a, real_b)
     return {"page_a": page_a, "note": note, "kept": kept, "real_a": real_a, "real_b": real_b}
 
 
