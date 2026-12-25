@@ -61,6 +61,10 @@ and BFS here.
 :class:`BacklinkRow`, selected by the backlinks and derived-partner reads, so the
 UI rail can dedupe by document and label folders and drafts. Reason recorded
 inline at :data:`_BACKLINKS_SELECT` and :class:`GraphNode`.
+
+**Grew in PR-S (U2-02):** ``graph_data(exclude_drafts=)``, the draft gate on its one
+document fetch, so the Graph tab's BFS never traverses a draft (G6). Reason recorded
+inline at the fetch.
 """
 from collections import deque
 from collections.abc import Iterable
@@ -664,6 +668,7 @@ def graph_data(
     include_ingested: bool = False,
     include_derived: bool = True,
     exclude_confidential: bool = False,
+    exclude_drafts: bool = False,
 ) -> GraphData:
     """Build a :class:`GraphData` snapshot for export.
 
@@ -712,6 +717,10 @@ def graph_data(
 
     DEFAULTS FALSE (include), matching this module's three siblings rather than
     the MCP layer's ``include_confidential``.
+
+    ``exclude_drafts`` (PR-S, G6) drops drafts in the same document fetch, so the
+    reconciliation below removes their edges and a rooted BFS never crosses one.
+    Defaults False: the CLI export keeps today's behaviour.
     """
     # Single fetch of every link, plus a filter on the document set —
     # cheaper at personal-corpus scale than per-node SELECTs even when
@@ -765,9 +774,13 @@ def graph_data(
     # F6: this fetch is the ONLY sensitivity predicate in the function, so
     # everything downstream has to be reconciled against it — see the edge gate
     # immediately after ``all_docs``.
-    doc_where = "" if not exclude_confidential else (
-        f"WHERE {not_confidential_sql('documents')} "
+    # Ceiling growth (PR-S, U2-02): the draft gate beside the confidential one,
+    # as the literal ``draft = FALSE`` (the F6 grep pattern; this fetch has no
+    # alias). Drafts are quarantined from listing surfaces; the Graph tab is one.
+    gates = (["draft = FALSE"] if exclude_drafts else []) + (
+        [not_confidential_sql("documents")] if exclude_confidential else []
     )
+    doc_where = f"WHERE {' AND '.join(gates)} " if gates else ""
     doc_rows = conn.execute(
         f"SELECT id::text, title, kind FROM documents {doc_where}"
         "ORDER BY LOWER(title), id"

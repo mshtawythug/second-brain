@@ -12,7 +12,9 @@ subsystem is worse than no tab.
 Layering, and the review rule that protects it:
 
 - ``tree`` / ``render`` are **pure** — no I/O, no database, no config.
-- ``queries`` holds every SELECT the UI needs beyond :mod:`brain.queries`.
+- ``queries`` and ``queries_graph`` hold every SELECT the UI needs beyond
+  :mod:`brain.queries` (``queries_graph`` holds the Graph tab's reads, so
+  ``queries`` stays under the 800-line ceiling).
 - ``notes_service`` is the **only** module permitted to mutate anything, and
   every operation in it delegates to a function the CLI, the MCP server, or
   F8's ``vault/`` seams already own.
