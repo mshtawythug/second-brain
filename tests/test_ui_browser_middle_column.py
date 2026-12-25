@@ -172,7 +172,8 @@ def test_the_filter_row_is_one_row(browser: Any, origin: str, width: int) -> Non
         boxes = _row_boxes(page)
         assert len({round(b["top"]) for b in boxes}) == 1, boxes
         assert page.locator('input[type="date"]').count() == 0
-        assert page.locator("#f-date").inner_text().strip() == "Mar 1 – Mar 9"
+        assert page.locator("#f-date").inner_text().strip() == "Mar 1–Mar 9"
+        assert page.get_attribute("#f-date", "aria-label") == "Date: Mar 1 – Mar 9"
         assert page.input_value("#f-tag") == "syn-tag-02"
         chips = page.locator("#filter-chips .filter-chip").all_inner_texts()
         assert [c.strip() for c in chips] == ["Tag: syn-tag-02", "Mar 1 – Mar 9"]
@@ -431,7 +432,8 @@ def test_no_results_names_the_query_and_offers_the_filters(browser: Any, origin:
         assert state.locator(".filter-chip").count() == 0, "the row's chips are not repeated"
         assert page.locator("#filter-chips .filter-chip").count() == 1
         assert page.text_content("#meta") == "", "the empty state says it; no '0 notes'"
-        state.locator(".filter-clear").click()
+        assert state.locator(".filter-clear").count() == 0, "the row's Clear is not repeated"
+        page.click("#filter-chips .filter-clear")
         page.wait_for_function("() => !new URLSearchParams(location.search).has('tag')")
         page.wait_for_selector("#results .empty-state")
         text = page.locator("#results .empty-state").inner_text()
@@ -818,5 +820,70 @@ def test_an_empty_corpus_says_one_sentence(browser: Any, origin: str) -> None:
         page.wait_for_selector("#discovery .disc-empty-state")
         assert page.locator("#discovery .disc-empty").count() == 1
         assert page.locator("#discovery-tags-head, #disc-tags-head").count() == 0
+    finally:
+        _close(loaded)
+
+
+# ------------------------------------------- design review (f495572b) fixes --
+
+_CUT = """() => [...document.querySelectorAll(
+    '.filter-controls .picker-trigger, .filter-controls .date-trigger')].map((t) => {
+    const v = t.querySelector(
+    '.picker-value, .date-value'); const chars = v.textContent.length || 1;
+    return {set: t.classList.contains('is-set'), text: v.textContent,
+      cut: v.scrollWidth > v.clientWidth + 1,
+      shown: v.clientWidth / (v.scrollWidth / chars), title: t.title}; })"""
+
+
+@pytest.mark.parametrize("width", [1024, 1280, 1440])
+@pytest.mark.parametrize("query", [
+    "?source=manual&after=2026-11-25",
+    "?source=manual&type=transcript&tag=syn-tag-02&after=2026-11-01&before=2026-12-09",
+])
+def test_no_unset_label_is_cut_and_set_values_stay_legible(
+        browser: Any, origin: str, width: int, query: str) -> None:
+    # H1 (round 2): at the ledger's narrowest band the row cut "Type" to "Ty…".
+    loaded = boot(browser, origin, stubs=IDLE, width=width, query=query)
+    page = loaded.page
+    try:
+        controls = page.evaluate(_CUT)
+        for control in controls:
+            if not control["set"]:
+                assert not control["cut"], controls
+            else:
+                assert control["shown"] >= 4, controls
+                if control["cut"]:
+                    assert control["title"], controls
+        assert len({round(b["top"]) for b in _row_boxes(page)}) == 1
+    finally:
+        _close(loaded)
+
+
+def test_vector_only_hits_are_counted(browser: Any, origin: str) -> None:
+    # Code review L4 (round 2): total_documents counts lexical matches only.
+    def search(_params: dict[str, list[str]]) -> tuple[int, dict[str, Any]]:
+        return 200, search_payload([result_row(1), result_row(2)], total=0)
+
+    loaded = boot(browser, origin, stubs=IDLE, search=search)
+    page = loaded.page
+    try:
+        type_query(page, "kelp")
+        assert page.text_content("#meta") == "2 notes"
+        assert page.locator("#results .source-cell").first.inner_text().strip() == "manual"
+    finally:
+        _close(loaded)
+
+
+def test_a_hit_without_a_source_kind_says_vault(browser: Any, origin: str) -> None:
+    # Design L1 / security L3 (round 2): the payload has no vault_path to ask.
+    def search(_params: dict[str, list[str]]) -> tuple[int, dict[str, Any]]:
+        row = {k: v for k, v in result_row(1, source_kind=None).items() if k != "vault_path"}
+        return 200, search_payload([row])
+
+    loaded = boot(browser, origin, stubs=IDLE, search=search)
+    page = loaded.page
+    try:
+        type_query(page, "kelp")
+        assert page.locator("#results .source-cell").inner_text().strip() == "vault"
     finally:
         _close(loaded)

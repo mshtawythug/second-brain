@@ -117,6 +117,16 @@ export function rangeLabel(after, before, now = new Date()) {
   return "Date";
 }
 
+/* The Date button's compact value ("Nov 1–", "–Dec 9", "Nov 1–Dec 9"): the
+   row is narrow at 1024-1440, and the chip and the button's name carry the
+   full words (design review). */
+export function rangeShort(after, before, now = new Date()) {
+  const year = now.getFullYear();
+  const a = isDay(after) ? short(after, year) : "";
+  const b = isDay(before) ? short(before, year) : "";
+  return a || b ? `${a}–${b}` : "Date";
+}
+
 /* The grid's weeks for the month holding `day`: Sunday first, `null` padding. */
 export function monthWeeks(day) {
   const date = toDate(day);
@@ -306,8 +316,17 @@ export function mountDateRange(host, { read, apply }) {
 
   function sync() {
     const current = read();
-    value.textContent = rangeLabel(current.after, current.before);
-    button.classList.toggle("is-set", Boolean(current.after || current.before));
+    const full = rangeLabel(current.after, current.before);
+    value.textContent = rangeShort(current.after, current.before);
+    const isSet = full !== "Date";
+    button.classList.toggle("is-set", isSet);
+    if (isSet) {
+      button.setAttribute("aria-label", `Date: ${full}`);
+      button.title = full;
+    } else {
+      button.removeAttribute("aria-label");
+      button.removeAttribute("title");
+    }
   }
 
   function place() {

@@ -20,6 +20,7 @@ pytestmark = pytest.mark.nodb
 _IMPORT = """
 import {
   PRESETS, addDays, addMonths, gridMove, isDay, monthWeeks, parseTyped, pick, rangeLabel,
+  rangeShort,
   today, validateRange,
 } from "/static/js/date_range.js";
 """
@@ -73,6 +74,11 @@ eq(rangeLabel("", "2026-12-09", now), "Until Dec 9", "an open start");
 eq(rangeLabel("2026-11-01", "2026-12-09", now), "Nov 1 – Dec 9", "both");
 eq(rangeLabel("2025-11-01", "", now), "Since Nov 1, 2025", "another year names it");
 eq(rangeLabel("garbage", "", now), "Date", "an invalid value is not shown");
+eq(rangeShort("", "", now), "Date", "short: nothing set");
+eq(rangeShort("2026-11-01", "", now), "Nov 1–", "short: an open end");
+eq(rangeShort("", "2026-12-09", now), "–Dec 9", "short: an open start");
+eq(rangeShort("2026-11-01", "2026-12-09", now), "Nov 1–Dec 9", "short: both");
+eq(rangeShort("garbage", "x", now), "Date", "short: invalid values are not shown");
 finish();
 """
 

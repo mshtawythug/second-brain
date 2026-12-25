@@ -46,11 +46,22 @@ kbd.hint {
   display: flex; flex-wrap: nowrap; align-items: stretch; gap: var(--s-1);
   min-inline-size: 0;
 }
-/* Each control starts at its own content width ("Source" is never cut to "Sour…"
-   while space is left) and the rest of the row is shared out; a long chosen
-   value shrinks with an ellipsis rather than wrapping the row. */
+/* An UNSET control keeps its whole label ("Source", "Type", "Tag", "Date") and
+   never shrinks; the SET controls share what is left equally and cut a long
+   value with an ellipsis (its full words are in the chip and the control's
+   title). One row, never wrapped (U2-09; design review round 2 H1). */
 .filter-controls > .picker, .filter-controls > .date-range {
-  display: flex; flex: 1 1 auto; min-inline-size: 0;
+  display: flex; flex: 1 1 0; min-inline-size: 0;
+}
+.filter-controls > .picker:has(> .picker-trigger:not(.is-set)),
+.filter-controls > .date-range:has(> .date-trigger:not(.is-set)) {
+  flex: 1 0 auto;
+}
+/* Once anything is set, an unset control takes only its label's width, so the
+   room goes to the values. */
+.filter-controls:has(.is-set) > .picker:has(> .picker-trigger:not(.is-set)),
+.filter-controls:has(.is-set) > .date-range:has(> .date-trigger:not(.is-set)) {
+  flex: 0 0 auto;
 }
 .filters .filter-controls .picker-trigger, .date-trigger {
   inline-size: 100%; max-width: none; min-block-size: var(--target-fine);

@@ -14,7 +14,7 @@ import { icon, rowIconName, withIcon } from "/static/js/icons.js";
 import { displayTitle } from "/static/display_name.js";
 import { dispatch, state } from "/static/js/store.js";
 import { openNote } from "/static/js/inspector.js";
-import { activeChips, clearFilters } from "/static/js/filters.js";
+import { activeChips } from "/static/js/filters.js";
 import {
   ceilingNote, emptyLedgerMessage, fallbackNotice, resultCount, searchErrorText,
 } from "/static/js/ledger_status.js";
@@ -55,20 +55,14 @@ function renderError(host) {
   host.appendChild(item);
 }
 
-/* No results: the query, why, and — when filters are set — "Clear filters"
-   (U2-16). The filters themselves are the row's chips just above, so they are
-   not drawn a second time here. */
+/* No results: the query and why (U2-16). The filters that may be the cause,
+   with "Clear filters", are the row's chips just above, so neither is drawn a
+   second time here. */
 function renderEmpty(host, meta) {
   const item = el("li", "empty-state");
   const filtered = activeChips(state.filters).length > 0;
   item.appendChild(el("p", "state-text",
     emptyLedgerMessage(meta, { filtered, query: state.q.trim() })));
-  if (filtered) {
-    const clear = el("button", "ghost-btn filter-clear", "Clear filters");
-    clear.type = "button";
-    clear.addEventListener("click", clearFilters);
-    item.appendChild(clear);
-  }
   host.appendChild(item);
 }
 
@@ -106,8 +100,12 @@ export function renderResults() {
   const meta = state.meta || {};
   /* The count alone (U2-24): the route ships no timings, and a stub or an older
      server that still sends `timing_ms` is ignored. */
-  /* Nothing matched: the empty state says so, so no "0 notes" above it. */
-  $("meta").textContent = meta.total_documents === 0 ? "" : resultCount(meta, state.results.length);
+  /* No rows: the empty state says so, so no "0 notes" above it. With rows, the
+     count is never below the rows shown (`total_documents` counts lexical
+     matches only, so vector-only hits report 0). */
+  const rows = state.results.length;
+  const counted = { ...meta, total_documents: Math.max(meta.total_documents ?? 0, rows) };
+  $("meta").textContent = rows === 0 ? "" : resultCount(counted, rows);
 
   if (state.results.length === 0) {
     /* WHICH empty page this is (#27). Both ranking legs cap their candidate
@@ -149,8 +147,9 @@ export function renderResults() {
        is duplication, not information. */
     const source = el("div", "source-cell");
     source.appendChild(icon(rowIconName(result), { className: "source-icon" }));
-    /* A vault note has no source kind: its word is "vault", never a dash. */
-    source.appendChild(el("span", null, result.source_kind || (result.vault_path ? "vault" : "")));
+    /* A null source kind is the vault tier: its word is "vault", never a dash
+       (the search payload carries no vault_path to ask). */
+    source.appendChild(el("span", null, result.source_kind || "vault"));
     gutter.appendChild(source);
     /* One line, the app's one format (U2-04): `<time>` via formatDay, never a
        raw timestamp. */

@@ -32,7 +32,7 @@
 
 import { api } from "/static/js/api.js";
 import { mountDateRange, rangeLabel } from "/static/js/date_range.js";
-import { $, el } from "/static/js/dom.js";
+import { $, el, syncTruncationTitles, watchTruncation } from "/static/js/dom.js";
 import { icon } from "/static/js/icons.js";
 import { pickerFor, upgradeSelect } from "/static/js/picker.js";
 import { runSearch } from "/static/js/results.js";
@@ -154,6 +154,9 @@ export function mountFilterRow() {
   measureSearchHead(row);
   subscribe(syncFilterControls);
   subscribe(refillTagsFromSearch);
+  /* A chosen value cut to fit the row is named in full in its trigger's title
+     (U2-17's rule for cut text), again whenever the row is resized. */
+  watchTruncation(controls, ".picker-trigger", ".picker-value");
   syncFilterControls();
 }
 
@@ -208,7 +211,7 @@ export function drawChips(host, filters) {
   return chips.length;
 }
 
-export function clearFilters() {
+function clearFilters() {
   writeFilters(Object.fromEntries(Object.keys(state.filters).map((key) => [key, ""])));
 }
 
@@ -226,6 +229,8 @@ export function syncFilterControls() {
     node.value = value;
   }
   if (dateRange) dateRange.sync();
+  const controls = document.querySelector(".filter-controls");
+  if (controls) syncTruncationTitles(controls, ".picker-trigger", ".picker-value");
   let set = 0;
   for (const chips of document.querySelectorAll(".filter-chips")) {
     chips.textContent = "";
