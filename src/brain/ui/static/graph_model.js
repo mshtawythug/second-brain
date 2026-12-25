@@ -1,0 +1,439 @@
+/* graph_model.js — the graph's rules, pure (U2-02, spec §2.4, §2.5).
+ *
+ * Every rule the Graph tab (and, from PR-U, the rail card) draws by: the view
+ * configurations ported from v0.3.0, the chip filters and orphan hiding,
+ * degree, radius, recency, colour, the label plan with collision culling,
+ * search, the G14 derived-relation line, keyboard traversal and the visited
+ * list. NO DOM, NO STORAGE, NO NETWORK and no import: it lives directly under
+ * static/ (opted out of the js/* guards by location) and is EXECUTED by node in
+ * tests/test_ui_graph_model.py, which is better coverage than any source
+ * assertion. The tab reads and writes localStorage and passes the visited list
+ * in; the renderer resolves the colour TOKENS this returns to CSS values.
+ *
+ * Citations (GI = v0.3.0 quartz/components/scripts/graph.inline.ts) are kept so
+ * a later reader can check each value against the graph the owner remembered.
+ */
+
+/* §2.5, value by value. `labelNeighbours` is the owner ruling ("only the centre
+   is labelled"): the rail card and Local label the root and every depth-1
+   neighbour at rest, at full opacity; `restingDim` is v0.3.0's resting 0.15
+   dim of non-hub labels (GI:1420-1444), kept for Global, Plain and Workbench. */
+const view = (values) => Object.freeze(values);
+export const VIEW_CONFIGS = Object.freeze({
+  rail: view({
+    name: "rail", depth: 1, scale: 1.1, repel: 0.5, centre: 0.3, linkDistance: 30,
+    radial: false, hideUnconnected: false, recency: true, search: true, chips: false,
+    radiusMult: 1, radiusExp: 0.5, radiusCeil: 10, hubThreshold: 6, hubLabelMult: 1.7,
+    labelMax: 30, fontSize: 0.6, opacityScale: 1, wikiAlpha: 1,
+    labelNeighbours: true, restingDim: false, plain: false, tagNodes: false,
+  }),
+  local: view({
+    name: "local", depth: 1, scale: 1.1, repel: 3.0, centre: 0.05, linkDistance: 240,
+    radial: false, hideUnconnected: true, recency: true, search: true, chips: true,
+    radiusMult: 2.5, radiusExp: 0.85, radiusCeil: 25, hubThreshold: 6, hubLabelMult: 1.7,
+    labelMax: 10, fontSize: 1.0, opacityScale: 6, wikiAlpha: 0.3,
+    labelNeighbours: true, restingDim: false, plain: false, tagNodes: false,
+  }),
+  global: view({
+    name: "global", depth: null, scale: 0.9, repel: 4.5, centre: 0.05, linkDistance: 280,
+    radial: true, hideUnconnected: true, recency: false, search: true, chips: true,
+    radiusMult: 2, radiusExp: 0.85, radiusCeil: 30, hubThreshold: 12, hubLabelMult: 2.0,
+    labelMax: 20, fontSize: 1.0, opacityScale: 6, wikiAlpha: 0.25,
+    labelNeighbours: false, restingDim: true, plain: false, tagNodes: false,
+  }),
+  workbench: view({
+    name: "workbench", depth: null, scale: 0.9, repel: 4.5, centre: 0.05, linkDistance: 280,
+    radial: true, hideUnconnected: false, recency: false, search: true, chips: true,
+    radiusMult: 2, radiusExp: 0.85, radiusCeil: 30, hubThreshold: 8, hubLabelMult: 1.8,
+    labelMax: 24, fontSize: 1.0, opacityScale: 6, wikiAlpha: 0.25,
+    labelNeighbours: false, restingDim: true, plain: false, tagNodes: false,
+  }),
+  /* "stock" (GI:396,518-543): every brain extension off, tag nodes on. */
+  plain: view({
+    name: "plain", depth: null, scale: 0.9, repel: 4.5, centre: 0.05, linkDistance: 280,
+    radial: true, hideUnconnected: false, recency: false, search: false, chips: false,
+    radiusMult: 1, radiusExp: 0.5, radiusCeil: 10, hubThreshold: null, hubLabelMult: null,
+    labelMax: 20, fontSize: 0.6, opacityScale: 1, wikiAlpha: 1,
+    labelNeighbours: false, restingDim: true, plain: true, tagNodes: true,
+  }),
+});
+
+export const ZOOM_EXTENT = Object.freeze([0.25, 4]);   /* GI:1844-1889 */
+export const FIT_PADDING = 0.12;                       /* GI:1904-1933 */
+export const FIT_MAX_ZOOM = 1;
+export const PRESETTLE_TICKS = 300;                    /* GI:1054 */
+export const LABEL_BASE_PX = 12;
+export const VISITED_MAX = 500;
+const LABEL_GAP = 3;                                   /* GI:177: y + r + 3 */
+const DAY_MS = 86_400_000;
+
+export class MalformedGraphError extends Error {}
+
+const isStr = (v) => typeof v === "string";
+
+/* The wire shape (§2.3) → { nodes, edges, byId, meta }. Fails closed on a shape
+   it does not recognise (the tab says "The graph could not be drawn."); an edge
+   whose endpoint is not in the payload is dropped, never drawn to nowhere. */
+export function normalise(payload) {
+  if (!payload || !Array.isArray(payload.nodes) || !Array.isArray(payload.edges)) {
+    throw new MalformedGraphError("not a graph payload");
+  }
+  const byId = new Map();
+  const nodes = payload.nodes.map((raw) => {
+    if (!raw || !isStr(raw.id) || !isStr(raw.title)) {
+      throw new MalformedGraphError("a node without an id or a title");
+    }
+    const node = Object.freeze({
+      id: raw.id,
+      title: raw.title,
+      tier: raw.tier === "ingested" ? "ingested" : "vault",
+      source: isStr(raw.source) ? raw.source : null,
+      contentType: isStr(raw.content_type) ? raw.content_type : null,
+      folder: isStr(raw.folder) ? raw.folder : "/",
+      tags: Array.isArray(raw.tags) ? raw.tags.filter(isStr) : [],
+      date: isStr(raw.date) ? raw.date : null,
+      distance: Number.isInteger(raw.distance) ? raw.distance : null,
+    });
+    byId.set(node.id, node);
+    return node;
+  });
+  const edges = [];
+  for (const raw of payload.edges) {
+    if (!raw || !byId.has(raw.src) || !byId.has(raw.dst) || raw.src === raw.dst) continue;
+    const kind = ["wiki", "embed", "derived"].includes(raw.kind) ? raw.kind : "wiki";
+    const edge = { src: raw.src, dst: raw.dst, kind };
+    if (kind === "derived") {
+      edge.rule = isStr(raw.rule) ? raw.rule : null;
+      edge.weight = typeof raw.weight === "number" ? raw.weight : null;
+      if (raw.evidence && typeof raw.evidence === "object") edge.evidence = raw.evidence;
+    }
+    edges.push(Object.freeze(edge));
+  }
+  const meta = {
+    scope: isStr(payload.scope) ? payload.scope : "all",
+    root: isStr(payload.root) ? payload.root : null,
+    depth: Number.isInteger(payload.depth) ? payload.depth : null,
+    totalNodes: Number.isInteger(payload.total_nodes) ? payload.total_nodes : nodes.length,
+    truncatedNodes: Number.isInteger(payload.truncated_nodes) ? payload.truncated_nodes : 0,
+    truncatedEdges: Number.isInteger(payload.truncated_edges) ? payload.truncated_edges : 0,
+    corpusLinked: payload.corpus_linked !== false,
+    derivedBuilt: payload.derived_built !== false,
+  };
+  return { nodes, edges, byId, meta };
+}
+
+/* The chip rules (GI:188-224, 764-832): an empty set is no filter, a node
+   missing the field passes, and orphans are hidden LAST, after the chips, so a
+   note whose only partner was filtered out disappears with it. Plain mode has
+   no chips and no orphan hiding, and adds tag nodes (GI:697-710). */
+export function visible(graph, filters, config) {
+  const plain = config.plain;
+  const tiers = plain ? new Set() : (filters.tiers || new Set());
+  const sources = plain ? new Set() : (filters.sources || new Set());
+  const showUnconnected = plain || filters.showUnconnected !== false;
+  let nodes = graph.nodes.filter((n) => (tiers.size === 0 || tiers.has(n.tier))
+    && (sources.size === 0 || n.source === null || sources.has(n.source)));
+  const kept = new Set(nodes.map((n) => n.id));
+  let edges = graph.edges.filter((e) => kept.has(e.src) && kept.has(e.dst));
+  if (config.tagNodes) {
+    const tagNodes = new Map();
+    const tagEdges = [];
+    for (const n of nodes) {
+      for (const tag of n.tags) {
+        const id = `tag:${tag}`;
+        if (!tagNodes.has(id)) {
+          tagNodes.set(id, Object.freeze({ id, title: `#${tag}`, tier: "tag", source: null,
+            contentType: null, folder: "/", tags: [], date: null, distance: null }));
+        }
+        tagEdges.push(Object.freeze({ src: n.id, dst: id, kind: "tag" }));
+      }
+    }
+    nodes = [...nodes, ...tagNodes.values()];
+    edges = [...edges, ...tagEdges];
+  }
+  if (!showUnconnected) {
+    const linked = new Set();
+    for (const e of edges) { linked.add(e.src); linked.add(e.dst); }
+    nodes = nodes.filter((n) => linked.has(n.id));
+  }
+  return { nodes, edges };
+}
+
+/* Incident links per node over the VISIBLE graph (post-filter, as v0.3.0). */
+export function degree(view) {
+  const out = new Map(view.nodes.map((n) => [n.id, 0]));
+  for (const e of view.edges) {
+    out.set(e.src, (out.get(e.src) || 0) + 1);
+    out.set(e.dst, (out.get(e.dst) || 0) + 1);
+  }
+  return out;
+}
+
+export function adjacency(view) {
+  const out = new Map(view.nodes.map((n) => [n.id, new Set()]));
+  for (const e of view.edges) {
+    if (out.has(e.src)) out.get(e.src).add(e.dst);
+    if (out.has(e.dst)) out.get(e.dst).add(e.src);
+  }
+  return out;
+}
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+/* GI:245-268: 1 + clamp(1 − days/365, 0, 1); missing/invalid 1.0, future 2.0. */
+export function recency(date, now) {
+  if (!isStr(date)) return 1;
+  const t = Date.parse(date);
+  if (Number.isNaN(t)) return 1;
+  return 1 + clamp(1 - (now - t) / DAY_MS / 365, 0, 1);
+}
+
+/* GI:1172-1200: clamp(2 + degree^exp, 2·mult, ceiling·mult) × recency. */
+export function radius(deg, config, date = null, now = Date.now()) {
+  const r = clamp(2 + Math.pow(deg, config.radiusExp), 2 * config.radiusMult,
+    config.radiusCeil * config.radiusMult);
+  return config.recency ? r * recency(date, now) : r;
+}
+
+/* `--source-1…8` to the eight most frequent sources (ties: first seen), the rest
+   share `--source-other` (§2.11b row 26). */
+export function sourceColours(nodes) {
+  const counts = new Map();
+  for (const n of nodes) if (isStr(n.source)) counts.set(n.source, (counts.get(n.source) || 0) + 1);
+  const order = [...counts.entries()].map(([source, count], i) => ({ source, count, i }))
+    .sort((a, b) => b.count - a.count || a.i - b.i);
+  return new Map(order.map((o, i) => [o.source, i < 8 ? `--source-${i + 1}` : "--source-other"]));
+}
+
+/* GI:1149-1170. Tokens, not values: the renderer resolves them per theme. */
+export function nodeColour(node, ctx) {
+  if (node.tier === "tag") return { fill: "--paper", ring: "--ink-muted" };
+  if (node.id === ctx.rootId) return { fill: "--accent", ring: null };
+  if (ctx.config.plain) {
+    return { fill: ctx.visited && ctx.visited.has(node.id) ? "--ink-muted" : "--graph-dim",
+      ring: null };
+  }
+  if (ctx.colourBy === "source") {
+    return { fill: (node.source && ctx.sourceColours.get(node.source)) || "--source-other",
+      ring: null };
+  }
+  return { fill: node.tier === "ingested" ? "--tier-ingested" : "--tier-vault", ring: null };
+}
+
+/* Written links solid at the view's alpha; derived dashed [4,3], 0.5 px, 0.4
+   (GI:1360-1393, 1963-1985). Plain turns the dashes off. */
+export function edgeStyle(edge, config) {
+  if (edge.kind === "derived" && !config.plain) {
+    return { token: "--graph-edge-derived", dash: [4, 3], width: 0.5, alpha: 0.4 };
+  }
+  return { token: "--graph-edge", dash: null, width: 1, alpha: config.wikiAlpha };
+}
+
+/* The legend names every colour in use and says what solid and dashed mean —
+   the explanation the owner found missing. */
+export function legendItems({ config, colourBy, nodes, sourceColours: ranks, rootId }) {
+  const items = [];
+  const has = (pred) => nodes.some(pred);
+  if (rootId && has((n) => n.id === rootId)) items.push({ label: "Current note", swatch: "--accent" });
+  if (config.plain) {
+    items.push({ label: "Visited", swatch: "--ink-muted" }, { label: "Not visited", swatch: "--graph-dim" });
+    if (config.tagNodes && has((n) => n.tags.length)) items.push({ label: "Tag", swatch: "--paper", ring: "--ink-muted" });
+    items.push({ label: "Link", line: "solid" });
+    return items;
+  }
+  if (colourBy === "source") {
+    for (const [source, token] of ranks) {
+      if (token !== "--source-other") items.push({ label: source, swatch: token });
+    }
+    if (has((n) => !n.source || ranks.get(n.source) === "--source-other")) {
+      items.push({ label: "Other", swatch: "--source-other" });
+    }
+  } else {
+    if (has((n) => n.tier === "vault")) items.push({ label: "Vault note", swatch: "--tier-vault" });
+    if (has((n) => n.tier === "ingested")) items.push({ label: "Ingested note", swatch: "--tier-ingested" });
+  }
+  items.push({ label: "Written link", line: "solid" }, { label: "Derived link", line: "dashed" });
+  return items;
+}
+
+/* G14 wording. With evidence absent (an edge with a confidential endpoint under
+   titles-shown, bodies-withheld) the line is the rule name alone. */
+const RULE_PHRASE = {
+  shared_thread: () => "Same email thread",
+  same_day_participant: () => "Same day with a shared participant",
+  shared_participant: (ev) => {
+    const n = ev && Number.isInteger(ev.shared_count) ? ev.shared_count : null;
+    if (n === null) return "Shared participant";
+    return `${n} shared participant${n === 1 ? "" : "s"}`;
+  },
+};
+export function derivedLine(edge) {
+  const phrase = RULE_PHRASE[edge.rule];
+  if (!edge.evidence) return phrase ? phrase(null) : "Derived link";
+  const text = phrase ? phrase(edge.evidence) : "Derived link";
+  return typeof edge.weight === "number" ? `${text} · ${edge.weight.toFixed(2)}` : text;
+}
+
+/* GI:1311-1355: the node's title, then one line per derived relation,
+   strongest first. Text only — the tab sets it with textContent. */
+export function tooltipLines(graph, id) {
+  const node = graph.byId.get(id);
+  if (!node) return [];
+  const lines = graph.edges
+    .filter((e) => e.kind === "derived" && (e.src === id || e.dst === id))
+    .map((e) => ({ e, other: graph.byId.get(e.src === id ? e.dst : e.src) }))
+    .filter((x) => x.other)
+    .sort((a, b) => (b.e.weight || 0) - (a.e.weight || 0)
+      || a.other.title.localeCompare(b.other.title))
+    .map((x) => `${x.other.title} — ${derivedLine(x.e)}`);
+  return [node.title, ...lines];
+}
+
+const SEGMENTER = typeof Intl !== "undefined" && Intl.Segmenter
+  ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+
+/* GI:160 shortLabel, grapheme-safe: never splits an emoji or a combined mark. */
+export function truncate(text, max) {
+  const parts = SEGMENTER ? [...SEGMENTER.segment(text)].map((s) => s.segment) : [...text];
+  return parts.length <= max ? text : `${parts.slice(0, Math.max(1, max - 1)).join("")}…`;
+}
+
+/* GI:1575-1590: max((k·opacityScale − 1)/3.75, 0), capped at 1. */
+export function labelOpacity(k, config) {
+  return clamp((k * config.opacityScale - 1) / 3.75, 0, 1);
+}
+
+export function isHub(deg, config) {
+  return config.hubThreshold !== null && deg >= config.hubThreshold;
+}
+
+/* The labels to draw this frame, in screen space, with no two overlapping.
+   Priority (new, §2.6): hovered > root > neighbours of hovered > depth-1
+   neighbours where the view labels them > hubs by degree > the rest; a label
+   that would overlap one already placed is skipped for the frame. */
+export function labelPlan(input) {
+  const { config, k, hoveredId, rootId, measure, positions } = input;
+  const deg = input.degree || new Map();
+  const depth1 = input.depth1 || new Set();
+  const lit = hoveredId && input.neighbours ? input.neighbours.get(hoveredId) || new Set() : new Set();
+  const base = labelOpacity(k, config);
+  const rank = (n) => {
+    if (n.id === hoveredId) return 0;
+    if (n.id === rootId) return 1;
+    if (lit.has(n.id)) return 2;
+    if (config.labelNeighbours && depth1.has(n.id)) return 3;
+    if (isHub(deg.get(n.id) || 0, config)) return 4;
+    return 5;
+  };
+  const ordered = input.nodes.filter((n) => positions.has(n.id))
+    .map((n, i) => ({ n, i, r: rank(n), d: deg.get(n.id) || 0 }))
+    .sort((a, b) => a.r - b.r || b.d - a.d || a.i - b.i);
+  const placed = [];
+  for (const { n, r: rk, d } of ordered) {
+    const hub = isHub(d, config);
+    let alpha;
+    if (rk <= 1 || hub || (rk === 3)) alpha = 1;
+    else if (rk === 2) alpha = 1;
+    else if (hoveredId) alpha = base * 0.2;
+    else alpha = config.restingDim ? base * 0.15 : base;
+    if (alpha <= 0.01) continue;
+    const full = hub || n.id === hoveredId;
+    const text = full ? n.title : truncate(n.title, config.labelMax);
+    const size = LABEL_BASE_PX * config.fontSize * (hub ? config.hubLabelMult : 1);
+    const p = positions.get(n.id);
+    const w = measure(text, size);
+    const inside = hub && w <= 2 * p.r - 2;
+    const y = inside ? p.y : p.y + p.r + LABEL_GAP;
+    const box = { x0: p.x - w / 2, x1: p.x + w / 2,
+      y0: inside ? y - size / 2 : y, y1: inside ? y + size / 2 : y + size };
+    if (placed.some((o) => !(box.x1 <= o.x0 || o.x1 <= box.x0 || box.y1 <= o.y0 || o.y1 <= box.y0))) {
+      continue;
+    }
+    placed.push({ id: n.id, text, x: p.x, y, size, alpha, hub, inside, ...box });
+  }
+  return placed;
+}
+
+/* GI:1692-1794: case-insensitive substring over title and tags. The jump target
+   is the TITLE match with the lowest substring index; tag-only matches light up
+   but are not targets. An empty query matches everything (`matches: null`). */
+export function search(nodes, query) {
+  const q = (query || "").trim().toLowerCase();
+  if (!q) return { matches: null, target: null, count: 0 };
+  const matches = new Set();
+  let target = null;
+  let best = Infinity;
+  for (const n of nodes) {
+    const at = n.title.toLowerCase().indexOf(q);
+    if (at >= 0 || n.tags.some((t) => t.toLowerCase().includes(q))) matches.add(n.id);
+    if (at >= 0 && at < best) { best = at; target = n.id; }
+  }
+  return { matches, target, count: matches.size };
+}
+
+export function matchCountText(n) {
+  if (n === 0) return "No matches";
+  return `${n} match${n === 1 ? "" : "es"}`;
+}
+
+const HALF_PLANE = {
+  left: (dx) => dx < 0, right: (dx) => dx > 0,
+  up: (dx, dy) => dy < 0, down: (dx, dy) => dy > 0,
+};
+
+/* Arrows: the neighbour nearest that direction, else the nearest node in that
+   half-plane (§2.6). `positions` are screen or world points; y grows down. */
+export function neighbourInDirection(positions, adj, fromId, direction) {
+  const from = positions.get(fromId);
+  const inPlane = HALF_PLANE[direction];
+  if (!from || !inPlane) return null;
+  const nearest = (ids) => {
+    let best = null; let bestD = Infinity;
+    for (const id of ids) {
+      const p = positions.get(id);
+      if (id === fromId || !p || !inPlane(p.x - from.x, p.y - from.y)) continue;
+      const dist = Math.hypot(p.x - from.x, p.y - from.y);
+      if (dist < bestD) { bestD = dist; best = id; }
+    }
+    return best;
+  };
+  return nearest(adj.get(fromId) || []) || nearest(positions.keys());
+}
+
+/* `]` / `[`: the neighbours of `fromId` by title, wrapping. */
+export function cycleNeighbour(adj, titles, fromId, currentId, step) {
+  const list = [...(adj.get(fromId) || [])]
+    .sort((a, b) => (titles.get(a) || "").localeCompare(titles.get(b) || "") || (a < b ? -1 : 1));
+  if (!list.length) return null;
+  const at = list.indexOf(currentId);
+  if (at < 0) return step > 0 ? list[0] : list[list.length - 1];
+  return list[(at + step + list.length) % list.length];
+}
+
+export function announce(node, links) {
+  return `${node.title}, ${node.tier}, ${links} link${links === 1 ? "" : "s"}`;
+}
+
+/* GI:137-146: newest first, deduped, at most 500 ids, no titles. */
+export function visited(list, id, max = VISITED_MAX) {
+  const prior = Array.isArray(list) ? list.filter((x) => isStr(x) && x !== id) : [];
+  return [id, ...prior].slice(0, max);
+}
+
+export function clampZoom(k) {
+  return clamp(k, ZOOM_EXTENT[0], ZOOM_EXTENT[1]);
+}
+
+/* GI:1904-1933: fit the points with 12% padding, never zoomed past 1.0. */
+export function fitTransform(points, width, height) {
+  if (!points.length) return { k: 1, x: width / 2, y: height / 2 };
+  let x0 = Infinity; let x1 = -Infinity; let y0 = Infinity; let y1 = -Infinity;
+  for (const p of points) {
+    x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x);
+    y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
+  }
+  const usable = 1 - 2 * FIT_PADDING;
+  const k = clampZoom(Math.min(width * usable / Math.max(x1 - x0, 1),
+    height * usable / Math.max(y1 - y0, 1), FIT_MAX_ZOOM));
+  return { k, x: width / 2 - ((x0 + x1) / 2) * k, y: height / 2 - ((y0 + y1) / 2) * k };
+}
