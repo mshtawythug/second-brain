@@ -77,17 +77,15 @@
   padding-left: calc(var(--toc-depth) * 0.75rem + var(--s-2));
 }
 
-/* The mark on the rail line at the current row: it sits over the 1px line,
-   2px wide, the row's height. */
+/* The mark on the rail line at the current row: a 2px stroke over the 1px
+   line, the row's height. */
 .marginalia .toc li[data-current]::before {
   content: "";
   position: absolute;
   top: 0;
   bottom: 0;
-  left: -1.5px;
-  width: 2px;
-  background: var(--accent);
-  border-radius: 1px;
+  left: -1px;
+  border-left: 2px solid var(--accent);
 }
 
 .marginalia .toc a {
