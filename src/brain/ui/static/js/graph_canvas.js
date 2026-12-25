@@ -117,6 +117,10 @@ export function createGraphView(host, options = {}) {
   }
   const resizeObserver = new ResizeObserver(() => {
     resize();
+    /* The radial force's radius follows the pane (0.8·min(w,h)/2, GI:1036-1043):
+       a parameter change only, nothing re-energises, so nothing moves at rest. */
+    const radial = s.sim && s.sim.force("radial");
+    if (radial) radial.radius(0.8 * Math.min(s.w, s.h) / 2);
     if (s.state === "ready") fit({ animate: false });
     requestDraw();
   });

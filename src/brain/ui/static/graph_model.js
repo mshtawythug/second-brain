@@ -376,8 +376,11 @@ export function labelPlan(input) {
       continue;
     }
     /* A label written across another node's disc reads as that node's (design
-       review m6): culled, except the hovered/focused node's and the root's. */
-    if (rk > 1 && discs.hits(box, n.id)) continue;
+       review m6): culled, except for the labels the owner asked to always see:
+       the hovered/focused node, the root, the active node's neighbours, the
+       depth-1 neighbours the rail and Local label (§2.6 ruling) and hubs. Those
+       give way only to another label. */
+    if (rk > 3 && !hub && discs.hits(box, n.id)) continue;
     placed.push({ id: n.id, text, x, y, size, alpha, hub, inside, ink, ...box });
   }
   return placed;

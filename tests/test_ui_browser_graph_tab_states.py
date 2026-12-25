@@ -140,11 +140,21 @@ def test_the_forces_from_the_view_config_reach_the_simulation(page_for: Any) -> 
     assert forces["linkDistance"] == pytest.approx(configs["g"]["linkDistance"])
     assert forces["collideRadius"] is True and forces["collideIterations"] == 3
     info = H.debug(page.pg)
-    # The radius is taken from the canvas size when the layout starts; the stage
-    # may settle a few px after that, so the size is matched loosely.
+    # The radius follows the pane on every resize, so it matches the current size.
     assert forces["radial"]["strength"] == pytest.approx(0.2)
-    assert forces["radial"]["radius"] == pytest.approx(0.8 * min(info["w"], info["h"]) / 2,
-                                                       rel=0.1)
+    assert forces["radial"]["radius"] == pytest.approx(0.8 * min(info["w"], info["h"]) / 2)
+    page.pg.set_viewport_size({"width": 900, "height": 700})
+    page.pg.evaluate("async () => { window.__graphView ="
+                     " (await import('/static/js/graph_tab.js')).currentView(); }")
+    page.pg.wait_for_function(
+        "w => { const d = window.__graphView.debug();"
+        " return Math.abs(d.w - w) > 50"
+        " && Math.abs(d.forces.radial.radius - 0.8 * Math.min(d.w, d.h) / 2) < 1e-6; }",
+        arg=info["w"], timeout=10_000)
+    resized = H.debug(page.pg)
+    assert abs(resized["w"] - info["w"]) > 50, "the view saw the resize"
+    assert resized["forces"]["radial"]["radius"] == pytest.approx(
+        0.8 * min(resized["w"], resized["h"]) / 2)
 
     _open_local(page.pg)
     local = H.debug(page.pg)["forces"]

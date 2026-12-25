@@ -7,7 +7,8 @@ UI serves, ``create_app``), prints the numbers for the PR body, and TRUNCATEs wh
 seeded. No real data, no Ollama.
 
 It refuses any database that is not a scratch test database: the name must start with
-``second_brain_test`` and the port must not be the owner's 55432. It TRUNCATEs
+``second_brain_test``, the host and port must be explicit, and the port must not be
+5433 or 55432. It TRUNCATEs
 ``documents`` and ``sources`` before and after, so never point it at anything you keep.
 
 Usage::
@@ -31,13 +32,14 @@ import uuid
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
-from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src")]
 
 TEST_DB_PREFIX = "second_brain_test"
-PROD_PORT = 55432
+#: The owner's database (55432) and the old production port (5433, still refused by
+#: ``tests/conftest.py``).
+PROD_PORTS = frozenset({5433, 55432})
 RUNS = 7
 SEED = 7
 
@@ -49,14 +51,29 @@ class NotATestDatabaseError(ValueError):
 def check_test_database(url: str) -> str:
     """Return ``url`` if it names a scratch test database, else raise.
 
-    The name must start with ``second_brain_test`` and the port must not be the
-    owner's production port. A missing port counts as the default (5432), which is
-    allowed only with a test name.
+    Parsed the way libpq parses it (``conninfo_to_dict``), so a ``?dbname=`` or
+    ``?port=`` in the query string, a key=value DSN or a multi-host list cannot
+    show one database to this check and connect to another (the bypass
+    ``tests/conftest.py``'s ``_assert_dsn_not_prod`` closed for the suite). Every
+    connection parameter the check relies on must be explicit, so ``PGHOST`` /
+    ``PGPORT`` / ``PGDATABASE`` / a service file can never fill one in: exactly one
+    host, one explicit port outside {5433, 55432}, and a ``second_brain_test*`` name.
     """
-    parts = urlsplit(url)
-    name = parts.path.lstrip("/")
-    if parts.port == PROD_PORT:
-        raise NotATestDatabaseError(f"refusing port {PROD_PORT} (the owner's database)")
+    from psycopg.conninfo import conninfo_to_dict
+
+    if not url:
+        raise NotATestDatabaseError("TEST_DATABASE_URL is not set")
+    try:
+        params = conninfo_to_dict(url)
+    except Exception as exc:  # noqa: BLE001 - any parse failure refuses
+        raise NotATestDatabaseError(f"unparseable database URL ({type(exc).__name__})") from exc
+    if "service" in params:
+        raise NotATestDatabaseError("refusing a service= DSN")
+    host, port, name = (str(params.get(key) or "") for key in ("host", "port", "dbname"))
+    if not host or "," in host or not port or "," in port:
+        raise NotATestDatabaseError("needs exactly one explicit host and one explicit port")
+    if not port.isdigit() or int(port) in PROD_PORTS:
+        raise NotATestDatabaseError(f"refusing port {port!r} (a production port)")
     if not name.startswith(TEST_DB_PREFIX):
         raise NotATestDatabaseError(f"refusing database {name!r}: not a {TEST_DB_PREFIX}* name")
     return url

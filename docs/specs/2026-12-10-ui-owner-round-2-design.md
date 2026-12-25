@@ -2060,12 +2060,13 @@ into a module Worker (`worker-src` falls back to `script-src 'self'`); it is not
 measurement fails, and the coordinator is told first.
 
 **Measured in PR-S (2026-12-25, this Mac, headless Chromium, load 3-6).** `scripts/measure_graph_view.py`:
-layout to ready 2.42 s at 1,500 / 6,000 and 4.98 s at 3,000 / 15,000; pan 56.7 fps and 29.4 fps.
+layout to ready 2.38 s at 1,500 / 6,000 and 4.95 s at 3,000 / 15,000; pan 58.7 fps and 29.4 fps
+(re-measured after the review round-1 fixes, `319b91eb` plus the round-2 label change).
 `scripts/measure_graph_server.py`: `/api/graph` 130 ms median at 3,000 / 15,000 / 1,500 derived,
 the rooted depth-3 route 100 ms. The layout targets are missed, and the cost is d3-force's own
 300 ticks under the G5-frozen v0.3.0 forces (a bare 300-tick run takes 2.3 s at 1,500 nodes,
 `forceCollide` ×3 about 0.8 s of it). A Worker would not shorten that total, so it is not built.
-**Ruling (recorded deviation):** the ticks run in 28 ms slices instead of ≤8 ms (3.76 s → 2.42 s at
+**Ruling (recorded deviation):** the ticks run in 28 ms slices instead of ≤8 ms (3.76 s → 2.4 s at
 1,500); nothing is drawn while the layout runs, and the page stays at about 30 fps. If the owner
 finds the layout slow, a follow-up ticket moves the ticks into a Worker or relaxes the collide
 iterations (a G5 change), and the coordinator decides which.

@@ -323,6 +323,15 @@ ok(!overDisc.some((l) => l.id === D), "D's label would cross B's disc: culled");
 ok(M.labelPlan({ ...base, k: 4, degree: new Map(), nodes: [g.byId.get(D), g.byId.get(B)],
   hoveredId: D, positions: new Map([[D, { x: 0, y: 0, r: 4 }], [B, { x: 0, y: 14, r: 6 }]]) })
   .some((l) => l.id === D), "the hovered node's label is never culled by a disc");
+/* Design review round 2 (n1, n2): a depth-1 neighbour Local labels, and a hub, are
+   never culled by a disc, only by another label. */
+const discPos = new Map([[D, { x: 0, y: 0, r: 4 }], [B, { x: 0, y: 14, r: 6 }]]);
+ok(M.labelPlan({ ...base, config: M.VIEW_CONFIGS.local, k: 4, degree: new Map(),
+  nodes: [g.byId.get(D), g.byId.get(B)], depth1: new Set([D]), positions: discPos })
+  .some((l) => l.id === D), "Local's depth-1 neighbour keeps its label over a disc");
+ok(M.labelPlan({ ...base, k: 4, nodes: [g.byId.get(D), g.byId.get(B)],
+  degree: new Map([[D, 99]]), positions: discPos })
+  .some((l) => l.id === D), "a hub keeps its label over a disc");
 
 /* ---- search (rows 22, 23) ---- */
 const s = M.search(g.nodes, "PLAN");
