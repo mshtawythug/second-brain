@@ -411,6 +411,7 @@ jobs:
           tests/test_ui_browser_ingest_lifecycle.py
           tests/test_ui_browser_ingest_upload.py
           tests/test_ui_browser_inspector_blocks.py
+          tests/test_ui_browser_layout.py
           tests/test_ui_browser_lede.py
           tests/test_ui_browser_nav.py
           tests/test_ui_browser_note_fill.py
@@ -420,6 +421,7 @@ jobs:
           tests/test_ui_browser_refresh.py
           tests/test_ui_browser_related.py
           tests/test_ui_browser_search_fallback.py
+          tests/test_ui_browser_shell.py
           tests/test_ui_browser_states.py
           tests/test_ui_browser_tabs.py
           tests/test_ui_browser_vendor.py

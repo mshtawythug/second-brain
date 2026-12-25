@@ -59,6 +59,33 @@ to `compare/v0.4.0...HEAD`. -->
    corrected AGE image re-runs setup with the stack stopped (*Fixed — the `full` profile pulled
    the old AGE image*).
 
+### Changed — `brain ui`: the page layout and the note's side panel (U2-06, U2-12, U2-19, U2-21, U2-22, U2-27)
+
+- The Notes tab has a column layout that uses the whole window: the vault, the list, the note
+  and a new side panel at 1600 px and wider; the list, the note and the side panel from 1280 px;
+  the list and the note from 781 px; and one view at a time on a phone. Nothing scrolls sideways
+  at any width.
+- The note's graph, table of contents, related notes and "Linked from" moved out from under the
+  note into the side panel on its right, in that order, each a card with the same heading style.
+  The table of contents is headed "Table of contents".
+- A top-bar button and ⌘\ (Ctrl+\) hide and show the side panel; the note widens into the freed
+  space, and the choice is remembered. Below 1280 px the button opens the panel as a drawer.
+  ⌘B now hides and shows the vault at every width, also remembered at wide widths.
+- The vault and the side panel open as drawers on smaller windows: closed drawers cannot be
+  tabbed into, Escape or a click outside closes one and returns focus to its button, choosing a
+  note closes it, and on a phone a drawer takes the full width.
+- On a phone the app opens on the list; the back button names where you came from ("Results",
+  "Recent", or "Back"); the top bar takes two rows below 480 px so no tab label is cut. Buttons,
+  tabs, fields and tree rows are 44 px tall on touch-sized windows and with a touch screen.
+- A single line break inside a paragraph now shows as a line break, so lines such as
+  "Role: … / Team: …" no longer run together. The email thread's "only my replies" filter sits in
+  the note's header.
+- The New note dialog keeps Create disabled until the title has a non-space character, says "A
+  title is required", and Enter no longer closes it without creating the note.
+- The screenshot script for design review (`scripts/ui_screens.py`) refuses ports 8765 and 8766
+  and captures only from a `brain ui` whose `/api/health` reports `"demo": true` (the `brain
+  demo` sandbox).
+
 ### Fixed — `brain ui`: the logo and favicon, and the note fills the window (U2-01, U2-34)
 
 - The top bar shows the logo (a light and a dark version, one per theme) and the "Second Brain"
