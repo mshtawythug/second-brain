@@ -1,0 +1,74 @@
+/* graph_list.js — the graph's text alternative (U2-02, spec §2.6, gate 5).
+ *
+ * The List button opens a table of the VISIBLE nodes — every chip and the
+ * "Show unconnected" switch apply — sorted by links, 50 rows at a time. Each
+ * title is a button that opens the note through the Graph tab's open path (so
+ * the unsaved-draft guard applies). It is also what a browser with no canvas
+ * gets instead of the drawing (§2.12). Text only, through textContent.
+ */
+
+import { el } from "/static/js/dom.js";
+
+const PAGE = 50;
+const COLUMNS = ["Title", "Folder", "Tier", "Source", "Links", "Date"];
+
+export function mountGraphList(host, { onOpen }) {
+  const table = el("table", "graph-table");
+  table.append(el("caption", "graph-table-caption", "Notes in the graph, most linked first"));
+  const head = el("thead");
+  const headRow = el("tr");
+  for (const name of COLUMNS) {
+    const th = el("th", "", name);
+    th.scope = "col";
+    headRow.append(th);
+  }
+  head.append(headRow);
+  const body = el("tbody");
+  table.append(head, body);
+  const more = el("button", "ghost-btn graph-more", "");
+  more.type = "button";
+  const scroller = el("div", "graph-table-scroll");
+  scroller.append(table);
+  host.append(scroller, more);
+
+  let rows = [];
+  let shown = 0;
+
+  function row(item) {
+    const tr = el("tr");
+    const titleCell = el("td");
+    const open = el("button", "graph-link", item.node.title);
+    open.type = "button";
+    open.addEventListener("click", () => onOpen(item.node.id));
+    titleCell.append(open);
+    tr.append(titleCell,
+      el("td", "graph-mono", item.node.folder),
+      el("td", "", item.node.tier),
+      el("td", "", item.node.source || "—"),
+      el("td", "graph-mono", String(item.links)),
+      el("td", "graph-mono", item.node.date || "—"));
+    return tr;
+  }
+
+  function page() {
+    const next = rows.slice(shown, shown + PAGE);
+    body.append(...next.map(row));
+    shown += next.length;
+    const left = rows.length - shown;
+    more.toggleAttribute("hidden", left <= 0);
+    more.textContent = `Show ${Math.min(PAGE, left)} more`;
+  }
+
+  more.addEventListener("click", page);
+
+  return {
+    render(nodes, linksOf) {
+      rows = nodes.filter((n) => n.tier !== "tag")
+        .map((node) => ({ node, links: linksOf(node.id) }))
+        .sort((a, b) => b.links - a.links || a.node.title.localeCompare(b.node.title));
+      shown = 0;
+      body.replaceChildren();
+      page();
+    },
+  };
+}

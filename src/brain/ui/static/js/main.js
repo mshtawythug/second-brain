@@ -116,20 +116,33 @@ function newNote() {
   $("new-title").focus();
 }
 
+/* The Graph tab (U2-02 §2.6) is a DYNAMIC import, made the first time the tab is
+   shown: nothing graph-related or vendored is fetched at boot. Once imported,
+   leaving the tab pauses its canvas. */
+let graphTab = null;
+const loadGraphTab = () => (graphTab ||= import("/static/js/graph_tab.js"));
+
 function wireTabs() {
   for (const tab of document.querySelectorAll(".tab")) {
     tab.addEventListener("click", () => {
+      const previous = document.body.dataset.tab;
       for (const other of document.querySelectorAll(".tab")) {
         other.classList.toggle("is-active", other === tab);
         if (other === tab) other.setAttribute("aria-current", "page");
         else other.removeAttribute("aria-current");
       }
-      for (const name of ["notes", "ingest", "agent"]) {
+      for (const name of ["notes", "graph", "ingest", "agent"]) {
         $(`tab-${name}`).hidden = name !== tab.dataset.tab;
       }
       /* The pane toggles show only on the tab that has the panes (U2-19). */
       document.body.dataset.tab = tab.dataset.tab;
       closeDrawer({ returnFocus: false });
+      if (tab.dataset.tab === "graph") {
+        loadGraphTab().then((graph) => graph.showGraphTab(previous))
+          .catch(() => toast("The graph could not be loaded.", "error"));
+      } else if (previous === "graph" && graphTab) {
+        graphTab.then((graph) => graph.hideGraphTab()).catch(() => {});
+      }
     });
   }
 }
