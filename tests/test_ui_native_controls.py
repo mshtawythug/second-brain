@@ -46,11 +46,10 @@ MARKER_KINDS = {"U2-09": "date", "U2-11": "dialog"}
 
 #: The sites the shipped source allows by marker. Asserted exactly, so a marker
 #: that stopped being seen (the scan broke) fails rather than passing quietly.
-EXPECTED_ALLOWED = {
-    # PR-P replaced the two date inputs with js/date_range.js (U2-09) and deleted
-    # their marker, so the Move prompt (PR-R, U2-11) is the last allowed site.
-    ("js/inspector.js", "dialog", "U2-11", "prompt("),
-}
+# PR-P replaced the two date inputs with js/date_range.js (U2-09) and PR-R
+# replaced the Move prompt with js/move_dialog.js (U2-11); both deleted their
+# markers, so no shipped site is allowed any more.
+EXPECTED_ALLOWED: set[tuple[str, str, str, str]] = set()
 
 _MARKER = re.compile(r"<!--\s*u2-native-ok:\s*([\w-]+)\s*-->|//\s*u2-native-ok:\s*([\w-]+)")
 _DATE_TYPES = r"(?:date|datetime-local|month|week)"
@@ -169,7 +168,7 @@ def test_the_shipped_source_has_no_unmarked_native_control() -> None:
     assert failures == []
 
 
-def test_the_marked_sites_are_exactly_the_move_prompt() -> None:
+def test_no_shipped_site_is_marked() -> None:
     _, allowed = scan(shipped_sources())
     assert allowed == EXPECTED_ALLOWED
 
@@ -201,8 +200,16 @@ def test_an_unmarked_date_input_fails() -> None:
 
 
 def test_an_unmarked_prompt_fails() -> None:
-    failures = _failures_with("js/inspector.js", ' // u2-native-ok: U2-11', "")
+    """The Move prompt is gone (PR-R), so the case is a prompt added to a shipped module."""
+    sources = shipped_sources()
+    sources["js/inspector.js"] += '\nconst folder = prompt("Move to folder:", "");\n'
+    failures = scan(sources)[0]
     assert len(failures) == 1 and "native dialog" in failures[0], failures
+
+
+def test_the_move_prompt_marker_is_gone() -> None:
+    """U2-11 replaced the control, so its marker must not linger anywhere."""
+    assert not any("u2-native-ok: U2-11" in text for text in shipped_sources().values())
 
 
 @pytest.mark.parametrize(("path", "text", "kind"), [

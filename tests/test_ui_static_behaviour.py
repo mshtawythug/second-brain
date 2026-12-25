@@ -784,7 +784,7 @@ def check_copy_path_is_gated_and_reported(js: str) -> None:
     page is a secure context and a ``--lan`` ``http://`` page is not, so over the
     LAN the button is simply absent. ``navigator.clipboard`` is checked as well,
     because a secure context can still lack the API. A rejected ``writeText``
-    (a denied permission) must reach the status text (AC 3), and both outcomes
+    (a denied permission) must be reported (AC 3; in a toast since U2-26), and both outcomes
     are written with ``textContent`` (AC 4; ``check_single_innerhtml`` holds the
     count). ``renderInspector`` must actually call it, or none of this is
     reachable.
@@ -808,9 +808,11 @@ def check_copy_path_is_gated_and_reported(js: str) -> None:
     assert 'status.textContent = "Copied";' in attempt, (
         "a successful copy is not reported in the status text"
     )
+    # U2-26 (PR-R) moved the failure report from the status text to a toast, so
+    # the button row keeps its size; it must still be reported, never swallowed.
     failure = _block(control, "} catch (", "\n    }\n")
-    assert "status.textContent = " in failure, (
-        "a clipboard failure is not reported in the status text (RM-23 AC 3)"
+    assert "toast(COPY_FAILED" in failure, (
+        "a clipboard failure is not reported in a toast (RM-23 AC 3, U2-26)"
     )
     render = _block(js, "export function renderInspector(", "\nexport async function saveNote(")
     assert "copyPathControl(note)" in render, (
@@ -2022,9 +2024,9 @@ GUARDS: list[tuple[str, object, str, str, str, int]] = [
     ("copy-path-writes-the-clipboard", check_copy_path_is_gated_and_reported,
      "js/inspector.js", "await navigator.clipboard.writeText(path);",
      "await Promise.resolve(path);", 1),
-    # AC 3: the rejection branch's status write removed; the success one survives.
+    # AC 3: the rejection branch's toast removed; the success one survives.
     ("copy-path-reports-a-failure", check_copy_path_is_gated_and_reported,
-     "js/inspector.js", "status.textContent = `Copy failed", "void `Copy failed", 1),
+     "js/inspector.js", 'toast(COPY_FAILED, "error");', "void COPY_FAILED;", 1),
     ("copy-path-reports-a-success", check_copy_path_is_gated_and_reported,
      "js/inspector.js", 'status.textContent = "Copied";', 'void "Copied";', 1),
     # Reachability: the helper survives, its one call does not.
@@ -2412,8 +2414,10 @@ GUARDS: list[tuple[str, object, str, str, str, int]] = [
      # UI-05: + #agent-mode-field; M5: + 8 in js/picker.js; PR-N: + the
      # drawer scrim (shell.js) and the new-note title hint (main.js); PR-P: + 3
      # in js/date_range.js (the popover) and + 2 in js/filters.js (the chips and
-     # the idle-filter hint).
-     "static/*", ".hidden =", ".hiddenFlag =", 46),
+     # the idle-filter hint); PR-R: + 3 in js/note_header.js (breadcrumb
+     # segments and the "…" item) and + 2 in js/move_dialog.js (the error line,
+     # the new-folder field).
+     "static/*", ".hidden =", ".hiddenFlag =", 51),
     # The DISCOVERY clause. `toast()`'s element stops being resolvable, the site
     # count is unchanged so the first assertion stays green, and only
     # "cannot tell what this hides" can fire. A guard that skipped the site

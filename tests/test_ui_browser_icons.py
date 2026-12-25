@@ -123,8 +123,10 @@ def test_the_tree_and_the_note_bar_draw_icons(page: Any) -> None:
     assert dot.get_attribute("data-icon") == "circle-dot"
     assert dot.get_attribute("role") == "img" and dot.get_attribute("aria-label") == "Draft"
 
+    # PR-R: the read-mode bar no longer carries the save state's circle-check
+    # (U2-26: edit mode only) or the Draft button's circle-dot (U2-11: a switch).
     bar = [row[0] for row in _drawn(page, ".note-bar svg")]
-    for name in ("circle-check", "circle-dot", "folder-input", "trash-2"):
+    for name in ("folder-input", "trash-2"):
         assert name in bar, f"the note bar has no {name}: {bar}"
     out = page.locator('.note-body a[data-brain-link-kind="external"] svg.link-out')
     assert out.get_attribute("data-icon") == "arrow-up-right"
