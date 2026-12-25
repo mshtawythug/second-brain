@@ -210,7 +210,8 @@ def test_recent_ranks_by_event_date_newest_first(
 
     ids = [row["id"] for row in payload["documents"]]
     assert ids.index(corpus["newer"]) < ids.index(corpus["older"])
-    assert payload["documents"][0]["date"].startswith("2026-03-09")
+    # U2-04: the calendar day only, no time of day and no offset.
+    assert payload["documents"][0]["date"] == "2026-03-09"
 
 
 def test_recent_hides_drafts_and_the_people_hub(
@@ -231,7 +232,8 @@ def test_recent_carries_no_document_bodies(
     raw = client.get("/api/recent").text
     assert "body of" not in raw
     for row in _json(client, "/api/recent")["documents"]:
-        assert set(row) == {"id", "title", "vault_path", "source_kind", "date"}
+        assert set(row) == {
+            "id", "title", "vault_path", "source_kind", "content_type", "date"}
 
 
 def test_recent_count_matches_the_rows(

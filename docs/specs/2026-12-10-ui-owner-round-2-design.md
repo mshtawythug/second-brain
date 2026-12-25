@@ -16,7 +16,8 @@ tables keep whole words and scroll (PR-W `54df9218`; draft 15 corrects `pre`); t
 and the preview launch contract in §0.5; PR-W's four verdicts; audit fixes (capture script, citations,
 breadcrumb truncation test). Draft 15, 2026-12-24: PR-W merged (#158 → `10727e57`); only `.note-body
 table` declares `overflow-wrap: normal` (`fa06e9eb` removed the `pre` rule); the full audit covers any
-touched `src/brain/**/*.py`; the launch contract names commands, environment and logs.
+touched `src/brain/**/*.py`; the launch contract names commands, environment and logs. Draft 16,
+2026-12-24: PR-L merged (#159 → `1356b7d8`); the owner's request U2-35 (cache freshness) joins PR-M.
 **Source:** the owner's review of `brain ui`, relayed by the coordinator: one-line ideas, screenshots of
 the live UI and of the old Quartz site, and direct questions. The owner's screenshots show real
 people and documents; **every example in this spec is synthetic** (rule 15). The owner's standing
@@ -37,8 +38,8 @@ read with `git show v0.3.0:<path>`; abbreviations: **GI** = `quartz/components/s
 
 - §0 Rules for every ticket, the **quality gates** (§0.3), the **owner approval gate** (§0.4) and
   **delivery** (§0.5)
-- §1 Tickets: U2-01 … U2-34 (U2-15 is the audit that opened the round; U2-19 … U2-33 are its findings;
-  U2-34 is the owner's request of 2026-12-24)
+- §1 Tickets: U2-01 … U2-35 (U2-15 is the audit that opened the round; U2-19 … U2-33 are its findings;
+  U2-34 and U2-35 are the owner's requests of 2026-12-24)
 - §2 The graph in full (U2-02): design and the **parity table**
 - §3 PRs and order
 - §4 Out of scope
@@ -1399,6 +1400,25 @@ eight widths and the static guard lands there. The rail-shown/hidden clauses nee
 adds them and keeps the guard and the width test green as it moves the rules into `note.css` and
 restructures the grid.
 
+### U2-35. Cache freshness: a normal reload shows each merge (owner, 2026-12-24)
+
+**Problem.** The owner did not see the merged logo (PR-W) until a hard refresh.
+**Evidence.** `brain ui` sent `ETag` and `Last-Modified` on `index.html` and the static files but no
+`Cache-Control`, so the browser was free to reuse a stale copy heuristically, without asking the
+server. `/` was a plain `FileResponse` (`ui/app.py`), so it never answered 304 either.
+**Design.** `index.html` (at `/` and `/static/index.html`), the stylesheets, the scripts and every other
+file under `/static/`, and `/favicon.ico` carry `Cache-Control: no-cache`: the browser keeps its copy
+but revalidates it on every load. `ETag` and `Last-Modified` stay, so an unchanged file costs a 304
+with no body. Not `no-store`, which would re-download every file on every load. `/` and `/favicon.ico`
+are served through the same `StaticFiles` subclass as `/static/`, so they answer 304 too. The API keeps
+its own `no-store`. The CSP and the other security headers are unchanged.
+**Acceptance.** Route tests (`tests/test_ui_cache_freshness.py`): the header on `/`,
+`/static/index.html`, a CSS file, a JS file and `/favicon.ico`; the validators kept; a request with the
+current `ETag` in `If-None-Match` gets 304 with an empty body and the header; a changed `ETag` gets 200;
+the security headers survive; the API keeps `no-store`. Each proven to fail with the production line
+removed or changed.
+**PR.** PR-M (a server `.py` change, so PR-M carries a security review).
+
 ### U2-02. The graph — full parity with v0.3.0
 
 The design is §2. Problem in the owner's words: "Where did my graphs go? This is completely unusable. I
@@ -1977,10 +1997,10 @@ the other, and any PR that touches a `.py` under `src/brain/` gets the full audi
 | PR-K | `docs/ui-owner-round-2` | this spec and plan, with the audit's findings | task 0 | yes (rulings) | none |
 | PR-W | `feat/ui-quick-wins` (merged as #158 → `10727e57`) | U2-01, U2-34 (quick wins, §0.5) | — (parallel with PR-K) | yes | Fixed |
 | **Foundations** | | | | | |
-| PR-L | `feat/vendor-static` | §2.9: d3-force ×4 + the Lucide subset, `scripts/vendor_static.py`, `static/vendor/`, globs, `test_ui_vendor.py` | PR-K, PR-W (first PR into `feat/ui-round-2`) | yes | none |
-| PR-M | `feat/ui-foundations` | U2-04, U2-17, U2-20, U2-23, U2-29, U2-32; semantic tokens (gate 3); `js/icons.js` + the glyph sweep; `js/picker.js` (upgrades all five `<select>`s; generic sections, filter input, counts, a collapsed "Show N more" group and a footer slot, so PR-P only configures it); CSS-drawn switches, radios and task-list boxes; `display_name.js`, `dates.js`; **server shared pieces**: `brain/generated_pages.py` + its use in the shared base `_DISCOVERABLE_ANY_SENSITIVITY` (so `_DISCOVERABLE` and every permissive variant inherit it), `brain/snippet_text.py`, the newest-brief read, `content_type` on discovery rows, `vault_path` and `draft` on `BacklinkRow` and `GraphNode` (`vault/graph.py`,
+| PR-L | `feat/vendor-static` (merged as #159 → `1356b7d8`) | §2.9: d3-force ×4 + the Lucide subset, `scripts/vendor_static.py`, `static/vendor/`, globs, `test_ui_vendor.py` | PR-K, PR-W (first PR into `feat/ui-round-2`) | yes | none |
+| PR-M | `feat/ui-foundations` | U2-04, U2-17, U2-35 (cache freshness), U2-20, U2-23, U2-29, U2-32; semantic tokens (gate 3); `js/icons.js` + the glyph sweep; `js/picker.js` (upgrades all five `<select>`s; generic sections, filter input, counts, a collapsed "Show N more" group and a footer slot, so PR-P only configures it); CSS-drawn switches, radios and task-list boxes; `display_name.js`, `dates.js`; **server shared pieces**: `brain/generated_pages.py` + its use in the shared base `_DISCOVERABLE_ANY_SENSITIVITY` (so `_DISCOVERABLE` and every permissive variant inherit it), `brain/snippet_text.py`, the newest-brief read, `content_type` on discovery rows, `vault_path` and `draft` on `BacklinkRow` and `GraphNode` (`vault/graph.py`,
 growth record + trail hop), `doc_date` on `fetch_document`'s row (`brain/queries.py`, 1,685 lines and in
-the ceiling table: growth record + trail hop); the U2-32 motion moves; `scripts/ui_screens.py`; the no-native-control guard | PR-L | yes (shared SQL, new reads) | Fixed |
+the ceiling table: growth record + trail hop); the U2-32 motion moves; `scripts/ui_screens.py`; the no-native-control guard | PR-L | yes (shared SQL, new reads, U2-35's headers) | Fixed |
 | PR-N | `feat/ui-layout-shell` | U2-12 shell, U2-06, U2-19, U2-21, U2-22 (shared chrome), U2-27: grid + breakpoints (keeping U2-34's full-width body and its tests green), overflow fixes, `<aside>` + rail cards, the `marginalia.js` split into TOC and `backlinks.js`, rail toggle ⌘\ + ⌘B, drawers, `breaks`; splits `components.css` into `tree.css`, `ledger.css`, `note.css`; the seams wave 2 needs (below); the discovered roster | PR-M | no | Changed |
 | **Features** (parallel after PR-N: O, P, Q, R, S, V) | | | | | |
 | PR-O | `feat/ui-rail-content` | U2-13 TOC card, U2-05 Related, U2-03 Linked from | PR-N | yes (candidates SQL) | Fixed |

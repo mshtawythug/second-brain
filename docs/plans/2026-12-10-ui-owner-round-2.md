@@ -111,20 +111,20 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       worktree, reinstall its venv, restart the preview (kill the old one by PID), check it answers on
       127.0.0.1:8766, and ping the owner with what changed.
 
-## PR-L — vendored static (`feat/vendor-static`): U2-02 §2.9
+## PR-L — vendored static (`feat/vendor-static`, merged as #159 → `1356b7d8`): U2-02 §2.9
 
-- [ ] L1 `tests/test_ui_vendor.py` (upstream hashes and integrities as literals, hashes vs SOURCE.txt,
+- [x] L1 `tests/test_ui_vendor.py` (upstream hashes and integrities as literals, hashes vs SOURCE.txt,
       rewrite reversal, licences, import containment, banned network/eval APIs, Lucide element/attribute
       allowlist, node determinism) — fails.
-- [ ] L2 `scripts/vendor_static.py` (pinned table, sha512 integrity, `.mjs` → `.js`, the three-specifier
+- [x] L2 `scripts/vendor_static.py` (pinned table, sha512 integrity, `.mjs` → `.js`, the three-specifier
       rewrite, the complete Lucide list of spec §2.9 → `lucide-icons.js`, failing on a missing name;
       `--verify` mode; SOURCE.txt); run it; commit the outputs.
-- [ ] L3 `package-data` globs for `static/vendor/*.js`, `*.txt`; wheel check.
-- [ ] L4 `JS_OPT_OUT` entries; offline-URL scan passes (comment-only URLs).
-- [ ] L5 Browser: no `/static/vendor/` request at boot (nothing imports it yet).
-- [ ] L6 Security audit + rule-14 loop (no UI change, so no design verdict).
+- [x] L3 `package-data` globs for `static/vendor/*.js`, `*.txt`; wheel check.
+- [x] L4 `JS_OPT_OUT` entries; offline-URL scan passes (comment-only URLs).
+- [x] L5 Browser: no `/static/vendor/` request at boot (nothing imports it yet).
+- [x] L6 Security audit + rule-14 loop (no UI change, so no design verdict).
 
-## PR-M — foundations (`feat/ui-foundations`): U2-04, U2-17, U2-20, U2-23, U2-29, U2-32; shared pieces of U2-03, U2-05, U2-11, U2-14
+## PR-M — foundations (`feat/ui-foundations`): U2-04, U2-17, U2-20, U2-23, U2-29, U2-32, U2-35; shared pieces of U2-03, U2-05, U2-11, U2-14
 
 - [ ] M1 (U2-01 moved to PR-W, tasks W1-W2.)
 - [ ] M3 Semantic tokens in all three theme scopes (`--tier-*`, `--graph-*`, `--source-1..8`,
@@ -180,6 +180,10 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 - [ ] M12 Write `scripts/ui_screens.py` (task 0's copy is gone; PR-W's local
       `~/workspace/brain-qa/scripts/pr_w_screens.py` may seed it); capture gate-2 screenshots; CHANGELOG
       "Fixed".
+- [ ] M12b U2-35 (owner, 2026-12-24): `Cache-Control: no-cache` on `/`, `/static/**` and `/favicon.ico`
+      through the `StaticFiles` subclass (validators kept, 304 on `/` and `/favicon.ico` too; not
+      `no-store`); `tests/test_ui_cache_freshness.py` (header on `/`, `/static/index.html`, a CSS and a JS
+      file, the favicon; 304 revalidation; API keeps `no-store`), each proven to fail.
 - [ ] M13 Security audit + four-verdict loop.
 
 ## PR-N — layout shell (`feat/ui-layout-shell`): U2-12 shell, U2-06, U2-19, U2-21, U2-22, U2-27; keeps U2-34

@@ -164,7 +164,7 @@ INDEX_HTML = (STATIC / "index.html").read_text(encoding="utf-8")
 #: the roster being exact rather than a floor: a sheet that is linked but
 #: unrostered is styling the app while exempt from every rule the app has.
 CSS_ORDER = (
-    "tokens.css", "base.css", "layout.css", "components.css",
+    "tokens.css", "base.css", "layout.css", "components.css", "controls.css",
     "palette.css", "marginalia.css", "graph.css", "related.css", "reading.css", "explorer.css",
     "discovery.css", "thread.css", "ingest.css", "ask.css",
 )
@@ -208,7 +208,8 @@ ALL_CSS = "\n".join(CSS[name] for name in CSS_ORDER)
 #: Until then: a new module MUST be added to this tuple in the same change that
 #: creates it.
 JS_ORDER = (
-    "dom.js", "api.js", "store.js", "ledger_status.js", "pager.js",
+    "dom.js", "icons.js", "dates.js", "picker_core.js", "picker.js",
+    "api.js", "store.js", "ledger_status.js", "pager.js",
     "inspector.js", "tree.js", "results.js", "keys.js",
     "palette.js", "note_fetch.js", "marginalia.js", "graph.js", "related.js",
     "discovery.js", "thread.js", "watcher_status.js", "watcher.js",
@@ -244,6 +245,12 @@ JS_OPT_OUT: dict[str, str] = {
         "be imported and executed directly by tests/test_ui_tree_nav.py. It is "
         "covered by real execution, which is strictly better than the source "
         "assertions JS_ALL applies — see the design spec §2."
+    ),
+    "display_name.js": (
+        "Pure, DOM-free display-title logic (spec U2-05(d)), kept outside js/ like "
+        "tree_nav.js so tests/test_ui_display_name.py imports and executes it "
+        "directly. It is covered by real execution, which is strictly better than "
+        "the source assertions JS_ALL applies — see the design spec §2.9."
     ),
     "theme.js": (
         "Not an ES module and not part of the app graph: 20 lines loaded "
@@ -2446,7 +2453,8 @@ GUARDS: list[tuple[str, object, str, str, str, int]] = [
     # guard is green while looking at an empty list. Renaming the property at
     # all eleven sites is the shape that produces that.
     ("hidden-toggle-scan-finds-nothing", check_hidden_toggles_survive_the_cascade,
-     "static/*", ".hidden =", ".hiddenFlag =", 31),  # UI-05: + #agent-mode-field
+     # UI-05: + #agent-mode-field; M5: + 8 in js/picker.js.
+     "static/*", ".hidden =", ".hiddenFlag =", 39),
     # The DISCOVERY clause. `toast()`'s element stops being resolvable, the site
     # count is unchanged so the first assertion stays green, and only
     # "cannot tell what this hides" can fire. A guard that skipped the site

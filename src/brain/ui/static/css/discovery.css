@@ -85,7 +85,6 @@
   text-decoration: none;
   color: inherit;
   border-bottom: var(--hair);
-  transition: background-color var(--dur-fast) var(--ease);
 }
 
 .disc-row:last-child { border-bottom: 0; }
@@ -111,7 +110,11 @@
   font-family: var(--font-read);
   font-size: var(--t-body);
   color: var(--ink);
-  overflow-wrap: anywhere;
+  /* One line with an ellipsis; the row's tooltip carries the full title while
+     it is cut (U2-17, js/dom.js syncTruncationTitles). */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .disc-meta {
@@ -140,12 +143,10 @@
   font-size: var(--t-chip);
   color: var(--ink);
   background: var(--paper-sunk);
-  border: var(--hair);
+  border: 1px solid var(--rule-strong);
   border-radius: var(--radius-chip);
   padding: var(--s-1) var(--s-3);
   cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease),
-              border-color var(--dur-fast) var(--ease);
 }
 
 .disc-tag:hover {
@@ -157,6 +158,8 @@
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+
+.disc-tag:active { background: var(--paper-raised); box-shadow: inset 0 1px 0 var(--ink-muted); }
 
 /* The count is subordinate to the name it annotates — same size, quieter ink,
    monospaced so a field of them stays comparable at a glance. */
@@ -178,7 +181,19 @@
 
 .disc-back:hover { color: var(--ink); }
 
+.disc-back:active { color: var(--accent); }
+
 .disc-back:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* Motion is opt-in (U2-32): every transition in this sheet lives here, so reduced
+   motion is no motion by default rather than an override that undoes it. */
+@media (prefers-reduced-motion: no-preference) {
+  .disc-row { transition: background-color var(--dur-fast) var(--ease); }
+  .disc-tag {
+    transition: background-color var(--dur-fast) var(--ease),
+                border-color var(--dur-fast) var(--ease);
+  }
 }

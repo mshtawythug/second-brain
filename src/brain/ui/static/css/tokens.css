@@ -88,6 +88,37 @@
   --flag-danger:  oklch(52.0% 0.170 25);    /* oxide  — destructive only     */
   --flag-ok:      oklch(52.0% 0.090 155);   /* green  — saved                */
 
+  /* Semantic colour (spec §0.3 gate 3, U2-23): one meaning each, shared by the
+     graph, the tree, the chips and the result rows. Measured in all three scopes
+     by tests/test_ui_browser_contrast.py: every node/icon colour (--tier-*,
+     --graph-*, --source-*) and --rule-strong clear 3:1 on --paper and
+     --paper-raised; each *-ink clears 4.5:1 on --paper, --paper-raised and
+     --paper-sunk.
+     --rule-strong is for CONTROL borders only (fields, buttons, the search box);
+     dividers keep the quiet --rule through --hair. The *-ink tokens are the flag
+     colours used as TEXT; the plain --flag-* stay for borders, dots and fills.
+     --tier-vault is the logo's terracotta anchor node, --tier-ingested is sage.
+     --source-1..8 are one categorical set spread round the hue wheel at one
+     lightness, so no source reads as more important than another. */
+  --rule-strong:        oklch(60.0% 0.012 75);
+  --flag-draft-ink:     oklch(50.0% 0.110 68);
+  --flag-ok-ink:        oklch(48.0% 0.090 155);
+  --flag-danger-ink:    oklch(50.0% 0.170 25);
+  --tier-vault:         oklch(56.0% 0.140 45);
+  --tier-ingested:      oklch(54.0% 0.060 145);
+  --graph-edge:         oklch(60.0% 0.010 70);
+  --graph-edge-derived: oklch(58.0% 0.040 250);
+  --graph-dim:          oklch(61.0% 0.006 70);
+  --source-1:     oklch(52.0% 0.110 255);   /* blue   */
+  --source-2:     oklch(58.0% 0.120 70);    /* ochre  */
+  --source-3:     oklch(54.0% 0.110 150);   /* green  */
+  --source-4:     oklch(52.0% 0.110 330);   /* plum   */
+  --source-5:     oklch(55.0% 0.090 210);   /* teal   */
+  --source-6:     oklch(52.0% 0.140 25);    /* brick  */
+  --source-7:     oklch(56.0% 0.100 105);   /* olive  */
+  --source-8:     oklch(52.0% 0.120 290);   /* violet */
+  --source-other: oklch(58.0% 0.010 70);
+
   --font-ui:   ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
                "Helvetica Neue", Arial, sans-serif;
   --font-read: "Newsreader", ui-serif, Georgia, "Iowan Old Style", "Palatino Linotype",
@@ -148,6 +179,24 @@
     --flag-draft:   oklch(76.0% 0.120 72);
     --flag-danger:  oklch(66.0% 0.150 27);
     --flag-ok:      oklch(70.0% 0.090 155);
+    --rule-strong:        oklch(58.0% 0.012 70);
+    --flag-draft-ink:     oklch(76.0% 0.120 72);
+    --flag-ok-ink:        oklch(72.0% 0.090 155);
+    --flag-danger-ink:    oklch(70.0% 0.140 27);
+    --tier-vault:         oklch(70.0% 0.125 48);
+    --tier-ingested:      oklch(72.0% 0.060 145);
+    --graph-edge:         oklch(58.0% 0.010 75);
+    --graph-edge-derived: oklch(62.0% 0.040 250);
+    --graph-dim:          oklch(56.0% 0.006 75);
+    --source-1:     oklch(70.0% 0.100 255);
+    --source-2:     oklch(74.0% 0.110 70);
+    --source-3:     oklch(72.0% 0.100 150);
+    --source-4:     oklch(70.0% 0.100 330);
+    --source-5:     oklch(72.0% 0.080 210);
+    --source-6:     oklch(68.0% 0.120 25);
+    --source-7:     oklch(74.0% 0.090 105);
+    --source-8:     oklch(70.0% 0.100 290);
+    --source-other: oklch(64.0% 0.010 75);
   }
 }
 :root[data-theme="dark"] {
@@ -164,4 +213,22 @@
   --flag-draft:   oklch(76.0% 0.120 72);
   --flag-danger:  oklch(66.0% 0.150 27);
   --flag-ok:      oklch(70.0% 0.090 155);
+  --rule-strong:        oklch(58.0% 0.012 70);
+  --flag-draft-ink:     oklch(76.0% 0.120 72);
+  --flag-ok-ink:        oklch(72.0% 0.090 155);
+  --flag-danger-ink:    oklch(70.0% 0.140 27);
+  --tier-vault:         oklch(70.0% 0.125 48);
+  --tier-ingested:      oklch(72.0% 0.060 145);
+  --graph-edge:         oklch(58.0% 0.010 75);
+  --graph-edge-derived: oklch(62.0% 0.040 250);
+  --graph-dim:          oklch(56.0% 0.006 75);
+  --source-1:     oklch(70.0% 0.100 255);
+  --source-2:     oklch(74.0% 0.110 70);
+  --source-3:     oklch(72.0% 0.100 150);
+  --source-4:     oklch(70.0% 0.100 330);
+  --source-5:     oklch(72.0% 0.080 210);
+  --source-6:     oklch(68.0% 0.120 25);
+  --source-7:     oklch(74.0% 0.090 105);
+  --source-8:     oklch(70.0% 0.100 290);
+  --source-other: oklch(64.0% 0.010 75);
 }

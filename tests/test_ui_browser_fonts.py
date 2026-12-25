@@ -350,7 +350,7 @@ def test_the_page_default_is_the_system_stack(opened: _Opened) -> None:
         (".tab", "ui-sans-serif"),
         ('[role="treeitem"]', "ui-sans-serif"),
         (".result-title", "ui-sans-serif"),
-        # The date, because the gutter's other cell holds an emoji glyph and the
+        # The date, because the gutter's other cell holds the source icon and the
         # platform-font query reads a node's own text.
         (".gutter > div:last-child", "ui-monospace"),
     ],

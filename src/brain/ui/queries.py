@@ -12,6 +12,7 @@ from typing import Any
 import psycopg
 
 from ..confidential_lookup import confidential_document_ids as _confidential_document_ids
+from ..generated_pages import DAILY_BRIEF_SQL, NOT_GENERATED_PAGE_SQL
 from ..sensitivity import CONFIDENTIAL
 
 #: One indexed pass over the exported corpus. ``documents_vault_path_idx`` is a
@@ -253,7 +254,10 @@ def source_kind_buckets(
 #:   of it can fail a test. ``test_ui_queries_discovery`` pins that constraint
 #:   so the day a migration relaxes it — the day this clause starts to matter —
 #:   turns red rather than silent.
-#: - ``vault_path <> 'index.md'`` — the home note.
+#: - ``vault_path <> 'index.md'`` — the home note. This clause and the next are
+#:   now two of the four in :data:`brain.generated_pages.NOT_GENERATED_PAGE_SQL`
+#:   (U2-05(b)), which adds the daily digests and ``daily/index.md``; the
+#:   reasoning below still holds for these two.
 #: - ``vault_path NOT LIKE 'people/%'`` — the People-Hub namespace, every page
 #:   of which (``people/<slug>.md`` + ``people/index.md``) is machine-generated
 #:   and re-stamped on each regeneration, so it would swamp a date-ranked rail.
@@ -284,7 +288,7 @@ def source_kind_buckets(
 #:   and the tag click-through cannot drift apart — one predicate, both
 #:   surfaces.
 #:   THE CLIENT CANNOT DO THIS. ``_discovery_row`` ships
-#:   ``{id, title, vault_path, source_kind, date}`` and no proxy for
+#:   ``{id, title, vault_path, source_kind, content_type, date}`` and no proxy for
 #:   sensitivity, so a front end can neither filter nor even detect these rows.
 #:   That is why it is a predicate and not a UI concern.
 #:   THE LEVEL IS INTERPOLATED FROM THE PYTHON CONSTANT, NOT PARAMETERIZED, and
@@ -313,12 +317,11 @@ def source_kind_buckets(
 #: a SHARED fragment, so every query composing it would have to bind that
 #: parameter first, in order, or silently bind the wrong thing. Two constants
 #: cost two lines; that coupling costs a defect nobody can see in a diff.
-_DISCOVERABLE_ANY_SENSITIVITY = """
+_DISCOVERABLE_ANY_SENSITIVITY = f"""
           d.draft = FALSE
       AND d.vault_path IS NOT NULL
       AND d.ingested_at IS NOT NULL
-      AND d.vault_path <> 'index.md'
-      AND d.vault_path NOT LIKE 'people/%%'
+      AND {NOT_GENERATED_PAGE_SQL}
 """
 
 #: The default scope: browseable AND not confidential.
@@ -335,7 +338,8 @@ _DISCOVERY_DATE = "coalesce(d.doc_date, d.ingested_at)"
 #: ``d.id`` breaks ties so two docs sharing a timestamp cannot swap places
 #: between calls — otherwise a paged client can show or drop the same row twice.
 _DISCOVERY_SELECT = f"""
-    SELECT d.id::text, d.title, d.vault_path, s.kind, {_DISCOVERY_DATE}
+    SELECT d.id::text, d.title, d.vault_path, s.kind, {_DISCOVERY_DATE},
+           d.content_type
     FROM documents d
     LEFT JOIN sources s ON s.id = d.source_id
 """
@@ -359,6 +363,25 @@ _TAG_DOCS_SQL_ANY = (
     f"{_DISCOVERY_SELECT} WHERE {_DISCOVERABLE_ANY_SENSITIVITY} "
     f"AND %s = ANY(d.tags) {_DISCOVERY_ORDER}"
 )
+
+#: The newest daily digest, for the one pinned "Daily brief" row (U2-14). It
+#: cannot compose :data:`_DISCOVERABLE_ANY_SENSITIVITY`, which excludes every
+#: brief, so the base predicates are written out here. ``d.draft = FALSE`` stays
+#: a LITERAL on purpose: the F6 audit's grep finds this statement by it, and
+#: ``test_ui_queries_generated_pages`` pins that the base clauses match
+#: :data:`_DISCOVERABLE_ANY_SENSITIVITY`'s. Two frozen variants, like every
+#: discovery read; the caller picks by ``not ctx.serve_confidential_titles``.
+_NEWEST_BRIEF_WHERE = f"""
+          d.draft = FALSE
+      AND d.vault_path IS NOT NULL
+      AND d.ingested_at IS NOT NULL
+      AND {DAILY_BRIEF_SQL}
+"""
+_NEWEST_BRIEF_SQL = (
+    f"{_DISCOVERY_SELECT} WHERE {_NEWEST_BRIEF_WHERE}"
+    f"      AND d.sensitivity <> '{CONFIDENTIAL}'\n {_DISCOVERY_ORDER}"
+)
+_NEWEST_BRIEF_SQL_ANY = f"{_DISCOVERY_SELECT} WHERE {_NEWEST_BRIEF_WHERE} {_DISCOVERY_ORDER}"
 
 #: The aggregate ``queries.list_existing_tags`` runs and then throws the count
 #: away. ``/api/facets`` keeps it (T4).
@@ -452,15 +475,21 @@ def _discovery_row(row: tuple[Any, ...]) -> dict[str, Any]:
     """Shape one discovery row as the JSON the routes hand to the client.
 
     ``source_kind`` is ``None`` for vault-tier notes (no ``sources`` row) — the
-    LEFT JOIN keeps them rather than silently dropping them.
+    LEFT JOIN keeps them rather than silently dropping them. ``content_type``
+    (never null in the schema) is what tells those vault notes apart (U2-14).
+
+    ``date`` is the calendar day only, ``YYYY-MM-DD`` (U2-04): the time of day
+    and the offset of a ``timestamptz`` are noise on a browse row, and the
+    search ledger already ships the day alone (``schemas.result_date``).
     """
-    doc_id, title, vault_path, source_kind, display_date = row
+    doc_id, title, vault_path, source_kind, display_date, content_type = row
     return {
         "id": str(doc_id),
         "title": str(title),
         "vault_path": str(vault_path),
         "source_kind": str(source_kind) if source_kind is not None else None,
-        "date": display_date.isoformat() if display_date is not None else None,
+        "content_type": str(content_type),
+        "date": display_date.date().isoformat() if display_date is not None else None,
     }
 
 
@@ -490,6 +519,21 @@ def recent_documents(
     sql = _RECENT_SQL if exclude_confidential else _RECENT_SQL_ANY
     rows = conn.execute(sql, (_checked_limit(limit),)).fetchall()
     return [_discovery_row(row) for row in rows]
+
+
+def newest_brief(
+    conn: psycopg.Connection[Any], *, exclude_confidential: bool = True
+) -> dict[str, Any] | None:
+    """The newest browseable daily digest as one discovery row, or ``None``.
+
+    Ranked like :func:`recent_documents`; a newer draft brief, and under
+    ``exclude_confidential`` a newer confidential one, is skipped in favour of
+    the newest the reader may browse. Fail-closed default, like the other
+    discovery reads. Read-only.
+    """
+    sql = _NEWEST_BRIEF_SQL if exclude_confidential else _NEWEST_BRIEF_SQL_ANY
+    row = conn.execute(sql, (1,)).fetchone()
+    return _discovery_row(row) if row is not None else None
 
 
 def documents_for_tag(

@@ -141,17 +141,17 @@
 
 /* Shares wiki's colour and underline, and is told apart by the trailing mark —
    which is the honest encoding, because the difference is not "another kind of
-   link" but "this one leaves the app". The glyph is generated content and so is
-   already invisible to assistive tech; a screen reader gets the href. */
+   link" but "this one leaves the app". */
 .note-body a[data-brain-link-kind="external"] {
   color: var(--accent);
   text-decoration: underline solid;
   text-underline-offset: 2px;
 }
 
-.note-body a[data-brain-link-kind="external"]::after {
-  content: "↗";
+/* The trailing mark is the `arrow-up-right` icon from the one set (spec gate 3),
+   appended by js/inspector.js after the server-rendered body lands; it is
+   aria-hidden, so a screen reader still gets the href alone. */
+.note-body a[data-brain-link-kind="external"] .link-out {
   margin-inline-start: 0.15em;
-  font-size: 0.85em;
-  vertical-align: baseline;
+  width: 0.85em; height: 0.85em;
 }

@@ -337,9 +337,12 @@ def write_brief_to_vault(vault_path: Path, on_date: date, brief: BriefData) -> P
     """Write the brief to ``<vault>/daily/<YYYY>/<date>-brief.md`` (read-only note).
 
     A separate filename from ``brain daily``'s ``<date>.md`` so the two never
-    collide. The file is NOT ingested into Postgres — it is a rendered digest,
-    not a corpus document, so it creates no embedding churn. Surfaces titles +
-    todo texts only; never document bodies.
+    collide. This function writes only the file, but vault sync walks every
+    ``.md`` in the vault (``vault/sync.py`` ``_walk_vault``), so the digest
+    IS stored as a vault note, with chunks and embeddings, on the next sync.
+    Browse surfaces treat it as a generated page
+    (:data:`brain.generated_pages.DAILY_BRIEF_SQL`). Surfaces titles + todo
+    texts only; never document bodies.
     """
     year_folder = f"{on_date.year:04d}"
     target = vault_path / "daily" / year_folder / f"{on_date.isoformat()}-brief.md"

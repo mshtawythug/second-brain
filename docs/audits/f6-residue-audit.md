@@ -155,3 +155,25 @@ inline.
 - Residue, accepted: a document marked confidential *after* a hosted embed keeps that old vector,
   as its chunks keep theirs. The vector never leaves the machine again, and the stage compares it
   only inside Postgres. A future `--stale`-on-sensitivity rule could drop it (plan D15 follow-up).
+
+**PR-M (U2-03, U2-05(b), U2-11, U2-14), 2026-12-24: statements judged.** Re-derived with the grep
+above; the two `ui/queries.py` hits are this PR's, the rest are unchanged.
+
+- `ui/queries._DISCOVERABLE_ANY_SENSITIVITY` (the shared base): changed, not newly ungated. Its
+  two path clauses became `generated_pages.NOT_GENERATED_PAGE_SQL`, which also drops the daily
+  digests and `daily/index.md`. It stays the deliberate permissive half of the frozen pair
+  (outcome 2 above); `_DISCOVERABLE` adds the sensitivity predicate, and every statement composing
+  either (`_RECENT_SQL*`, `_TAG_DOCS_SQL*`, `_BROWSEABLE_TAG_COUNTS_SQL*`) is unchanged in how it
+  picks one. The change only removes rows.
+- `ui/queries._NEWEST_BRIEF_SQL` / `_NEWEST_BRIEF_SQL_ANY` (new, `newest_brief`): a frozen pair.
+  The strict variant is **gated** (`d.sensitivity <> 'confidential'`); the permissive one is
+  **ungated with a reason**: it is chosen only when the caller passes
+  `exclude_confidential=False`, which a UI route does exactly when `ctx.serve_confidential_titles`
+  is true (PR-P wires it to `/api/recent`), the same rule as `_RECENT_SQL_ANY`. The function's
+  default is the strict one. It returns a title and path, no body.
+- `vault/graph._BACKLINKS_SELECT` and `_DERIVED_SELECT`: now also **project** `draft` and
+  `vault_path`. Neither filters `draft`, so the grep does not list them; recorded because they
+  carry the draft flag to a new consumer. Their existing sensitivity pairs are unchanged, and
+  draft rows were already returned (the rail shows them with a draft badge, U2-03).
+- `queries.fetch_document`: now also selects `doc_date`. No `draft` filter; it already returns
+  `sensitivity` with the body so callers gate in the same fetch.

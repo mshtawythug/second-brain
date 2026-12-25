@@ -1,0 +1,231 @@
+/* controls — the designed replacements for the browser's own controls (spec
+ * §0.3 gate 3, "No default-browser controls"): the picker that stands in for
+ * every `<select>` (js/picker.js), the switch every setting checkbox is drawn as
+ * (`.ui-switch`, `role="switch"`), the radio mark (`.ui-radio`) and the task-list
+ * boxes in rendered notes. Every one is still the real control underneath; this
+ * sheet only draws it, from tokens. The segmented control and the radio cards
+ * that lay the radios out are the Ingest tab's (ingest.css).
+ *
+ * Sizes are in em/rem so a control scales with the text beside it; the only px
+ * are hairlines, the 2px strokes and icon sizes (tests/test_ui_css_px_guard.py).
+ * Touch widths (`max-width: 1279px` or a coarse pointer, gate 1) get 44px rows
+ * and label hit areas at the bottom. Motion is opt-in (U2-32), also at the bottom.
+ */
+
+/* ---------------------------------------------------------------- picker -- */
+
+/* The real select, kept as the value holder; and the trigger's name source. */
+.picker-native, .picker-name { display: none; }
+.picker { display: inline-flex; min-width: 0; max-width: 100%; }
+
+.picker-trigger {
+  display: inline-flex; align-items: center; gap: var(--s-1);
+  min-width: 0; max-width: 100%;
+  border: 1px solid var(--rule-strong); border-radius: var(--radius);
+  background: var(--paper); color: var(--ink);
+  padding: var(--s-1) var(--s-2);
+  font-size: var(--t-ui); text-align: start; cursor: pointer;
+}
+.picker-value { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-chevron { color: var(--ink-muted); }
+.picker-trigger:enabled:hover {
+  background: var(--paper-sunk); border-color: var(--ink-muted);
+}
+.picker-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.picker-trigger:enabled:active {
+  background: var(--paper-sunk); box-shadow: inset 0 1px 0 var(--ink-muted);
+}
+.picker.is-open .picker-trigger { border-color: var(--accent); }
+
+/* In the filter bar the trigger is a quiet instrument: mono, small, capped. */
+.filters .picker-trigger {
+  font-family: var(--font-mono); font-size: var(--t-meta);
+  color: var(--ink-muted); max-width: 9rem;
+}
+.filters .picker-trigger.is-set { color: var(--ink); }
+/* In a form field the trigger fills the field's column like the input above it. */
+.ingest-field .picker, .ingest-field .picker-trigger { inline-size: 100%; }
+.ingest-field .picker-trigger { padding: var(--s-2); }
+
+/* Fixed to the window by picker.js (left/top), so no scrolling column clips it
+   and it never widens the page. A raised sheet with a hairline: depth from the
+   ground, not a shadow (gate 3: only modals cast one). */
+.picker-popover {
+  position: fixed; z-index: 40;
+  display: grid; gap: var(--s-1);
+  inline-size: max-content;
+  max-inline-size: min(22rem, calc(100vw - var(--s-4)));
+  padding: var(--s-1);
+  background: var(--paper-raised); color: var(--ink);
+  border: var(--hair); border-radius: var(--radius);
+  font-family: var(--font-ui); font-size: var(--t-ui);
+}
+.picker-popover[hidden] { display: none; }
+
+.picker-filter {
+  inline-size: 100%; min-width: 0;
+  border: 1px solid var(--rule-strong); border-radius: var(--radius);
+  background: var(--paper); color: var(--ink);
+  padding: var(--s-1) var(--s-2); font-size: var(--t-ui);
+}
+.picker-filter[hidden] { display: none; }
+.picker-filter::placeholder { color: var(--ink-muted); }
+.picker-filter:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.picker-list {
+  margin: 0; padding: 0; list-style: none;
+  max-block-size: min(60vh, 24rem); overflow-y: auto; overscroll-behavior: contain;
+}
+.picker-list:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.picker-group { margin: 0; padding: 0; list-style: none; }
+.picker-section-label {
+  padding: var(--s-2) var(--s-2) var(--s-1);
+  font-family: var(--font-mono); font-size: var(--t-meta);
+  text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-muted);
+}
+
+.picker-option, .picker-more {
+  display: flex; align-items: center; gap: var(--s-2);
+  padding: var(--s-1) var(--s-2) var(--s-1) var(--s-4);
+  border-radius: var(--radius); cursor: pointer;
+  position: relative;
+}
+.picker-option-label { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+/* The count is a machine value: mono, right-aligned, tabular. */
+.picker-count {
+  margin-inline-start: auto; padding-inline-start: var(--s-3);
+  font-family: var(--font-mono); font-size: var(--t-meta);
+  color: var(--ink-muted); font-variant-numeric: tabular-nums;
+}
+/* The chosen option: the accent mark ("you are here"), drawn, not a glyph. */
+.picker-option[aria-selected="true"] { color: var(--ink); font-weight: 600; }
+.picker-option[aria-selected="true"]::before {
+  content: ""; position: absolute;
+  inset-inline-start: var(--s-1); inset-block: 25%;
+  border-inline-start: 2px solid var(--accent); border-radius: 1px;
+}
+.picker-option[aria-disabled="true"] { color: var(--ink-muted); cursor: not-allowed; }
+/* The active option (keyboard or pointer): the interactive ground. */
+.picker-option.is-active, .picker-more.is-active,
+.picker-option:not([aria-disabled="true"]):hover, .picker-more:hover {
+  background: var(--accent-soft);
+}
+.picker-option:not([aria-disabled="true"]):active, .picker-more:active {
+  box-shadow: inset 0 1px 0 var(--ink-muted);
+}
+.picker-more { color: var(--accent); font-size: var(--t-meta); font-family: var(--font-mono); }
+
+.picker-empty { padding: var(--s-2); color: var(--ink-muted); }
+.picker-empty[hidden] { display: none; }
+.picker-footer {
+  border-top: var(--hair); padding: var(--s-2);
+  font-size: var(--t-meta); color: var(--ink-muted);
+}
+.picker-footer[hidden] { display: none; }
+
+/* ---------------------------------------------------------------- switch -- */
+
+/* A setting checkbox drawn as a track and a thumb. Still `<input type=checkbox>`
+   (Space toggles, `.checked`, form semantics), announced on/off by role=switch. */
+.ui-switch {
+  appearance: none; margin: 0; flex: none;
+  position: relative; display: inline-block;
+  inline-size: 2.25em; block-size: 1.25em;
+  border: 1px solid var(--rule-strong); border-radius: 0.625em;
+  background: var(--paper-sunk);
+  vertical-align: middle; cursor: pointer;
+}
+.ui-switch::before {
+  content: ""; position: absolute;
+  inset-block: 0.125em; inset-inline-start: 0.125em;
+  aspect-ratio: 1; border-radius: 50%;
+  background: var(--ink-muted);
+}
+.ui-switch:checked { background: var(--accent); border-color: var(--accent); }
+.ui-switch:checked::before { background: var(--paper); transform: translateX(1em); }
+.ui-switch:enabled:hover { border-color: var(--ink-muted); }
+.ui-switch:checked:enabled:hover {
+  background: color-mix(in oklch, var(--accent) 85%, var(--ink));
+}
+.ui-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ui-switch:enabled:active::before { transform: scale(0.85); }
+.ui-switch:checked:enabled:active::before { transform: translateX(1em) scale(0.85); }
+.ui-switch:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* ----------------------------------------------------------------- radio -- */
+
+.ui-radio {
+  appearance: none; margin: 0; flex: none;
+  display: inline-grid; place-content: center;
+  inline-size: 1em; block-size: 1em;
+  border: 1px solid var(--rule-strong); border-radius: 50%;
+  background: var(--paper);
+  vertical-align: middle; cursor: pointer;
+}
+.ui-radio::before {
+  content: ""; inline-size: 0.5em; block-size: 0.5em; border-radius: 50%;
+  background: var(--accent); transform: scale(0);
+}
+.ui-radio:checked { border-color: var(--accent); }
+.ui-radio:checked::before { transform: scale(1); }
+.ui-radio:enabled:hover { border-color: var(--ink-muted); }
+.ui-radio:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ui-radio:enabled:active { background: var(--paper-sunk); }
+.ui-radio:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* ------------------------------------------------------------- task list -- */
+
+/* A rendered note's `- [ ]` / `- [x]` box (render.py's tasklists plugin): still a
+   real, `disabled` checkbox for assistive tech; drawn as a token box and check.
+   Full opacity and the default cursor: it is information, not a dead control. */
+.note-body .task-list-item-checkbox {
+  appearance: none; margin: 0 var(--s-2) 0 0;
+  display: inline-grid; place-content: center;
+  inline-size: 0.95em; block-size: 0.95em;
+  border: 1px solid var(--rule-strong); border-radius: 0.2em;
+  background: var(--paper);
+  vertical-align: -0.1em; cursor: default; opacity: 1;
+}
+.note-body .task-list-item-checkbox::before {
+  content: ""; inline-size: 0.28em; block-size: 0.52em;
+  border: solid var(--paper); border-width: 0 2px 2px 0;
+  transform: translateY(-0.06em) rotate(45deg);
+  opacity: 0;
+}
+.note-body .task-list-item-checkbox:checked { background: var(--accent); border-color: var(--accent); }
+.note-body .task-list-item-checkbox:checked::before { opacity: 1; }
+
+/* ---------------------------------------------------- touch widths (gate 1) -- */
+
+/* Gate 1's `(max-width: 1279px), (pointer: coarse)` written as its two halves:
+   the same rules under each. One comma-listed query is what the gate says, but
+   the cross-sheet cascade model in tests/test_ui_static_behaviour.py reads one
+   feature per @media, and two blocks are exactly equivalent. 2.75rem is 44px.
+   The label is the hit area: 44px tall, the switch or mark centred in it. */
+@media (max-width: 1279px) {
+  .picker-trigger, .picker-filter, .picker-option, .picker-more { min-block-size: 2.75rem; }
+  .show-ingested, .thread-filter { min-block-size: 2.75rem; }
+  .ingest-check > label, .agent-check > label, .ingest-radio > label {
+    display: inline-flex; align-items: center; min-block-size: 2.75rem;
+  }
+}
+@media (pointer: coarse) {
+  .picker-trigger, .picker-filter, .picker-option, .picker-more { min-block-size: 2.75rem; }
+  .show-ingested, .thread-filter { min-block-size: 2.75rem; }
+  .ingest-check > label, .agent-check > label, .ingest-radio > label {
+    display: inline-flex; align-items: center; min-block-size: 2.75rem;
+  }
+}
+@media (max-width: 780px) {
+  .filters .picker-trigger { max-width: 7rem; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-switch::before, .ui-radio::before {
+    transition: transform var(--dur-fast) var(--ease);
+  }
+  .ui-switch, .picker-trigger {
+    transition: background-color var(--dur-fast) var(--ease),
+                border-color var(--dur-fast) var(--ease);
+  }
+}

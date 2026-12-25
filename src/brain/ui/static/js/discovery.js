@@ -39,28 +39,16 @@
  */
 
 import { api } from "/static/js/api.js";
-import { $, el } from "/static/js/dom.js";
+import { $, el, syncTruncationTitles, watchTruncation } from "/static/js/dom.js";
+import { dayTime } from "/static/js/dates.js";
+import { icon, rowIconName, withIcon } from "/static/js/icons.js";
+import { displayTitle } from "/static/display_name.js";
 import { state, subscribe } from "/static/js/store.js";
 import { openNote } from "/static/js/inspector.js";
 
-/* Ported from results.js's table rather than re-invented, and deliberately not
-   imported from it: results.js does not export it, and widening another task's
-   module surface to save five lines is not a trade this phase should make. The
-   live vocabulary is results.js's table (itself ported from the retired Quartz
-   overlay, deleted at R3); keep the two in step. */
-const SOURCE_ICONS = {
-  krisp: "🎙️", slack: "💬", gmail: "📧", calendar: "📅", manual: "✍️", vault: "🌱",
-  jira: "🎫",
-  github: "🔀",
-  applenotes: "🗒️",
-  notion: "📓",
-  screenshot: "📸",
-  voice: "🎙️",
-  code: "💻",
-  web: "🌐",
-  social: "🔖",
-};
-const sourceIconFor = (kind) => SOURCE_ICONS[kind] || SOURCE_ICONS.vault;
+/* Row icons come from the one map in js/icons.js (spec gate 3), shared with the
+   ledger: `rowIconName` gives a vault note (null `source_kind`) its content type
+   or the vault sprout, and any other row its source. */
 
 let wired = false;
 let recent = null;
@@ -112,17 +100,19 @@ function documentRow(doc) {
   /* Same href shape as the ledger's result rows, so a middle-click or
      Cmd-click opens a real, shareable URL instead of being swallowed. */
   row.href = `?id=${encodeURIComponent(doc.id)}`;
-  row.title = doc.id;
+  /* No id tooltip (U2-17): the row's `title` is the full display title, set by
+     syncTruncationTitles only when the one-line title is cut. */
 
-  const icon = el("span", "disc-icon", sourceIconFor(doc.source_kind));
-  /* aria-hidden for the same reason as the ledger's gutter: "studio
-     microphone" announced beside the word "krisp" is duplication. */
-  icon.setAttribute("aria-hidden", "true");
-  row.appendChild(icon);
+  /* aria-hidden (icons.js's default) for the same reason as the ledger's
+     gutter: the title beside it is the row's name. */
+  row.appendChild(icon(rowIconName(doc), { className: "disc-icon" }));
 
   const main = el("div", "disc-main");
-  main.appendChild(el("div", "disc-title", doc.title));
-  main.appendChild(el("div", "disc-meta", doc.date || "—"));
+  main.appendChild(el("div", "disc-title", displayTitle(doc.title, doc.vault_path)));
+  /* One line, the app's one format (U2-04): never the raw timestamp. */
+  const meta = el("div", "disc-meta");
+  meta.appendChild(dayTime(doc.date) || document.createTextNode("—"));
+  main.appendChild(meta);
   row.appendChild(main);
 
   row.addEventListener("click", (event) => {
@@ -190,7 +180,7 @@ function renderTagIndex(host) {
 
 function renderTagView(host) {
   const section = el("section", "disc-panel");
-  const back = el("button", "disc-back", "← All tags");
+  const back = withIcon(el("button", "disc-back"), "arrow-left", "All tags");
   back.type = "button";
   back.addEventListener("click", () => { tagView = null; render(); });
   section.appendChild(back);
@@ -227,9 +217,10 @@ export function render() {
     host.appendChild(el("p", "disc-empty", loadError));
     return;
   }
-  if (tagView) { renderTagView(host); return; }
-  renderRecent(host);
-  renderTagIndex(host);
+  if (tagView) renderTagView(host);
+  else { renderRecent(host); renderTagIndex(host); }
+  syncTruncationTitles(host, ".disc-row", ".disc-title");
+  watchTruncation(host, ".disc-row", ".disc-title");
 }
 
 async function openTag(tag) {

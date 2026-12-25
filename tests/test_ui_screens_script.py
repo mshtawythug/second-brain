@@ -1,0 +1,138 @@
+"""Tests for ``scripts/ui_screens.py``'s pure parts (gate 2): arguments, the loopback check, names.
+
+The script lives outside ``src/brain``, so it is loaded with :mod:`importlib.util` and
+registered in ``sys.modules`` before ``exec_module`` (its dataclasses resolve their module
+through it). The capture itself needs a running ``brain ui`` and a browser; it is exercised
+by hand against the ``brain demo`` sandbox, not here.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+pytestmark = pytest.mark.nodb
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SCRIPT_PATH = REPO_ROOT / "scripts" / "ui_screens.py"
+
+
+def _load() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("ui_screens", SCRIPT_PATH)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["ui_screens"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+screens = _load()
+
+
+@pytest.mark.parametrize("origin", [
+    "http://127.0.0.1:8799",
+    "http://127.0.0.1:8799/",
+    "http://localhost:8799",
+    "https://localhost",
+    "http://[::1]:8799",
+])
+def test_loopback_origins_are_accepted_and_normalised(origin: str) -> None:
+    assert screens.check_loopback(origin) == origin.rstrip("/")
+
+
+@pytest.mark.parametrize("origin", [
+    "http://192.168.1.20:8799",
+    "http://example.com",
+    "http://127.0.0.1.example.com:8799",
+    "http://localhost.example.com",
+    "http://localhost@example.com:8799",
+    "http://user:pw@127.0.0.1:8799",
+    "http://0.0.0.0:8799",
+    "file:///tmp/index.html",
+    "ftp://127.0.0.1",
+    "127.0.0.1:8799",
+    "http://127.0.0.1:8799/notes",
+    "http://127.0.0.1:8799/?q=x",
+])
+def test_non_loopback_origins_are_refused(origin: str) -> None:
+    with pytest.raises(screens.ScreensError):
+        screens.check_loopback(origin)
+
+
+def test_main_exits_2_on_a_remote_origin(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    code = screens.main(["--origin", "http://example.com:8799", "--out", str(tmp_path / "o")])
+
+    assert code == 2
+    assert "origin host" in capsys.readouterr().err
+    assert not (tmp_path / "o").exists()
+
+
+def test_defaults_are_gate_two(tmp_path: Path) -> None:
+    config = screens.parse_args(["--origin", "http://127.0.0.1:8799", "--out", str(tmp_path)])
+
+    assert config.widths == (375, 1024, 1440, 1920)
+    assert config.themes == ("light", "dark")
+    assert config.surfaces == tuple(screens.SURFACES)
+    assert {"home", "note", "search", "picker-source", "picker-type", "picker-tag", "tag",
+            "ingest", "agent", "tree-drawer"} <= set(config.surfaces)
+    assert config.origin == "http://127.0.0.1:8799"
+
+
+def test_lists_are_parsed_and_deduplicated_in_order(tmp_path: Path) -> None:
+    config = screens.parse_args([
+        "--origin", "http://localhost:9000/", "--out", str(tmp_path),
+        "--widths", "320", "375", "768", "1024", "1280", "1440", "1920", "2560", "375",
+        "--themes", "dark", "os-dark", "--surfaces", "note", "home", "note",
+        "--note-id", "abc123", "--query", "synthetic",
+    ])
+
+    assert config.widths == (320, 375, 768, 1024, 1280, 1440, 1920, 2560)
+    assert config.themes == ("dark", "os-dark")
+    assert config.surfaces == ("note", "home")
+    assert (config.note_id, config.query) == ("abc123", "synthetic")
+
+
+@pytest.mark.parametrize("argv", [
+    ["--widths", "wide"],
+    ["--widths", "10"],
+    ["--themes", "sepia"],
+    ["--surfaces", "nowhere"],
+])
+def test_bad_values_exit_2(tmp_path: Path, argv: list[str]) -> None:
+    with pytest.raises(SystemExit) as exc:
+        screens.parse_args(["--origin", "http://127.0.0.1:1", "--out", str(tmp_path), *argv])
+
+    assert exc.value.code == 2
+
+
+def test_shot_name_is_surface_width_theme() -> None:
+    assert screens.shot_name("picker-tag", 1440, "dark") == "picker-tag-1440-dark.png"
+    assert screens.shot_name("home", 375, "os-dark") == "home-375-os-dark.png"
+
+
+@pytest.mark.parametrize(("surface", "theme"), [("nowhere", "dark"), ("home", "sepia")])
+def test_shot_name_refuses_unknown_parts(surface: str, theme: str) -> None:
+    with pytest.raises(screens.ScreensError):
+        screens.shot_name(surface, 1440, theme)
+
+
+def test_theme_script_forces_or_clears_the_apps_key() -> None:
+    assert screens._theme_script("dark") == "localStorage.setItem('brain-ui-theme', 'dark')"
+    assert screens._theme_script("os-dark") == "localStorage.removeItem('brain-ui-theme')"
+    assert screens._context_options(375, 900, "os-dark")["color_scheme"] == "dark"
+    assert screens._context_options(375, 900, "light")["color_scheme"] == "light"
+
+
+def test_metrics_document_is_keyed_by_file_name() -> None:
+    result = screens.ShotResult("home-375-light.png", {"page": 0}, ["boom"])
+
+    assert screens.metrics_document([result]) == {"home-375-light.png": {
+        "metrics": {"page": 0}, "console_errors": ["boom"], "error": None, "skipped": None,
+    }}

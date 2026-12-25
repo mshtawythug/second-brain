@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse, Response
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
@@ -127,7 +127,7 @@ async def _unhandled_error_handler(request: Request, exc: Exception) -> JSONResp
     )
 
 
-async def index(request: Request) -> FileResponse:
+async def index(request: Request) -> Response:
     """Serve the single HTML shell.
 
     The shell is a constant file with no interpolation — there is exactly one
@@ -141,10 +141,10 @@ async def index(request: Request) -> FileResponse:
             "the UI assets are missing from this installation",
             code="assets_missing",
         )
-    return FileResponse(shell)
+    return _ASSETS.file_response(shell, shell.stat(), request.scope)
 
 
-async def favicon(request: Request) -> FileResponse:
+async def favicon(request: Request) -> Response:
     """Serve the packaged ``favicon.ico`` at the root (U2-01).
 
     The shell links its icons under ``/static/``; this route is for the tools
@@ -154,16 +154,36 @@ async def favicon(request: Request) -> FileResponse:
     icon = static_dir() / "favicon.ico"
     if not icon.is_file():  # pragma: no cover — packaging failure
         raise UiNotFound("the favicon is missing from this installation", code="assets_missing")
-    return FileResponse(icon, media_type="image/x-icon")
+    return _ASSETS.file_response(icon, icon.stat(), request.scope)
+
+
+#: U2-35. Every file this app serves (the shell at ``/``, ``/favicon.ico`` and the
+#: whole ``/static`` mount) says ``no-cache``: a browser may keep its copy but must
+#: revalidate it on every load. Without any ``Cache-Control`` a browser applies
+#: heuristic freshness to a response carrying ``Last-Modified`` and served a stale
+#: ``index.html`` after an upgrade until a hard refresh. The validators stay, so a
+#: revalidation of an unchanged file is a bodiless 304. Not ``no-store``: that
+#: forbids the cache outright and makes every load a full download.
+_REVALIDATE = "no-cache"
+
+#: Content types this app fixes regardless of the host's MIME database.
+_FIXED_CONTENT_TYPES = {
+    # Python 3.11 and 3.12 know no ``.woff2``: without a host MIME entry Starlette
+    # labels the font ``application/octet-stream``.
+    ".woff2": "font/woff2",
+    # The host decides between ``image/x-icon`` and ``image/vnd.microsoft.icon``;
+    # the root favicon route always answered the former.
+    ".ico": "image/x-icon",
+}
 
 
 class _StaticAssets(StaticFiles):
-    """``StaticFiles``, serving a font as a font on every host.
+    """``StaticFiles`` with one caching policy and host-independent content types.
 
-    Python 3.11 and 3.12 know no ``.woff2``. It resolves only through a host's MIME
-    database, and without one Starlette labels the font ``application/octet-stream``.
-    Set here rather than with ``mimetypes.add_type``, which is process-global and is
-    undone by the next ``mimetypes.init()``.
+    Content types are set here rather than with ``mimetypes.add_type``, which is
+    process-global and is undone by the next ``mimetypes.init()``. The shell and
+    root favicon routes answer through :meth:`file_response` too, so they share
+    the conditional-request (304) handling and :data:`_REVALIDATE`.
     """
 
     def file_response(
@@ -174,10 +194,17 @@ class _StaticAssets(StaticFiles):
         status_code: int = 200,
     ) -> Response:
         response = super().file_response(full_path, stat_result, scope, status_code)
+        # On the 304 too: a 304 updates the stored response's headers.
+        response.headers["cache-control"] = _REVALIDATE
         # Not a 304: it carries no body, and no Content-Type to correct.
-        if response.status_code == 200 and str(full_path).endswith(".woff2"):
-            response.headers["content-type"] = "font/woff2"
+        fixed = _FIXED_CONTENT_TYPES.get(Path(full_path).suffix)
+        if response.status_code == 200 and fixed is not None:
+            response.headers["content-type"] = fixed
         return response
+
+
+#: The one instance the shell and root favicon routes answer through.
+_ASSETS = _StaticAssets(directory=static_dir(), check_dir=False)
 
 
 def _lifespan(context: UiContext) -> Any:
@@ -284,7 +311,7 @@ def create_app(context: UiContext) -> Starlette:
         Route("/api/jobs/{job_id}/cancel", routes_jobs.cancel_job, methods=["POST"]),
         Mount(
             "/static",
-            app=_StaticAssets(directory=static_dir(), check_dir=False),
+            app=_ASSETS,
             name="static",
         ),
     ]

@@ -1,37 +1,25 @@
 /* The ledger: the result list, the latency line, and the debounced search. */
 
 import { api } from "/static/js/api.js";
-import { $, el } from "/static/js/dom.js";
+import { $, el, syncTruncationTitles, watchTruncation } from "/static/js/dom.js";
+import { dayTime } from "/static/js/dates.js";
+import { icon, rowIconName } from "/static/js/icons.js";
+import { displayTitle } from "/static/display_name.js";
 import { dispatch, state } from "/static/js/store.js";
 import { openNote } from "/static/js/inspector.js";
 import { ceilingNote, emptyLedgerMessage } from "/static/js/ledger_status.js";
 import { pagerModel } from "/static/js/pager.js";
 
-/* The source vocabulary, PORTED from `quartz/util/sourceIcons.ts` rather than
-   invented here. Four overlay components already share that table (Search,
-   TagContent, RelatedDocs, CommandPalette); a krisp row that looks like a
-   microphone in the wiki and like something else in the app is the kind of
-   divergence a consolidation is supposed to remove, not create.
-   Adding a source is one line — and, per the overlay's own note, necessary but
-   not sufficient: a source-specific chip style would need the same entry. */
-const SOURCE_ICONS = {
-  krisp: "🎙️", slack: "💬", gmail: "📧", calendar: "📅", manual: "✍️", vault: "🌱",
-  jira: "🎫",
-  github: "🔀",
-  applenotes: "🗒️",
-  notion: "📓",
-  screenshot: "📸",
-  voice: "🎙️",
-  code: "💻",
-  web: "🌐",
-  social: "🔖",
-};
+/* Row icons come from the ONE map in js/icons.js (spec gate 3): the emoji table
+   this file and discovery.js each used to carry is gone. `rowIconName` gives a
+   source its icon, a vault note its content type, and an unknown source the
+   generic `file`. */
 
-/* `vault` is the fallback, matching `sourceIconFor`. It is a real glyph rather
-   than a blank because the gutter is a fixed-width column: an empty cell on the
-   rows whose source is unrecognised ragged the whole list, and "unknown source"
-   is information the reader can act on only if it is drawn. */
-const sourceIconFor = (kind) => SOURCE_ICONS[kind] || SOURCE_ICONS.vault;
+/* What an undated gutter shows. Defensive only: /api/search never serves a
+   dateless row, because documents.ingested_at is NOT NULL so the coalesce
+   always resolves. The reachable null is a graph-shaped SearchResult, which
+   this route does not return. */
+const NO_DATE = "—";
 
 export function renderResults() {
   const host = $("results");
@@ -103,33 +91,30 @@ export function renderResults() {
       row.classList.add("is-selected");
       row.setAttribute("aria-current", "true");
     }
-    /* The id is still one hover away — but it is not what belongs in the widest
-       column of every row. Eight hex characters told the reader nothing; the
-       date tells them which of four similarly-titled notes this is. */
-    row.title = result.id;
+    /* No id tooltip (U2-17): the date in the gutter tells the reader which of
+       four similarly-titled notes this is, and the id stays reachable through
+       Copy path and the URL. The row's `title` is the full title, set by
+       syncTruncationTitles below only when the one-line title is cut. */
 
     const gutter = el("div", "gutter");
-    /* ADDITIVE — the glyph goes beside the word, never instead of it. An
+    /* ADDITIVE — the icon goes beside the word, never instead of it. An
        icon-only gutter reads as decoration to anyone who does not know the
        vocabulary, and reads as nothing at all to a screen reader, which is why
-       the glyph is aria-hidden: "studio microphone" announced next to the word
-       "krisp" is duplication, not information. */
-    const icon = el("span", "source-icon", sourceIconFor(result.source_kind));
-    icon.setAttribute("aria-hidden", "true");
+       the icon is aria-hidden: "microphone" announced next to the word "krisp"
+       is duplication, not information. */
     const source = el("div", "source-cell");
-    source.appendChild(icon);
+    source.appendChild(icon(rowIconName(result), { className: "source-icon" }));
     source.appendChild(el("span", null, result.source_kind || "—"));
     gutter.appendChild(source);
-    /* "—" matches the gutter's existing empty spelling one line above. It is
-       defensive only: /api/search never serves a dateless row, because
-       documents.ingested_at is NOT NULL so the coalesce always resolves. The
-       reachable null is a graph-shaped SearchResult, which this route does not
-       return. */
-    gutter.appendChild(el("div", null, result.date || "—"));
+    /* One line, the app's one format (U2-04): `<time>` via formatDay, never a
+       raw timestamp. */
+    const when = el("div");
+    when.appendChild(dayTime(result.date) || document.createTextNode(NO_DATE));
+    gutter.appendChild(when);
     row.appendChild(gutter);
 
-    const main = el("div");
-    main.appendChild(el("div", "result-title", result.title));
+    const main = el("div", "result-main");
+    main.appendChild(el("div", "result-title", displayTitle(result.title, result.vault_path)));
     main.appendChild(el("div", "result-snippet",
       result.withheld ? "— snippet withheld (confidential) —" : (result.snippet || "")));
     if (result.tags && result.tags.length) {
@@ -153,6 +138,9 @@ export function renderResults() {
      empty, so the branch above never sees it, and without this line it would
      read as an ordinary end of list. Empty string when there is nothing to
      say, so an ordinary result set gains no row. */
+  syncTruncationTitles(host, ".result", ".result-title");
+  watchTruncation(host, ".result", ".result-title");
+
   const note = ceilingNote(meta);
   if (note) host.appendChild(el("li", "ledger-note", note));
 

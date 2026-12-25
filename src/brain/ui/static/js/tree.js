@@ -19,9 +19,11 @@ import {
   flattenVisible, restoreIndex, rovingIndex, treeKeyAction,
 } from "/static/tree_nav.js";
 import { api } from "/static/js/api.js";
-import { $, el, toast } from "/static/js/dom.js";
+import { $, el, switchInput, toast } from "/static/js/dom.js";
 import { dispatch, saveExpanded, state } from "/static/js/store.js";
 import { openNote } from "/static/js/inspector.js";
+import { formatDay, formatMonth } from "/static/js/dates.js";
+import { icon } from "/static/js/icons.js";
 
 /* The visible items, in document order. The DESCRIPTORS come from
    tree_nav.flattenVisible — a pure function — and this file only attaches the
@@ -85,33 +87,14 @@ const MONTH_GROUPED_PATHS = new Set([
   "_ingested/voice",
 ]);
 
-const MONTHS = [
-  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
-
-/* `YYYY-MM` -> `Mon YYYY`, and the day for a leaf's label.
+/* The month key of a leaf, `YYYY-MM`, for the feed folders' headers.
  *
- * Parsed off the ISO STRING rather than through `new Date()`. `TreeNote.date`
- * carries a date the server already resolved; handing it to the Date
- * constructor would re-interpret a bare `YYYY-MM-DD` as UTC midnight and then
- * render it in the viewer's local zone, so a note dated the 1st displays as the
- * previous month for anyone west of Greenwich. Slicing the string cannot do
- * that. */
+ * Read off the ISO STRING, never through `new Date()`: see js/dates.js, which
+ * owns the formatting (`formatMonth` for the header, `formatDay` for the leaf,
+ * U2-04's one formatter) and states why. */
 function monthKeyOf(note) {
   const date = typeof note.date === "string" ? note.date : "";
   return /^\d{4}-\d{2}/.test(date) ? date.slice(0, 7) : "";
-}
-
-function monthLabel(key) {
-  const [year, month] = key.split("-");
-  return `${MONTHS[Number(month) - 1]} ${year}`;
-}
-
-function dayLabel(note) {
-  const date = typeof note.date === "string" ? note.date : "";
-  if (!/^\d{4}-\d{2}-\d{2}/.test(date)) return "";
-  return `${MONTHS[Number(date.slice(5, 7)) - 1]} ${Number(date.slice(8, 10))}`;
 }
 
 /* ------------------------------------------------------- the view transform --
@@ -301,7 +284,7 @@ function buildBranch(node, level, nodes) {
        one: on role="tree" its absence means "not selectable", so a screen
        reader announced no selection state at all anywhere in the rail. */
     label.setAttribute("aria-selected", "false");
-    label.appendChild(el("span", "twisty", open ? "▾" : "▸"));
+    label.appendChild(icon(open ? "chevron-down" : "chevron-right", { className: "twisty" }));
     label.appendChild(el("span", null, child.name));
     /* The count of the PREPARED node, so it reports what the rail is actually
        showing. `.folder-count` matches the overlay's class name. Recursive over
@@ -357,7 +340,7 @@ function buildBranch(node, level, nodes) {
            Making it focusable would put a stop between every month that the
            arrow keys have to step over, and it owns nothing to expand. The
            overlay keeps them non-collapsible for the same reason. */
-        const header = el("li", "month-header", key ? monthLabel(key) : "Undated");
+        const header = el("li", "month-header", formatMonth(key) || "Undated");
         header.setAttribute("role", "none");
         group.appendChild(header);
       }
@@ -374,13 +357,16 @@ function buildBranch(node, level, nodes) {
     link.setAttribute("aria-level", String(level));
     link.setAttribute("aria-selected", String(selected));
     link.href = `?id=${encodeURIComponent(note.id)}`;
-    if (note.draft) link.appendChild(el("span", "dot-draft", "●"));
+    /* Labelled, not decorative: the dot is the only sign in the rail that a
+       note is a draft, so assistive tech hears "Draft" before the title. */
+    if (note.draft) link.appendChild(icon("circle-dot", { label: "Draft", className: "dot-draft" }));
     /* In a feed folder the day goes in front of the title, so the date of a
-       call or a thread is readable without opening it. Only the DAY — the month
-       and year are already the header directly above. Omitted entirely when the
-       note has no date, rather than printing a placeholder. */
+       call or a thread is readable without opening it. Formatted by the app's
+       one formatter (U2-04: `formatDay`, the year only outside the current
+       year), so the tree and every listing write a date the same way. Omitted
+       entirely when the note has no date, rather than printing a placeholder. */
     if (grouped) {
-      const day = dayLabel(note);
+      const day = formatDay(note.date);
       if (day) link.appendChild(el("span", "note-day", `${day} · `));
     }
     link.appendChild(el("span", null, note.title));
@@ -411,13 +397,12 @@ export function wireIngestedToggle() {
   if (!head || head.querySelector(".show-ingested")) return;
 
   const label = el("label", "show-ingested");
-  const box = el("input");
-  box.type = "checkbox";
+  const box = switchInput();
   box.checked = showIngested;
-  /* A real checkbox, not a button with aria-pressed. The state is "included or
-     not", which is what a checkbox means; a screen reader announces it without
-     the label having to spell the state out, and it is operable by space from
-     the keyboard for free. */
+  /* A real checkbox, not a button with aria-pressed, drawn as a switch
+     (`role="switch"`, css/controls.css; gate 3). The state is "included or not";
+     a screen reader announces it on/off without the label having to spell the
+     state out, and it is operable by space from the keyboard for free. */
   box.addEventListener("change", () => {
     showIngested = box.checked;
     saveShowIngested(showIngested);

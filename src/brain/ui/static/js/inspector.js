@@ -11,11 +11,22 @@ import {
   bumpNoteRevision, dispatch, hasUnsavedDraft, state, syncUrl,
 } from "/static/js/store.js";
 import { loadTree } from "/static/js/tree.js";
+import { icon, withIcon } from "/static/js/icons.js";
 
+/* The save indicator: an icon from the one set beside the word (gate 3). The
+   word carries the meaning; the icon is decorative and inherits the state's ink. */
 const SAVE_LABELS = {
-  saved: "● Saved", dirty: "● Unsaved", saving: "Saving…",
-  error: "● Error", conflict: "● Conflict",
+  saved: ["circle-check", "Saved"], dirty: ["circle-dot", "Unsaved"],
+  saving: ["loader-circle", "Saving…"], error: ["circle-alert", "Error"],
+  conflict: ["circle-alert", "Conflict"],
 };
+
+/* Draw save status `name` into `node`, replacing whatever it showed. */
+function drawSaveState(node, name) {
+  const [glyph, words] = SAVE_LABELS[name];
+  node.replaceChildren();
+  withIcon(node, glyph, words);
+}
 
 /* Update the save indicator WITHOUT a dispatch.
  *
@@ -43,7 +54,7 @@ function setSaveStatus(next) {
   const node = document.querySelector(".save-state");
   if (!node) return;
   node.dataset.state = next;
-  node.textContent = SAVE_LABELS[next];
+  drawSaveState(node, next);
 }
 
 export async function openNote(id) {
@@ -166,7 +177,7 @@ export function renderInspector() {
      note replaces the result list entirely. Without this the only way back is
      the browser's back button — a dead end on a touch device. CSS shows it
      only at that breakpoint; every shortcut needs a visible equivalent. */
-  const back = el("button", "ghost-btn back-btn", "← Results");
+  const back = withIcon(el("button", "ghost-btn back-btn"), "arrow-left", "Results");
   back.type = "button";
   back.addEventListener("click", () => { document.body.dataset.view = "list"; });
   head.appendChild(back);
@@ -190,7 +201,8 @@ export function renderInspector() {
     }
   }
 
-  const status = el("span", "save-state", SAVE_LABELS[state.saveStatus]);
+  const status = el("span", "save-state");
+  drawSaveState(status, state.saveStatus);
   status.dataset.state = state.saveStatus;
   bar.appendChild(status);
 
@@ -199,19 +211,21 @@ export function renderInspector() {
   if (copy) bar.appendChild(copy);
 
   if (!readOnly) {
-    const draft = el("button", "ghost-btn", note.draft ? "○ Draft" : "Published");
+    const draft = note.draft
+      ? withIcon(el("button", "ghost-btn"), "circle-dot", "Draft")
+      : el("button", "ghost-btn", "Published");
     draft.type = "button";
     draft.addEventListener("click", () => toggleDraft(!note.draft));
     bar.appendChild(draft);
 
     if (note.movable) {
-      const move = el("button", "ghost-btn", "⋯ Move");
+      const move = withIcon(el("button", "ghost-btn"), "folder-input", "Move");
       move.type = "button";
       move.addEventListener("click", moveNote);
       bar.appendChild(move);
     }
 
-    const del = el("button", "ghost-btn", "⌫ Delete");
+    const del = withIcon(el("button", "ghost-btn"), "trash-2", "Delete");
     del.type = "button";
     del.addEventListener("click", deleteNote);
     bar.appendChild(del);
@@ -291,7 +305,17 @@ export function renderInspector() {
      passed through) and strips any href scheme outside http/https/mailto. The
      default-src 'none' CSP is the second layer behind that. */
   body.innerHTML = note.html;
+  markExternalLinks(body);
   host.appendChild(body);
+}
+
+/* A link that leaves the app ends in the `arrow-up-right` icon (reading.css's
+   external treatment; gate 3 replaced its generated arrow glyph). Decorative:
+   the href is what a screen reader announces. */
+function markExternalLinks(body) {
+  for (const link of body.querySelectorAll('a[data-brain-link-kind="external"]')) {
+    link.appendChild(icon("arrow-up-right", { className: "link-out" }));
+  }
 }
 
 export async function saveNote() {
@@ -348,7 +372,7 @@ async function toggleDraft(next) {
 }
 
 async function moveNote() {
-  const folder = prompt("Move to folder (vault-relative, blank for root):", "");
+  const folder = prompt("Move to folder (vault-relative, blank for root):", ""); // u2-native-ok: U2-11
   if (folder === null) return;
   try {
     await api(`/api/notes/${encodeURIComponent(state.note.id)}/move`, {
@@ -596,7 +620,8 @@ async function replaceOnDisk(note, snapshot) {
 function showConflictAction() {
   const bar = document.querySelector(".note-bar");
   if (!bar || bar.querySelector(".conflict-action")) return;
-  const button = el("button", "ghost-btn conflict-action", "⟳ Replace on disk");
+  const button = withIcon(el("button", "ghost-btn conflict-action"), "refresh-cw",
+    "Replace on disk");
   button.type = "button";
   button.addEventListener("click", () => overwriteOnDisk(button));
   bar.appendChild(button);

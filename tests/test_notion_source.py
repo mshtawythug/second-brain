@@ -20,8 +20,8 @@ def test_notion_is_a_valid_source_kind_and_the_extractor_uses_it() -> None:
     assert validate_source_kind("notion") == notion_export.SOURCE_KIND == "notion"
 
 
-@pytest.mark.parametrize("js_file", ["results.js", "discovery.js"])
-def test_both_glyph_tables_have_a_notion_entry(js_file: str) -> None:
+@pytest.mark.parametrize("js_file", ["icons.js"])
+def test_the_icon_map_has_a_notion_entry(js_file: str) -> None:
     text = (STATIC_JS / js_file).read_text(encoding="utf-8")
     match = re.search(r"const SOURCE_ICONS = \{(?P<body>.*?)\};", text, re.DOTALL)
     assert match, f"{js_file} has no SOURCE_ICONS table"

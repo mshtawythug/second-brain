@@ -46,6 +46,7 @@
 <link rel="stylesheet" href="/static/css/base.css">
 <link rel="stylesheet" href="/static/css/layout.css">
 <link rel="stylesheet" href="/static/css/components.css">
+<link rel="stylesheet" href="/static/css/controls.css">
 <link rel="stylesheet" href="/static/css/palette.css">
 <link rel="stylesheet" href="/static/css/marginalia.css">
 <link rel="stylesheet" href="/static/css/graph.css">
@@ -70,9 +71,13 @@
 </head>
 <body>
 
+<!-- ICONS (spec gate 3, one icon set). Every `<svg data-icon="…">` below is an
+     empty placeholder that js/icons.js `hydrateIcons` fills at boot from the
+     vendored Lucide subset, so the path data lives in one place. CSS reserves
+     each one's 1em box, so filling it moves nothing. -->
 <header class="topbar">
   <button class="icon-btn rail-toggle" id="rail-toggle" type="button"
-          aria-label="Show or hide the vault (Cmd+B)">☰</button>
+          aria-label="Show or hide the vault (Cmd+B)"><svg class="icon" data-icon="menu" aria-hidden="true" focusable="false"></svg></button>
   <!-- U2-01: the owner's logo and the "Second Brain" wordmark, linking home. Both
        PNGs ship and CSS shows one per theme (components.css, "the brand"); the
        click goes through the draft-safety guard in js/main.js (goHome). -->
@@ -96,7 +101,7 @@
          components.css swaps them. -->
     <p class="watcher-status" id="watcher-status" role="status" aria-live="polite"><span class="watcher-full"></span><span class="watcher-short" aria-hidden="true"></span></p>
     <span class="badge" id="mode-badge" hidden>read-only</span>
-    <button class="icon-btn" id="theme-toggle" type="button" aria-label="Toggle colour theme">☾</button>
+    <button class="icon-btn" id="theme-toggle" type="button" aria-label="Toggle colour theme"><svg class="icon" data-icon="moon" aria-hidden="true" focusable="false"></svg></button>
   </div>
 </header>
 
@@ -118,17 +123,17 @@
   <section class="ledger" aria-label="Search results">
     <div class="search-head">
       <div class="search-box">
-        <span class="search-glyph" aria-hidden="true">⌕</span>
+        <svg class="icon search-glyph" data-icon="search" aria-hidden="true" focusable="false"></svg>
         <input type="search" id="q" placeholder="search your brain…"
                aria-label="Search query" autocomplete="off" spellcheck="false">
         <kbd class="hint">⌘K</kbd>
       </div>
       <div class="filters">
-        <select id="f-source" aria-label="Filter by source"><option value="">Source</option></select>
-        <select id="f-type" aria-label="Filter by type"><option value="">Type</option></select>
-        <select id="f-tag" aria-label="Filter by tag"><option value="">Tag</option></select>
-        <input type="date" id="f-after" aria-label="Updated after">
-        <input type="date" id="f-before" aria-label="Updated before">
+        <select id="f-source" data-upgrade="picker" aria-label="Filter by source"><option value="">Source</option></select>
+        <select id="f-type" data-upgrade="picker" aria-label="Filter by type"><option value="">Type</option></select>
+        <select id="f-tag" data-upgrade="picker" aria-label="Filter by tag"><option value="">Tag</option></select>
+        <input type="date" id="f-after" aria-label="Updated after"> <!-- u2-native-ok: U2-09 -->
+        <input type="date" id="f-before" aria-label="Updated before"> <!-- u2-native-ok: U2-09 -->
       </div>
       <p class="meta-line" id="meta" aria-live="polite"></p>
       <p class="meta-sub" id="meta-sub"></p>
@@ -161,9 +166,9 @@
          `disabled` and the status text change, so focus survives the turn.
          js/pager.js decides all three; this file only holds them. -->
     <nav class="pager" id="pager" aria-label="Result pages" hidden>
-      <button class="ghost-btn" id="pager-prev" type="button" disabled>‹ Previous</button>
+      <button class="ghost-btn" id="pager-prev" type="button" disabled><svg class="icon icon-leading" data-icon="chevron-left" aria-hidden="true" focusable="false"></svg>Previous</button>
       <span class="pager-status" id="pager-status"></span>
-      <button class="ghost-btn" id="pager-next" type="button" disabled>Next ›</button>
+      <button class="ghost-btn" id="pager-next" type="button" disabled>Next<svg class="icon icon-trailing" data-icon="chevron-right" aria-hidden="true" focusable="false"></svg></button>
     </nav>
   </section>
 
@@ -203,18 +208,18 @@
     <form class="ingest-form" id="ingest-form" novalidate>
       <fieldset class="ingest-fieldset" id="ingest-fieldset" disabled>
         <legend>Add to your brain</legend>
-        <fieldset class="ingest-choice" id="ingest-mode">
+        <fieldset class="ingest-choice ingest-segmented" id="ingest-mode">
           <legend>Source</legend>
           <div class="ingest-radio">
-            <input type="radio" name="ingest-mode" id="ingest-mode-paste" value="paste" checked>
+            <input type="radio" class="ui-radio" name="ingest-mode" id="ingest-mode-paste" value="paste" checked>
             <label for="ingest-mode-paste">Paste text</label>
           </div>
           <div class="ingest-radio">
-            <input type="radio" name="ingest-mode" id="ingest-mode-file" value="file" disabled>
+            <input type="radio" class="ui-radio" name="ingest-mode" id="ingest-mode-file" value="file" disabled>
             <label for="ingest-mode-file">Upload a file</label>
           </div>
           <div class="ingest-radio">
-            <input type="radio" name="ingest-mode" id="ingest-mode-inbox" value="inbox">
+            <input type="radio" class="ui-radio" name="ingest-mode" id="ingest-mode-inbox" value="inbox">
             <label for="ingest-mode-inbox">From the inbox</label>
           </div>
         </fieldset>
@@ -231,7 +236,7 @@
           </div>
           <div class="ingest-field">
             <label for="ingest-content-type">Type</label>
-            <select id="ingest-content-type"></select>
+            <select id="ingest-content-type" data-upgrade="picker"></select>
           </div>
         </div>
         <div class="ingest-group" id="ingest-file-fields" hidden>
@@ -272,11 +277,11 @@
           <label for="ingest-tags">Tags (comma separated)</label>
           <input type="text" id="ingest-tags" autocomplete="off">
         </div>
-        <fieldset class="ingest-choice" id="ingest-sensitivity">
+        <fieldset class="ingest-choice ingest-segmented" id="ingest-sensitivity">
           <legend>Sensitivity</legend>
         </fieldset>
         <div class="ingest-check">
-          <input type="checkbox" id="ingest-no-enrich">
+          <input type="checkbox" class="ui-switch" role="switch" id="ingest-no-enrich">
           <label for="ingest-no-enrich">Skip the summary (faster)</label>
         </div>
         <p class="ingest-error" id="ingest-error" role="alert" hidden></p>
@@ -338,7 +343,7 @@
           <button class="ghost-btn" id="agent-follow-up-clear" type="button">New question</button>
         </div>
         <div class="agent-check">
-          <input type="checkbox" id="agent-no-loop">
+          <input type="checkbox" class="ui-switch" role="switch" id="agent-no-loop">
           <label for="agent-no-loop">Quick answer: one search, no planning loop</label>
         </div>
         <!-- UI-05: brain ask's retrieval modes. js/ask.js fills the options from
@@ -346,7 +351,7 @@
              more than hybrid. A follow-up keeps its turn's mode. -->
         <div class="agent-mode" id="agent-mode-field" hidden>
           <label for="agent-mode">Search mode</label>
-          <select id="agent-mode" aria-describedby="agent-mode-hint"></select>
+          <select id="agent-mode" data-upgrade="picker" aria-describedby="agent-mode-hint"></select>
           <p class="agent-hint" id="agent-mode-hint">Hybrid searches your notes. The
              other modes also read the entity graph built from them.</p>
         </div>

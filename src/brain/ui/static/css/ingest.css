@@ -96,7 +96,7 @@
 .ingest-pane .ingest-field input,
 .ingest-pane .ingest-field select,
 .ingest-pane .ingest-field textarea {
-  border: var(--hair);
+  border: 1px solid var(--rule-strong);
   border-radius: var(--radius);
   background: var(--paper);
   color: var(--ink);
@@ -149,9 +149,9 @@
   font-size: var(--t-ui);
   text-align: center;
   cursor: pointer;
-  transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
 }
 .ingest-pane .ingest-drop:hover { border-color: var(--accent); }
+.ingest-pane .ingest-drop:active { background: var(--accent-soft); border-style: solid; }
 .ingest-pane .ingest-drop:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ingest-pane .ingest-drop[data-dragging="true"] {
   border-style: solid;
@@ -201,8 +201,43 @@
   gap: var(--s-2);
   font-size: var(--t-ui);
 }
-.ingest-pane input[type="radio"],
-.ingest-pane input[type="checkbox"] { accent-color: var(--accent); }
+/* The Source and Sensitivity choices are a SEGMENTED CONTROL (gate 3): one
+   bordered row of segments, the chosen one on the accent ground. Each segment
+   is still a native radio (drawn by controls.css) and its label; arrows move
+   within the group, as for any radio group. The inbox files are RADIO CARDS. */
+.ingest-pane .ingest-segmented { gap: 0; }
+.ingest-pane .ingest-segmented > .ingest-radio {
+  padding: 0 var(--s-3);
+  border: 1px solid var(--rule-strong);
+  margin-inline-start: -1px;
+  background: var(--paper);
+}
+.ingest-pane .ingest-segmented > .ingest-radio:first-of-type {
+  border-start-start-radius: var(--radius); border-end-start-radius: var(--radius);
+  margin-inline-start: 0;
+}
+.ingest-pane .ingest-segmented > .ingest-radio:last-of-type {
+  border-start-end-radius: var(--radius); border-end-end-radius: var(--radius);
+}
+.ingest-pane .ingest-radio > label { cursor: pointer; padding-block: var(--s-1); }
+.ingest-pane .ingest-segmented > .ingest-radio:has(> .ui-radio:checked) {
+  position: relative; z-index: 1;
+  background: var(--accent-soft); border-color: var(--accent);
+}
+.ingest-pane .ingest-segmented > .ingest-radio:has(> .ui-radio:disabled) { opacity: 0.5; }
+.ingest-pane .ingest-segmented > .ingest-radio:has(> .ui-radio:disabled) > label {
+  cursor: not-allowed;
+}
+.ingest-pane .ingest-inbox-file {
+  padding: 0 var(--s-3);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  background: var(--paper);
+}
+.ingest-pane .ingest-inbox-file > label { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.ingest-pane .ingest-inbox-file:has(> .ui-radio:checked) {
+  background: var(--accent-soft); border-color: var(--accent);
+}
 /* Inbox mode (RM-40): one radio per file, stacked, long names wrapping. */
 .ingest-pane .ingest-inbox { flex-direction: column; align-items: stretch; }
 .ingest-pane .ingest-inbox-list {
@@ -291,9 +326,9 @@
 /* "cancelling" is still running (UI-04): it styles as running. */
 .ingest-pane .job-state[data-state="running"],
 .ingest-pane .job-state[data-state="cancelling"] { color: var(--accent); border-color: var(--accent); }
-.ingest-pane .job-state[data-state="succeeded"] { color: var(--flag-ok); border-color: var(--flag-ok); }
-.ingest-pane .job-state[data-state="failed"]    { color: var(--flag-danger); border-color: var(--flag-danger); }
-.ingest-pane .job-state[data-state="unknown"]   { color: var(--flag-draft); border-color: var(--flag-draft); }
+.ingest-pane .job-state[data-state="succeeded"] { color: var(--flag-ok-ink); border-color: var(--flag-ok); }
+.ingest-pane .job-state[data-state="failed"]    { color: var(--flag-danger-ink); border-color: var(--flag-danger); }
+.ingest-pane .job-state[data-state="unknown"]   { color: var(--flag-draft-ink); border-color: var(--flag-draft); }
 .ingest-pane .job-cancel { margin-left: auto; font-family: var(--font-ui); font-size: var(--t-meta); }
 .ingest-pane .job-cancel:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* A cancel in flight: aria-disabled (not `disabled`, which would drop focus). */
@@ -367,8 +402,8 @@
 .ingest-pane .history-kind { color: var(--ink); font-weight: 600; }
 .ingest-pane .history-state[data-state="running"],
 .ingest-pane .history-state[data-state="cancelling"] { color: var(--accent); }
-.ingest-pane .history-state[data-state="succeeded"] { color: var(--flag-ok); }
-.ingest-pane .history-state[data-state="failed"]    { color: var(--flag-danger); }
+.ingest-pane .history-state[data-state="succeeded"] { color: var(--flag-ok-ink); }
+.ingest-pane .history-state[data-state="failed"]    { color: var(--flag-danger-ink); }
 .ingest-pane .history-title { color: var(--ink); overflow-wrap: anywhere; }
 .ingest-pane .history-withheld { color: var(--ink-muted); font-style: italic; }
 .ingest-pane .history-open { margin-left: auto; color: var(--accent); }
@@ -393,13 +428,22 @@
   .ingest-pane .ingest-fieldset { padding: var(--s-4); }
 }
 
-/* Motion is opt-in elsewhere; here the only motion is the user agent's own
-   indeterminate-progress animation, so reduced motion gets a still bar. */
+/* The drop zone's transition is opt-in, below. The user agent's own
+   indeterminate-progress animation is not a CSS transition, so reduced motion
+   swaps in a still bar for it. */
 @media (prefers-reduced-motion: reduce) {
-  .ingest-pane .ingest-drop { transition: none; }
   .ingest-pane .job-progress:indeterminate {
     appearance: none;
     border: 0;
     background: var(--accent-soft);
+  }
+}
+
+/* Motion is opt-in (U2-32): every transition in this sheet lives here, so reduced
+   motion is no motion by default rather than an override that undoes it. */
+@media (prefers-reduced-motion: no-preference) {
+  .ingest-pane .ingest-drop {
+    transition: border-color var(--dur-fast) var(--ease),
+                background-color var(--dur-fast) var(--ease);
   }
 }

@@ -33,7 +33,7 @@
  * would still exist.
  */
 
-import { $, el } from "/static/js/dom.js";
+import { $, el, switchInput } from "/static/js/dom.js";
 import { state, subscribe } from "/static/js/store.js";
 
 let wired = false;
@@ -118,8 +118,7 @@ function mountFilter(body) {
   if (body.parentElement.querySelector(".thread-filter")) return;
 
   const label = el("label", "thread-filter");
-  const box = el("input");
-  box.type = "checkbox";
+  const box = switchInput();
   box.addEventListener("change", () => applyFilter(body, box.checked));
   label.appendChild(box);
   label.appendChild(el("span", null, "Only my replies"));
