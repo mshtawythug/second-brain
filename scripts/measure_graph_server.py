@@ -30,7 +30,7 @@ import time
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -107,7 +107,8 @@ def _client(url: str, vault: Path) -> Any:
 
     ctx = UiContext(
         cfg=Config(database_url="postgresql://unused", vault_path=vault, embedder="none"),
-        conn_factory=factory, embedder=None, search_fn=lambda *a, **k: [],
+        conn_factory=factory,
+        embedder=cast(Any, None),  # the graph routes never embed search_fn=lambda *a, **k: [],
         allowed_origin="http://127.0.0.1:8765", logging_enabled=False,
     )
     return TestClient(create_app(ctx), base_url="http://127.0.0.1:8765")
