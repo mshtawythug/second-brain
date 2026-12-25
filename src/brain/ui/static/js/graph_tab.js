@@ -417,7 +417,6 @@ function draw({ keepPositions }) {
     view.setGraph(graph, { config: config(), rootId, keepPositions });
   }
   applyFilters();
-  if (session.query && config().search) applySearch(session.query);
 }
 
 function filters() {
@@ -444,6 +443,8 @@ function applyFilters() {
     `Graph of ${shown.nodes.length} note${shown.nodes.length === 1 ? "" : "s"} and ${links} link${links === 1 ? "" : "s"}`);
   ui.listView.render(shown.nodes, (id) => degree.get(id) || 0);
   restyle(shown);
+  /* The search survives a chip change (GI:2090), re-counted over what is shown. */
+  if (session.query && config().search) applySearch(session.query);
 }
 
 function restyle(shown) {

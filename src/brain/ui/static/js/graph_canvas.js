@@ -68,7 +68,7 @@ export function createGraphView(host, options = {}) {
     ranks: new Map(), cam: { k: 1, x: 0, y: 0 }, w: 0, h: 0, dpr: 1,
     hoveredId: null, focusedId: null, selectedId: null, pointer: null,
     state: "empty", paused: false, frame: 0, draws: 0, tree: null, colours: {},
-    labels: [], measured: new Map(), settleToken: 0, tween: 0,
+    labels: [], measured: new Map(), settleToken: 0, tween: 0, camTarget: null,
   };
 
   /* ------------------------------------------------------------ colours --- */
@@ -189,7 +189,9 @@ export function createGraphView(host, options = {}) {
 
   function setCamera(target, animate) {
     cancelAnimationFrame(s.tween);
+    s.tween = 0;
     if (!animate || REDUCED.matches) { s.cam = target; requestDraw(); return; }
+    s.camTarget = target;
     const from = { ...s.cam };
     const start = performance.now();
     const step = (now) => {
@@ -198,7 +200,7 @@ export function createGraphView(host, options = {}) {
       s.cam = { k: from.k + (target.k - from.k) * e, x: from.x + (target.x - from.x) * e,
         y: from.y + (target.y - from.y) * e };
       draw();
-      if (t < 1) s.tween = requestAnimationFrame(step);
+      s.tween = t < 1 ? requestAnimationFrame(step) : 0;
     };
     s.tween = requestAnimationFrame(step);
   }
@@ -209,8 +211,12 @@ export function createGraphView(host, options = {}) {
   }
 
   function zoomAt(factor, sx = s.w / 2, sy = s.h / 2, animate = false) {
-    const k = M.clampZoom(s.cam.k * factor);
-    const w = toWorld(sx, sy);
+    /* Zoom from where a running tween is heading, not where it is now: rapid
+       clicks or key repeats would otherwise each restart from a lagging camera
+       and lose most of their zoom. */
+    const base = s.tween && s.camTarget ? s.camTarget : s.cam;
+    const k = M.clampZoom(base.k * factor);
+    const w = { x: (sx - base.x) / base.k, y: (sy - base.y) / base.k };
     setCamera({ k, x: sx - w.x * k, y: sy - w.y * k }, animate);
   }
 
@@ -537,9 +543,13 @@ export function createGraphView(host, options = {}) {
         const p = toScreen(sn);
         const fill = M.nodeColour(n, { rootId: s.rootId, colourBy: s.colourBy,
           sourceColours: s.ranks, visited: s.visited, config: s.config }).fill;
-        nodes.push({ id: n.id, x: p.x, y: p.y, r: sn.r * s.cam.k, pinned: sn.fx != null, fill });
+        nodes.push({ id: n.id, x: p.x, y: p.y, r: sn.r * s.cam.k, pinned: sn.fx != null, fill,
+          alpha: alphaOf(n.id) });
       }
-      return { state: s.state, cam: { ...s.cam }, draws: s.draws, nodes, w: s.w, h: s.h,
+      const edges = s.drawn.edges.map((e) => ({ src: e.src, dst: e.dst, kind: e.kind,
+        lit: edgeLit(e) }));
+      return { state: s.state, cam: { ...s.cam }, draws: s.draws, nodes, edges, w: s.w, h: s.h,
+        dpr: s.dpr, searchMatches: s.search ? [...s.search.matches] : null,
         labels: s.labels.map((l) => ({ id: l.id, text: l.text, alpha: l.alpha,
           x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y1 })),
         hoveredId: s.hoveredId, focusedId: s.focusedId, selectedId: s.selectedId,
