@@ -83,6 +83,33 @@ to `compare/v0.4.0...HEAD`. -->
 - Headings h4 to h6 have their own sizes: h4 is body size in bold, h5 and h6 are small muted
   capitals.
 
+### Added — `brain ui`: a Graph tab with Global, Local and Plain modes (U2-02)
+
+- A **Graph** tab between Notes and Ingest brings back the full-pane graph v0.3.0 had. It has
+  three modes. **Global** shows every published note. **Local** shows the notes around the open
+  note, one to three links away. **Plain** is the stock view, with tag nodes and visited notes
+  greyed. ⌘G / Ctrl+G opens Local around the open note and toggles back; Escape clears the search
+  or the focus first, then returns to the previous tab.
+- The graph is drawn on a canvas, laid out by the vendored d3-force with v0.3.0's force values,
+  and settles before it is first drawn, so nothing drifts at rest. You can drag a node to pin it,
+  zoom with the wheel, pinch, buttons or keys (0.25× to 4×), use Fit to frame everything, and
+  click a node to open it in the Notes tab (behind the unsaved-draft guard).
+- Hub titles are shown in full, other titles are shortened and fade with zoom, and labels that
+  would overlap are skipped. In Local mode every direct neighbour is labelled.
+- A legend names each colour and says solid lines are written links and dashed lines are derived
+  links. Hovering a node lists its derived relations with their real weights, for example
+  "3 shared participants · 0.40".
+- The toolbar has search over titles and tags (Enter jumps to the best match), tier and source
+  chips, "Show unconnected", colour by tier or by source, zoom, Fit, Reload, and a List view: a
+  table of the visible notes that works with the keyboard and screen readers. Arrow keys and
+  `]` / `[` move between nodes, and Enter opens the focused one.
+- New routes: `GET /api/graph` (the whole published graph, capped at 3,000 notes and 15,000
+  links, most connected first) and `GET /api/notes/{id}/graph?depth=1..3`. Drafts are never in
+  either graph, and a draft note gets "Drafts are not in the graph until published." Confidential
+  notes follow the titles setting: hidden by default, counted nowhere, and a derived link to one
+  carries no evidence unless bodies are served. A derived link's evidence is reduced to a count
+  and a day gap; participant names and thread ids never leave the server.
+
 ### Changed — `brain ui`: the page layout and the note's side panel (U2-06, U2-12, U2-19, U2-21, U2-22, U2-27)
 
 - The Notes tab has a column layout that uses the whole window: the vault, the list, the note

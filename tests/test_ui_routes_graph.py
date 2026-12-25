@@ -21,7 +21,14 @@ from starlette.testclient import TestClient
 
 from brain.config import Config
 from brain.sensitivity import CONFIDENTIAL, DEFAULT_SENSITIVITY
-from brain.ui import graph_layout, queries, routes_graph, routes_related
+from brain.ui import (
+    graph_layout,
+    graph_payload,
+    queries,
+    queries_graph,
+    routes_graph,
+    routes_related,
+)
 from brain.ui.app import create_app
 from brain.ui.context import UiContext
 from brain.ui.graph_layout import RING_RADIUS
@@ -104,6 +111,7 @@ def _context(
     fake_embedder: Any,
     *,
     serve_confidential_titles: bool = False,
+    serve_confidential_bodies: bool = True,
 ) -> UiContext:
     vault = tmp_path / "vault"
     vault.mkdir(exist_ok=True)
@@ -119,6 +127,7 @@ def _context(
         allowed_origin=ORIGIN,
         logging_enabled=False,
         serve_confidential_titles=serve_confidential_titles,
+        serve_confidential_bodies=serve_confidential_bodies,
     )
 
 
@@ -128,6 +137,7 @@ def _client(
     fake_embedder: Any,
     *,
     serve_confidential_titles: bool = False,
+    serve_confidential_bodies: bool = True,
     raise_server_exceptions: bool = True,
 ) -> TestClient:
     @contextlib.contextmanager
@@ -139,6 +149,7 @@ def _client(
         tmp_path,
         fake_embedder,
         serve_confidential_titles=serve_confidential_titles,
+        serve_confidential_bodies=serve_confidential_bodies,
     )
     return TestClient(
         create_app(context),
@@ -456,6 +467,8 @@ def test_a_database_failure_is_a_leak_free_503(tmp_path: Path, fake_embedder: An
 _SECTION_6_5_SURFACES = [
     (routes_graph, "brain.vault.graph"),
     (graph_layout, "brain.vault.graph"),
+    (graph_payload, "brain.vault.graph"),
+    (queries_graph, "brain.sensitivity"),
     (routes_related, "brain.related"),
 ]
 
@@ -472,4 +485,17 @@ def test_a_phase5_surface_cannot_reach_a_build_path(module: Any, known_import: s
         f"{known_import}, so an empty offender list below would prove nothing"
     )
     offenders = forbidden_imports(module)
+    assert offenders == [], f"{module.__name__} imports a build path: {offenders}"
+
+
+@pytest.mark.nodb
+@pytest.mark.parametrize(
+    "module", [routes_graph, graph_payload, queries_graph], ids=lambda m: m.__name__
+)
+def test_no_graph_module_imports_connect_or_a_sync(module: Any) -> None:
+    """Spec §2.3: no graph route reaches ``brain.connect`` or any link/derived sync."""
+    banned = ("brain.connect", "brain.vault.sync", "brain.vault.derived_links")
+    offenders = sorted(
+        name for name in absolute_imports(module) if name.startswith(banned)
+    )
     assert offenders == [], f"{module.__name__} imports a build path: {offenders}"
