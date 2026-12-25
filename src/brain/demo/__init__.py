@@ -16,7 +16,6 @@ teardown primitives it calls.
 """
 from __future__ import annotations
 
-import getpass
 import importlib.resources
 import json
 import os
@@ -28,9 +27,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-import psycopg
-
 from brain.db import connect, ensure_relational_embedding_columns, run_migrations
+from brain.db_identity import (
+    _PROD_DB_NAME,
+    _PROD_PORTS,
+    _dsn_params,
+    _effective_dbname,
+    _effective_ports,
+)
 from brain.errors import BrainError, DemoError
 from brain.ingest import ExtractedDoc, ingest_document
 from brain.queries import finalize_embedding_index
@@ -59,10 +63,8 @@ COMPOSE_FILENAME = "docker-compose.yml"
 
 # Prod-safety guard values. ``tests/conftest.py`` keeps its own copy on purpose:
 # the test suite's guard must not depend on the code under test.
-_PROD_PORTS = frozenset({5433, 55432})
-_PROD_DB_NAME = "second_brain"
-#: libpq's port when neither the DSN nor ``PGPORT`` names one.
-_LIBPQ_DEFAULT_PORT = 5432
+# The values and the libpq-faithful DSN resolution live in :mod:`brain.db_identity` (GWS-T1),
+# shared with the krisp directory-refresh skip so there is one prod detector.
 
 # How long to wait for the freshly-provisioned container to accept connections.
 _PROVISION_READY_TIMEOUT_S = 30.0
@@ -115,54 +117,6 @@ def demo_database_url(port: int) -> str:
         f"postgresql://{DEMO_DB_USER}:{DEMO_DB_PASSWORD}"
         f"@localhost:{port}/{DEMO_DB_NAME}"
     )
-
-
-def _dsn_params(database_url: str) -> dict[str, str]:
-    """Parse ``database_url`` exactly as libpq will, or raise :class:`BrainError`.
-
-    The message never quotes the DSN, which can carry a password.
-    """
-    try:
-        params = psycopg.conninfo.conninfo_to_dict(database_url)
-    except psycopg.ProgrammingError as exc:
-        raise BrainError(
-            "--database-url is not a valid PostgreSQL connection string "
-            "(URL or key=value form)."
-        ) from exc
-    return {key: str(value) for key, value in params.items() if value is not None}
-
-
-def _effective_ports(params: dict[str, str]) -> list[int]:
-    """Every port libpq may connect to: one per entry of a multi-host list.
-
-    An absent or empty entry falls back to ``PGPORT``, then libpq's 5432.
-    """
-    fallback = os.environ.get("PGPORT") or str(_LIBPQ_DEFAULT_PORT)
-    entries = params.get("port", "").split(",")
-    ports: list[int] = []
-    for entry in entries:
-        text = entry.strip() or fallback
-        try:
-            ports.append(int(text))
-        except ValueError as exc:
-            raise BrainError(
-                "--database-url (or PGPORT) names a port that is not a number."
-            ) from exc
-    return ports
-
-
-def _effective_dbname(params: dict[str, str]) -> str:
-    """The database libpq will open: dbname, then PGDATABASE, then the user name."""
-    explicit = params.get("dbname") or os.environ.get("PGDATABASE")
-    if explicit:
-        return explicit
-    user = params.get("user") or os.environ.get("PGUSER")
-    if user:
-        return user
-    try:
-        return getpass.getuser()
-    except (OSError, KeyError):  # no login name resolvable: libpq would fail too
-        return ""
 
 
 def _assert_service_leaves_nothing_hidden(params: dict[str, str]) -> None:

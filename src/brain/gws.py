@@ -13,6 +13,11 @@ through :class:`brain.errors.DirectoryRefreshError`, a timeout as its subclass
 ``vault/derived_links/directory.py`` can downgrade them to soft warnings (``refresh_calendar`` /
 ``refresh_contacts`` already catch ``DirectoryRefreshError`` from the runner).
 
+**Kill switch (GWS-T1).** ``BRAIN_GWS_DISABLED`` (:mod:`brain.settings.gws`) makes
+:func:`real_gws_runner` raise :class:`DirectoryRefreshError` before anything is spawned, so
+every caller degrades exactly as it does for a missing ``gws``. :func:`krisp_refresh_runner`
+picks the runner for a krisp ingest's implicit directory refresh: none on a scratch database.
+
 CLAUDE.md security rules: explicit timeout (30s by default), narrow
 exception catch, no ``shell=True``, output truncation in error messages so logs
 stay readable when ``gws`` chatters on stderr.
@@ -24,12 +29,22 @@ read in chunks and the process group is killed as soon as the cap is passed, at 
 timeout, or on an interrupt, so an oversized answer is refused instead of held in
 memory; stdin is ``/dev/null`` and stderr is discarded.
 """
+from __future__ import annotations
+
 import itertools
+import logging
 import os
 import shutil
 import subprocess
+from typing import TYPE_CHECKING
 
+from brain.db_identity import is_scratch_db
 from brain.errors import DirectoryRefreshError, GwsTimeoutError
+
+if TYPE_CHECKING:  # the Protocol's module imports this one at load time (vault init)
+    from brain.vault.derived_links.directory import GwsRunner
+
+_logger = logging.getLogger(__name__)
 
 # Hard cap on stderr included in the translated error message — keeps logs
 # readable when ``gws`` panics with a long Python traceback.
@@ -67,7 +82,10 @@ def real_gws_runner(
     ``refresh_calendar`` / ``refresh_contacts``. ``timeout`` and
     ``max_stdout_bytes`` are for callers with larger reads (module docstring);
     the defaults keep the original behaviour.
+
+    Refuses first, before any lookup or spawn, when ``BRAIN_GWS_DISABLED`` is set.
     """
+    refuse_if_gws_disabled()
     if not args:
         raise DirectoryRefreshError("gws runner invoked with empty args", log_detail="empty args")
     if not shutil.which(args[0]):
@@ -100,6 +118,34 @@ def real_gws_runner(
             f"gws command failed: {exc}", log_detail="could not run gws"
         ) from exc
     return proc.stdout
+
+
+def refuse_if_gws_disabled() -> None:
+    """Raise :class:`DirectoryRefreshError` when ``BRAIN_GWS_DISABLED`` is set (GWS-T1)."""
+    # Imported here, not at module level, for the same cold-import cycle reason as
+    # ``_run_capped``'s import: ``brain.settings`` reaches ``brain.config``.
+    from brain.settings.gws import GWS_DISABLED_ENV, gws_disabled
+
+    if gws_disabled(os.environ):
+        raise DirectoryRefreshError(
+            f"gws is disabled ({GWS_DISABLED_ENV})",
+            log_detail=f"gws disabled by {GWS_DISABLED_ENV}",
+        )
+
+
+def krisp_refresh_runner(database_url: str) -> GwsRunner | None:
+    """The runner for a krisp ingest's implicit Calendar / Contacts refresh, or ``None``.
+
+    ``None`` on a scratch database (:func:`brain.db_identity.is_scratch_db`: a ``*_test`` or
+    demo database that cannot be prod), so a test or demo ingest never reads the operator's
+    Google account; the ingest hook then logs that it skipped the refresh. Every other
+    database gets :func:`real_gws_runner`, as before. The explicit commands
+    (``ingest-gmail``, ``ingest-calendar``, ``directory refresh``) do not come through here.
+    """
+    if is_scratch_db(database_url):
+        _logger.info("krisp directory refresh not run: the database is a scratch database")
+        return None
+    return real_gws_runner
 
 
 def _run_capped(args: list[str], *, timeout: float, max_stdout_bytes: int) -> str:

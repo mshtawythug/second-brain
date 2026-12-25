@@ -30,6 +30,7 @@ Plan: ``docs/plans/2026-10-30-rm-16-brief-delivery.md``.
 from __future__ import annotations
 
 import logging
+import os
 import re
 import shutil
 import subprocess
@@ -51,6 +52,7 @@ from .settings.brief_delivery import (
     CHANNEL_SLACK,
     BriefDeliverySettings,
 )
+from .settings.gws import GWS_DISABLED_ENV, gws_disabled
 
 _logger = logging.getLogger(__name__)
 
@@ -115,6 +117,8 @@ def run_gws(
     The argv holds the message body, so no message here quotes it, and a timeout's own text
     (which does) is only the cause. ``which`` is the test seam for the binary's path.
     """
+    if gws_disabled(os.environ):  # GWS-T1: nothing is spawned while the switch is on
+        raise DeliveryError("gws is disabled", log_detail=f"gws disabled by {GWS_DISABLED_ENV}")
     executable = which(argv[0])
     if executable is None:
         raise DeliveryError("gws CLI not found", log_detail="gws CLI not found on PATH")

@@ -543,6 +543,27 @@ def _require_suite_lock(lock_held: bool, what: str) -> None:
 
 
 @pytest.fixture(autouse=True, scope="session")
+def _gws_switch_default_off() -> Iterator[None]:
+    """Run the suite with ``BRAIN_GWS_DISABLED`` at its default (off), whatever the shell says.
+
+    Agent and test shells export ``BRAIN_GWS_DISABLED=1`` (GWS-T1) so nothing they run reaches
+    a real Google account. The suite never reaches one either: every ``gws`` it runs is a fake
+    script on a test PATH or a recorder. But the tests that drive ``real_gws_runner`` against
+    those fakes need the switch off, and the switch's own tests set it per test. Empty, not
+    deleted, so a ``.env`` value cannot be re-injected by ``os.environ.setdefault``.
+    """
+    original = os.environ.get("BRAIN_GWS_DISABLED")
+    os.environ["BRAIN_GWS_DISABLED"] = ""
+    try:
+        yield
+    finally:
+        if original is None:
+            os.environ.pop("BRAIN_GWS_DISABLED", None)
+        else:
+            os.environ["BRAIN_GWS_DISABLED"] = original
+
+
+@pytest.fixture(autouse=True, scope="session")
 def _force_graph_flags_default() -> Iterator[None]:
     """Isolate the whole suite from the local ``.env``'s GraphRAG feature flags.
 
