@@ -303,6 +303,57 @@ def test_the_global_graph_database_failure_is_a_leak_free_503(
     assert "10.0.0.1" not in response.text
 
 
+def test_the_global_graph_gates_confidential_notes_in_graph_data_on_its_own(
+    client: TestClient, test_db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Security review, deferred 1: each gate proven separately. With the node
+    attribute read made permissive, ``graph_data(exclude_confidential=strict)``
+    alone must still keep the confidential note and its edge out."""
+    _make_doc(test_db, doc_id=DOC_A, title="Planning Sync")
+    _seal(test_db, _make_doc(test_db, doc_id=DOC_S, title=SEALED_TITLE))
+    _link(test_db, src=DOC_A, dst=DOC_S)
+    real = queries_graph.graph_node_attributes
+    asked: list[bool] = []
+
+    def permissive(conn: Any, ids: list[str], *, exclude_confidential: bool) -> Any:
+        asked.append(exclude_confidential)
+        return real(conn, ids, exclude_confidential=False)
+
+    monkeypatch.setattr(queries_graph, "graph_node_attributes", permissive)
+
+    payload = _get(client, "/api/graph")
+
+    assert asked == [True], "anti-vacuity: the strict session reached the stub"
+    assert _ids(payload) == {DOC_A}
+    assert payload["edges"] == []
+    for leaked in (SEALED_TITLE, DOC_S):
+        assert leaked not in json.dumps(payload)
+
+
+@pytest.mark.parametrize("url", ["/api/graph", f"/api/notes/{DOC_A}/graph?depth=2",
+                                 f"/api/notes/{DOC_A}/graph"])
+def test_a_snapshot_on_a_busy_connection_is_the_typed_503(
+    client: TestClient, test_db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch,
+    url: str,
+) -> None:
+    """Security review, deferred 2: ``GraphSnapshotError`` is not a psycopg.Error,
+    so it is mapped explicitly — the typed 503, naming nothing."""
+    _make_doc(test_db, doc_id=DOC_A, title="Planning Sync")
+
+    @contextlib.contextmanager
+    def busy(conn: Any) -> Any:
+        raise queries_graph.GraphSnapshotError("inside a transaction on 10.0.0.1")
+        yield conn  # pragma: no cover
+
+    monkeypatch.setattr(queries_graph, "graph_snapshot", busy)
+
+    response = client.get(url)
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "database_unavailable"
+    assert "10.0.0.1" not in response.text
+
+
 @pytest.mark.parametrize("url", ["/api/graph", f"/api/notes/{DOC_A}/graph?depth=2"])
 def test_every_graph_read_runs_in_one_repeatable_read_snapshot(
     client: TestClient, test_db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch,

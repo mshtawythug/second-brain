@@ -13,15 +13,16 @@ is already the heaviest response in the UI, and most opens never look at the
 graph panel. The client fetches this after the note has painted.
 
 Thin by construction, like every other ``routes_*`` module: resolve →
-:func:`brain.vault.graph.graph_data` (depth 1) → :func:`brain.ui.graph_layout.layout`
-→ serialize. **No SQL** — ``brain.ui.queries`` and ``brain.ui.queries_graph``
-are the only UI modules allowed to hold any; the reads these routes need beyond
-``graph_data`` (``root_state``, ``corpus_flags``, ``graph_node_attributes``)
-live in ``queries_graph``.
+:func:`brain.vault.graph.graph_data` → serialize. **No SQL** — ``brain.ui.queries``
+and ``brain.ui.queries_graph`` are the only UI modules allowed to hold any; the
+reads these routes need beyond ``graph_data`` (``root_state``, ``corpus_flags``,
+``graph_node_attributes``) live in ``queries_graph``.
 
-The geometry is computed here, not in the browser (ruling R2), so the payload
-is coordinates plus titles. Titles are plain strings — nothing in this payload
-is HTML, and the client must render them as text.
+The new shape (``/api/graph``, ``?depth=``) carries no geometry: the Graph tab
+lays it out in the browser (U2-02 §2.4). Only the ring's legacy shape still gets
+server-side ``x/y/r`` from :func:`brain.ui.graph_layout.layout` (ruling R2),
+until PR-U retires it. Titles are plain strings — nothing in either payload is
+HTML, and the client must render them as text.
 
 NO GRAPH SURFACE MAY TRIGGER A BUILD (spec §6.5). This module reads the
 ``links`` / ``derived_links`` tables as they are and imports nothing from
@@ -47,7 +48,7 @@ from ..vault.graph import GraphData, graph_data
 from . import graph_layout, graph_payload, notes_service, queries_graph
 from ._http import context_of, db_guard, ok
 from .context import UiContext
-from .errors import UiBadRequest, UiForbidden, UiNotFound
+from .errors import UiBadRequest, UiForbidden, UiNotFound, wrap_db_error
 
 #: ``?depth`` on the rooted route: one ASCII digit 1-3. A regex, not ``int()``,
 #: which would also accept ``" 2"``, ``"+2"`` and non-ASCII digits.
@@ -114,6 +115,9 @@ async def all_graph(request: Request) -> JSONResponse:
             payload = _new_shape(conn, ctx, graph, root=None, depth=None, strict=strict)
     except psycopg.Error as exc:
         raise db_guard(exc) from exc
+    except queries_graph.GraphSnapshotError as exc:
+        # Not a psycopg.Error, so db_guard would miss it: the same typed 503.
+        raise wrap_db_error(exc) from exc
     return ok(payload)
 
 
@@ -217,6 +221,9 @@ async def note_graph(request: Request) -> JSONResponse:
                 )
     except psycopg.Error as exc:
         raise db_guard(exc) from exc
+    except queries_graph.GraphSnapshotError as exc:
+        # Not a psycopg.Error, so db_guard would miss it: the same typed 503.
+        raise wrap_db_error(exc) from exc
 
     if payload is not None:
         if all(node["id"] != document_id for node in payload["nodes"]):
