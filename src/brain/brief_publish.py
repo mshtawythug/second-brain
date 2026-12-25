@@ -33,10 +33,11 @@ so suggestions can never rescue an otherwise-empty page. An empty page is not wr
 enriched, and an existing page for the date is left untouched. Its unnotified watch hits, which
 the page could never list, are still marked, as after a written page. A brief whose terminal
 payload is empty asks the model nothing. A page whose only content is drafts is written but not
-sent (review rev-132). Plan: ``docs/plans/2026-11-12-empty-daily-brief.md``. Two things never
-make a brief non-empty on their own (BF-01): a prior brief page, which the vault sync ingests and
-:func:`brain.brief.assemble_brief` leaves out of the captures, and the standing possible-duplicates
-count.
+sent (review rev-132). Plan: ``docs/plans/2026-11-12-empty-daily-brief.md``. Only fresh news
+makes a brief (BF-01): a recent capture or a watch hit. Standing state (todos, pins, new
+entities, watch notes, the possible-duplicates count) is shown beside it and never makes a brief
+alone, and a prior brief page, which the vault sync ingests, is never a capture, a watch hit or
+an entity mention (:mod:`brain.brief_page`).
 
 The :mod:`brain.brief` functions are looked up on the module at call time, as ``cli.brief`` did
 through its function-local import, so a test double on ``brain.brief.suggest_next_steps`` still

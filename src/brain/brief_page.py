@@ -15,9 +15,10 @@ from __future__ import annotations
 #: ``tests/test_brief_self_reference.py`` pins it against the writer's real output path.
 BRIEF_PAGE_VAULT_PATH_RE = r"^daily/[0-9]{4}/[0-9]{4}-[0-9]{2}-[0-9]{2}-brief\.md$"
 
-#: A predicate that is true for a brief page, over a ``documents`` alias ``d``; bind
-#: :data:`BRIEF_PAGE_VAULT_PATH_RE` to its one ``%s``. NULL-safe: a row with no vault path is
-#: never a brief page.
-IS_BRIEF_PAGE_SQL = "COALESCE(d.vault_path ~ %s, FALSE)"
+#: A predicate that is true for a brief page, over a ``documents`` alias ``d``. A frozen literal,
+#: never a bound ``%s``, as :func:`brain.sensitivity.not_confidential_sql` is, so a caller that
+#: appends it conditionally cannot shift its positional parameters; the pattern holds no ``%`` or
+#: ``'``. NULL-safe: a row with no vault path is never a brief page.
+IS_BRIEF_PAGE_SQL = f"COALESCE(d.vault_path ~ '{BRIEF_PAGE_VAULT_PATH_RE}', FALSE)"
 
 __all__ = ["BRIEF_PAGE_VAULT_PATH_RE", "IS_BRIEF_PAGE_SQL"]

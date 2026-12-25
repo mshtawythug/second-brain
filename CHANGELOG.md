@@ -59,18 +59,27 @@ to `compare/v0.4.0...HEAD`. -->
    corrected AGE image re-runs setup with the stack stopped (*Fixed — the `full` profile pulled
    the old AGE image*).
 
-### Fixed — the daily brief no longer reports itself (BF-01)
+### Fixed — the daily brief no longer reports itself, and is only made for fresh news (BF-01)
 
 - A brief page written to the vault is synced back in as a document, so the next morning's brief
   listed yesterday's brief as its only recent capture, suggested reviewing it, and was published
-  every day with nothing new in it. A brief page is no longer a capture: `brain brief` (terminal,
-  `--json`, `--wiki`, delivery) and MCP `brain_brief` leave out any document at
-  `daily/<YYYY>/<YYYY-MM-DD>-brief.md` in the vault, and so never send its title to the model.
-  A brief page moved or renamed elsewhere in the vault is treated as an ordinary note.
-- The possible-duplicates count alone no longer makes a brief non-empty: it stays the same every
-  day until the pairs are reviewed, so it is not news. A brief with nothing else writes no page,
-  sends nothing and asks the model nothing; the count is still shown whenever there is something
-  else, and `brain dedup list` still lists the pairs.
+  every day with nothing new in it. A brief page (any document at
+  `daily/<YYYY>/<YYYY-MM-DD>-brief.md` in the vault) now never counts toward a brief:
+  - It is not a capture in `brain brief` (terminal, `--json`, `--wiki`, delivery) or MCP
+    `brain_brief`, so its title never reaches the model.
+  - It is never recorded as a watch hit, lexical or semantic: `brain watch add` does not seed it,
+    and `brain watch check`, peek and the check the 07:00 brief runs do not report it. A hit
+    recorded on a brief page before this release is no longer listed by `brain watch hits`, the
+    brief or MCP `brain_brief`; the next `--wiki` brief marks it notified without listing it. A
+    lexical check's "N more matched" count can still include a brief page beyond the 50-result
+    cap.
+  - It is not a mention for *New this week*, so a draft's title on a page cannot surface a name.
+  - A brief page moved or renamed elsewhere in the vault is treated as an ordinary note.
+- Owner ruling: if there is no recent capture, no brief is made. A brief needs fresh news: a
+  recent capture or a watch hit. Open todos, pins, new entities, watch notes (such as a skipped
+  watch) and the possible-duplicates count are standing state; they are still shown whenever a
+  brief is made, but on their own they write no page, send nothing and ask the model nothing.
+  The terminal `brain brief` still prints them, and MCP `brain_brief` still returns them.
 - Nothing is deleted. Brief pages already in the vault stay there and stay searchable.
 
 ### Fixed — `brain ui`: the logo and favicon, and the note fills the window (U2-01, U2-34)
@@ -114,10 +123,10 @@ to `compare/v0.4.0...HEAD`. -->
 
 - `brain brief --wiki`, and so the 07:00 `com.brain.brief` job, writes no
   `<vault>/daily/<YYYY>/<date>-brief.md` page when the brief is empty. Because no page is
-  written, no document appears for it in `brain ui`. Empty means: no captures, open todos, pins,
-  watch hits or watch notes, or new entities (an earlier brief page and the possible-duplicates
-  count never count; see *Fixed — the daily brief no longer reports itself*). These are counted
-  as the page counts them, with confidential documents excluded, so a brief whose only content is
+  written, no document appears for it in `brain ui`. Empty means: no recent captures and no
+  watch hits (standing state such as todos and pins never counts alone, nor does an earlier brief
+  page; see *Fixed — the daily brief no longer reports itself, and is only made for fresh news*).
+  These are counted as the page counts them, with confidential documents excluded, so a brief whose only content is
   confidential writes no page either. The command prints the line
   `No page written for <date>: nothing to publish (confidential documents excluded).` and exits
   0. `--json` keeps its shape.

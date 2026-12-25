@@ -36,7 +36,7 @@ from typing import Any
 
 import psycopg
 
-from .brief_page import BRIEF_PAGE_VAULT_PATH_RE, IS_BRIEF_PAGE_SQL
+from .brief_page import IS_BRIEF_PAGE_SQL
 from .config import Config, ConfigError
 from .errors import BrainError, PersonAmbiguous, PersonNotFound
 from .ingest import Embedder
@@ -285,7 +285,7 @@ def _without_brief_pages(
         for row in conn.execute(
             f"SELECT d.id::text FROM documents d "
             f"WHERE d.id = ANY(%s::uuid[]) AND {IS_BRIEF_PAGE_SQL}",
-            ([r.document_id for r in results], BRIEF_PAGE_VAULT_PATH_RE),
+            ([r.document_id for r in results],),
         ).fetchall()
     }
     return [r for r in results if r.document_id not in briefs]

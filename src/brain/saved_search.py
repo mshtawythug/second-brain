@@ -26,7 +26,7 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
-from .brief_page import BRIEF_PAGE_VAULT_PATH_RE, IS_BRIEF_PAGE_SQL
+from .brief_page import IS_BRIEF_PAGE_SQL
 from .errors import BrainError
 from .sensitivity import not_confidential_sql
 
@@ -311,7 +311,7 @@ def hits_since(
         NOT_SEED_SQL,
         f"NOT {IS_BRIEF_PAGE_SQL}",
     ]
-    params: list[Any] = [hours, BRIEF_PAGE_VAULT_PATH_RE]
+    params: list[Any] = [hours]
     if name is not None:
         where.append("s.name = %s")
         params.append(name)
@@ -352,8 +352,7 @@ def unnotified_view(
         LEFT JOIN sources src ON src.id = d.source_id
         WHERE  h.notified_at IS NULL
         ORDER  BY s.name, h.first_seen_at DESC, d.id
-        """,
-        (BRIEF_PAGE_VAULT_PATH_RE,),
+        """
     ).fetchall()
     shown: list[WatchHit] = []
     per_watch: dict[str, int] = {}

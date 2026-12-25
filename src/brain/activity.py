@@ -20,7 +20,7 @@ from typing import Any
 
 import psycopg
 
-from .brief_page import BRIEF_PAGE_VAULT_PATH_RE, IS_BRIEF_PAGE_SQL
+from .brief_page import IS_BRIEF_PAGE_SQL
 from .queries import DocumentRow
 from .sensitivity import not_confidential_sql
 
@@ -220,18 +220,14 @@ def recent_captures(
 
     ``exclude_briefs`` (BF-01) drops published daily-brief pages: a brief written to the vault is
     synced back in as a document, so without it the next brief's only "capture" is yesterday's
-    brief. The signal is the page's vault path (:data:`BRIEF_PAGE_VAULT_PATH_RE`), the one mark
-    only the brief writer sets: the page's ``kind: brief`` frontmatter is reserved and never
-    reaches the row, and its title and ``brief`` / ``daily`` tags are ones an owner may put on
-    their own notes. Defaults False, so only the brief, which passes True, changes.
+    brief. The signal is the page's vault path (:mod:`brain.brief_page` says why). Defaults
+    False, so only the brief, which passes True, changes.
     """
     where = ["d.ingested_at >= NOW() - (%s * INTERVAL '1 hour')"]
-    params: list[Any] = [since_hours]
     if exclude_confidential:
         where.append(not_confidential_sql("d"))
     if exclude_briefs:
         where.append(f"NOT {IS_BRIEF_PAGE_SQL}")
-        params.append(BRIEF_PAGE_VAULT_PATH_RE)
     rows = conn.execute(
         f"""
         SELECT d.id::text, d.title, d.content_type, d.tags, s.kind, d.ingested_at
@@ -241,7 +237,7 @@ def recent_captures(
         ORDER  BY d.ingested_at DESC, d.id
         LIMIT  %s
         """,
-        (*params, limit),
+        (since_hours, limit),
     ).fetchall()
     return [
         DocumentRow(
