@@ -74,6 +74,12 @@ to `compare/v0.4.0...HEAD`. -->
     lexical check's "N more matched" count can still include a brief page beyond the 50-result
     cap.
   - It is not a mention for *New this week*, so a draft's title on a page cannot surface a name.
+  - It is never one end of a possible-duplicate pair (BF-02). Consecutive pages share most of
+    their text, so `brain dedup scan` used to pair them and inflate *Possible duplicates (N)*.
+    A scan no longer pairs one. A pair recorded with one before this release, whatever its
+    label, is not listed by `brain dedup list`, MCP `brain_dedup_list` or the Ingest tab, and is
+    not counted by the brief. It is not purged; an open one is dropped, like any open pair that
+    no longer verifies, when either end is next re-signed.
   - A brief page moved or renamed elsewhere in the vault is treated as an ordinary note.
 - Owner ruling: a brief is made only for fresh news, meaning a recent capture or a watch hit. For
   the `--wiki` page and the delivered message, the hits are the ones the owner has not yet been
