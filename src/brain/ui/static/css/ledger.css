@@ -61,8 +61,16 @@ kbd.hint {
   font-size: var(--t-meta); font-family: var(--font-mono);
   border: 1px solid var(--rule-strong); border-radius: var(--radius);
   background: var(--paper); padding: 2px var(--s-1);
-  color: var(--ink-muted); max-width: 9rem;
+  color: var(--ink-muted);
   min-block-size: var(--target-fine);
+}
+/* The pickers' filter field is an input inside .filters, so the frozen rule
+   above (0,1,1) outranks controls.css's .picker-filter (0,1,0). It no longer
+   caps the width (the row has no native field to cap); hand the field back its
+   own type and padding. */
+.filters .picker-filter {
+  padding: var(--s-1) var(--s-2);
+  font-family: var(--font-ui); font-size: var(--t-ui); color: var(--ink);
 }
 .meta-line {
   margin-top: var(--s-2);
@@ -287,7 +295,6 @@ kbd.hint {
 /* ----------------------------------------------------------- responsive --- */
 
 @media (max-width: 780px) {
-  .filters select, .filters input { max-width: 7rem; }
   /* At phone width the Date button keeps its glyph and drops its word when
      there is no room; the value is still its accessible name. */
   .date-trigger { padding-inline: var(--s-1); }

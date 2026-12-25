@@ -604,3 +604,21 @@ def test_retry_after_a_failed_tag_load_reopens_the_tag(browser: Any, origin: str
         assert len(calls) == 2
     finally:
         _close(loaded)
+
+
+@pytest.mark.parametrize("width", [375, 1024, 1440])
+def test_the_tag_filter_field_spans_its_popover(browser: Any, origin: str, width: int) -> None:
+    # Self-review: `.filters input` (0,1,1) outranked `.picker-filter` and held
+    # the filter field to 9rem in mono inside a wider popover.
+    loaded = boot(browser, origin, stubs=IDLE, width=width)
+    page = loaded.page
+    try:
+        page.click("#f-tag-picker")
+        got = page.evaluate("""() => { const f = document.querySelector(
+            '#f-tag + .picker .picker-filter'); const list = f.closest('.picker-popover')
+            .querySelector('.picker-list'); return [f.getBoundingClientRect().width,
+            list.getBoundingClientRect().width, getComputedStyle(f).fontFamily]; }""")
+        assert got[0] >= got[1] - 2, got
+        assert "mono" not in got[2].lower(), got
+    finally:
+        _close(loaded)
