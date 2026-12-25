@@ -79,8 +79,7 @@ export function renderRelated() {
   if (stale) stale.remove();
 
   const note = state.note;
-  /* Editing: the editor owns the 1fr track, and similarity computed from the
-     saved text describes something the user is in the middle of changing.
+  /* Editing: similarity computed from the saved text describes something the user is in the middle of changing.
      Withheld: nothing about a withheld note is drawn — and, because this check
      precedes the fetch, nothing about it is even requested. */
   if (!note || state.editing || note.withheld) return;

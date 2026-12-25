@@ -205,8 +205,7 @@ export function renderGraph() {
   fitted = null;
 
   const note = state.note;
-  /* Editing: the editor owns the 1fr track, and a graph beside raw markdown
-     describes a rendering the reader is not looking at. Withheld: nothing about
+  /* Editing: a graph beside raw markdown describes a rendering the reader is not looking at. Withheld: nothing about
      a withheld note is drawn, including who it links with. */
   if (!note || state.editing || note.withheld) return;
 

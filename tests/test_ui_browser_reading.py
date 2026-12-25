@@ -880,6 +880,10 @@ def test_only_my_replies_hides_the_other_senders_messages(
         "the filter control was not mounted, so the owner address never "
         "reached the client"
     )
+    # N7 (U2-12): the filter sits in the note's header, not between its blocks.
+    assert thread_page.locator("#inspector > .note-head .thread-filter").count() == 1, (
+        "the thread filter is not inside the note's header"
+    )
     visible_before = thread_page.locator("details.thread-message:not([hidden])")
     assert visible_before.count() == 3, "precondition: all messages visible"
 

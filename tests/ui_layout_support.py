@@ -80,6 +80,8 @@ class Knobs:
 
     health: dict[str, Any] | None = None
     errors: list[str] = field(default_factory=list)
+    #: Extra answers keyed "METHOD /path" (writes, jobs), checked before the stubs.
+    routes: dict[str, Any] = field(default_factory=dict)
 
 
 def _route(knobs: Knobs, route: Any) -> None:
@@ -88,6 +90,11 @@ def _route(knobs: Knobs, route: Any) -> None:
 
     def ok(body: Any) -> None:
         route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+
+    extra = knobs.routes.get(f"{route.request.method} {path}")
+    if extra is not None:
+        ok(extra)
+        return
 
     supplementary = re.fullmatch(r"/api/notes/([^/]+)/(graph|links|related)", path)
     if supplementary is not None:

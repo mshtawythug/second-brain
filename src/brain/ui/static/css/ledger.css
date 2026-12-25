@@ -43,6 +43,7 @@ kbd.hint {
   border: 1px solid var(--rule-strong); border-radius: var(--radius);
   background: var(--paper); padding: 2px var(--s-1);
   color: var(--ink-muted); max-width: 9rem;
+  min-block-size: var(--target-fine);
 }
 .meta-line {
   margin-top: var(--s-2);

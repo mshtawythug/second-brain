@@ -175,8 +175,38 @@ def test_choosing_a_note_closes_the_tree_drawer(browser: Any, origin: str, width
         page.context.close()
 
 
-def test_a_closed_drawer_is_out_of_the_tab_order(browser: Any, origin: str) -> None:
-    page = boot(browser, origin, 1024)
+@pytest.mark.parametrize("width", [375, 768, 1024])
+def test_the_tree_drawer_closes_and_returns_focus(
+    browser: Any, origin: str, width: int,
+) -> None:
+    page = boot(browser, origin, width)
+    try:
+        page.click("#rail-toggle")
+        assert _showing(page, "vault-rail")
+        assert _focus_inside(page, "vault-rail")
+        if width <= 780:
+            box = page.locator("#vault-rail").bounding_box()
+            assert abs(box["width"] - width) <= 1, "the tree drawer is not full width"
+
+        page.keyboard.press("Escape")
+        assert not _showing(page, "vault-rail")
+        assert page.evaluate("() => document.activeElement.id") == "rail-toggle"
+
+        page.keyboard.press("ControlOrMeta+b")
+        assert _showing(page, "vault-rail")
+        if width > 780:  # a phone drawer is full width: no scrim shows beside it
+            page.click("#scrim", position={"x": width - 5, "y": 200})
+            assert not _showing(page, "vault-rail"), "the scrim did not close the drawer"
+            assert page.evaluate("() => document.activeElement.id") == "rail-toggle"
+    finally:
+        page.context.close()
+
+
+@pytest.mark.parametrize("width", [375, 768, 1024])
+def test_a_closed_drawer_is_out_of_the_tab_order(
+    browser: Any, origin: str, width: int,
+) -> None:
+    page = boot(browser, origin, width)
     try:
         open_root(page)
         page.focus("#rail-toggle")
@@ -185,6 +215,60 @@ def test_a_closed_drawer_is_out_of_the_tab_order(browser: Any, origin: str) -> N
             inside = page.evaluate("""() => ['vault-rail', 'note-aside'].some(
               (id) => document.getElementById(id).contains(document.activeElement))""")
             assert not inside, "Tab reached a control inside a closed drawer"
+    finally:
+        page.context.close()
+
+
+def test_the_pane_shortcuts_do_nothing_off_the_notes_tab(
+    browser: Any, origin: str,
+) -> None:
+    """At 1024 both panes are drawers: off the Notes tab, ⌘B and ⌘\\ must not
+    open an invisible one that would then swallow Escape."""
+    page = boot(browser, origin, 1024)
+    try:
+        for tab in ("ingest", "agent"):
+            page.click(f'.tab[data-tab="{tab}"]')
+            page.keyboard.press("ControlOrMeta+b")
+            page.keyboard.press("ControlOrMeta+Backslash")
+            settle(page)
+            assert page.evaluate("() => document.body.dataset.drawer || ''") == "", tab
+            assert _attr(page, "#rail-toggle", "aria-expanded") == "false", tab
+            assert _attr(page, "#aside-toggle", "aria-expanded") == "false", tab
+    finally:
+        page.context.close()
+
+
+def test_escape_closes_a_dialog_not_a_drawer_behind_it(browser: Any, origin: str) -> None:
+    """At 1024 "+ New" lives in the tree drawer. One Escape closes the dialog;
+    the drawer is shut before the dialog opens, and no shortcut opens one
+    behind it."""
+    page = boot(browser, origin, 1024)
+    try:
+        page.click("#rail-toggle")
+        page.click("#new-note")
+        page.wait_for_selector("#new-dialog[open]")
+        assert not _showing(page, "vault-rail"), "the drawer stayed open behind the dialog"
+        page.keyboard.press("ControlOrMeta+Backslash")
+        page.keyboard.press("ControlOrMeta+b")
+        settle(page)
+        assert page.evaluate("() => document.body.dataset.drawer || ''") == ""
+        page.keyboard.press("Escape")
+        page.wait_for_selector("#new-dialog:not([open])", state="attached", timeout=2000)
+        assert page.evaluate("() => document.activeElement.id") == "rail-toggle"
+    finally:
+        page.context.close()
+
+
+def test_escape_behind_a_dialog_is_the_dialogs(browser: Any, origin: str) -> None:
+    """The keys.js guard on its own: a drawer open under a modal (opened before
+    it, by code) does not take the Escape meant for the dialog."""
+    page = boot(browser, origin, 1024)
+    try:
+        page.click("#rail-toggle")
+        assert _showing(page, "vault-rail")
+        page.evaluate("() => document.getElementById('new-dialog').showModal()")
+        page.keyboard.press("Escape")
+        page.wait_for_selector("#new-dialog:not([open])", state="attached", timeout=2000)
     finally:
         page.context.close()
 
@@ -205,12 +289,20 @@ def test_the_pane_toggles_show_only_on_the_notes_tab(browser: Any, origin: str) 
 
 # ------------------------------------------------------- U2-21 narrow view --
 
+#: Home's discovery panel, so a note can be opened from "Recent".
+_DISCOVERY = {
+    "GET /api/recent": {"documents": [{"id": RESULT_ID, "title": "Synthetic Result Note",
+                                       "vault_path": "result.md", "source_kind": "manual",
+                                       "date": "2026-01-06"}], "count": 1},
+    "GET /api/tags": {"tags": [], "count": 0},
+}
+
 
 @pytest.mark.parametrize("width", [320, 375, 768])
 def test_the_narrow_boot_view_is_the_list_and_back_names_the_origin(
     browser: Any, origin: str, width: int,
 ) -> None:
-    page = boot(browser, origin, width)
+    page = boot(browser, origin, width, knobs=Knobs(routes=_DISCOVERY))
     try:
         assert page.evaluate("() => document.body.dataset.view") == "list"
         assert page.is_visible(".ledger") and not page.is_visible("#inspector")
@@ -223,6 +315,12 @@ def test_the_narrow_boot_view_is_the_list_and_back_names_the_origin(
 
         page.click(".back-btn")
         assert page.is_visible(".ledger")
+        page.click(".brand")
+        page.locator("#discovery a.disc-row").first.click()
+        page.wait_for_selector("#inspector .note-body")
+        assert page.locator(".back-btn").inner_text().strip() == "Recent"
+
+        page.click(".back-btn")
         page.evaluate(
             "async (id) => (await import('/static/js/inspector.js')).openNote(id)", RESULT_ID)
         page.wait_for_selector("#inspector .note-body")
@@ -264,10 +362,29 @@ def test_the_narrow_top_bar_is_two_rows(browser: Any, origin: str, width: int) -
 
 # ------------------------------------------------------ U2-22 hit targets --
 
-_CHROME = ("#rail-toggle", "#aside-toggle", "#theme-toggle", ".tab", "#new-note")
+#: Every shared control a touch user hits (U2-22), measured on EVERY rendered
+#: match — not the first of each — in the list view (tree drawer open) and in
+#: the note view (its bar, and Back at <=780).
+_LIST_CHROME = (".icon-btn", ".tab", "#new-note", ".tree-label", ".search-box",
+                ".filters .picker-trigger", ".filters input")
+_NOTE_CHROME = (".note-head .ghost-btn",)
 
-_SIZES_JS = """(sels) => sels.map((s) => { const r = document.querySelector(s)
-  .getBoundingClientRect(); return [s, r.width, r.height]; })"""
+_SIZES_JS = """(sels) => sels.flatMap((s) => [...document.querySelectorAll(s)]
+  .filter((el) => el.checkVisibility({visibilityProperty: true}))
+  .map((el, i) => { const r = el.getBoundingClientRect();
+    return [`${s}[${i}]`, r.width, r.height]; }))"""
+
+
+def _chrome_sizes(page: Any) -> list[list[Any]]:
+    """Every rendered shared control, in the list view and then the note view."""
+    page.click("#rail-toggle")  # #new-note and the tree rows live in the tree drawer
+    settle(page)
+    sizes: list[list[Any]] = page.evaluate(_SIZES_JS, list(_LIST_CHROME))
+    open_root(page)
+    sizes += page.evaluate(_SIZES_JS, list(_NOTE_CHROME))
+    seen = {name.split("[")[0] for name, _, _ in sizes}
+    assert seen == set(_LIST_CHROME) | set(_NOTE_CHROME), f"nothing rendered for {seen}"
+    return sizes
 
 
 @pytest.mark.parametrize(("width", "touch"), [(375, False), (768, False), (1024, False),
@@ -279,11 +396,10 @@ def test_the_shared_chrome_is_44px_on_touch(
     try:
         if touch:
             assert page.evaluate("() => matchMedia('(pointer: coarse)').matches")
-        page.click("#rail-toggle")  # #new-note lives in the tree drawer
-        settle(page)
-        sizes = page.evaluate(_SIZES_JS, list(_CHROME))
-        small = [s for s in sizes if s[2] < 44 or (s[0].endswith("toggle") and s[1] < 44)]
-        assert small == [], sizes
+        sizes = _chrome_sizes(page)
+        small = [s for s in sizes
+                 if s[2] < 43.5 or (s[0].startswith(".icon-btn") and s[1] < 43.5)]
+        assert small == [], small
     finally:
         page.context.close()
 
@@ -293,10 +409,9 @@ def test_the_shared_chrome_is_at_least_24px_with_a_fine_pointer(
 ) -> None:
     page = boot(browser, origin, 1280)
     try:
-        page.click("#rail-toggle")
-        settle(page)
-        sizes = page.evaluate(_SIZES_JS, list(_CHROME))
-        assert [s for s in sizes if s[1] < 24 or s[2] < 24] == [], sizes
+        sizes = _chrome_sizes(page)
+        small = [s for s in sizes if s[1] < 23.5 or s[2] < 23.5]
+        assert small == [], small
     finally:
         page.context.close()
 

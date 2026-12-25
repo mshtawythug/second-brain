@@ -59,9 +59,9 @@ export function renderMarginalia() {
   if (!host) return;
 
   /* Remove our own previous block before deciding whether to draw a new one.
-     renderInspector's wipe usually does this for us, but not every dispatch
-     that changes OUR inputs rebuilds the inspector, and a stale TOC describing
-     the previously-open note is worse than none. */
+     The rail lives outside the inspector (U2-12), so renderInspector's wipe
+     never reaches it: this removal is the only thing that clears it, and a
+     stale TOC describing the previously-open note is worse than none. */
   const stale = host.querySelector(".marginalia");
   if (stale) stale.remove();
 

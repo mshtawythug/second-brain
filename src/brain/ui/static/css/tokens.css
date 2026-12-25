@@ -158,6 +158,8 @@
   --ledger-w: clamp(21rem, 24vw, 28rem);
   --aside-w:  18rem;
   --topbar-h: 2.75rem;
+  /* The smallest hit target with a fine pointer (WCAG 2.5.8, gate 1: 24px). */
+  --target-fine: 1.5rem;
   --gutter-w: 5.5rem;
   --radius: 3px;            /* near-square: index card, not pill */
   --radius-chip: 2px;

@@ -108,6 +108,10 @@ function newNote() {
      (or the token notice's close()) created a note. Cleared here, as
      configureConfirm (inspector.js) clears its own. Pre-existing; PR #148. */
   dialog.returnValue = "";
+  /* "+ New" lives in the tree, which is a drawer below 1600px: close it first,
+     focus on its toggle, so the dialog's close returns focus to a live control
+     and Escape has no drawer behind the dialog to fight over. */
+  closeDrawer();
   dialog.showModal();
   $("new-title").focus();
 }

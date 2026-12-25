@@ -3,7 +3,7 @@
  *
  * EACH PANE IS A COLUMN OR A DRAWER, by width (spec §0.3 gate 1): the tree is a
  * column at >=1600px and a drawer below; the rail is a column at >=1280px and a
- * drawer below. The two toggles (☰ / ⌘B and the panel button / ⌘\) mean "hide or
+ * drawer below. The two toggles (the menu button / ⌘B and the panel button / ⌘\) mean "hide or
  * show the column" where it is one — a preference persisted in localStorage
  * (`brain-ui-tree`, `brain-ui-aside`: "shown" | "hidden", UI state only, no note
  * data) — and "open or close the drawer" where it is one, which is transient: a
@@ -129,7 +129,7 @@ function toggle(name) {
   apply();
 }
 
-/* ⌘B and ☰: the vault tree. */
+/* ⌘B and the menu button: the vault tree. */
 export function toggleTree() { toggle("tree"); }
 /* ⌘\ and the panel button: the note's rail. */
 export function toggleAside() { toggle("aside"); }

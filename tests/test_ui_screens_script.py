@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import socket
 import sys
 import threading
 from collections.abc import Iterator
@@ -225,7 +226,17 @@ def test_main_exits_2_before_capturing_from_a_real_data_server(
     assert not (tmp_path / "o").exists()
 
 
-def test_an_unreachable_server_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_non_json_health_answer_is_refused() -> None:
     with _health_server(b"not json") as origin, pytest.raises(
             screens.ScreensError, match="could not read"):
         screens.check_demo(origin)
+
+
+def test_a_closed_port_is_refused() -> None:
+    """Nothing listening: refused with a clear error, never a traceback."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    # The socket is closed; nothing listens on `port` now.
+    with pytest.raises(screens.ScreensError, match="could not read"):
+        screens.check_demo(f"http://127.0.0.1:{port}")
