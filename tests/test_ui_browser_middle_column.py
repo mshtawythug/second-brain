@@ -837,7 +837,7 @@ _CUT = """() => [...document.querySelectorAll(
 
 @pytest.mark.parametrize("width", [1024, 1280, 1440])
 @pytest.mark.parametrize("query", [
-    "?source=manual&after=2026-11-25",
+    "?source=none&after=2026-11-25",
     "?source=manual&type=transcript&tag=syn-tag-02&after=2026-11-01&before=2026-12-09",
 ])
 def test_no_unset_label_is_cut_and_set_values_stay_legible(
@@ -855,6 +855,10 @@ def test_no_unset_label_is_cut_and_set_values_stay_legible(
                 if control["cut"]:
                     assert control["title"], controls
         assert len({round(b["top"]) for b in _row_boxes(page)}) == 1
+        if width == 1440 and "type=" not in query:
+            # Round 3 L1: a set Date takes only its value's width, so with two
+            # filters set at 1440 nothing is cut.
+            assert not any(c["cut"] for c in controls), controls
     finally:
         _close(loaded)
 

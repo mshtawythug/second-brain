@@ -57,6 +57,9 @@ kbd.hint {
 .filter-controls > .date-range:has(> .date-trigger:not(.is-set)) {
   flex: 1 0 auto;
 }
+/* A set Date takes its compact value's width and gives up any extra room to
+   the set pickers, whose values are longer (design review round 3, L1). */
+.filter-controls > .date-range:has(> .date-trigger.is-set) { flex: 0 1 auto; }
 /* Once anything is set, an unset control takes only its label's width, so the
    room goes to the values. */
 .filter-controls:has(.is-set) > .picker:has(> .picker-trigger:not(.is-set)),
