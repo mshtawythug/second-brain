@@ -348,10 +348,12 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
    - **PRM-D2 (security, PR-O and PR-P).** PR-M projects `vault_path` and `draft` on `BacklinkRow` and
      `GraphNode` with no route sending them yet. The PR-O and PR-P security audits confirm the draft and
      sensitivity gates when those fields first reach a route. Plan O6 and P10.
-   - **One brief signal (PR-M).** BF-01 (#161) and PR-M's `generated_pages.py` both identify daily
+   - **One brief signal (PR-M2).** BF-01 (#161) and PR-M's `generated_pages.py` both identify daily
      briefs. Decided 2026-12-25: #161 merges first, with its own anchored pattern (its next head drops
-     `exclude_briefs`); then, in PR-M's next head after master is
-     merged into `feat/ui-round-2`, `generated_pages` becomes the single brief signal, tightened to
+     `exclude_briefs`). Moved 2026-12-25 (team-lead): PR-M merges without this; a small follow-up PR,
+     PR-M2, opened right after #161 merges to master and master is merged into `feat/ui-round-2`,
+     follows BF-01's final, stricter rule (no brief without at least one non-brief recent capture or
+     a new watch hit). In PR-M2, `generated_pages` becomes the single brief signal, tightened to
      BF-01's anchored pattern `^daily/YYYY/YYYY-MM-DD-brief.md$`, `activity.recent_captures` composes
      it, and a parity test pins the two uses to one answer. Plan M10b.
    - **BF-02 (deferred, owner-visible).** `brain review weekly`'s "New captures" uses its own query and
