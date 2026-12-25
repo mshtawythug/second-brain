@@ -41,6 +41,9 @@ INGESTED_ID = "1b1b1b1b-0000-4000-8000-00000000001b"
 DEEP_TITLE = "Synthetic Deep Note"
 FIRST_ID = "1c1c1c1c-0000-4000-8000-00000000001c"
 FIRST_TITLE = "Synthetic First Note"
+LOW_ID = "1d1d1d1d-0000-4000-8000-00000000001d"
+LOW_TITLE = "Synthetic Low Note"
+LOW = 19  # FILLER index of the folder holding LOW_ID
 LONG_TITLE = "Synthetic " + " ".join(["quarterly planning review"] * 10)
 
 #: Enough sibling folders above ``zeta/`` that its rows start below the rail's fold.
@@ -69,6 +72,7 @@ def _tree() -> dict[str, Any]:
     fillers = [_folder(name, [_leaf(f"f-{name}", f"Filler {name}", f"{name}/n.md")])
                for name in FILLER]
     fillers[0] = _folder(FILLER[0], [_leaf(FIRST_ID, FIRST_TITLE, f"{FILLER[0]}/first.md")])
+    fillers[LOW] = _folder(FILLER[LOW], [_leaf(LOW_ID, LOW_TITLE, f"{FILLER[LOW]}/low.md")])
     media = _folder("media", [
         _leaf(QUERY_ID, "10300?size=medium", "media/10300.md"),
         _leaf(EXT_ID, "Synthetic Report.pdf", "media/synthetic-report.md"),
@@ -89,6 +93,8 @@ def _stub() -> ApiStub:
                               vault_path="zeta/deep/long.md"),
         FIRST_ID: note_payload(FIRST_ID, FIRST_TITLE, "A synthetic body.",
                                vault_path=f"{FILLER[0]}/first.md"),
+        LOW_ID: note_payload(LOW_ID, LOW_TITLE, "A synthetic body.",
+                             vault_path=f"{FILLER[LOW]}/low.md"),
     }
     return ApiStub(notes=notes, tree=_tree())
 
@@ -219,14 +225,20 @@ def test_a_reveal_above_the_fold_clears_the_sticky_head(make_page: Any) -> None:
 
 
 def test_opening_a_visible_note_does_not_move_the_rail(make_page: Any) -> None:
-    page = make_page(query=f"?id={DEEP_ID}")
-    _wait_selected(page, DEEP_ID)
-    _wait_note_visible(page, DEEP_ID)
-    before = page.evaluate("() => document.querySelector('.rail').scrollTop")
-    assert _note_visible(page, LONG_ID)
-    open_note(page, LONG_ID, LONG_TITLE)
-    _wait_selected(page, LONG_ID)
-    assert page.evaluate("() => document.querySelector('.rail').scrollTop") == before
+    # area-20's note sits below the rail's centre and inside its band, so any
+    # scroll at all (centring included) would move the rail.
+    page = make_page(init_script=f"localStorage.setItem('brain-ui-expanded', "
+                                 f"'[\"{FILLER[LOW]}\"]');")
+    assert page.evaluate("() => document.querySelector('.rail').scrollTop") == 0
+    assert _note_visible(page, LOW_ID)
+    centre = page.evaluate("""(id) => {
+        const r = document.querySelector('.rail').getBoundingClientRect();
+        const b = document.querySelector(`#tree a[href="?id=${id}"]`).getBoundingClientRect();
+        return b.top > (r.top + r.bottom) / 2; }""", LOW_ID)
+    assert centre, "the probe row must sit below the rail's centre"
+    open_note(page, LOW_ID, LOW_TITLE)
+    _wait_selected(page, LOW_ID)
+    assert page.evaluate("() => document.querySelector('.rail').scrollTop") == 0
 
 
 def test_the_open_notes_folder_can_still_be_collapsed(make_page: Any) -> None:
