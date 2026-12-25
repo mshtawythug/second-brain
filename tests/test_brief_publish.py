@@ -264,6 +264,8 @@ def test_a_skipped_semantic_watch_is_named_in_both_payloads(
     test_db: psycopg.Connection, tmp_path: Path
 ) -> None:
     _watch(test_db, "orbit", "orbital", mode=MODE_SEMANTIC, matcher=_word_matcher())
+    # A fresh capture: a watch note alone is standing state and makes no page (BF-01).
+    ingest(test_db, WordEmbedder(), title="Open memo", content="open memo body")
 
     data, written = _build(tmp_path, wiki=True, embedder=DownEmbedder())
 
@@ -326,6 +328,8 @@ def test_a_bad_min_cosine_skips_a_semantic_watch_with_a_note(
     test_db: psycopg.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _watch(test_db, "orbit", "orbital", mode=MODE_SEMANTIC, matcher=_word_matcher())
+    # A fresh capture: a watch note alone is standing state and makes no page (BF-01).
+    ingest(test_db, WordEmbedder(), title="Open memo", content="open memo body")
     monkeypatch.setenv("BRAIN_WATCH_MIN_COSINE", "2")
 
     data, written = _build(tmp_path, wiki=True, embedder=WordEmbedder())

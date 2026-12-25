@@ -180,6 +180,8 @@ def test_build_brief_gates_the_page_and_delivery_and_never_lists_drafts(
     test_db: psycopg.Connection, tmp_path: Path
 ) -> None:
     _seed_three(test_db)
+    # A fresh capture: new entities alone are standing state and make no brief (BF-01).
+    seed_doc(test_db, ingested_at=datetime.now(UTC), title="Fresh capture")
     channel = _FakeChannel()
 
     data, written = build_brief(
@@ -203,10 +205,12 @@ def test_new_entities_alone_do_not_cost_a_second_suggestion_call(
     test_db: psycopg.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The payloads differ only in the section, which never reaches the suggestion prompt.
-    # "Open Example" keeps the page non-empty, so the reuse path is the one exercised: an empty
-    # published brief writes no page and asks nothing (empty-daily-brief plan).
+    # The reuse path is the one exercised: an empty published brief writes no page and asks
+    # nothing (empty-daily-brief plan).
     _new(test_db, "Open Example")
     _new(test_db, "Sealed Example", sensitivity="confidential")
+    # The fresh capture keeps the page non-empty; the entities alone would not (BF-01).
+    seed_doc(test_db, ingested_at=datetime.now(UTC), title="Fresh capture")
     calls: list[BriefData] = []
 
     def _suggest(brief: BriefData, _cfg: Config) -> list[str]:

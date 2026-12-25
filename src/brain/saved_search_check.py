@@ -36,6 +36,7 @@ from typing import Any
 
 import psycopg
 
+from .brief_page import IS_BRIEF_PAGE_SQL
 from .config import Config, ConfigError
 from .errors import BrainError, PersonAmbiguous, PersonNotFound
 from .ingest import Embedder
@@ -252,19 +253,42 @@ def _search(
         updated_after=updated_after,
         sensitivity=sensitivity,
     )
+    results = _without_brief_pages(conn, outcome.results)
     if not semantic:
         total = diagnostics.total_documents or 0
-        return _Found(outcome.results, unrecorded=max(0, total - len(outcome.results)))
+        return _Found(results, unrecorded=max(0, total - len(outcome.results)))
     if outcome.fallback is not None:
         raise _Skip(SKIP_EMBEDDER)
     kept = [
         result
-        for result in outcome.results
+        for result in results
         if result.explain is not None
         and result.explain.vector_cosine is not None
         and result.explain.vector_cosine >= floor
     ]
     return _Found(kept, capped=len(outcome.results) >= CHECK_LIMIT)
+
+
+def _without_brief_pages(
+    conn: psycopg.Connection[Any], results: list[SearchResult]
+) -> list[SearchResult]:
+    """``results`` minus published daily-brief pages (BF-01), order kept.
+
+    A brief page lists watch hits and pin titles, so once the vault sync ingests it, it matches
+    the same watches; recorded, it would make the next brief non-empty on its own. It is never
+    new knowledge, so no check, seed or peek reports it.
+    """
+    if not results:
+        return results
+    briefs = {
+        row[0]
+        for row in conn.execute(
+            f"SELECT d.id::text FROM documents d "
+            f"WHERE d.id = ANY(%s::uuid[]) AND {IS_BRIEF_PAGE_SQL}",
+            ([r.document_id for r in results],),
+        ).fetchall()
+    }
+    return [r for r in results if r.document_id not in briefs]
 
 
 def _matches(results: list[SearchResult], keep: set[str] | None = None) -> list[WatchMatch]:
