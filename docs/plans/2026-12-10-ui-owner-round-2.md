@@ -18,6 +18,8 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
   `.claude/scripts/assert-base.sh master` passes in the main checkout; then verify with
   `git merge-base --is-ancestor second-brain/master HEAD`. Never touch the main checkout's modified
   files, another session's worktrees, or `daemon-src`.
+- Interim rule (spec §0.6 item 9, GWS-T1): no test run spawns `gws`. Once the kill switch merges, every
+  shell also exports `BRAIN_GWS_DISABLED=1`.
 - Every shell: `export BRAIN_PROD_DATABASE_URL=postgresql://localhost:1/none BRAIN_SKIP_CANARY=1`. Never
   connect to :55432, with one named exception: ops-merge launches the owner's two `brain ui` instances
   (:8765 master: `env -u BRAIN_PROD_DATABASE_URL -u BRAIN_SKIP_CANARY nohup ~/.local/bin/brain ui
@@ -185,6 +187,10 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       `graph_format.to_json`'s node keys stay `id`, `title`, `kind`; `doc_date` on `fetch_document`'s row (+
       `brain/queries.py` growth record and trail hop); F6 audit rows; fix the `brief.py:340-342` docstring.
 - [ ] M11 Spacing `px` guard over new CSS.
+- [ ] M10b One brief signal (spec §0.6 item 8), in PR-M's next head after #161 merges and master is
+      merged into `feat/ui-round-2`: `generated_pages` becomes the single brief signal, tightened to
+      BF-01's anchored `^daily/YYYY/YYYY-MM-DD-brief.md$`; `activity.recent_captures` composes it; a
+      parity test pins both uses to one answer (proven to fail with either pattern changed).
 - [ ] M12 Write `scripts/ui_screens.py` (task 0's copy is gone; PR-W's local
       `~/workspace/brain-qa/scripts/pr_w_screens.py` may seed it); capture gate-2 screenshots; CHANGELOG
       "Fixed".
@@ -253,6 +259,9 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 - [ ] N9 Update `test_ui_browser_inspector_blocks.py`, `test_ui_browser_reading.py`,
       `test_ui_browser_related.py` (`:421`, `:461`, `:487`) and `ui_graph_harness.py` `CANONICAL_BLOCKS`
       (`:344`) to the rail order and the split marginalia.
+- [ ] N9b PRM-D1 (spec §0.6 item 8): `scripts/ui_screens.py` refuses ports 8765 and 8766 and captures
+      only when the server reports the demo database (55433, or a demo marker in `/api/health`). Tests:
+      each refusal, and the demo case passing, each proven to fail with its check removed.
 - [ ] N10 Screenshots; CHANGELOG "Changed"; security review + full audit of the touched .py files (the
       renderer) + four-verdict loop.
 
@@ -278,7 +287,9 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       counts consistent; folder suffix on title collisions; drafts keep their badge; backlinks rows
       styled like Related rows; route + browser tests, including a route test that no shipped row has
       `draft` `None` (spec U2-03).
-- [ ] O6 Screenshots; CHANGELOG "Fixed"; security audit + four-verdict loop.
+- [ ] O6 Screenshots; CHANGELOG "Fixed"; security audit (incl. PRM-D2: the draft and sensitivity gates
+      on `vault_path`/`draft` from `BacklinkRow` and `GraphNode` where they first reach a route) +
+      four-verdict loop.
 
 ## PR-P — middle column (`feat/ui-middle-column`): U2-16, U2-08, U2-09, U2-14, U2-18, U2-24, U2-31, U2-22 (tag view back button)
 
@@ -298,7 +309,9 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       round-trip, no `input[type=date]` in the DOM. Source and Type pickers keep the always-on filter
       ("Filter sources…", "Filter types…"; "No sources match", "No types match"). Test (browser, U2-08
       amendment, shown to fail first): for Source, Type and Tag, the filter input is present with its
-      placeholder, typing narrows the list, and a non-matching string shows the empty state.
+      placeholder, typing narrows the list, and a non-matching string shows the empty state. Even row
+      (spec U2-09 design note): every control in the row (three pickers, Date button) is the same height,
+      ≥44 px; browser test at 375, 768 and 1024 that their heights are equal.
 - [ ] P4 Tag picker refills from search facets; fix the `routes_meta.py:127-130` docstring; one-off
       toggle and the `brain tags suggest-merges` hint (U2-18). Tests (browser): after a search the picker's
       counts are the response's facets, not the corpus counts (U2-08); one-offs hidden by default behind
@@ -335,7 +348,8 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       replaces `snippet` in place before `_redact` (test: confidential hit under titles-shown/bodies-
       withheld keeps an empty snippet). U2-31 tag view heading (browser: `h2` with tag and count; back
       button ≥44 px at 375/1024).
-- [ ] P10 Screenshots; CHANGELOG "Changed"; security audit + four-verdict loop.
+- [ ] P10 Screenshots; CHANGELOG "Changed"; security audit (incl. PRM-D2, as in O6, for any route PR-P
+      adds that carries those fields) + four-verdict loop.
 
 ## PR-Q — tree (`feat/ui-tree`): U2-10
 
@@ -490,6 +504,7 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 
 - BF-01 brief self-reference (spec §0.6 item 3): a separate PR to master, #161 on
   `fix/brief-skip-self-reference` (teammate brief-skip); not part of `feat/ui-round-2`, not blocking it.
+  - The brief filter is unconditional (`exclude_briefs` dropped).
   - [ ] BF1 Tests first, each proven to fail and mutation-checked: prior briefs never count as captures;
         `is_empty` is the single decider, and a duplicates count alone keeps it empty; an open todo
         alone does not; no stored brief is edited or deleted.
@@ -505,6 +520,15 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 - Held for the release discussion: the 55 skipped worktrees, old `data/postgres` copies, every open
   Dependabot PR (currently #157, #144, #134; #71 closed), BL-57 … BL-98, the GraphRAG docs fix.
 - The owner's hold on prod-side actions (spec §0.6 item 7): merges continue; post-merge steps are owed.
+- BF-02 (spec §0.6 item 8): `review weekly`'s "New captures" lists brief pages; fix after #161 with the
+  shared brief signal.
+- GWS-T1 (spec §0.6 item 9): a separate PR to master on `fix/gws-kill-switch`, after #161.
+  - [ ] G1 Tests first: a recording fake runner proves `BRAIN_GWS_DISABLED=1` stops every spawn
+        (`real_gws_runner`, `brief_delivery.run_gws`) with the existing refresh-failure error, and a
+        malformed value fails closed; mutation-checked.
+  - [ ] G2 The switch; the implicit krisp refresh skips on a test database that is not prod.
+  - [ ] G3 Gate: CI 5/5, code review, completion audit, full security audit; merge to master; add
+        `BRAIN_GWS_DISABLED=1` to the team shell prelude.
 
 ## Order and parallelism
 

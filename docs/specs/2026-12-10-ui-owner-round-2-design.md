@@ -309,7 +309,8 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
    listed only the previous brief as its recent capture, so each day wrote a brief about the last brief.
    Fix: prior briefs never count as captures, and a brief with nothing new is not generated (the
    standing count of duplicate candidates alone is not news). A separate PR to **master** on
-   `fix/brief-skip-self-reference` (#161); it does not block this round.
+   `fix/brief-skip-self-reference` (#161); it does not block this round. The brief filter is
+   unconditional: the `exclude_briefs` keyword is dropped, so no caller can count a brief as a capture.
    - *Acceptance:* prior briefs never count as captures; a brief with nothing new is not generated, and
      a duplicates count alone is not news; the brief's `is_empty` is the single decider of "nothing
      new"; existing briefs are untouched (checked: the run neither edits nor deletes any stored brief).
@@ -338,6 +339,37 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
    :55432, `~/brain-vault` or `~/.brain`. Merges continue; each merge's post-merge steps (IB2's preview
    restart, a daemon reinstall, FIN4's reinstall and restart) are queued as **owed** and run when the
    owner lifts the hold.
+8. **Follow-ups from the PR-M and BF-01 reviews.**
+   - **PRM-D1 (security, PR-N).** `scripts/ui_screens.py` checks only for loopback, so it cannot tell the
+     demo sandbox from the owner's real :8765 or :8766, a risk of screenshots of real data. Fix in PR-N:
+     the script refuses ports 8765 and 8766 and requires the server to report the demo database (the
+     `brain demo` sandbox on 55433, or a demo marker in `/api/health`) before it captures anything. Plan
+     N9b.
+   - **PRM-D2 (security, PR-O and PR-P).** PR-M projects `vault_path` and `draft` on `BacklinkRow` and
+     `GraphNode` with no route sending them yet. The PR-O and PR-P security audits confirm the draft and
+     sensitivity gates when those fields first reach a route. Plan O6 and P10.
+   - **One brief signal (PR-M).** BF-01 (#161) and PR-M's `generated_pages.py` both identify daily
+     briefs. Decided 2026-12-25: #161 merges first unchanged; then, in PR-M's next head after master is
+     merged into `feat/ui-round-2`, `generated_pages` becomes the single brief signal, tightened to
+     BF-01's anchored pattern `^daily/YYYY/YYYY-MM-DD-brief.md$`, `activity.recent_captures` composes
+     it, and a parity test pins the two uses to one answer. Plan M10b.
+   - **BF-02 (deferred, owner-visible).** `brain review weekly`'s "New captures" uses its own query and
+     will list daily brief pages, the same class of bug as BF-01. Fixed after #161 with the shared brief
+     signal; mentioned to the owner.
+9. **GWS-T1 Google Workspace kill switch (owner-adjacent fix to master, not a UI ticket).** `brain
+   ingest-stdin --source krisp` triggers a `gws` calendar and people directory refresh against the
+   owner's real Google account even in test and E2E runs (seen in BF-01's fourth scenario; it failed with
+   exit 2 and wrote nothing). Existing behaviour, rated MEDIUM by the security review. Its own small PR
+   to master on `fix/gws-kill-switch`, after #161:
+   - MUST: a kill switch `BRAIN_GWS_DISABLED=1` inside `real_gws_runner` (and `brief_delivery.run_gws`)
+     that raises the existing refresh-failure error before any process spawns, fail-closed on a malformed
+     value; it covers the krisp hook, `ingest-gmail`/calendar, the directory refresh and receipts.
+   - MUST: a regression test with a recording fake runner, mutation-checked (removing the switch fails
+     it).
+   - SHOULD: the implicit krisp refresh skips when the database is a test database and not prod.
+   - Gate: CI 5/5, code review, completion audit and the **full** security audit (a `.py` change).
+   - **Interim team rule, until it merges:** no test run spawns `gws`; every agent shell sets
+     `BRAIN_GWS_DISABLED=1` in its prelude once the switch exists.
 
 ## 1. Tickets
 
@@ -754,6 +786,10 @@ value; the URL `after`/`before` params round-trip.
 1280 and 1920 (bounding boxes share a top), labels, presets set the params, typed range applies, grid
 keyboard path (arrows, PageUp/PageDown, Enter, Escape returns focus), Clear clears, no
 `input[type=date]` in the DOM.
+**Design note (PR-M design review, 2026-12-25).** At 1024 px and below the picker buttons are 44 px tall
+but the native date fields only about 22 px, so the row is uneven. In PR-P every control in the row (the
+three picker buttons and the Date button) has the same height, at least 44 px; browser test at 375, 768
+and 1024: the controls' bounding-box heights are equal.
 **PR.** PR-P.
 
 ### U2-10. The tree: raw names, wrapping, clipped highlight, attachment-text folders
