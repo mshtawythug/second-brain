@@ -12,8 +12,10 @@
  *   fit(), zoomBy(f), pause(), resume(), destroy(), debug()
  *
  * THE LAYOUT RUNS ONCE, BEFORE THE FIRST PAINT, AND THEN STOPS (v0.3.0's
- * pre-settle, GI:1054-1099): 300 ticks, time-sliced at ≤8 ms per animation
- * frame with "Laying out…" in the status line, then recentred and fitted.
+ * pre-settle, GI:1054-1099): 300 ticks, time-sliced at 28 ms per animation
+ * frame (SLICE_MS, below: the spec's ≤8 ms left most of the layout idling,
+ * pending the coordinator's ruling on that measured deviation) with "Laying
+ * out…" in the status line, then recentred and fitted.
  * Nothing drifts at rest and no frame is drawn at rest: every draw is
  * requested by something that changed. Dragging pins the node and re-energises
  * the simulation (not under reduced motion) until it cools and stops again.
@@ -68,7 +70,7 @@ export function createGraphView(host, options = {}) {
     ranks: new Map(), cam: { k: 1, x: 0, y: 0 }, w: 0, h: 0, dpr: 1,
     hoveredId: null, focusedId: null, selectedId: null, pointer: null,
     state: "empty", paused: false, frame: 0, draws: 0, tree: null, colours: {},
-    labels: [], measured: new Map(), settleToken: 0, tween: 0, camTarget: null,
+    labels: [], measured: new Map(), rgb: new Map(), settleToken: 0, tween: 0, camTarget: null,
   };
 
   /* ------------------------------------------------------------ colours --- */
@@ -76,6 +78,24 @@ export function createGraphView(host, options = {}) {
     const style = getComputedStyle(host);
     for (const token of TOKENS) s.colours[token] = style.getPropertyValue(token).trim() || "#888";
     s.measured.clear();
+    s.rgb.clear();
+  }
+  /* A resolved colour as sRGB [r, g, b]: painted on a 1×1 probe and read back, so
+     any CSS colour syntax (oklch included) resolves exactly as the canvas draws it. */
+  const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  function rgbOf(token) {
+    if (!s.rgb.has(token)) {
+      probe.clearRect(0, 0, 1, 1);
+      probe.fillStyle = s.colours[token] || "#888";
+      probe.fillRect(0, 0, 1, 1);
+      s.rgb.set(token, [...probe.getImageData(0, 0, 1, 1).data.slice(0, 3)]);
+    }
+    return s.rgb.get(token);
+  }
+  /* The ink for a label inside a node with this fill token, or null (then below). */
+  function inkForFill(fill) {
+    const best = M.insideInk(rgbOf(fill), { "--paper": rgbOf("--paper"), "--ink": rgbOf("--ink") });
+    return best ? best.token : null;
   }
   const themeObserver = new MutationObserver(() => { readColours(); requestDraw(); });
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
@@ -342,9 +362,9 @@ export function createGraphView(host, options = {}) {
       if (!sn) continue;
       const p = toScreen(sn);
       const r = Math.max(1, sn.r * s.cam.k);
-      positions.set(n.id, { x: p.x, y: p.y, r });
-      if (p.x < -r || p.y < -r || p.x > s.w + r || p.y > s.h + r) continue;
       const colour = M.nodeColour(n, colourCtx);
+      positions.set(n.id, { x: p.x, y: p.y, r, fill: colour.fill });
+      if (p.x < -r || p.y < -r || p.x > s.w + r || p.y > s.h + r) continue;
       const alpha = alphaOf(n.id);
       const key = `${colour.fill}|${colour.ring}|${alpha}`;
       if (!batches.has(key)) batches.set(key, { colour, alpha, pts: [] });
@@ -381,7 +401,9 @@ export function createGraphView(host, options = {}) {
       return p && p.x > -200 && p.x < s.w + 200 && p.y > -50 && p.y < s.h + 50;
     });
     s.labels = M.labelPlan({ config: s.config, degree: s.degree, k: s.cam.k, hoveredId: s.hoveredId,
-      rootId: s.rootId, neighbours: s.adj, depth1, measure, nodes: onScreen, positions });
+      rootId: s.rootId, neighbours: s.adj, depth1, measure, nodes: onScreen, positions,
+      inkFor: (id) => inkForFill(positions.get(id).fill) })
+      .map((l) => ({ ...l, fill: positions.get(l.id).fill }));
     const family = getComputedStyle(host).fontFamily;
     ctx.lineJoin = "round";
     for (const label of s.labels) {
@@ -389,10 +411,16 @@ export function createGraphView(host, options = {}) {
       ctx.font = `${label.hub ? "600 " : ""}${label.size}px ${family}`;
       ctx.textAlign = "center";
       ctx.textBaseline = label.inside ? "middle" : "top";
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = s.colours["--paper"];
-      ctx.strokeText(label.text, label.x, label.y);
-      ctx.fillStyle = s.colours[label.inside ? "--paper" : "--ink"];
+      /* Outside: --ink on a --paper halo. Inside a node: no halo (it smeared the
+         text over the fill), in the ink with the best contrast on that fill. */
+      label.halo = !label.inside;
+      label.drawnInk = label.inside ? label.ink : "--ink";
+      if (label.halo) {
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = s.colours["--paper"];
+        ctx.strokeText(label.text, label.x, label.y);
+      }
+      ctx.fillStyle = s.colours[label.drawnInk];
       ctx.fillText(label.text, label.x, label.y);
     }
   }
@@ -551,6 +579,8 @@ export function createGraphView(host, options = {}) {
       return { state: s.state, cam: { ...s.cam }, draws: s.draws, nodes, edges, w: s.w, h: s.h,
         dpr: s.dpr, searchMatches: s.search ? [...s.search.matches] : null,
         labels: s.labels.map((l) => ({ id: l.id, text: l.text, alpha: l.alpha,
+          inside: l.inside, ink: l.drawnInk, halo: l.halo,
+          fill: l.fill || null,
           x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y1 })),
         hoveredId: s.hoveredId, focusedId: s.focusedId, selectedId: s.selectedId,
         colours: { ...s.colours } };

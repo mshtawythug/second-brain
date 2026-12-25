@@ -65,6 +65,9 @@ export const PRESETTLE_TICKS = 300;                    /* GI:1054 */
 export const LABEL_BASE_PX = 12;
 export const VISITED_MAX = 500;
 const LABEL_GAP = 3;                                   /* GI:177: y + r + 3 */
+/* A label drawn INSIDE a node has no halo, so its ink must stand on the node's own
+   fill: WCAG's 4.5:1 for text. When neither ink reaches it, the label goes below. */
+export const INSIDE_LABEL_CONTRAST = 4.5;
 const DAY_MS = 86_400_000;
 
 export class MalformedGraphError extends Error {}
@@ -342,16 +345,39 @@ export function labelPlan(input) {
     const size = LABEL_BASE_PX * config.fontSize * (hub ? config.hubLabelMult : 1);
     const p = positions.get(n.id);
     const w = measure(text, size);
-    const inside = hub && w <= 2 * p.r - 2;
+    const ink = hub && w <= 2 * p.r - 2 && input.inkFor ? input.inkFor(n.id) : null;
+    const inside = ink !== null;
     const y = inside ? p.y : p.y + p.r + LABEL_GAP;
     const box = { x0: p.x - w / 2, x1: p.x + w / 2,
       y0: inside ? y - size / 2 : y, y1: inside ? y + size / 2 : y + size };
     if (placed.some((o) => !(box.x1 <= o.x0 || o.x1 <= box.x0 || box.y1 <= o.y0 || o.y1 <= box.y0))) {
       continue;
     }
-    placed.push({ id: n.id, text, x: p.x, y, size, alpha, hub, inside, ...box });
+    placed.push({ id: n.id, text, x: p.x, y, size, alpha, hub, inside, ink, ...box });
   }
   return placed;
+}
+
+/* WCAG 2 relative luminance and contrast ratio over sRGB [r, g, b] in 0-255. */
+function luminance(rgb) {
+  const lin = (c) => { const v = c / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+}
+export function contrastRatio(a, b) {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/* The ink for a label inside a node of colour `fill`: the candidate token with the
+   highest contrast, or null when none reaches INSIDE_LABEL_CONTRAST (the label
+   then sits below the node, on its halo). `inks` maps token → [r, g, b]. */
+export function insideInk(fill, inks) {
+  let best = null;
+  for (const [token, rgb] of Object.entries(inks)) {
+    const ratio = contrastRatio(fill, rgb);
+    if (!best || ratio > best.ratio) best = { token, ratio };
+  }
+  return best && best.ratio >= INSIDE_LABEL_CONTRAST ? best : null;
 }
 
 /* GI:1692-1794: case-insensitive substring over title and tags. The jump target

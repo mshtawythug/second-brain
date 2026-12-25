@@ -143,7 +143,27 @@ function build() {
     iconButton("list", "Show as a list", toggleList, "graph-list-toggle"),
     iconButton("refresh-cw", "Reload the graph", () => load({ force: true })),
   );
-  toolbar.append(modes, depth, searchBox, tiers, sources, unconnectedLabel, colour, tools);
+  /* ≤780 px: the four filter groups fold behind a "Filters" disclosure (APG) so
+     the toolbar never eats the phone's viewport; wider, the button is not shown
+     and the wrapper is display: contents (graph_view.css), so nothing changes. */
+  const filters = el("div", "graph-filters");
+  filters.id = "graph-filters";
+  filters.append(tiers, sources, unconnectedLabel, colour);
+  const filtersToggle = el("button", "graph-filters-toggle");
+  filtersToggle.type = "button";
+  filtersToggle.id = "graph-filters-toggle";
+  filtersToggle.setAttribute("aria-controls", "graph-filters");
+  filtersToggle.setAttribute("aria-expanded", "false");
+  const filtersBadge = el("span", "graph-filters-badge");
+  filtersToggle.append(icon("tags"), el("span", "", "Filters"), filtersBadge,
+    icon("chevron-down", { className: "graph-filters-chevron" }));
+  filtersToggle.addEventListener("click", () => {
+    const open = filtersToggle.getAttribute("aria-expanded") !== "true";
+    filtersToggle.setAttribute("aria-expanded", String(open));
+    toolbar.dataset.filters = open ? "open" : "closed";
+  });
+  toolbar.dataset.filters = "closed";
+  toolbar.append(modes, depth, searchBox, filtersToggle, filters, tools);
 
   const stage = el("div", "graph-stage");
   const host = el("div", "graph-host");
@@ -168,7 +188,7 @@ function build() {
   root.append(toolbar, stage, list);
 
   ui = { root, toolbar, modes, depth, search, count, tiers, sources, unconnected,
-    unconnectedLabel, colour, host, legend, notice, status, announcer, card, stage, list,
+    unconnectedLabel, colour, filtersToggle, filtersBadge, host, legend, notice, status, announcer, card, stage, list,
     listView: mountGraphList(list, { onOpen: openNote }) };
 
   search.addEventListener("input", () => {
@@ -280,6 +300,13 @@ function syncChips() {
   ui.colour.toggleAttribute("hidden", cfg.plain);
   searchBox.toggleAttribute("hidden", !cfg.search);
   ui.unconnected.checked = showUnconnected();
+  /* The disclosure names how many chip rows narrow the graph; it goes when the
+     mode has no filter group to fold (Plain). */
+  const active = (session.tiers.size ? 1 : 0) + (session.sources.size ? 1 : 0);
+  ui.filtersBadge.textContent = active ? String(active) : "";
+  ui.filtersBadge.toggleAttribute("hidden", !active);
+  ui.filtersToggle.setAttribute("aria-label", active ? `Filters, ${active} active` : "Filters");
+  ui.filtersToggle.toggleAttribute("hidden", !cfg.chips && cfg.plain);
 }
 
 function toggle(set, value) {

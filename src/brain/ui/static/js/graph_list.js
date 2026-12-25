@@ -10,15 +10,18 @@
 import { el } from "/static/js/dom.js";
 
 const PAGE = 50;
-const COLUMNS = ["Title", "Folder", "Tier", "Source", "Links", "Date"];
+/* [heading, class]: Folder and Source drop out of a narrow pane (graph_view.css),
+   so the table never scrolls sideways at 375 px; Date never wraps mid-value. */
+const COLUMNS = [["Title", ""], ["Folder", "graph-col-wide"], ["Tier", ""],
+  ["Source", "graph-col-wide"], ["Links", ""], ["Date", "graph-col-date"]];
 
 export function mountGraphList(host, { onOpen }) {
   const table = el("table", "graph-table");
   table.append(el("caption", "graph-table-caption", "Notes in the graph, most linked first"));
   const head = el("thead");
   const headRow = el("tr");
-  for (const name of COLUMNS) {
-    const th = el("th", "", name);
+  for (const [name, className] of COLUMNS) {
+    const th = el("th", className, name);
     th.scope = "col";
     headRow.append(th);
   }
@@ -42,11 +45,11 @@ export function mountGraphList(host, { onOpen }) {
     open.addEventListener("click", () => onOpen(item.node.id));
     titleCell.append(open);
     tr.append(titleCell,
-      el("td", "graph-mono", item.node.folder),
+      el("td", "graph-mono graph-col-wide", item.node.folder),
       el("td", "", item.node.tier),
-      el("td", "", item.node.source || "—"),
+      el("td", "graph-col-wide", item.node.source || "—"),
       el("td", "graph-mono", String(item.links)),
-      el("td", "graph-mono", item.node.date || "—"));
+      el("td", "graph-mono graph-col-date", item.node.date || "—"));
     return tr;
   }
 

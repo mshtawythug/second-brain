@@ -77,6 +77,43 @@
 .graph-modes .graph-chip + .graph-chip { margin-left: -1px; }
 .graph-tools { margin-left: auto; }
 
+/* The Filters disclosure: only at ≤780 px (below). Wider, the wrapper is
+   transparent to the toolbar's flex row, so the groups sit exactly as before. */
+.graph-filters { display: contents; }
+.graph-filters-toggle {
+  display: none;
+  align-items: center;
+  gap: var(--s-1);
+  min-block-size: 2.75rem;
+  padding: 0 var(--s-3);
+  border: var(--hair);
+  border-radius: var(--radius-chip);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+.graph-filters-toggle:hover { background: var(--paper-sunk); }
+.graph-filters-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.graph-filters-toggle:active { box-shadow: inset 0 1px 0 var(--ink-muted); }
+.graph-filters-toggle[aria-expanded="true"] {
+  border-color: var(--accent);
+  background: color-mix(in oklch, var(--accent) 14%, var(--paper));
+}
+.graph-filters-toggle[aria-expanded="true"] .graph-filters-chevron { transform: rotate(180deg); }
+.graph-filters-badge {
+  min-inline-size: 1.25rem;
+  padding: 0 var(--s-1);
+  border-radius: var(--radius-chip);
+  background: var(--accent);
+  color: var(--paper);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  text-align: center;
+}
+.graph-filters-badge[hidden] { display: none; }
+
 /* The chip family: mode, depth, tier, source and colour-by toggles. */
 .graph-chip {
   display: inline-flex;
@@ -287,6 +324,7 @@
 }
 .graph-table td { padding: var(--s-1) var(--s-2); border-bottom: var(--hair); vertical-align: top; }
 .graph-mono { font-family: var(--font-mono); font-size: 0.75rem; color: var(--ink-muted); }
+.graph-col-date { white-space: nowrap; }
 .graph-more { margin-top: var(--s-3); }
 .graph-more[hidden] { display: none; }
 
@@ -322,4 +360,16 @@
   .graph-tools { margin-left: 0; }
   .graph-search { flex-basis: 100%; max-width: none; }
   .graph-legend { top: var(--s-2); left: var(--s-2); }
+  .graph-filters-toggle { display: inline-flex; }
+  .graph-filters-toggle[hidden] { display: none; }
+  .graph-filters {
+    display: flex;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-2) var(--s-4);
+  }
+  .graph-toolbar[data-filters="closed"] .graph-filters { display: none; }
+  .graph-col-wide { display: none; }
+  .graph-list { padding-inline: var(--s-3); }
 }

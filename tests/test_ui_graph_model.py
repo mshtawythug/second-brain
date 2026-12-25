@@ -228,7 +228,7 @@ const pts = new Map([[A, { x: 0, y: 0, r: 100 }], [B, { x: 300, y: 0, r: 4 }],
 const measure = (text, size) => text.length * size * 0.6;
 const base = { config: C.global, degree: new Map([[A, 12], [B, 1], [Cc, 1], [D, 0]]),
   k: 1, hoveredId: null, rootId: null, measure, nodes: [A, B, Cc, D].map((i) => g.byId.get(i)),
-  positions: pts, titles: g.byId, depth1: new Set() };
+  positions: pts, titles: g.byId, depth1: new Set(), inkFor: () => "--paper" };
 const plan = M.labelPlan({ ...base, k: 0.15 });
 const byId = new Map(plan.map((l) => [l.id, l]));
 ok(byId.has(A) && byId.get(A).hub && byId.get(A).text === "Planning Sync"
@@ -248,7 +248,22 @@ for (let i = 0; i < hovered.length; i++) for (let j = i + 1; j < hovered.length;
   const a = hovered[i], b = hovered[j];
   ok(a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0, "no two labels overlap");
 }
-eq([byId.get(A).y, byId.get(A).inside], [0, true], "a hub that fits its label holds it inside");
+eq([byId.get(A).y, byId.get(A).inside, byId.get(A).ink], [0, true, "--paper"],
+   "a hub that fits its label holds it inside, in the ink inkFor names");
+const noInk = M.labelPlan({ ...base, k: 0.15, inkFor: () => null }).find((l) => l.id === A);
+eq([noInk.inside, noInk.ink, noInk.y > 0], [false, null, true],
+   "no ink reaches 4.5:1 on the fill: the hub's label goes below, on its halo");
+
+/* ---- inside-label ink: WCAG contrast (the smeared root label) ---- */
+near(M.contrastRatio([255, 255, 255], [0, 0, 0]), 21, "white on black is 21:1", 1e-6);
+near(M.contrastRatio([0, 0, 0], [0, 0, 0]), 1, "a colour on itself is 1:1", 1e-9);
+const PAPER = [247, 245, 240], INK = [30, 27, 24];
+eq(M.insideInk([20, 120, 110], { "--paper": PAPER, "--ink": INK }).token, "--paper",
+   "a dark fill takes the light ink");
+eq(M.insideInk([110, 200, 190], { "--paper": [32, 28, 25], "--ink": [232, 228, 220] }).token,
+   "--paper", "a light fill (dark theme) takes the dark paper ink");
+eq(M.insideInk([128, 128, 128], { "--paper": [140, 140, 140], "--ink": [110, 110, 110] }), null,
+   "no candidate reaches 4.5:1: null");
 const below = M.labelPlan({ ...base, k: 4, degree: new Map(), nodes: [g.byId.get(D)] });
 eq(below[0].y, 0 + 4 + 3, "placed below the circle at y + r + 3 (row 13)");
 const localPlan = M.labelPlan({ ...base, config: C.local, k: 0.2, degree: new Map(),
