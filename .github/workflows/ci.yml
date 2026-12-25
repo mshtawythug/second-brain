@@ -415,6 +415,8 @@ jobs:
           tests/test_ui_browser_lede.py
           tests/test_ui_browser_nav.py
           tests/test_ui_browser_note_fill.py
+          tests/test_ui_browser_note_header.py
+          tests/test_ui_browser_note_page.py
           tests/test_ui_browser_pager.py
           tests/test_ui_browser_picker.py
           tests/test_ui_browser_reading.py

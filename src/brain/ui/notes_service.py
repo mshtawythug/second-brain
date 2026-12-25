@@ -34,6 +34,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import asdict
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -56,6 +57,7 @@ from ..vault.rename import RenameError, apply_rename, plan_rename
 from . import queries as ui_queries
 from .errors import UiBadRequest, UiConflict, UiForbidden, UiNotFound
 from .render import extract_headings, render_markdown
+from .render_cards import cards_enabled
 
 if TYPE_CHECKING:  # pragma: no cover — typing only
     from .context import UiContext
@@ -137,6 +139,10 @@ def _source_kind_for(stored: str | None, tier: str) -> str | None:
     return stored
 
 
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value else None
+
+
 def read_note(
     ctx: UiContext, conn: psycopg.Connection[Any], document_id: str
 ) -> dict[str, Any]:
@@ -157,8 +163,9 @@ def read_note(
     vault_path, tier, draft = meta
 
     path = _vault_file(ctx, vault_path)
+    frontmatter: dict[str, Any] = {}
     if tier == "vault" and path is not None and path.is_file():
-        _, body = _split_file(path)
+        frontmatter, body = _split_file(path)
     else:
         body = row.content or ""
 
@@ -175,6 +182,10 @@ def read_note(
         "source_kind": _source_kind_for(row.source_kind, tier),
         "vault_path": vault_path,
         "ingested_at": row.ingested_at.isoformat() if row.ingested_at else None,
+        # U2-11: the header's date is the one every listing row shows, the
+        # document's own date when it has one. ``ingested_at`` alone is reset by
+        # vault sync on every update, so it reads as "last touched".
+        "date": _iso(row.doc_date or row.ingested_at),
         # Only a vault-tier note with a real file behind it can be edited in
         # place; an ingested row without a mirror has no user-authored source.
         #
@@ -254,6 +265,9 @@ def read_note(
         rendered,
         resolver=lambda t: resolved.get(t.lower()),
         content_type=row.content_type,
+        # U2-07: card lists for the home note or a vault note that opts in
+        # through `cssclasses`; ingested content never does (render_cards).
+        cards=cards_enabled(vault_path, tier, frontmatter),
     )
     # Placed AFTER the withheld early-return above, and it must stay there:
     # headings are derived from the body, so a TOC beside a withheld body would

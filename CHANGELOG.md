@@ -59,6 +59,30 @@ to `compare/v0.4.0...HEAD`. -->
    corrected AGE image re-runs setup with the stack stopped (*Fixed — the `full` profile pulled
    the old AGE image*).
 
+### Added — `brain ui`: a home page, folder and tag links, card lists, and a clearer note header (U2-07, U2-11, U2-26, U2-28)
+
+- The app opens on the vault's `index.md` when there is one, without adding a Back step. With no
+  home note it says how to make one.
+- Links in a note can point at a folder (`[Projects](projects/)`, `[[projects/]]`), at a tag
+  (`[Retro](tags/retro)`) or at the tag index (`[Tags](tags/)`). They open that folder, set that
+  tag filter or open the tag picker inside the app. A relative link to a note path
+  (`[plan](notes/plan.md)`) opens that note, and names the path in a message when no note is
+  there. Folder links have their own colour and folder icon. The renderer never checks whether a
+  folder exists, so a link cannot reveal a confidential or draft note.
+- The home note's top-level bullet lists show as cards: an emoji, a title and a short
+  description, in one, two or three columns by the note's width. A note opts in with
+  `cssclasses: cards` in its frontmatter. A card with a link opens it from anywhere on the card.
+- The note header shows the folder as a breadcrumb on one line (long paths fold to `…`), one
+  meta line (`Note · Vault · Mar 9`, the source only when it differs from the tier), and the tags
+  as chips that set the tag filter. "Published" is now a **Draft** switch that says what a draft
+  hides. **Move** opens a dialog with a filterable folder list and a new-folder field, in place
+  of the browser's prompt.
+- Edit keeps your place: the caret goes to the heading you were reading, and Preview returns to
+  it. The save state shows only while editing. A failed Copy path shows a message instead of
+  widening the button row.
+- Headings h4 to h6 have their own sizes: h4 is body size in bold, h5 and h6 are small muted
+  capitals.
+
 ### Added — `brain ui`: a Graph tab with Global, Local and Plain modes (U2-02)
 
 - A **Graph** tab between Notes and Ingest brings back the full-pane graph v0.3.0 had. It has

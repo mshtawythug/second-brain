@@ -45,7 +45,7 @@ moved or dropped, which is exactly the regression the exact-match roster exists
 to catch elsewhere.
 
 What that changes about the claims below: the link-kind tests prove the file
-parses and that its rules paint four distinguishable treatments, and the
+parses and that its rules paint five distinguishable treatments, and the
 ``<link>`` now also puts it in front of a real user. What it does NOT change is
 :func:`test_reading_css_never_uses_the_failing_ink_token`, which still earns
 its place — see its own docstring.
@@ -111,13 +111,14 @@ SUMMARY_TEXT = (
     "LLM-generated documents.summary column."
 )
 
-#: The four kinds ``brain.ui.render.classify_link_kind`` actually emits. There
-#: are FOUR, not five: the overlay's ``derived`` kind is stripped out of
-#: ``documents.content`` by ``vault.sync`` before anything reaches the renderer,
-#: so no derived link exists on this path and a rule for one could never be
-#: exercised. :func:`test_reading_css_styles_exactly_the_four_emitted_kinds`
-#: keeps the stylesheet honest about that.
-LINK_KINDS = ("wiki", "ingested", "tag", "external")
+#: The five kinds ``brain.ui.render_links.classify_link_kind`` actually emits
+#: (``folder`` joined in U2-07). The overlay's sixth is absent: the overlay's
+#: ``derived`` kind is stripped out of ``documents.content`` by ``vault.sync``
+#: before anything reaches the renderer, so no derived link exists on this
+#: path and a rule for one could never be exercised.
+#: :func:`test_reading_css_styles_exactly_the_emitted_kinds` keeps the
+#: stylesheet honest about that.
+LINK_KINDS = ("wiki", "ingested", "tag", "external", "folder")
 
 _LINKS_HTML = "".join(
     f'<p><a href="#l-{kind}" data-brain-link-kind="{kind}" '
@@ -523,8 +524,8 @@ def test_reading_css_parses(page: Any) -> None:
     )
 
 
-def test_the_four_link_kinds_are_painted_distinguishably(page: Any) -> None:
-    """Four kinds, four treatments — asserted pairwise, not "some rule exists".
+def test_every_link_kind_is_painted_distinguishably(page: Any) -> None:
+    """Five kinds, five treatments — asserted pairwise, not "some rule exists".
 
     The fingerprint spans colour, the underline's style, the chip ground and
     the trailing mark (the ``arrow-up-right`` icon js/inspector.js appends to an
@@ -560,7 +561,7 @@ def test_the_four_link_kinds_are_painted_distinguishably(page: Any) -> None:
             )
 
 
-def test_reading_css_styles_exactly_the_four_emitted_kinds() -> None:
+def test_reading_css_styles_exactly_the_emitted_kinds() -> None:
     """No rule for a kind nothing emits — and no kind left unstyled.
 
     COMMENTS ARE STRIPPED FIRST, and that is the point rather than tidiness: a

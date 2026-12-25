@@ -30,7 +30,6 @@ Three hardening measures, each covered by a test:
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
 from dataclasses import dataclass
 from html import unescape
 from typing import Any
@@ -45,42 +44,12 @@ from pygments.formatters import HtmlFormatter
 from pygments.lexers import get_lexer_by_name
 from pygments.util import ClassNotFound
 
-#: URL schemes a rendered link may use. Everything else — ``javascript:``,
-#: ``data:``, ``vbscript:``, ``file:`` — is stripped, so the link text survives
-#: but the navigation does not.
-ALLOWED_SCHEMES: frozenset[str] = frozenset({"http", "https", "mailto"})
-
-#: Wiki links that resolve to a real document get this class; the rest get
-#: ``--unresolved`` so the stylesheet can show them as a dangling reference
-#: rather than silently rendering them as ordinary text.
-_LINK_CLASS = "wikilink"
-_UNRESOLVED_CLASS = "wikilink wikilink--unresolved"
-
-#: A resolver maps a wiki-link target to an opaque document id, or ``None``
-#: when nothing in the corpus matches.
-Resolver = Callable[[str], str | None]
-
-#: The attribute the link-kind stylesheet keys off. Same ``data-brain-`` prefix
-#: the retired Quartz overlay used (its ``linkKindMark.ts``, deleted at R3), so
-#: the port reused that stylesheet's selectors verbatim.
-LINK_KIND_ATTR = "data-brain-link-kind"
-
-#: Prefixes, ported from the retired ``linkKindMark.ts``. Both the relative and the
-#: leading-slash forms appear in real bodies depending on how the link was
-#: written, so between them the prefix list and :data:`_TAG_INFIX` cover every
-#: shape.
-#:
-#: ``_TAG_PREFIXES`` deliberately omits the leading-slash ``/tags/`` that
-#: ``linkKindMark.ts``'s ``TAG_PREFIXES`` carries: :data:`_TAG_INFIX` is exactly
-#: that string, and a leading-slash URL matches it at offset 0. Listing it in
-#: both places would be a branch no input can reach on its own.
-_TAG_PREFIXES: tuple[str, ...] = ("tags/", "./tags/")
-#: A host-qualified tag URL carries the tag segment mid-string, so the prefix
-#: test alone would miss it — see :func:`_is_tag_url`. Doubles as the
-#: leading-slash case, per the note above.
-_TAG_INFIX = "/tags/"
-_EXTERNAL_PREFIXES: tuple[str, ...] = ("http://", "https://", "mailto:")
-_INGESTED_PREFIXES: tuple[str, ...] = ("_ingested/", "/_ingested/", "./_ingested/")
+from .render_cards import CARDS_ENV, cards_rule
+from .render_links import (
+    Resolver,
+    render_link_open,
+    render_wikilink,
+)
 
 #: Runs of anything that is not an ASCII letter or digit collapse to one dash.
 _NON_SLUG = re.compile(r"[^a-z0-9]+")
@@ -152,78 +121,6 @@ class _Slugger:
         return candidate
 
 
-def _starts_with_any(url: str, prefixes: tuple[str, ...]) -> bool:
-    """Case-insensitive prefix test — hand-edited bodies carry ``HTTPS://``."""
-    lowered = url.lower()
-    return any(lowered.startswith(prefix) for prefix in prefixes)
-
-
-def _is_tag_url(url: str) -> bool:
-    """True for ``tags/x``, ``./tags/x``, ``/tags/x`` and ``https://h/tags/x``.
-
-    Mirrors ``linkKindMark.ts``'s ``isTagUrl`` — prefix OR infix — so one
-    classifier has one meaning on both sides of the port.
-
-    That agreement is recent and the port is the half that was right. This
-    module took the infix reading from the overlay's *stated contract* ("starts
-    with ``tags/`` … or CONTAINS ``/tags/``") while the overlay's own
-    ``classifyLink`` still only prefix-matched, so ``https://host/tags/retro``
-    was a ``tag`` here and an ``external`` there. ``35fc486`` closed that by
-    adding ``TAG_INFIX``/``isTagUrl`` to the TypeScript, for the two reasons
-    this port had already banked on: a host-qualified link to this site's own
-    tag page IS a tag link, and under prefix-only the tag/external precedence is
-    **inert** — the two prefix sets are disjoint, so no reordering could change
-    any answer, and an ordering nothing can observe is an ordering no test can
-    defend. The accepted cost, on both sides, is that a genuinely external
-    ``https://elsewhere/tags/x`` is labelled ``tag``.
-    """
-    lowered = url.lower()
-    return lowered.startswith(_TAG_PREFIXES) or _TAG_INFIX in lowered
-
-
-def classify_link_kind(url: str) -> str:
-    """Bucket a link target for the stylesheet. Port of ``classifyLink``.
-
-    **The order is the contract**, not the buckets. An absolute
-    ``https://…/tags/x`` is both a tag URL and an external URL, and the overlay
-    resolves that by testing ``tag`` first — flip the two and every absolute tag
-    link loses its tag treatment. ``ingested`` is a refinement of ``wiki`` —
-    both are vault-internal — so it likewise has to precede the fallback rather
-    than sit beside it.
-
-    The overlay has a fifth kind, ``derived``, ahead of all of these: a link
-    inside a Phase D evidence fence. It is **absent here, not forgotten**. The
-    fence is stripped out of ``documents.content`` by ``vault.sync``
-    (``_normalized_body`` → ``strip_fence``) before anything reaches this
-    module, so no derived link exists on this path to classify; a branch for it
-    would be one that cannot change behaviour. If the fence is ever surfaced in
-    the inspector, its test belongs above the ``tag`` check.
-    """
-    if _is_tag_url(url):
-        return "tag"
-    if _starts_with_any(url, _EXTERNAL_PREFIXES):
-        return "external"
-    if _starts_with_any(url, _INGESTED_PREFIXES):
-        return "ingested"
-    return "wiki"
-
-
-def _scheme_is_allowed(href: str) -> bool:
-    """True when ``href`` is relative, or carries an allowlisted scheme.
-
-    A relative path has no ``:`` before its first ``/``, ``?`` or ``#``. Testing
-    it that way (rather than with a naive ``":" in href``) keeps
-    ``notes/2026-07-26.md`` and ``#heading`` working while still catching
-    ``javascript:alert(1)``.
-    """
-    for i, ch in enumerate(href):
-        if ch == ":":
-            return href[:i].lower() in ALLOWED_SCHEMES
-        if ch in "/?#":
-            return True
-    return True
-
-
 def _wikilink_inline_rule(state: Any, silent: bool) -> bool:
     """Consume ``[[Target]]`` / ``[[Target|Alias]]`` into a ``wikilink`` token.
 
@@ -265,51 +162,6 @@ def _wikilink_inline_rule(state: Any, silent: bool) -> bool:
         token.meta = {"target": target}
     state.pos = end + 2
     return True
-
-
-def _render_wikilink(
-    self: Any, tokens: list[Token], idx: int, options: OptionsDict, env: EnvType
-) -> str:
-    """Render one ``wikilink`` token, escaping both the label and the href."""
-    token = tokens[idx]
-    target = str(token.meta.get("target", ""))
-    resolver = env.get("wikilink_resolver")
-    doc_id = resolver(target) if resolver is not None else None
-
-    # ``escapeHtml`` is a module-level function in markdown-it-py 4.x, NOT a
-    # method on the renderer (verified: RendererHTML has no such attribute).
-    label = escapeHtml(token.content)
-    # A wiki link has no href to classify, so the TARGET is what gets bucketed —
-    # `[[tags/retro]]` is a tag link however it was aliased. The value is one of
-    # four literals, never caller text, so the attribute cannot be broken out of.
-    kind = f'{LINK_KIND_ATTR}="{classify_link_kind(target)}"'
-    if doc_id is None:
-        return (
-            f'<a class="{_UNRESOLVED_CLASS}" {kind} '
-            f'title="no note matches this link">{label}</a>'
-        )
-    href = escapeHtml(f"?id={doc_id}")
-    return f'<a class="{_LINK_CLASS}" {kind} href="{href}">{label}</a>'
-
-
-def _render_link_open(
-    self: Any, tokens: list[Token], idx: int, options: OptionsDict, env: EnvType
-) -> str:
-    """Drop any href whose scheme is not allowlisted, then render normally.
-
-    A blocked link is deliberately left **unstamped**: its href has just been
-    emptied, so classifying it would bucket every rejected scheme as ``wiki`` —
-    dressing up the one link on the page that is not navigable as the most
-    ordinary kind there is. ``link--blocked`` already says what it is.
-    """
-    token = tokens[idx]
-    href = token.attrGet("href")
-    if href is not None and not _scheme_is_allowed(str(href)):
-        token.attrSet("href", "")
-        token.attrSet("class", "link--blocked")
-    else:
-        token.attrSet(LINK_KIND_ATTR, classify_link_kind(str(href or "")))
-    return str(self.renderToken(tokens, idx, options, env))
 
 
 def _heading_text(inline: Token | None) -> str:
@@ -681,8 +533,8 @@ def build_renderer() -> MarkdownIt:
     # control that is visibly inert.
     md.use(tasklists_plugin)
     md.inline.ruler.before("link", "wikilink", _wikilink_inline_rule)
-    md.add_render_rule("wikilink", _render_wikilink)
-    md.add_render_rule("link_open", _render_link_open)
+    md.add_render_rule("wikilink", render_wikilink)
+    md.add_render_rule("link_open", render_link_open)
     md.add_render_rule("heading_open", _render_heading_open)
     md.add_render_rule("th_open", _render_cell_open)
     md.add_render_rule("td_open", _render_cell_open)
@@ -694,6 +546,7 @@ def build_renderer() -> MarkdownIt:
     md.add_render_rule("thread_summary_open", _render_thread_summary_open)
     md.add_render_rule("thread_summary_text", _render_thread_summary_text)
     md.add_render_rule("thread_summary_close", _render_thread_summary_close)
+    md.core.ruler.push("cards", cards_rule)  # U2-07: render_cards.py
     return md
 
 
@@ -702,6 +555,7 @@ def render_markdown(
     *,
     resolver: Resolver | None = None,
     content_type: str | None = None,
+    cards: bool = False,
 ) -> str:
     """Render ``text`` to sanitized HTML.
 
@@ -721,6 +575,10 @@ def render_markdown(
     rather than a vault note dressed up as somebody's inbox. ``notes_service``
     is the only production caller and it passes the row's type.
 
+    ``cards`` draws every top-level bullet list as a card grid (U2-07,
+    ``render_cards``). ``notes_service`` decides it: the home note, or a vault
+    note that opts in through ``cssclasses``; never ingested content.
+
     An empty or ``None`` body returns ``""`` rather than raising — a
     freshly-created note legitimately has no content yet.
     """
@@ -730,6 +588,7 @@ def render_markdown(
     env: dict[str, Any] = {
         "wikilink_resolver": resolver,
         _THREAD_ENABLED: content_type == EMAIL_THREAD_CONTENT_TYPE,
+        CARDS_ENV: cards,
     }
     return str(md.render(text, env))
 

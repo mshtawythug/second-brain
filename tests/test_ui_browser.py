@@ -1169,7 +1169,14 @@ def test_replace_on_disk_sends_the_users_text_with_a_fresh_hash(page: Any) -> No
         "round trips the design depends on collapsed to one and the PUT would "
         "409 again in production"
     )
-    assert "Saved" in page.locator(".save-state").inner_text()
+    # PR-R (U2-26): the overwrite closes the editor and the save state shows
+    # only in edit mode, so the confirmation is the toast.
+    page.wait_for_function(
+        "() => document.getElementById('toast').textContent"
+        " === 'Saved — the version on disk was replaced'",
+        timeout=5000,
+    )
+    assert page.locator(".save-state").count() == 0
 
 
 def test_typing_DURING_the_overwrite_round_trip_is_kept_and_not_reported_saved(

@@ -16,7 +16,7 @@
   border-bottom: var(--hair); flex-wrap: wrap;
 }
 .frontmatter {
-  font-family: var(--font-mono); font-size: var(--t-meta);
+  font-family: var(--font-ui); font-size: var(--t-meta);
   color: var(--ink-muted); display: grid; gap: 2px;
   padding-bottom: var(--s-4); border-bottom: var(--hair); margin-bottom: var(--s-5);
 }
@@ -42,7 +42,21 @@
   line-height: var(--lead-read);
   overflow-wrap: anywhere;
 }
-.note-body h1, .note-body h2, .note-body h3 { margin: var(--s-6) 0 var(--s-2); }
+/* The note's heading scale (U2-28): sizes strictly decrease h1 → h4, h4 is the
+   body size in 600, and h5/h6 are small uppercase labels in the muted ink.
+   Every margin is an --s-* step. The body is Newsreader, so are the headings. */
+.note-body h1, .note-body h2, .note-body h3, .note-body h4 {
+  font-weight: 600; line-height: 1.25;
+}
+.note-body h1 { font-size: 1.6em; margin: var(--s-6) 0 var(--s-2); }
+.note-body h2 { font-size: 1.35em; margin: var(--s-6) 0 var(--s-2); }
+.note-body h3 { font-size: 1.15em; margin: var(--s-5) 0 var(--s-2); }
+.note-body h4 { font-size: 1em; margin: var(--s-5) 0 var(--s-1); }
+.note-body h5, .note-body h6 {
+  font-family: var(--font-ui); font-size: 0.8rem; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--ink-muted); margin: var(--s-4) 0 var(--s-1);
+}
 .note-body p, .note-body ul, .note-body ol { margin: 0 0 var(--s-4); }
 .note-body pre {
   font-family: var(--font-mono); font-size: var(--t-ui);
@@ -207,6 +221,129 @@
   overflow-wrap: anywhere;
 }
 
+/* ------------------------------------------------------- note header --- */
+
+/* U2-11: the folder breadcrumb. ONE LINE: each segment and the "/" after it are
+   one flex item, so a separator can never start a line. When the row is wider
+   than the header, note_header.js hides middle segments behind one "…"; only
+   when even that does not fit (`crumbs--tight`) may a segment wrap inside
+   itself. The last segment's separator is not drawn: the title follows. */
+/* `overflow: hidden` clips what the fold cannot; the padding keeps a crumb's
+   focus ring (2px + 1px offset) inside the clip. */
+.crumbs {
+  overflow: hidden; margin-bottom: var(--s-1); padding: var(--s-1);
+  margin-inline: calc(-1 * var(--s-1));
+  font-family: var(--font-ui); font-size: var(--t-meta);
+}
+.crumb-list {
+  display: flex; flex-wrap: nowrap; align-items: center;
+  list-style: none; margin: 0; padding: 0; white-space: nowrap;
+}
+.crumb { display: inline-flex; align-items: baseline; flex: none; }
+.crumb[hidden] { display: none; }
+.crumb:last-child .crumb-sep { display: none; }
+.crumb-sep, .crumb-ellipsis { color: var(--ink-muted); }
+.crumb-sep { padding: 0 var(--s-1); }
+.crumb-link {
+  color: var(--ink-muted); text-decoration: none; border-radius: var(--radius-chip);
+  overflow-wrap: anywhere;
+}
+.crumb-link:hover { color: var(--accent); text-decoration: underline; }
+.crumb-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.crumb-link:active { color: var(--ink); }
+.crumbs--tight .crumb-list { white-space: normal; }
+.crumbs--tight .crumb { flex: 0 1 auto; min-width: 0; }
+
+/* The meta line: words in the system sans, the date (a machine value) in mono. */
+.note-meta { margin: 0; display: flex; flex-wrap: wrap; align-items: center; }
+.meta-dot { white-space: pre; }
+.meta-date { font-family: var(--font-mono); }
+.meta-source { display: inline-flex; align-items: center; gap: var(--s-1); }
+.meta-source .icon { width: 14px; height: 14px; }
+
+/* Tags as chips: each one applies the tag filter. */
+.tag-chips { list-style: none; margin: var(--s-1) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--s-1); }
+.tag-chip {
+  display: inline-flex; align-items: center; gap: var(--s-1);
+  font: inherit; font-size: var(--t-meta); color: var(--ink-muted);
+  background: var(--paper-sunk); border: var(--hair); border-radius: var(--radius-chip);
+  padding: 0 var(--s-2); min-height: 1.5rem; cursor: pointer;
+}
+.tag-chip .icon { width: 12px; height: 12px; }
+.tag-chip:hover { color: var(--ink); background: var(--accent-soft); }
+.tag-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tag-chip:active { color: var(--ink); border-color: var(--accent); }
+
+/* The Draft switch and its hint; the switch itself is drawn by controls.css. */
+.draft-control { display: inline-flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
+.draft-switch { display: inline-flex; align-items: center; gap: var(--s-2); font-size: var(--t-ui); cursor: pointer; }
+.draft-hint { font-size: var(--t-meta); color: var(--flag-draft-ink); }
+
+/* -------------------------------------------------------- the welcome --- */
+
+/* U2-07: no `index.md` in the vault — say how to make one, not a blank pane. */
+.welcome {
+  display: grid; gap: var(--s-3); justify-items: start;
+  margin: var(--s-7) 0 0; padding: var(--s-5);
+  background: var(--paper-raised); border: var(--hair); border-radius: var(--radius);
+}
+.welcome-title { font-family: var(--font-read); font-size: var(--t-h1); line-height: 1.15; margin: 0; }
+.welcome-text { margin: 0; color: var(--ink-muted); }
+.welcome-text code { font-family: var(--font-mono); color: var(--ink); }
+
+/* ------------------------------------------------------------ the cards --- */
+
+/* U2-07 (c): the home note's lists (or an opted-in note's) as a card grid,
+   1 / 2 / 3 columns by the NOTE COLUMN's width (a container query: the rail
+   and the ledger take viewport width, so viewport breakpoints would lie). */
+.note-body { container-type: inline-size; }
+.note-body ul.cards {
+  list-style: none; padding: 0; margin: 0 0 var(--s-5);
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3);
+}
+@container (min-width: 30rem) {
+  .note-body ul.cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (min-width: 48rem) {
+  .note-body ul.cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.note-body li.card {
+  position: relative; margin: 0; padding: var(--s-4);
+  background: var(--paper-raised); border: var(--hair); border-radius: var(--radius);
+}
+.note-body li.card > p { margin: 0; }
+.note-body li.card > ul, .note-body li.card > ol, .note-body li.card > p + p { margin-top: var(--s-2); }
+.card-icon { display: block; font-size: 1.5rem; line-height: 1.2; margin-bottom: var(--s-2); }
+.card-title { display: block; font-weight: 600; line-height: 1.3; }
+.card-desc {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+  margin-top: var(--s-1); color: var(--ink-muted); font-size: var(--t-ui);
+}
+.note-body .card-title a[data-brain-link-kind] { color: var(--ink); text-decoration: none; }
+/* A link card is ONE target: its title link stretched over the card (the old
+   site's technique). Any other link in the card sits above the stretch. */
+.card--link .card-title a::after { content: ""; position: absolute; inset: 0; }
+.note-body .card--link a:not(.card-title a) { position: relative; z-index: 1; }
+.card--link .card-title a:focus-visible { outline: none; }
+/* The states carry `.note-body li` so they outrank `.note-body li.card`'s own
+   border and background (design review @ 6f1c062b: they never showed). */
+.note-body li.card--link:hover { border-color: var(--accent); }
+.note-body li.card--link:hover .card-title a[data-brain-link-kind] { color: var(--accent); }
+.note-body li.card--link:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.note-body li.card--link:active { background: var(--accent-soft); }
+/* A tag link as a card title is the card's title, not a chip. */
+.note-body .card-title a[data-brain-link-kind="tag"],
+.note-body .card-title a[data-brain-link-kind="tag"]:hover,
+.note-body .card-title a[data-brain-link-kind="tag"]:focus-visible { background: none; padding: 0; }
+
+/* ---------------------------------------------------------- move dialog --- */
+
+/* U2-11: the Move dialog, on the shared `.modal` family. */
+.move-text { margin: 0; color: var(--ink-muted); font-size: var(--t-ui); }
+.move-new-field[hidden] { display: none; }
+.move-error { margin: 0; color: var(--flag-danger-ink); font-size: var(--t-ui); }
+.move-error[hidden] { display: none; }
+
 /* ----------------------------------------------------------- responsive --- */
 
 /* The back button is hidden at desktop width and revealed below 780px, where
@@ -223,9 +360,21 @@
   .back-btn { display: inline-block; margin-bottom: var(--s-4); }
 }
 
+/* Gate 1 touch targets (chips and crumbs 2.75rem = 44px tall), written as the
+   gate's two halves; see controls.css for why one comma-listed query is not. */
+@media (max-width: 1279px) {
+  .tag-chip { min-height: 2.75rem; }
+  .crumb-link, .draft-switch { display: inline-flex; align-items: center; min-height: 2.75rem; }
+}
+@media (pointer: coarse) {
+  .tag-chip { min-height: 2.75rem; }
+  .crumb-link, .draft-switch { display: inline-flex; align-items: center; min-height: 2.75rem; }
+}
+
 /* Motion is opt-in (U2-32): see components.css. */
 @media (prefers-reduced-motion: no-preference) {
   .note-body { animation: fade var(--dur) var(--ease); }
   .save-state { transition: color var(--dur-fast) var(--ease); }
+  .card--link, .tag-chip { transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
   @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 }
