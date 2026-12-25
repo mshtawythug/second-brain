@@ -7,7 +7,9 @@ or as a watch hit (:mod:`brain.saved_search_check`, :mod:`brain.saved_search`). 
 is the signal because only the writer sets it: the page's ``kind: brief`` frontmatter is a
 reserved key that never reaches the row, and its title and ``brief`` / ``daily`` tags are ones
 an owner may put on their own notes. A leaf module, so the watch modules need not import
-:mod:`brain.activity`.
+:mod:`brain.activity`. It is the ONE brief signal (PR-M2): browse surfaces hide a brief and
+``brain ui`` finds the newest one through :data:`brain.generated_pages.DAILY_BRIEF_SQL`, which is
+this predicate, not a second pattern.
 """
 from __future__ import annotations
 

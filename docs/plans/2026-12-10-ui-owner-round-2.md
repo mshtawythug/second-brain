@@ -191,14 +191,18 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       `graph_format.to_json`'s node keys stay `id`, `title`, `kind`; `doc_date` on `fetch_document`'s row (+
       `brain/queries.py` growth record and trail hop); F6 audit rows; fix the `brief.py:340-342` docstring.
 - [ ] M11 Spacing `px` guard over new CSS.
-- [ ] M10b One brief signal (spec §0.6 item 8). **Moved out of PR-M to PR-M2** (team-lead,
+- [x] M10b One brief signal (spec §0.6 item 8). **Moved out of PR-M to PR-M2** (team-lead,
       2026-12-25): a small PR into `feat/ui-round-2`, opened by the merge train right after #161 merges
       to master and master is merged into `feat/ui-round-2`, not folded into PR-N. It follows BF-01's
       final, stricter rule (no brief without at least one non-brief recent capture or a new watch hit;
       todos, pins, entities and duplicates render only beside one). Gate: CI 5/5, code review, security
-      review. `generated_pages` becomes the single brief signal, tightened to
-      BF-01's anchored `^daily/YYYY/YYYY-MM-DD-brief.md$`; `activity.recent_captures` composes it; a
-      parity test pins both uses to one answer (proven to fail with either pattern changed).
+      review. ~~`generated_pages` becomes the single brief signal~~ **Done in PR-M2: `brain.brief_page`
+      is the single signal** (`BRIEF_PAGE_VAULT_PATH_RE` / `IS_BRIEF_PAGE_SQL`, BF-01's anchored
+      `^daily/YYYY/YYYY-MM-DD-brief.md$`); `generated_pages.DAILY_BRIEF_SQL` is now an alias of
+      `IS_BRIEF_PAGE_SQL` and `NOT_GENERATED_PAGE_SQL` composes it, so browse and `newest_brief`
+      tightened to the anchored pattern. `activity.recent_captures` and the watch reads already
+      composed `brief_page` (unchanged). `tests/test_brief_signal_parity.py` pins both uses to one
+      answer (Postgres and Python `re`, NULL included), proven to fail with either pattern changed.
 - [ ] M12 Write `scripts/ui_screens.py` (task 0's copy is gone; PR-W's local
       `~/workspace/brain-qa/scripts/pr_w_screens.py` may seed it); capture gate-2 screenshots; CHANGELOG
       "Fixed".
@@ -512,7 +516,8 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 
 - BF-01 brief self-reference (spec §0.6 item 3): a separate PR to master, #161 on
   `fix/brief-skip-self-reference` (teammate brief-skip); not part of `feat/ui-round-2`, not blocking it.
-  - The brief filter is unconditional (`exclude_briefs` dropped).
+  - As merged (`c3b8c4db`), `recent_captures` keeps `exclude_briefs: bool = False`; the brief, its
+    only caller, passes `True`. The watch reads skip brief pages unconditionally.
   - [ ] BF1 Tests first, each proven to fail and mutation-checked: prior briefs never count as captures;
         `is_empty` is the single decider, and a duplicates count alone keeps it empty; an open todo
         alone does not; no stored brief is edited or deleted.
@@ -529,7 +534,8 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
   Dependabot PR (currently #157, #144, #134; #71 closed), BL-57 … BL-98, the GraphRAG docs fix.
 - The owner's hold on prod-side actions (spec §0.6 item 7): merges continue; post-merge steps are owed.
 - BF-02 (spec §0.6 item 8): `review weekly`'s "New captures" lists brief pages; fix after #161 with the
-  shared brief signal.
+  shared brief signal: exclude brief pages via `brief_page.IS_BRIEF_PAGE_SQL` or
+  `recent_captures(..., exclude_briefs=True)`.
 - GWS-T1 (spec §0.6 item 9): a separate PR to master on `fix/gws-kill-switch`, after #161.
   - [ ] G1 Tests first: a recording fake runner proves `BRAIN_GWS_DISABLED=1` stops every spawn
         (`real_gws_runner`, `brief_delivery.run_gws`) with the existing refresh-failure error, and a
