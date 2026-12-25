@@ -31,7 +31,7 @@
   display: flex;
   align-items: center;
   gap: var(--s-5);
-  height: var(--topbar-h);
+  min-block-size: var(--topbar-min);
   padding: 0 var(--s-4);
   border-bottom: var(--hair);
   background: var(--paper-raised);
@@ -279,8 +279,16 @@ body:not([data-tab="notes"]) .pane-toggle { display: none; }
    sharing it equally, so no label is clipped and the strip never scrolls. The
    bar's height is the token the shell and the drawers subtract. */
 @media (max-width: 480px) {
-  :root { --topbar-h: 5.5rem; }
-  .topbar { flex-wrap: wrap; row-gap: 0; align-content: stretch; }
+  /* Row one starts 0.375rem down, so its 44px buttons sit centred in the first
+     3.5rem; the tab strip sits on the bar's bottom edge. */
+  .topbar {
+    flex-wrap: wrap; row-gap: 0; align-content: space-between;
+    padding-block-start: 0.375rem;
+  }
+  /* A tighter right group, so the brand, the badge and both toggles fit one
+     row at 320px. Anything that still does not fit wraps, and the bar grows
+     (--topbar-h is measured): it never paints over the page. */
+  .topbar-right { gap: var(--s-1); }
   .tabs { order: 1; flex: 1 0 100%; }
   .tab { flex: 1 1 0; }
 }
@@ -290,12 +298,21 @@ body:not([data-tab="notes"]) .pane-toggle { display: none; }
    per @media, exactly as controls.css does. Dense desktop sizes stay at
    >=1280px with a fine pointer. */
 @media (max-width: 1279px) {
+  /* 3.5rem: the 44px icon buttons sit inside the bar with air around them,
+     instead of touching the window's top edge and the bar's rule. */
+  :root { --topbar-min: 3.5rem; }
   .icon-btn { min-block-size: 2.75rem; min-inline-size: 2.75rem; }
   .tab, .ghost-btn, .accent-btn, .danger-btn, .field input { min-block-size: 2.75rem; }
 }
 @media (pointer: coarse) {
+  :root { --topbar-min: 3.5rem; }
   .icon-btn { min-block-size: 2.75rem; min-inline-size: 2.75rem; }
   .tab, .ghost-btn, .accent-btn, .danger-btn, .field input { min-block-size: 2.75rem; }
+}
+/* After the touch blocks, which also match here: two rows, the first 3.5rem
+   (as above), the tab strip 2.75rem under it. */
+@media (max-width: 480px) {
+  :root { --topbar-min: 6.25rem; }
 }
 
 /* Motion is opt-IN: every transition lives inside this block, so the

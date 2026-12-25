@@ -70,6 +70,17 @@ document.addEventListener("click", (event) => {
   clickedOrigin = hit ? hit[1] : null;
 }, true);
 
+/* Back on a phone (U2-21): the list again, with focus on the row of the note
+   just left (results or recent, both `?id=` links), else on the search box, so
+   keyboard and screen-reader users land where they were, not on the page. */
+function returnToList() {
+  document.body.dataset.view = "list";
+  const href = `?id=${encodeURIComponent(state.selectedId || "")}`;
+  const row = [...document.querySelectorAll("#results a.result, #discovery a.disc-row")]
+    .find((link) => link.getAttribute("href") === href);
+  (row || $("q")).focus({ preventScroll: false });
+}
+
 export function backLabel(origin) {
   return ["Results", "Recent", "Home"].includes(origin) ? origin : "Back";
 }
@@ -198,7 +209,7 @@ export function renderInspector() {
      only at that breakpoint; every shortcut needs a visible equivalent. */
   const back = withIcon(el("button", "ghost-btn back-btn"), "arrow-left", state.noteOrigin || "Back");
   back.type = "button";
-  back.addEventListener("click", () => { document.body.dataset.view = "list"; });
+  back.addEventListener("click", returnToList);
   head.appendChild(back);
 
   head.appendChild(el("h1", "note-title", note.title));

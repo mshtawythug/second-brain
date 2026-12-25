@@ -157,7 +157,12 @@
   --rail-w:   clamp(15rem, 18vw, 20rem);
   --ledger-w: clamp(21rem, 24vw, 28rem);
   --aside-w:  18rem;
-  --topbar-h: 2.75rem;
+  /* The top bar's MINIMUM height, per width (components.css overrides it). Its
+     REAL height is --topbar-h: js/shell.js measures the bar and writes it, so a
+     bar that wraps grows and everything below moves down instead of sliding
+     under it (U2-21). Until that script runs the two are equal. */
+  --topbar-min: 2.75rem;
+  --topbar-h: var(--topbar-min);
   /* The smallest hit target with a fine pointer (WCAG 2.5.8, gate 1: 24px). */
   --target-fine: 1.5rem;
   --gutter-w: 5.5rem;

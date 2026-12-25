@@ -315,6 +315,8 @@ def test_the_narrow_boot_view_is_the_list_and_back_names_the_origin(
 
         page.click(".back-btn")
         assert page.is_visible(".ledger")
+        # Focus lands on the row of the note just left, not on the page.
+        assert page.evaluate("() => document.activeElement.classList.contains('result')")
         page.click(".brand")
         page.locator("#discovery a.disc-row").first.click()
         page.wait_for_selector("#inspector .note-body")

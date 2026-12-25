@@ -109,6 +109,9 @@
   .shell { --aside-col: var(--aside-w); }
   body[data-aside="hidden"] .shell { --aside-col: 0px; }
   body[data-aside="hidden"] .note-aside { display: none; }
+  /* No note open: nothing to put in the rail, so no empty column either. */
+  body[data-note="none"] .shell { --aside-col: 0px; }
+  body[data-note="none"] .note-aside { display: none; }
 }
 
 @media (min-width: 1600px) {

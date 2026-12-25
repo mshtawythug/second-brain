@@ -26,6 +26,8 @@ from tests.ui_layout_support import (
     GATE_1_WIDTHS,
     HEIGHT,
     RAIL_CARDS,
+    READ_ONLY_HEALTH,
+    Knobs,
     _browser_fixture,  # noqa: F401 — registers `browser`
     _origin_fixture,  # noqa: F401 — registers `origin`
     boot,
@@ -226,5 +228,103 @@ def test_a_rail_card_border_is_the_rule_colour(browser: Any, origin: str, scheme
         assert len(cards) == len(RAIL_CARDS)
         for card in cards:
             assert card[:4] == [rule] * 4 and card[4] == "1px", (rule, card)
+    finally:
+        page.context.close()
+
+
+# ------------------------------------------------- the top bar (U2-21/22) --
+
+#: Every child of the bar (and of its right group) inside the bar; the bar not
+#: scrolling; the page below starting at or under its bottom edge.
+_BAR_JS = """() => {
+  const bar = document.querySelector('.topbar');
+  const b = bar.getBoundingClientRect();
+  const kids = [...bar.children, ...document.querySelector('.topbar-right').children]
+    .filter((el) => el.checkVisibility());
+  const outside = kids.filter((el) => el.getBoundingClientRect().bottom > b.bottom + 0.5)
+    .map((el) => el.id || el.className);
+  const below = ['.shell', '.ledger', '#inspector'].map((s) => document.querySelector(s))
+    .filter((el) => el.checkVisibility())
+    .filter((el) => el.getBoundingClientRect().top < b.bottom - 0.5)
+    .map((el) => el.id || el.className);
+  return {overflow: bar.scrollHeight - bar.clientHeight, outside, below,
+          height: b.height, rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
+          pageScroll: document.scrollingElement.scrollHeight - innerHeight};
+}"""
+
+
+@pytest.mark.parametrize("watcher", ["unknown", "running"])
+@pytest.mark.parametrize("width", [320, 375])
+def test_the_narrow_top_bar_never_covers_the_page(
+    browser: Any, origin: str, width: int, watcher: str,
+) -> None:
+    """Read-only (the badge shows) at 320 and 375: whatever the watcher says, the
+    bar holds every row it needs, and the page starts below it. "unknown" is the
+    widest watcher line; "running" leaves the line empty."""
+    routes = {"GET /api/watcher": {"state": "running"}} if watcher == "running" else {}
+    page = boot(browser, origin, width, knobs=Knobs(health=READ_ONLY_HEALTH, routes=routes))
+    try:
+        page.wait_for_selector("#mode-badge:not([hidden])")
+        open_root(page)
+        got = page.evaluate(_BAR_JS)
+        assert got["overflow"] <= 0.5, got
+        assert got["outside"] == [], got
+        assert got["below"] == [], got
+        # The shell subtracts the bar's REAL height: no page-level scroll.
+        assert got["pageScroll"] <= 0.5, got
+        if watcher == "running":  # nothing extra to show: exactly the two rows
+            assert got["height"] <= 6.25 * got["rem"] + 0.5, got
+        # A drawer opens below the bar, not under it.
+        page.click("#aside-toggle")
+        settle(page)
+        top = page.evaluate("() => document.getElementById('note-aside')"
+                            ".getBoundingClientRect().top")
+        bar_bottom = page.evaluate("() => document.querySelector('.topbar')"
+                                   ".getBoundingClientRect().bottom")
+        assert top >= bar_bottom - 0.5, (top, bar_bottom)
+    finally:
+        page.context.close()
+
+
+@pytest.mark.parametrize(("width", "touch"), [(375, False), (768, False), (1024, False),
+                                              (1280, True)])
+def test_the_44px_toggles_sit_inside_the_bar_with_air(
+    browser: Any, origin: str, width: int, touch: bool,
+) -> None:
+    """The 44px icon buttons do not touch the window's top or the bar's rule."""
+    page = boot(browser, origin, width, has_touch=touch)
+    try:
+        got = page.evaluate("""() => {
+          const b = document.querySelector('.topbar').getBoundingClientRect();
+          return [...document.querySelectorAll('.topbar .icon-btn')]
+            .filter((el) => el.checkVisibility())
+            .map((el) => { const r = el.getBoundingClientRect();
+              return [el.id, r.top - b.top, b.bottom - r.bottom]; });
+        }""")
+        assert got, "no icon button measured"
+        assert [g for g in got if g[1] < 4 or g[2] < 4] == [], got
+    finally:
+        page.context.close()
+
+
+# ------------------------------------------------ no note, no rail (U2-12) --
+
+
+@pytest.mark.parametrize("width", [1280, 1920])
+def test_with_no_note_open_the_rail_takes_no_column(
+    browser: Any, origin: str, width: int,
+) -> None:
+    page = boot(browser, origin, width)
+    try:
+        settle(page)
+        assert [p[0] for p in shown_panes(page)][-1] == "inspector", shown_panes(page)
+        right = page.evaluate(
+            "() => document.getElementById('inspector').getBoundingClientRect().right")
+        assert abs(right - width) <= 1, f"the note column stops at {right}, not {width}"
+        assert page.is_disabled("#aside-toggle"), "a rail toggle with nothing to show"
+
+        open_root(page)
+        assert [p[0] for p in shown_panes(page)][-1] == "note-aside", shown_panes(page)
+        assert page.is_enabled("#aside-toggle")
     finally:
         page.context.close()

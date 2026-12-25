@@ -58,6 +58,8 @@ export function isShowing(name) {
 
 function apply() {
   const body = document.body;
+  /* The rail has nothing to show without a note (layout.css drops its column). */
+  body.dataset.note = state.selectedId ? "open" : "none";
   body.dataset.tree = shown.tree ? "shown" : "hidden";
   body.dataset.aside = shown.aside ? "shown" : "hidden";
   if (drawer) body.dataset.drawer = drawer;
@@ -73,7 +75,10 @@ function apply() {
     if (toggle) {
       const on = String(isShowing(name));
       toggle.setAttribute("aria-expanded", on);
-      if (name === "aside") toggle.setAttribute("aria-pressed", on);
+      if (name === "aside") {
+        toggle.setAttribute("aria-pressed", on);
+        toggle.disabled = !state.selectedId;
+      }
     }
   }
   const scrim = $("scrim");
@@ -132,7 +137,8 @@ function toggle(name) {
 /* ⌘B and the menu button: the vault tree. */
 export function toggleTree() { toggle("tree"); }
 /* ⌘\ and the panel button: the note's rail. */
-export function toggleAside() { toggle("aside"); }
+/* No note, no rail: ⌘\ does nothing, as the disabled button does. */
+export function toggleAside() { if (state.selectedId) toggle("aside"); }
 
 /* A drawer is only a drawer below its breakpoint: crossing into column width
    closes it (its column then shows by preference). */
@@ -145,8 +151,22 @@ function onWidthChange() {
 function onStateChange() {
   if (state.selectedId !== lastSelected) {
     lastSelected = state.selectedId;
-    closeDrawer({ returnFocus: false });
+    if (!closeDrawer({ returnFocus: false })) apply();
   }
+}
+
+/* THE TOP BAR'S REAL HEIGHT (U2-21). The bar has a minimum (--topbar-min) but
+   no fixed height: at 320px a read-only badge or a watcher line can wrap a row.
+   Its measured height is written to --topbar-h, which the shell, the panes and
+   the drawers subtract, so a taller bar pushes them down instead of painting
+   over them. CSSOM, not a style attribute: the CSP allows it. */
+function trackTopbar() {
+  const bar = document.querySelector(".topbar");
+  if (!bar || typeof ResizeObserver === "undefined") return;
+  const root = document.documentElement;
+  const write = () => root.style.setProperty("--topbar-h", `${bar.offsetHeight}px`);
+  new ResizeObserver(write).observe(bar);
+  write();
 }
 
 export function wireShell() {
@@ -159,5 +179,6 @@ export function wireShell() {
   TREE_COLUMN.addEventListener("change", onWidthChange);
   ASIDE_COLUMN.addEventListener("change", onWidthChange);
   subscribe(onStateChange);
+  trackTopbar();
   apply();
 }

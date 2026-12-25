@@ -70,13 +70,17 @@ to `compare/v0.4.0...HEAD`. -->
   The table of contents is headed "Table of contents".
 - A top-bar button and ⌘\ (Ctrl+\) hide and show the side panel; the note widens into the freed
   space, and the choice is remembered. Below 1280 px the button opens the panel as a drawer.
-  ⌘B now hides and shows the vault at every width, also remembered at wide widths.
+  With no note open there is no side-panel column and the button is disabled. ⌘B now hides and
+  shows the vault at every width, also remembered at wide widths. Both shortcuts act only on the
+  Notes tab and never while a dialog is open.
 - The vault and the side panel open as drawers on smaller windows: closed drawers cannot be
   tabbed into, Escape or a click outside closes one and returns focus to its button, choosing a
   note closes it, and on a phone a drawer takes the full width.
 - On a phone the app opens on the list; the back button names where you came from ("Results",
-  "Recent", or "Back"); the top bar takes two rows below 480 px so no tab label is cut. Buttons,
-  tabs, fields and tree rows are 44 px tall on touch-sized windows and with a touch screen.
+  "Recent", or "Back") and returns focus to that row; the top bar takes two rows below 480 px so
+  no tab label is cut, and grows rather than covering the page if a status line needs a third.
+  Buttons, tabs, fields and tree rows are 44 px tall on touch-sized windows and with a touch
+  screen, and at least 24 px with a mouse.
 - A single line break inside a paragraph now shows as a line break, so lines such as
   "Role: … / Team: …" no longer run together. The email thread's "only my replies" filter sits in
   the note's header.

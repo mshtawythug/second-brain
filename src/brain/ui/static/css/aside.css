@@ -16,6 +16,11 @@
   padding: var(--s-4) var(--s-2);
   background: var(--paper);
 }
+/* At 1600px the rail is 20rem: room for the cards to come off the window's
+   edge without starving the graph. */
+@media (min-width: 1600px) {
+  .note-aside { padding-inline: var(--s-4); }
+}
 
 .note-aside > .rail-card {
   flex: 0 0 auto;
