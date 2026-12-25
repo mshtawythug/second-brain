@@ -212,10 +212,21 @@ def test_a_label_that_draws_an_emoji_hangs_by_its_own_taller_box(page: Any) -> N
     the same distance below their circles. The emoji's box then reaches above
     the gap. The precondition shows the emoji box really is taller.
     """
-    page.set_viewport_size({"width": 1280, "height": 800})
+    # THE DRAWING IS PINNED to the scale this test was proven at before PR-N:
+    # 0.90 (the 1280 inspector: a 24rem svg with a 3rem gutter each side, so
+    # 288px for the 320-unit viewBox). Whether the emoji's fallback box comes
+    # out taller than the label face's depends on the rendered size through
+    # font hinting: on CI's Linux fonts it did at 0.90, and did NOT at 0.77
+    # (the 18rem rail card at 1280: 13.01 both) or 1.12 (the drawer at 400:
+    # 12.51 both). 768 is a full-width rail drawer (U2-12), so the svg reaches
+    # its 24rem cap; the gutter is the old one.
+    page.set_viewport_size({"width": 768, "height": 800})
+    page.add_style_tag(content=".note-aside > .local-graph svg { padding-inline: 3rem; }")
     _GRAPH["payload"] = _server_ring_payload([(ALPHA_ID, _PLAIN_TITLE), (BRAVO_ID, _EMOJI_TITLE)])
     _open(page, "aaaaaaaa-0000-4000-8000-000000000a01")
     page.wait_for_selector(".local-graph svg")
+    scale = page.evaluate("() => document.querySelector('.local-graph svg').getScreenCTM().a")
+    assert abs(scale - 0.9) < 0.005, f"precondition: the drawing is at {scale:.3f}, not 0.90"
 
     hangs = {hang["id"]: hang for hang in page.evaluate(_HANG_JS, _FOCUS_RING_SELECTOR)}
     plain, emoji = hangs[ALPHA_ID], hangs[BRAVO_ID]
