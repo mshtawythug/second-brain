@@ -47,9 +47,8 @@ MARKER_KINDS = {"U2-09": "date", "U2-11": "dialog"}
 #: The sites the shipped source allows by marker. Asserted exactly, so a marker
 #: that stopped being seen (the scan broke) fails rather than passing quietly.
 EXPECTED_ALLOWED = {
-    # PR-N moved the filter row into js/filters.js (the N8 seam): ONE marked
-    # line builds both date inputs (f-after, f-before), so one site.
-    ("js/filters.js", "date", "U2-09", 'input.type = "date"; // u2-native-ok: U2-09'),
+    # PR-P replaced the two date inputs with js/date_range.js (U2-09) and deleted
+    # their marker, so the Move prompt (PR-R, U2-11) is the last allowed site.
     ("js/inspector.js", "dialog", "U2-11", "prompt("),
 }
 
@@ -170,7 +169,7 @@ def test_the_shipped_source_has_no_unmarked_native_control() -> None:
     assert failures == []
 
 
-def test_the_marked_sites_are_exactly_the_date_inputs_and_the_move_prompt() -> None:
+def test_the_marked_sites_are_exactly_the_move_prompt() -> None:
     _, allowed = scan(shipped_sources())
     assert allowed == EXPECTED_ALLOWED
 
@@ -193,7 +192,11 @@ def _failures_with(path: str, old: str, new: str) -> list[str]:
 
 
 def test_an_unmarked_date_input_fails() -> None:
-    failures = _failures_with("js/filters.js", ' // u2-native-ok: U2-09', "")
+    # The shipped date inputs are gone (PR-P, U2-09), so the case is a synthetic
+    # JS-built date input added to a shipped module, as PR-N's was.
+    sources = shipped_sources()
+    sources["js/filters.js"] += '\nconst probe = el("input"); probe.type = "date";\n'
+    failures = scan(sources)[0]
     assert len(failures) == 1 and "native date" in failures[0], failures
 
 

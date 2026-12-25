@@ -172,7 +172,8 @@ def test_the_ui_request_channel_is_a_closed_name_set(browser: Any, origin: str) 
         assert got["frozen"] and got["names"] == ["tag-picker"], got
         assert "unknown UI request" in got["request"], got
         assert "unknown UI request" in got["register"], got
-        assert got["unanswered"] is False, got
+        # PR-P's filters.js answers "tag-picker" from boot (U2-14's "All tags…").
+        assert got["unanswered"] is True, got
         assert got["answered"] is True and got["ran"] == 1, got
     finally:
         page.context.close()

@@ -144,7 +144,7 @@ def test_tag_picker_refills_from_the_search_facets(browser: Any, origin: str) ->
     try:
         type_query(page, "kelp")
         page.click("#f-tag-picker")
-        assert _tag_options(page)[1:] == [("syn-tag-09", "7"), ("syn-tag-05", "2")]
+        assert _tag_options(page)[1:] == [["syn-tag-09", "7"], ["syn-tag-05", "2"]]
         page.keyboard.press("Escape")
         page.fill("#q", "")
         page.wait_for_function("() => !document.getElementById('discovery').hidden")

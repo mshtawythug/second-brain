@@ -59,6 +59,25 @@ to `compare/v0.4.0...HEAD`. -->
    corrected AGE image re-runs setup with the stack stopped (*Fixed — the `full` profile pulled
    the old AGE image*).
 
+### Changed — `brain ui`: the list column, its filters and its states (U2-08, U2-09, U2-14, U2-16, U2-18, U2-24, U2-31)
+
+- The filters sit in one row of equal-height controls: Source, Type, Tag and a Date button. The
+  Date button opens a calendar with presets (Past week, Past month, Past 3 months, Past year, Any
+  time), From and To fields you can type into, and Clear and Apply; it works from the keyboard.
+  The active filters show as chips under the row, each removable, with "Clear filters".
+- The Tag picker lists tags by how often they are used, with the count beside each, and folds
+  the tags used once behind "Show N tags used once". While a search is showing it lists only the
+  tags in those results. A hint at its foot names `brain tags suggest-merges` for similar tags.
+- With no search, the list shows Recent (the newest daily brief pinned at the top, with "All
+  briefs") and the 15 most-used tags with counts, plus "All tags…". Rows carry an icon for their
+  kind and no file extension. A tag or a folder opens a view with a heading, the note count and a
+  full-size back button; a folder view lists notes newest first and marks drafts.
+- Loading shows placeholder rows; no results names the search and, when filters are set, shows
+  them with "Clear filters"; an error gives the reason and a Retry button. The result count reads
+  "9 notes", and the keyword-only notice is plain words.
+- Search results no longer carry phase timings or internal error names, and snippets arrive as
+  plain text (a withheld snippet stays empty).
+
 ### Changed — `brain ui`: the page layout and the note's side panel (U2-06, U2-12, U2-19, U2-21, U2-22, U2-27)
 
 - The Notes tab has a column layout that uses the whole window: the vault, the list, the note

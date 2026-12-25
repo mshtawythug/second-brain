@@ -247,13 +247,15 @@ def _ui_fallback(fallback: SearchFallback | None) -> dict[str, Any]:
 def _plain(payload: dict[str, Any], max_chars: int) -> dict[str, Any]:
     """``payload`` with its snippet as one line of plain text (U2-05(a), Q16).
 
-    Runs BEFORE :func:`_redact`, so a redacted hit's snippet is blanked after
-    this and ships empty: the order is the security property (spec §3, PR-P).
+    Runs BEFORE :func:`_redact`, so redaction is the last word on a snippet: a
+    withheld hit's snippet ships empty whatever this pass made of it (spec §3,
+    PR-P). Returns a new dict; ``payload`` is not changed.
     """
     snippet = payload.get("snippet")
-    if snippet:
-        payload["snippet"], _cut = plain_snippet(snippet, max_chars)
-    return payload
+    if not snippet:
+        return payload
+    text, _cut = plain_snippet(snippet, max_chars)
+    return {**payload, "snippet": text}
 
 
 @dataclass(frozen=True)

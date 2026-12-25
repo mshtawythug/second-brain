@@ -188,10 +188,10 @@ function emptyCorpus() {
   const wrap = el("div", "disc-empty-state");
   wrap.appendChild(el("p", "disc-empty", "Nothing captured yet. Write a note or ingest a file."));
   const actions = el("div", "disc-actions");
-  const write = withIcon(el("button", "ghost-btn"), "plus", "New note");
+  const write = withIcon(el("button", "ghost-btn disc-action"), "plus", "New note");
   write.type = "button";
   write.addEventListener("click", () => { $("new-note").click(); });
-  const ingest = withIcon(el("button", "ghost-btn"), "upload", "Ingest");
+  const ingest = withIcon(el("button", "ghost-btn disc-action"), "upload", "Ingest");
   ingest.type = "button";
   ingest.addEventListener("click", () => {
     document.querySelector('.tab[data-tab="ingest"]').click();
@@ -226,7 +226,8 @@ function renderTopTags(host) {
   const list = el("ul", "disc-tags");
   top.forEach((bucket, index) => {
     const item = document.createElement("li");
-    const button = el("button", index < heavy ? "disc-tag is-heavy" : "disc-tag");
+    const button = el("button", "disc-tag");
+    if (index < heavy) button.classList.add("is-heavy");
     button.type = "button";
     button.dataset.tag = bucket.value;
     button.append(el("span", "disc-tag-name", bucket.value),

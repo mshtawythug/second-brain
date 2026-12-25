@@ -185,6 +185,9 @@ export function mountDateRange(host, { read, apply }) {
 
   let draft = { after: "", before: "" };
   let focusDay = today();
+  /* The first grid pick after opening always starts a new range (sets From),
+     whatever was applied before; the next sets To. */
+  let fresh = true;
 
   /* ---- presets ---- */
   const presets = el("div", "date-presets");
@@ -325,6 +328,7 @@ export function mountDateRange(host, { read, apply }) {
   function open() {
     if (!pop.hidden) return;
     draft = { ...read() };
+    fresh = true;
     focusDay = draft.after || draft.before || today();
     setFields();
     showError("");
@@ -359,6 +363,7 @@ export function mountDateRange(host, { read, apply }) {
     showError(checked.error);
     if (checked.ok) {
       draft = { after: checked.after, before: checked.before };
+      fresh = false;
       if (draft.after || draft.before) focusDay = draft.after || draft.before;
       drawGrid();
     }
@@ -414,7 +419,8 @@ export function mountDateRange(host, { read, apply }) {
   });
 
   function choose(day) {
-    draft = pick(draft, day);
+    draft = fresh ? { after: day, before: "" } : pick(draft, day);
+    fresh = false;
     focusDay = day;
     setFields();
     showError("");
