@@ -145,7 +145,8 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       always shows the filter (placeholder "Filter <noun>…", empty state "No <noun> match") and ignores
       `config.filter`; every other picker keeps the automatic threshold (a filter above 8 options). A
       test pins both: the three Notes pickers show the filter with fewer than 8 options, and a short
-      Ingest/Agent picker does not.
+      Ingest/Agent picker does not. With a query, Enter chooses the first match, never the pinned reset
+      row. Browser tests: `tests/test_ui_browser_filter_search.py`.
 - [ ] M5b CSS-drawn controls: checkboxes used as settings get `role="switch"` (`index.html:269,331`,
       `tree.js:413-431`, `thread.js:121-126`) and a token switch; radios become a segmented control /
       radio cards; task-list boxes styled.
@@ -171,7 +172,10 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       `reduce` overrides deleted, the transition guard (non-`none` values only) proven to fail, and the
       reduced-motion browser check.
 - [ ] M7 `static/display_name.js` (`displayTitle`) and `js/dates.js` (`formatDay`), node-tested; the
-      tree's private formatter replaced.
+      tree's private formatter replaced. `displayTitle` leaves a date-like stem (`/^[\d_-]+$/`) as
+      written: node cases in `tests/test_ui_display_name.py` for `2026-12-09` and `2026_12_09`
+      (unchanged) and `2026-12-09-brief` (reads as words), each proven to fail without the rule (spec
+      U2-05(d)).
 - [ ] M8 U2-04: `_discovery_row` date-only; rows render `<time>` via `formatDay`; browser: no time or
       offset text anywhere.
 - [ ] M9 U2-17: remove `results.js:109`, `discovery.js:115`; truncation-only `title`; static guard on

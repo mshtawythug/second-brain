@@ -41,12 +41,12 @@ PR-L's deferred security notes, items held for the release discussion).
 
 - §0 Rules for every ticket, the **quality gates** (§0.3), the **owner approval gate** (§0.4) and
   **delivery** (§0.5)
+- §0.6 Owner additions after the spec merged (2026-12-24)
 - §1 Tickets: U2-01 … U2-35 (U2-15 is the audit that opened the round; U2-19 … U2-33 are its findings;
   U2-34 and U2-35 are the owner's requests of 2026-12-24)
 - §2 The graph in full (U2-02): design and the **parity table**
 - §3 PRs and order
 - §4 Out of scope
-- §0.6 Owner additions after the spec merged (2026-12-24)
 
 ## 0. Rules for every ticket
 
@@ -349,7 +349,8 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
      `GraphNode` with no route sending them yet. The PR-O and PR-P security audits confirm the draft and
      sensitivity gates when those fields first reach a route. Plan O6 and P10.
    - **One brief signal (PR-M).** BF-01 (#161) and PR-M's `generated_pages.py` both identify daily
-     briefs. Decided 2026-12-25: #161 merges first unchanged; then, in PR-M's next head after master is
+     briefs. Decided 2026-12-25: #161 merges first, with its own anchored pattern (its next head drops
+     `exclude_briefs`); then, in PR-M's next head after master is
      merged into `feat/ui-round-2`, `generated_pages` becomes the single brief signal, tightened to
      BF-01's anchored pattern `^daily/YYYY/YYYY-MM-DD-brief.md$`, `activity.recent_captures` composes
      it, and a parity test pins the two uses to one answer. Plan M10b.
@@ -572,9 +573,11 @@ type, a title, a 2-line clean snippet. (d) Some titles render as raw slugs (`che
 - (d) Display titles everywhere go through one pure function, `static/display_name.js`
   `displayTitle(title, vaultPath)`: strips a trailing `?query`; strips a known document extension (`.md
   .txt .pdf .docx .doc .pptx .xlsx .csv .png .jpg .jpeg .gif .webp .heic`); and when the title has no
-  spaces, contains `-` or `_`, and equals the path's file stem, replaces the separators with spaces. An
-  ISO-date stem (`YYYY-MM-DD`, such as a daily note `2026-12-09`) is left as it is, never turned into
-  "2026 12 09" (PR-M design review). Stored titles are never rewritten (U2-18's rule: no data change
+  spaces, contains `-` or `_`, and equals the path's file stem, replaces the separators with spaces. A
+  date-like stem, made only of digits and separators (`/^[\d_-]+$/`, such as a daily note's
+  `2026-12-09`), is left as written, never turned into "2026 12 09": it is a date, not a slug. A stem
+  with words in it, such as `2026-12-09-brief`, is still a slug and reads as words (PR-M design review,
+  2026-12-24). Stored titles are never rewritten (U2-18's rule: no data change
   without an owner command).
 **Rulings.** Plain-text snippets server-side (Q16's own ruling, finally implemented). Exclude generated
 pages (digests, People Hub, home) from Related candidates rather than down-weighting: they relate to
@@ -584,10 +587,12 @@ everything by construction. Display-only title cleanup.
 read as words.
 **Tests.** Unit (`test_snippet_text.py`, 95% target): each markdown construct, wikilink alias and
 fallback, word-boundary cut, no cut → no ellipsis. Candidate SQL: each generated-page shape excluded,
-strict and permissive. Node: `displayTitle` cases. Route: snippet plain and flagged; update
-`test_ui_routes_related.py:295` (pins the old raw slice); `test_related_compute.py:215` needs no change
-(the slice stays and its assertion is a substring). Browser:
-2-line clamp, icon per source, no overflow at 1280 rail width.
+strict and permissive. Node: `displayTitle` cases (`tests/test_ui_display_name.py`), including an
+ISO-date stem that stays as written (`2026-12-09`, `2026_12_09`), not "2026 12 09", while
+`2026-12-09-brief` still reads as words (design review, 2026-12-24). Route: snippet plain and flagged;
+update `test_ui_routes_related.py:295` (pins the old raw slice); `test_related_compute.py:215` needs no
+change (the slice stays and its assertion is a substring). Browser: 2-line clamp, icon per source, no
+overflow at 1280 rail width.
 **PR.** `plain_snippet` and the generated-page fragment land in PR-M (foundations, shared by three
 PRs); the Related rows and route in PR-O; the search ledger adopts `plain_snippet` in PR-P.
 
@@ -750,13 +755,15 @@ match", "No types match" or "No tags match". The owner called out Tags ("way too
 *Ruling:* the always-on input is for these three Notes pickers only; every other picker (Ingest, Agent)
 keeps the automatic threshold, a filter input above 8 options. The three selects declare it in markup
 with `data-filter-noun="sources"`, `"types"` and `"tags"`; `picker.js` (PR-M) then always shows the
-filter and ignores `config.filter`; PR-P configures the three pickers and keeps the attribute.
+filter and ignores `config.filter`; PR-P configures the three pickers and keeps the attribute. With a
+query, Enter chooses the first match, never the pinned reset row.
 *Acceptance:* each of the three pickers opens with its filter input focused or focusable, typing
 narrows its list, and a non-matching string shows its "No … match" state.
-*Test (browser, PR-P, shown to fail before the change):* for Source, Type and Tag in turn, open the
+*Test (browser, `tests/test_ui_browser_filter_search.py`, added in PR-M with the picker and kept green
+by PR-P; shown to fail before the change):* for Source, Type and Tag in turn, open the
 picker, assert the filter input is present with its placeholder, type a synthetic substring and
 assert only matching options remain, then type a string that matches nothing and assert the empty
-state's text.
+state's text; with a query, Enter picks the first match.
 **PR.** PR-P (the generic always-on filter input lands in PR-M's `picker.js`).
 
 ### U2-09. The filter bar
@@ -1529,7 +1536,7 @@ its own `no-store`. The CSP and the other security headers are unchanged.
 current `ETag` in `If-None-Match` gets 304 with an empty body and the header; a changed `ETag` gets 200;
 the security headers survive; the API keeps `no-store`. Each proven to fail with the production line
 removed or changed.
-**PR.** PR-M (a server `.py` change, so PR-M carries a security review).
+**PR.** PR-M (a server `.py` change, so PR-M gets the full security audit, §0.5).
 
 ### U2-02. The graph — full parity with v0.3.0
 
