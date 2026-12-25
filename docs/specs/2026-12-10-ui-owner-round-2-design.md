@@ -16,7 +16,8 @@ tables keep whole words and scroll (PR-W `54df9218`; draft 15 corrects `pre`); t
 and the preview launch contract in §0.5; PR-W's four verdicts; audit fixes (capture script, citations,
 breadcrumb truncation test). Draft 15, 2026-12-24: PR-W merged (#158 → `10727e57`); only `.note-body
 table` declares `overflow-wrap: normal` (`fa06e9eb` removed the `pre` rule); the full audit covers any
-touched `src/brain/**/*.py`; the launch contract names commands, environment and logs.
+touched `src/brain/**/*.py`; the launch contract names commands, environment and logs. Draft 16,
+2026-12-24: PR-L merged (#159 → `1356b7d8`); the owner's request U2-35 (cache freshness) joins PR-M.
 **Source:** the owner's review of `brain ui`, relayed by the coordinator: one-line ideas, screenshots of
 the live UI and of the old Quartz site, and direct questions. The owner's screenshots show real
 people and documents; **every example in this spec is synthetic** (rule 15). The owner's standing
@@ -32,13 +33,17 @@ read with `git show v0.3.0:<path>`; abbreviations: **GI** = `quartz/components/s
 **CI** = `quartz/plugins/emitters/contentIndex.ts`, **TK** = `quartz/styles/brain/_tokens.scss`.
 **Related:** `docs/specs/2026-08-10-wiki-to-ui-consolidation-design.md` (the "consolidation spec"):
 §2.1-§2.5 (constraints), §6 (graph), §7 (identity), §12 Q2/Q3/Q6.
+**Merged** to master as #156 (`4bb4aeac`), 2026-12-24; later changes go by PR into `feat/ui-round-2`.
+Owner additions after the merge are collected in §0.6 (U2-35, the searchable-picker amendment, BF-01,
+PR-L's deferred security notes, items held for the release discussion).
 
 ## Contents
 
 - §0 Rules for every ticket, the **quality gates** (§0.3), the **owner approval gate** (§0.4) and
   **delivery** (§0.5)
-- §1 Tickets: U2-01 … U2-34 (U2-15 is the audit that opened the round; U2-19 … U2-33 are its findings;
-  U2-34 is the owner's request of 2026-12-24)
+- §0.6 Owner additions after the spec merged (2026-12-24)
+- §1 Tickets: U2-01 … U2-35 (U2-15 is the audit that opened the round; U2-19 … U2-33 are its findings;
+  U2-34 and U2-35 are the owner's requests of 2026-12-24)
 - §2 The graph in full (U2-02): design and the **parity table**
 - §3 PRs and order
 - §4 Out of scope
@@ -281,6 +286,93 @@ train)." This supersedes the 2026-12-10 rulings "four verdicts on every UI PR, e
   audit against the whole plan, security, design review over screenshots at 375, 1024, 1440, 1920 and
   2560 in both themes) and CI 5/5. Then the owner approves before any release (§0.4).
 
+### 0.6 Owner additions after the spec merged (2026-12-24)
+
+The owner, after #156 merged: "ensure your plans and specs are all up to date so we don't drop anything."
+Everything raised since the merge is recorded here, with its home ticket, PR and plan task.
+
+1. **U2-35 Cache freshness (new ticket, PR-M).** The owner did not see the merged logo until a hard
+   refresh: `/` and the static files went out with `ETag`/`Last-Modified` but no `Cache-Control`, so the
+   browser reused a stale `index.html` heuristically, and `/` was a plain `FileResponse` that never
+   answered 304. `/`, `/static/**` and `/favicon.ico` are served through one `StaticFiles` subclass that
+   adds `Cache-Control: no-cache` and keeps the validators, so all three answer 304 on a matching
+   `If-None-Match`; the API keeps `no-store`. Ticket U2-35 in §1; plan M12b. PR-M's server `.py` change
+   gets the full security audit under §0.5's rule for touched `.py` files.
+2. **Searchable pickers (amends U2-08 and U2-09, PR-M + PR-P).** The Source, Type **and** Tag pickers
+   each always show a filter input, filter as you type and show a "No … match" empty state. The owner
+   called out Tags in particular ("way too many values"). Ruling: the always-on filter applies to the
+   three Notes filter pickers (`#f-source`, `#f-type`, `#f-tag`), whatever their option count; every
+   other picker (Ingest, Agent) keeps the automatic threshold (a filter input above 8 options). The
+   Notes pickers declare it in markup (`data-filter-noun`), PR-M's `picker.js` honours it (M5), and PR-P
+   keeps it (P1, P3). Amendment in U2-08 below.
+3. **BF-01 Brief self-reference (not a UI ticket; recorded so nothing is dropped).** The daily brief
+   listed only the previous brief as its recent capture, so each day wrote a brief about the last brief.
+   Fix: prior briefs never count as captures, and a brief with nothing new is not generated (the
+   standing count of duplicate candidates alone is not news). A separate PR to **master** on
+   `fix/brief-skip-self-reference` (#161); it does not block this round. The brief filter is
+   unconditional: the `exclude_briefs` keyword is dropped, so no caller can count a brief as a capture.
+   - *Acceptance:* prior briefs never count as captures; a brief with nothing new is not generated, and
+     a duplicates count alone is not news; the brief's `is_empty` is the single decider of "nothing
+     new"; existing briefs are untouched (checked: the run neither edits nor deletes any stored brief).
+   - *E2E proof, on the test DB or the `brain demo` sandbox, never prod (four scenarios):* (1) only a
+     prior brief since the last run → no page; (2) a real capture plus a prior brief → a page that lists
+     only the real capture and has no "review Brain Brief" suggestion; (3) duplicates only → no page;
+     (4) an open todo only → a page.
+   - *CHANGELOG:* `## 0.4.0 - 2026-11-08`, "Fixed".
+   - *Gate:* a `.py` change to master, so CI 5/5, code review, completion audit and the **full**
+     security audit (§0.5). Plan BF1-BF3.
+4. **PR-L merged** as #159 → `1356b7d8` into `feat/ui-round-2` (§3, plan L1-L6 ticked). That PR also
+   confirmed IB1's check: CI runs on PRs into the integration branch.
+5. **Deferred security notes from PR-L's audit (non-blocking).** Target: the post-release backlog, unless
+   a later PR touches the file first, in which case that PR fixes it.
+   - **D1.** `scripts/vendor_static.py` follows HTTP redirects (`urllib`), and its host check applies to
+     the first URL only. Harmless, because every file is checked against its pinned sha512; a
+     no-redirect opener (or a check on `response.geturl()`) would make "registry only" exact.
+   - **D2.** A `.env` in the preview worktree would override `~/.brain/.env` (config layer 2): the
+     wrong database, not a leak. Ops rule: never create a `.env` in the preview worktree (plan IB2).
+6. **Held for the release discussion (not round-2 work).** These wait for the owner's go after the
+   round: the 55 skipped worktrees, the old `data/postgres` copies, every open Dependabot PR (currently
+   #157, #144 and #134; #71 has since closed), backlog items BL-57 … BL-98, and the GraphRAG docs fix.
+   Nothing in this round acts on them.
+7. **The owner's temporary hold on prod-side actions (2026-12-24).** While the owner's own data clean-up
+   runs: no watcher kickstart, no daemon reinstall, no :8765 or :8766 restart, and no ops access to
+   :55432, `~/brain-vault` or `~/.brain`. Merges continue; each merge's post-merge steps (IB2's preview
+   restart, a daemon reinstall, FIN4's reinstall and restart) are queued as **owed** and run when the
+   owner lifts the hold.
+8. **Follow-ups from the PR-M and BF-01 reviews.**
+   - **PRM-D1 (security, PR-N).** `scripts/ui_screens.py` checks only for loopback, so it cannot tell the
+     demo sandbox from the owner's real :8765 or :8766, a risk of screenshots of real data. Fix in PR-N:
+     the script refuses ports 8765 and 8766 and requires the server to report the demo database (the
+     `brain demo` sandbox on 55433, or a demo marker in `/api/health`) before it captures anything. Plan
+     N9b.
+   - **PRM-D2 (security, PR-O and PR-P).** PR-M projects `vault_path` and `draft` on `BacklinkRow` and
+     `GraphNode` with no route sending them yet. The PR-O and PR-P security audits confirm the draft and
+     sensitivity gates when those fields first reach a route. Plan O6 and P10.
+   - **One brief signal (PR-M).** BF-01 (#161) and PR-M's `generated_pages.py` both identify daily
+     briefs. Decided 2026-12-25: #161 merges first, with its own anchored pattern (its next head drops
+     `exclude_briefs`); then, in PR-M's next head after master is
+     merged into `feat/ui-round-2`, `generated_pages` becomes the single brief signal, tightened to
+     BF-01's anchored pattern `^daily/YYYY/YYYY-MM-DD-brief.md$`, `activity.recent_captures` composes
+     it, and a parity test pins the two uses to one answer. Plan M10b.
+   - **BF-02 (deferred, owner-visible).** `brain review weekly`'s "New captures" uses its own query and
+     will list daily brief pages, the same class of bug as BF-01. Fixed after #161 with the shared brief
+     signal; mentioned to the owner.
+9. **GWS-T1 Google Workspace kill switch (owner-adjacent fix to master, not a UI ticket).** `brain
+   ingest-stdin --source krisp` triggers a `gws` calendar and people directory refresh against the
+   owner's real Google account even in test and E2E runs (seen in BF-01's fourth scenario; it failed with
+   exit 2 and wrote nothing). Existing behaviour, rated MEDIUM by the security review. Its own small PR
+   to master on `fix/gws-kill-switch`, after #161:
+   - MUST: a kill switch `BRAIN_GWS_DISABLED=1` inside `real_gws_runner` (and `brief_delivery.run_gws`)
+     that raises the existing refresh-failure error before any process spawns, fail-closed on a malformed
+     value; it covers the krisp hook, `ingest-gmail`/calendar, the directory refresh and receipts.
+   - MUST: a regression test with a recording fake runner, mutation-checked (removing the switch fails
+     it).
+   - SHOULD: the implicit krisp refresh is skipped only when the database is positively identified as a
+     scratch database **and** is not prod; anything else keeps today's behaviour.
+   - Gate: CI 5/5, code review, completion audit and the **full** security audit (a `.py` change).
+   - **Interim team rule, until it merges:** no test, E2E or demo run spawns `gws`; every agent shell
+     sets `BRAIN_GWS_DISABLED=1` in its prelude once the switch exists.
+
 ## 1. Tickets
 
 Each ticket: problem, evidence, design, rulings, acceptance, tests, PR. Tests named "browser" carry the
@@ -479,10 +571,14 @@ type, a title, a 2-line clean snippet. (d) Some titles render as raw slugs (`che
   icon from the one icon set, the display title (600 weight, one line, ellipsis), the snippet clamped to 2
   lines; the list scrolls within `max-height: 32vh`; up to 10 rows.
 - (d) Display titles everywhere go through one pure function, `static/display_name.js`
-  `displayTitle(title, vaultPath)`: strips a trailing `?query`; strips a known document extension
-  (`.md .txt .pdf .docx .doc .pptx .xlsx .csv .png .jpg .jpeg .gif .webp .heic`); and when the title has
-  no spaces, contains `-` or `_`, and equals the path's file stem, replaces the separators with spaces.
-  Stored titles are never rewritten (U2-18's rule: no data change without an owner command).
+  `displayTitle(title, vaultPath)`: strips a trailing `?query`; strips a known document extension (`.md
+  .txt .pdf .docx .doc .pptx .xlsx .csv .png .jpg .jpeg .gif .webp .heic`); and when the title has no
+  spaces, contains `-` or `_`, and equals the path's file stem, replaces the separators with spaces. A
+  date-like stem, made only of digits and separators (`/^[\d_-]+$/`, such as a daily note's
+  `2026-12-09`), is left as written, never turned into "2026 12 09": it is a date, not a slug. A stem
+  with words in it, such as `2026-12-09-brief`, is still a slug and reads as words (PR-M design review,
+  2026-12-24). Stored titles are never rewritten (U2-18's rule: no data change
+  without an owner command).
 **Rulings.** Plain-text snippets server-side (Q16's own ruling, finally implemented). Exclude generated
 pages (digests, People Hub, home) from Related candidates rather than down-weighting: they relate to
 everything by construction. Display-only title cleanup.
@@ -491,10 +587,12 @@ everything by construction. Display-only title cleanup.
 read as words.
 **Tests.** Unit (`test_snippet_text.py`, 95% target): each markdown construct, wikilink alias and
 fallback, word-boundary cut, no cut → no ellipsis. Candidate SQL: each generated-page shape excluded,
-strict and permissive. Node: `displayTitle` cases. Route: snippet plain and flagged; update
-`test_ui_routes_related.py:295` (pins the old raw slice); `test_related_compute.py:215` needs no change
-(the slice stays and its assertion is a substring). Browser:
-2-line clamp, icon per source, no overflow at 1280 rail width.
+strict and permissive. Node: `displayTitle` cases (`tests/test_ui_display_name.py`), including an
+ISO-date stem that stays as written (`2026-12-09`, `2026_12_09`), not "2026 12 09", while
+`2026-12-09-brief` still reads as words (design review, 2026-12-24). Route: snippet plain and flagged;
+update `test_ui_routes_related.py:295` (pins the old raw slice); `test_related_compute.py:215` needs no
+change (the slice stays and its assertion is a substring). Browser: 2-line clamp, icon per source, no
+overflow at 1280 rail width.
 **PR.** `plain_snippet` and the generated-page fragment land in PR-M (foundations, shared by three
 PRs); the Related rows and route in PR-O; the search ledger adopts `plain_snippet` in PR-P.
 
@@ -649,7 +747,24 @@ top tags first.
 hidden under the filter bar by keyboard navigation.
 **Tests.** Browser: filter narrows, keyboard path, scroll containment, counts sorted, facets refill after
 a search, separators present; the URL `tag` param still round-trips (`main.js:67-70` `FILTERS`).
-**PR.** PR-P.
+**Amendment (owner, 2026-12-24, §0.6 item 2): every filter picker is searchable.** The Source, Type and
+Tag pickers (`#f-source`, `#f-type`, `#f-tag`) each have a filter input that is **always present**
+(never hidden below some option count), with the placeholders "Filter sources…", "Filter types…" and
+"Filter tags…"; typing narrows the options as you type; when nothing matches, the list shows "No sources
+match", "No types match" or "No tags match". The owner called out Tags ("way too many values").
+*Ruling:* the always-on input is for these three Notes pickers only; every other picker (Ingest, Agent)
+keeps the automatic threshold, a filter input above 8 options. The three selects declare it in markup
+with `data-filter-noun="sources"`, `"types"` and `"tags"`; `picker.js` (PR-M) then always shows the
+filter and ignores `config.filter`; PR-P configures the three pickers and keeps the attribute. With a
+query, Enter chooses the first match, never the pinned reset row.
+*Acceptance:* each of the three pickers opens with its filter input focused or focusable, typing
+narrows its list, and a non-matching string shows its "No … match" state.
+*Test (browser, `tests/test_ui_browser_filter_search.py`, added in PR-M with the picker and kept green
+by PR-P; shown to fail before the change):* for Source, Type and Tag in turn, open the
+picker, assert the filter input is present with its placeholder, type a synthetic substring and
+assert only matching options remain, then type a string that matches nothing and assert the empty
+state's text; with a query, Enter picks the first match.
+**PR.** PR-P (the generic always-on filter input lands in PR-M's `picker.js`).
 
 ### U2-09. The filter bar
 
@@ -657,7 +772,8 @@ a search, separators present; the URL `tag` param still round-trips (`main.js:67
 **Cause.** `.filters` wraps with `max-width: 9rem` per control and 11px mono (`components.css:141-150`)
 inside a ledger of at most 480 px (`clamp(21rem, 27vw, 30rem)`, `tokens.css:120`), so the dates (`index.html:120-121`, `aria-label`
 only) fall to a second row.
-**Design.** One row: **Source**, **Type**, **Tag** pickers (U2-08) and a **Date** button. The Date
+**Design.** One row: **Source**, **Type**, **Tag** pickers (U2-08; each searchable per U2-08's
+amendment) and a **Date** button. The Date
 button opens `js/date_range.js`, a designed popover with **no native date input**:
 - presets first ("Past week", "Past month", "Past 3 months", "Past year", "Any time");
 - two labelled text fields, "From" and "To" (`<label>` visible, `inputmode="numeric"`, placeholder
@@ -678,6 +794,10 @@ value; the URL `after`/`before` params round-trip.
 1280 and 1920 (bounding boxes share a top), labels, presets set the params, typed range applies, grid
 keyboard path (arrows, PageUp/PageDown, Enter, Escape returns focus), Clear clears, no
 `input[type=date]` in the DOM.
+**Design note (PR-M design review, 2026-12-25).** At 1024 px and below the picker buttons are 44 px tall
+but the native date fields only about 22 px, so the row is uneven. In PR-P every control in the row (the
+three picker buttons and the Date button) has the same height, at least 44 px; browser test at 375, 768
+and 1024: the controls' bounding-box heights are equal.
 **PR.** PR-P.
 
 ### U2-10. The tree: raw names, wrapping, clipped highlight, attachment-text folders
@@ -1399,6 +1519,25 @@ eight widths and the static guard lands there. The rail-shown/hidden clauses nee
 adds them and keeps the guard and the width test green as it moves the rules into `note.css` and
 restructures the grid.
 
+### U2-35. Cache freshness: a normal reload shows each merge (owner, 2026-12-24)
+
+**Problem.** The owner did not see the merged logo (PR-W) until a hard refresh.
+**Evidence.** `brain ui` sent `ETag` and `Last-Modified` on `index.html` and the static files but no
+`Cache-Control`, so the browser was free to reuse a stale copy heuristically, without asking the
+server. `/` was a plain `FileResponse` (`ui/app.py`), so it never answered 304 either.
+**Design.** `index.html` (at `/` and `/static/index.html`), the stylesheets, the scripts and every other
+file under `/static/`, and `/favicon.ico` carry `Cache-Control: no-cache`: the browser keeps its copy
+but revalidates it on every load. `ETag` and `Last-Modified` stay, so an unchanged file costs a 304
+with no body. Not `no-store`, which would re-download every file on every load. `/` and `/favicon.ico`
+are served through the same `StaticFiles` subclass as `/static/`, so they answer 304 too. The API keeps
+its own `no-store`. The CSP and the other security headers are unchanged.
+**Acceptance.** Route tests (`tests/test_ui_cache_freshness.py`): the header on `/`,
+`/static/index.html`, a CSS file, a JS file and `/favicon.ico`; the validators kept; a request with the
+current `ETag` in `If-None-Match` gets 304 with an empty body and the header; a changed `ETag` gets 200;
+the security headers survive; the API keeps `no-store`. Each proven to fail with the production line
+removed or changed.
+**PR.** PR-M (a server `.py` change, so PR-M gets the full security audit, §0.5).
+
 ### U2-02. The graph — full parity with v0.3.0
 
 The design is §2. Problem in the owner's words: "Where did my graphs go? This is completely unusable. I
@@ -1974,13 +2113,13 @@ the other, and any PR that touches a `.py` under `src/brain/` gets the full audi
 | PR | Branch | Scope | After | Sec | CHANGELOG |
 |---|---|---|---|---|---|
 | — | (task 0, no PR) | U2-15 audit; findings → U2-19+ in this spec | — | — | — |
-| PR-K | `docs/ui-owner-round-2` | this spec and plan, with the audit's findings | task 0 | yes (rulings) | none |
+| PR-K | `docs/ui-owner-round-2` (merged as #156 → `4bb4aeac`) | this spec and plan, with the audit's findings | task 0 | yes (rulings) | none |
 | PR-W | `feat/ui-quick-wins` (merged as #158 → `10727e57`) | U2-01, U2-34 (quick wins, §0.5) | — (parallel with PR-K) | yes | Fixed |
 | **Foundations** | | | | | |
-| PR-L | `feat/vendor-static` | §2.9: d3-force ×4 + the Lucide subset, `scripts/vendor_static.py`, `static/vendor/`, globs, `test_ui_vendor.py` | PR-K, PR-W (first PR into `feat/ui-round-2`) | yes | none |
-| PR-M | `feat/ui-foundations` | U2-04, U2-17, U2-20, U2-23, U2-29, U2-32; semantic tokens (gate 3); `js/icons.js` + the glyph sweep; `js/picker.js` (upgrades all five `<select>`s; generic sections, filter input, counts, a collapsed "Show N more" group and a footer slot, so PR-P only configures it); CSS-drawn switches, radios and task-list boxes; `display_name.js`, `dates.js`; **server shared pieces**: `brain/generated_pages.py` + its use in the shared base `_DISCOVERABLE_ANY_SENSITIVITY` (so `_DISCOVERABLE` and every permissive variant inherit it), `brain/snippet_text.py`, the newest-brief read, `content_type` on discovery rows, `vault_path` and `draft` on `BacklinkRow` and `GraphNode` (`vault/graph.py`,
+| PR-L | `feat/vendor-static` (merged as #159 → `1356b7d8`) | §2.9: d3-force ×4 + the Lucide subset, `scripts/vendor_static.py`, `static/vendor/`, globs, `test_ui_vendor.py` | PR-K, PR-W (first PR into `feat/ui-round-2`) | yes | none |
+| PR-M | `feat/ui-foundations` | U2-04, U2-17, U2-35 (cache freshness), U2-20, U2-23, U2-29, U2-32; semantic tokens (gate 3); `js/icons.js` + the glyph sweep; `js/picker.js` (upgrades all five `<select>`s; generic sections, filter input, counts, a collapsed "Show N more" group and a footer slot, so PR-P only configures it); CSS-drawn switches, radios and task-list boxes; `display_name.js`, `dates.js`; **server shared pieces**: `brain/generated_pages.py` + its use in the shared base `_DISCOVERABLE_ANY_SENSITIVITY` (so `_DISCOVERABLE` and every permissive variant inherit it), `brain/snippet_text.py`, the newest-brief read, `content_type` on discovery rows, `vault_path` and `draft` on `BacklinkRow` and `GraphNode` (`vault/graph.py`,
 growth record + trail hop), `doc_date` on `fetch_document`'s row (`brain/queries.py`, 1,685 lines and in
-the ceiling table: growth record + trail hop); the U2-32 motion moves; `scripts/ui_screens.py`; the no-native-control guard | PR-L | yes (shared SQL, new reads) | Fixed |
+the ceiling table: growth record + trail hop); the U2-32 motion moves; `scripts/ui_screens.py`; the no-native-control guard | PR-L | yes (shared SQL, new reads, U2-35's headers) | Fixed |
 | PR-N | `feat/ui-layout-shell` | U2-12 shell, U2-06, U2-19, U2-21, U2-22 (shared chrome), U2-27: grid + breakpoints (keeping U2-34's full-width body and its tests green), overflow fixes, `<aside>` + rail cards, the `marginalia.js` split into TOC and `backlinks.js`, rail toggle ⌘\ + ⌘B, drawers, `breaks`; splits `components.css` into `tree.css`, `ledger.css`, `note.css`; the seams wave 2 needs (below); the discovered roster | PR-M | no | Changed |
 | **Features** (parallel after PR-N: O, P, Q, R, S, V) | | | | | |
 | PR-O | `feat/ui-rail-content` | U2-13 TOC card, U2-05 Related, U2-03 Linked from | PR-N | yes (candidates SQL) | Fixed |
@@ -1992,6 +2131,9 @@ the ceiling table: growth record + trail hop); the U2-32 motion moves; `scripts/
 | **Graph follow-ons** (sequential after PR-S) | | | | | |
 | PR-T | `feat/ui-graph-workbench` | U2-02 §2.7 Workbench | PR-S (may overlap the rest of wave 2) | no | Added |
 | PR-U | `feat/ui-graph-rail` | U2-02 §2.8 rail Graph view card (its Workbench button needs PR-T); §2.10 ring retired | PR-T and every wave-2 PR | yes (old route shape removed, `depth` default) | Changed |
+
+`feat/ui-round-2` was cut from master after #156 merged, and IB1's check is confirmed: CI ran on #159
+(PR-L) into the integration branch.
 
 Order: task 0 → K ∥ W (both to master) → L → M → N → wave 2 (O ∥ P ∥ Q ∥ R ∥ S ∥ V, built in parallel). PR-T starts when PR-S has merged and may
 overlap the rest of wave 2 (it owns only files PR-S created). PR-U starts when PR-T **and every wave-2 PR**
