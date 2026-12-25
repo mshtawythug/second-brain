@@ -366,10 +366,11 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
      value; it covers the krisp hook, `ingest-gmail`/calendar, the directory refresh and receipts.
    - MUST: a regression test with a recording fake runner, mutation-checked (removing the switch fails
      it).
-   - SHOULD: the implicit krisp refresh skips when the database is a test database and not prod.
+   - SHOULD: the implicit krisp refresh is skipped only when the database is positively identified as a
+     scratch database **and** is not prod; anything else keeps today's behaviour.
    - Gate: CI 5/5, code review, completion audit and the **full** security audit (a `.py` change).
-   - **Interim team rule, until it merges:** no test run spawns `gws`; every agent shell sets
-     `BRAIN_GWS_DISABLED=1` in its prelude once the switch exists.
+   - **Interim team rule, until it merges:** no test, E2E or demo run spawns `gws`; every agent shell
+     sets `BRAIN_GWS_DISABLED=1` in its prelude once the switch exists.
 
 ## 1. Tickets
 

@@ -18,8 +18,8 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
   `.claude/scripts/assert-base.sh master` passes in the main checkout; then verify with
   `git merge-base --is-ancestor second-brain/master HEAD`. Never touch the main checkout's modified
   files, another session's worktrees, or `daemon-src`.
-- Interim rule (spec §0.6 item 9, GWS-T1): no test run spawns `gws`. Once the kill switch merges, every
-  shell also exports `BRAIN_GWS_DISABLED=1`.
+- Interim rule (spec §0.6 item 9, GWS-T1): no test, E2E or demo run spawns `gws`. Once the kill switch
+  merges, every shell also exports `BRAIN_GWS_DISABLED=1`.
 - Every shell: `export BRAIN_PROD_DATABASE_URL=postgresql://localhost:1/none BRAIN_SKIP_CANARY=1`. Never
   connect to :55432, with one named exception: ops-merge launches the owner's two `brain ui` instances
   (:8765 master: `env -u BRAIN_PROD_DATABASE_URL -u BRAIN_SKIP_CANARY nohup ~/.local/bin/brain ui
@@ -526,7 +526,9 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
   - [ ] G1 Tests first: a recording fake runner proves `BRAIN_GWS_DISABLED=1` stops every spawn
         (`real_gws_runner`, `brief_delivery.run_gws`) with the existing refresh-failure error, and a
         malformed value fails closed; mutation-checked.
-  - [ ] G2 The switch; the implicit krisp refresh skips on a test database that is not prod.
+  - [ ] G2 The switch; the implicit krisp refresh is skipped only on a positively identified scratch
+        database that is also not prod (test both halves: a scratch name on prod, and a non-scratch
+        test DB, each still refresh).
   - [ ] G3 Gate: CI 5/5, code review, completion audit, full security audit; merge to master; add
         `BRAIN_GWS_DISABLED=1` to the team shell prelude.
 
