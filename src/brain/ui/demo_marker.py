@@ -15,7 +15,7 @@ from __future__ import annotations
 from psycopg import ProgrammingError
 from psycopg.conninfo import conninfo_to_dict
 
-from ..demo import DEFAULT_DEMO_PORT, DEMO_DB_NAME
+from ..demo_identity import DEFAULT_DEMO_PORT, DEMO_DB_NAME
 
 
 def is_demo_database(database_url: str) -> bool:

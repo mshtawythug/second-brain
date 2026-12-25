@@ -17,6 +17,7 @@ from brain.demo import DEFAULT_DEMO_PORT, DEMO_DB_NAME, demo_database_url
 from brain.ui.app import create_app
 from brain.ui.context import UiContext
 from brain.ui.demo_marker import is_demo_database
+from tests.conftest import TEST_DATABASE_URL
 
 pytestmark = pytest.mark.nodb
 
@@ -44,7 +45,7 @@ def test_other_spellings_of_the_sandbox_are_the_demo(url: str) -> None:
     f"postgresql://brain:brain@localhost:{DEFAULT_DEMO_PORT}",      # dbname left implicit
     f"postgresql://h1:{DEFAULT_DEMO_PORT},h2:55432/{DEMO_DB_NAME}",  # one host is prod
     f"service=demo port={DEFAULT_DEMO_PORT} dbname={DEMO_DB_NAME}",  # a service file
-    "postgresql://brain:brain@localhost:5434/second_brain_test",   # the test database
+    TEST_DATABASE_URL,                                              # the test database
     "not a dsn ===",
     "",
 ])

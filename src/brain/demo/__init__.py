@@ -31,6 +31,11 @@ from typing import Any
 import psycopg
 
 from brain.db import connect, ensure_relational_embedding_columns, run_migrations
+
+# Re-exported: defined in a light leaf so `brain ui` can recognise the sandbox
+# without importing this package (brain/ui/demo_marker.py).
+from brain.demo_identity import DEFAULT_DEMO_PORT as DEFAULT_DEMO_PORT
+from brain.demo_identity import DEMO_DB_NAME as DEMO_DB_NAME
 from brain.errors import BrainError, DemoError
 from brain.ingest import ExtractedDoc, ingest_document
 from brain.queries import finalize_embedding_index
@@ -45,12 +50,10 @@ from .embedder import DemoEmbedder
 # ./data/postgres bind-mount) — the demo is a throwaway sandbox.
 COMPOSE_PROJECT = "brain-demo"
 CONTAINER_NAME = "second-brain-demo-postgres"
-DEMO_DB_NAME = "second_brain_demo"
 DEMO_IMAGE = "pgvector/pgvector:pg16"
 DEMO_VOLUME = "brain-demo-pgdata"
 DEMO_DB_USER = "brain"
 DEMO_DB_PASSWORD = "brain"  # noqa: S105 — throwaway local sandbox credential
-DEFAULT_DEMO_PORT = 55433
 
 # Where the generated compose file is materialized (a throwaway dir under the
 # user's home — never the repo, never $BRAIN_HOME prod state).
