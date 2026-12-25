@@ -110,9 +110,11 @@
   min-width: 0;
 }
 
+/* The instrument's face, like a result title (spec "Instrument & Page": the
+   serif is the note's page, not the ledger's). */
 .disc-title {
-  font-family: var(--font-read);
-  font-size: var(--t-body);
+  font-family: var(--font-ui);
+  font-size: var(--t-title);
   color: var(--ink);
   /* One line with an ellipsis; the row's tooltip carries the full title while
      it is cut (U2-17, js/dom.js syncTruncationTitles). */
@@ -193,11 +195,12 @@
 
 /* A view's heading (the tag view U2-31, the folder view): the ledger's title
    size, an icon, the name and its count. */
-/* The view's heading outranks its rows (serif, a step above --t-body). */
+/* The view's heading outranks its rows (a step above --t-body, in the
+   instrument's sans). */
 .view-head {
   display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s-2);
   margin: 0;
-  font-family: var(--font-read); font-size: calc(var(--t-body) * 1.25); font-weight: 600;
+  font-family: var(--font-ui); font-size: calc(var(--t-body) * 1.25); font-weight: 600;
   color: var(--ink);
 }
 .view-head-icon { align-self: center; color: var(--ink-muted); }

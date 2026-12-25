@@ -678,10 +678,17 @@ def test_a_vault_hit_reads_like_a_recent_row(browser: Any, origin: str) -> None:
     try:
         type_query(page, "kelp")
         assert page.locator("#results .source-cell").inner_text().strip() == "vault"
-        fonts = page.evaluate("""() => [getComputedStyle(document.querySelector(
-            '#results .result-title')).fontFamily, getComputedStyle(document.body)
-            .getPropertyValue('--font-read')]""")
-        assert fonts[0].split(",")[0].strip('" ') == fonts[1].split(",")[0].strip(' "'), fonts
+        # The ledger is the instrument (spec "Instrument & Page"): a hit's title
+        # and a Recent row's title share the system sans and its size.
+        page.fill("#q", "")
+        page.wait_for_selector("#discovery .disc-list .disc-title")
+        recent = page.evaluate("""() => { const s = getComputedStyle(document.querySelector(
+            '#discovery .disc-list .disc-title')); return [s.fontFamily, s.fontSize]; }""")
+        assert recent[0].startswith("ui-sans-serif"), recent
+        type_query(page, "kelp")
+        hit = page.evaluate("""() => { const s = getComputedStyle(document.querySelector(
+            '#results .result-title')); return [s.fontFamily, s.fontSize]; }""")
+        assert hit == recent, (hit, recent)
     finally:
         _close(loaded)
 

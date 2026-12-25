@@ -132,9 +132,11 @@ kbd.hint {
    and only while it is cut). `.result-main` lets the 1fr track shrink below the
    title's unbroken width instead of overflowing the ledger. */
 .result-main { min-width: 0; }
-/* The same serif as the Recent rows, so a hit and a recent note read alike. */
+/* The ledger is the instrument, in the system sans (spec "Instrument & Page";
+   test_ui_browser_fonts); the Recent rows use the same face and size, so a hit
+   and a recent note read alike (design review M1). */
 .result-title {
-  font-family: var(--font-read); font-size: var(--t-body); font-weight: 600;
+  font-size: var(--t-title); font-weight: 600;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .result-snippet {
