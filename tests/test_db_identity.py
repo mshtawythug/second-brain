@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 
 from brain.db_identity import is_scratch_db, looks_like_prod
+from tests.conftest import TEST_DATABASE_URL
 
 
 @pytest.fixture(autouse=True)
@@ -27,7 +28,7 @@ NOT_SCRATCH = [
     "postgresql://brain:brain@localhost:5433/second_brain",
     # The prod NAME on a test port, and a test NAME on a prod port: prod wins both ways.
     "postgresql://brain:brain@localhost:5434/second_brain",
-    "postgresql://brain:brain@localhost:55432/second_brain_test",
+    "host=localhost port=55432 dbname=second_brain_test user=brain",
     "postgresql://brain:brain@localhost:55432/second_brain_demo",
     # A multi-host list with one prod port.
     "postgresql://brain:brain@h1:5434,h2:55432/scratch_test",
@@ -42,7 +43,7 @@ NOT_SCRATCH = [
 ]
 
 SCRATCH = [
-    "postgresql://brain:brain@localhost:5434/second_brain_test",
+    TEST_DATABASE_URL,  # whatever the suite's own test database resolves to
     "postgresql://brain:brain@localhost:5434/feature_branch_test",
     "host=localhost port=5434 dbname=feature_branch_test user=brain",
     "postgresql://brain:brain@localhost:55433/second_brain_demo",

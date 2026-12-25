@@ -145,7 +145,7 @@ def test_brief_delivery_refuses_and_spawns_nothing_when_disabled(
 @pytest.mark.parametrize(
     "url",
     [
-        "postgresql://brain:brain@localhost:5434/second_brain_test",
+        TEST_DATABASE_URL,
         "postgresql://brain:brain@localhost:55433/second_brain_demo",
     ],
 )
