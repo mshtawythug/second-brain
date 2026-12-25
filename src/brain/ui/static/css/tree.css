@@ -37,9 +37,9 @@
    .twisty is a UI glyph judged at 3:1, not 4.5:1 — but at 2.90:1 on the rail's
    --paper it failed even that, so this is a repair, not a tidy-up.
    The token DEFINITIONS live in tokens.css; only the uses are here. */
-.twisty { width: 0.8em; display: inline-block; color: var(--ink-muted); flex: none; }
+.twisty { width: 0.8em; display: inline-block; color: var(--ink-muted); }
 .tree-note .tree-label { padding-left: var(--s-5); }
-.dot-draft { color: var(--flag-draft); font-size: 0.7em; flex: none; }
+.dot-draft { color: var(--flag-draft); font-size: 0.7em; }
 
 /* ONE LINE PER ROW (U2-10). The label is a flex row; without `min-width: 0` its
    title span refuses to shrink below its longest word, so an unbreakable name
@@ -51,6 +51,8 @@
   flex: 1 1 auto; min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.tree-label > .twisty,
+.tree-label > .dot-draft,
 .tree-label > .note-day,
 .tree-label > .folder-count { flex: none; white-space: nowrap; }
 
