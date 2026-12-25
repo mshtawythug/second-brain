@@ -108,7 +108,8 @@ def _client(url: str, vault: Path) -> Any:
     ctx = UiContext(
         cfg=Config(database_url="postgresql://unused", vault_path=vault, embedder="none"),
         conn_factory=factory,
-        embedder=cast(Any, None),  # the graph routes never embed search_fn=lambda *a, **k: [],
+        embedder=cast(Any, None),  # the graph routes never embed
+        search_fn=lambda *a, **k: [],
         allowed_origin="http://127.0.0.1:8765", logging_enabled=False,
     )
     return TestClient(create_app(ctx), base_url="http://127.0.0.1:8765")
