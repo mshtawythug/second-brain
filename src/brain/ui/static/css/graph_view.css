@@ -1,0 +1,383 @@
+/* graph_view.css — the Graph tab (U2-02, spec §2.6; js/graph_tab.js).
+ *
+ * "Instrument & Page" (gate 3): the graph is instrument chrome — the system
+ * sans, mono for machine values (counts, folders, dates), hairlines and raised
+ * or sunken grounds for depth, no drop shadow. Colour is semantic: --accent is
+ * "you are here / interactive" (the current note, the focus ring, the pressed
+ * chip), --tier-vault and --tier-ingested mark tier exactly as the canvas does,
+ * and the legend's swatches read the same custom properties the canvas reads.
+ *
+ * EVERY SELECTOR IS SCOPED TO `.graph-…` so nothing here redeclares a selector
+ * another sheet owns. Spacing from --s-* only; px only for hairlines. PR-T's
+ * Workbench styles join this sheet.
+ */
+
+/* The [hidden] trap (css/layout.css, `.shell[hidden]`): an author `display`
+   beats the UA rule on origin, so the attribute is restated. */
+.graph-pane {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--topbar-h));
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-ui);
+}
+.graph-pane[hidden] { display: none; }
+
+.graph-heading, .graph-sr {
+  position: absolute;
+  width: 1px; height: 1px;
+  margin: -1px; padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.graph-root {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.graph-root[aria-busy="true"] .graph-stage { cursor: progress; }
+
+/* ------------------------------------------------------------- toolbar --- */
+.graph-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-4);
+  padding: var(--s-2) var(--s-4);
+  border-bottom: var(--hair);
+  background: var(--paper-raised);
+  min-width: 0;
+}
+.graph-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1);
+  min-width: 0;
+}
+.graph-group[hidden], .graph-search[hidden], .graph-switch[hidden] { display: none; }
+.graph-group-label {
+  margin-right: var(--s-1);
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.graph-modes { gap: 0; }
+.graph-modes .graph-chip { border-radius: 0; }
+.graph-modes .graph-chip:first-child { border-radius: var(--radius-chip) 0 0 var(--radius-chip); }
+.graph-modes .graph-chip:last-child { border-radius: 0 var(--radius-chip) var(--radius-chip) 0; }
+.graph-modes .graph-chip + .graph-chip { margin-left: -1px; }
+.graph-tools { margin-left: auto; }
+
+/* The Filters disclosure: only at ≤780 px (below). Wider, the wrapper is
+   transparent to the toolbar's flex row, so the groups sit exactly as before. */
+.graph-filters { display: contents; }
+.graph-filters-toggle {
+  display: none;
+  align-items: center;
+  gap: var(--s-1);
+  min-block-size: 2.75rem;
+  padding: 0 var(--s-3);
+  border: var(--hair);
+  border-radius: var(--radius-chip);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+.graph-filters-toggle:hover { background: var(--paper-sunk); }
+.graph-filters-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.graph-filters-toggle:active { box-shadow: inset 0 1px 0 var(--ink-muted); }
+.graph-filters-toggle[aria-expanded="true"] {
+  border-color: var(--accent);
+  background: color-mix(in oklch, var(--accent) 14%, var(--paper));
+}
+.graph-filters-toggle[aria-expanded="true"] .graph-filters-chevron { transform: rotate(180deg); }
+.graph-filters-badge {
+  min-inline-size: 1.25rem;
+  padding: 0 var(--s-1);
+  border-radius: var(--radius-chip);
+  background: var(--accent);
+  color: var(--paper);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  text-align: center;
+}
+.graph-filters-badge[hidden] { display: none; }
+
+/* The chip family: mode, depth, tier, source and colour-by toggles. */
+.graph-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  padding: var(--s-1) var(--s-2);
+  border: var(--hair);
+  border-radius: var(--radius-chip);
+  background: var(--paper);
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+.graph-chip[aria-pressed="true"] {
+  position: relative;
+  border-color: var(--accent);
+  background: color-mix(in oklch, var(--accent) 14%, var(--paper));
+  color: var(--ink);
+}
+.graph-chip:hover { background: var(--paper-sunk); color: var(--ink); }
+.graph-chip[aria-pressed="true"]:hover { background: color-mix(in oklch, var(--accent) 22%, var(--paper)); }
+.graph-chip:focus-visible { position: relative; outline: 2px solid var(--accent); outline-offset: 1px; }
+.graph-chip:active { background: var(--paper-sunk); box-shadow: inset 0 1px 0 var(--ink-muted); }
+.graph-chip:disabled { cursor: not-allowed; opacity: 0.5; }
+.graph-chip-count { font-family: var(--font-mono); font-size: 0.75rem; color: var(--ink-muted); }
+
+.graph-search {
+  display: flex;
+  flex: 1 1 12rem;
+  align-items: center;
+  gap: var(--s-2);
+  max-width: 22rem;
+  min-width: 0;
+  padding: 0 var(--s-2);
+  border: var(--hair);
+  border-radius: var(--radius);
+  background: var(--paper);
+}
+.graph-search:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.graph-search-glyph { flex: none; color: var(--ink-muted); }
+.graph-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: var(--s-1) 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  outline: none;
+}
+.graph-count { flex: none; font-family: var(--font-mono); font-size: 0.75rem; color: var(--ink-muted); }
+
+.graph-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  color: var(--ink-muted);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+/* --------------------------------------------------------------- stage --- */
+.graph-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 18rem;
+  overflow: hidden;
+}
+.graph-stage[hidden] { display: none; }
+.graph-host { position: absolute; inset: 0; outline: none; }
+.graph-host:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.graph-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.graph-canvas:active { cursor: grabbing; }
+
+.graph-legend {
+  position: absolute;
+  top: var(--s-3);
+  left: var(--s-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  max-width: calc(100% - var(--s-6));
+  padding: var(--s-2) var(--s-3);
+  border: var(--hair);
+  border-radius: var(--radius);
+  background: color-mix(in oklch, var(--paper-raised) 92%, transparent);
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+  pointer-events: none;
+}
+.graph-legend:empty { display: none; }
+.graph-legend-item { display: flex; align-items: center; gap: var(--s-2); }
+.graph-legend-dot {
+  flex: none;
+  width: 0.625rem; height: 0.625rem;
+  border-radius: 50%;
+  background: var(--graph-dim);
+}
+.graph-legend-dot[data-ring="true"] { border: 1px solid var(--ink-muted); }
+.graph-legend-line { flex: none; width: 1.25rem; border-top: 1px solid var(--graph-edge); }
+.graph-legend-line.is-dashed { border-top-style: dashed; border-top-color: var(--graph-edge-derived); }
+.graph-legend-dot[data-token="accent"] { background: var(--accent); }
+.graph-legend-dot[data-token="tier-vault"] { background: var(--tier-vault); }
+.graph-legend-dot[data-token="tier-ingested"] { background: var(--tier-ingested); }
+.graph-legend-dot[data-token="ink-muted"] { background: var(--ink-muted); }
+.graph-legend-dot[data-token="graph-dim"] { background: var(--graph-dim); }
+.graph-legend-dot[data-token="paper"] { background: var(--paper); }
+.graph-legend-dot[data-token="source-other"] { background: var(--source-other); }
+.graph-legend-dot[data-token="source-1"] { background: var(--source-1); }
+.graph-legend-dot[data-token="source-2"] { background: var(--source-2); }
+.graph-legend-dot[data-token="source-3"] { background: var(--source-3); }
+.graph-legend-dot[data-token="source-4"] { background: var(--source-4); }
+.graph-legend-dot[data-token="source-5"] { background: var(--source-5); }
+.graph-legend-dot[data-token="source-6"] { background: var(--source-6); }
+.graph-legend-dot[data-token="source-7"] { background: var(--source-7); }
+.graph-legend-dot[data-token="source-8"] { background: var(--source-8); }
+
+.graph-notice {
+  position: absolute;
+  right: var(--s-3);
+  bottom: var(--s-6);
+  left: var(--s-3);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  max-width: 44rem;
+  pointer-events: none;
+}
+.graph-notice:empty { display: none; }
+.graph-notice-line {
+  margin: 0;
+  padding: var(--s-2) var(--s-3);
+  border-left: 2px solid var(--accent);
+  background: var(--paper-raised);
+  color: var(--ink);
+  font-size: 0.8125rem;
+}
+.graph-notice-line code { font-family: var(--font-mono); font-size: 0.75rem; }
+.graph-notice .ghost-btn { pointer-events: auto; background: var(--paper-raised); }
+.graph-nocanvas { position: static; margin: var(--s-3); }
+
+.graph-status {
+  position: absolute;
+  bottom: var(--s-3);
+  left: var(--s-3);
+  margin: 0;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  pointer-events: none;
+}
+
+.graph-tooltip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  max-width: 16.25rem;
+  padding: var(--s-2) var(--s-3);
+  border: var(--hair);
+  border-radius: var(--radius);
+  background: var(--paper-raised);
+  color: var(--ink);
+  font-size: 0.8125rem;
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+.graph-tooltip[hidden] { display: none; }
+.graph-tooltip-line { color: var(--ink); font-size: 0.75rem; }
+
+.graph-card {
+  position: absolute;
+  right: var(--s-3);
+  bottom: var(--s-3);
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  max-width: calc(100% - var(--s-6));
+  padding: var(--s-2) var(--s-3);
+  border: var(--hair);
+  border-radius: var(--radius);
+  background: var(--paper-raised);
+}
+.graph-card[hidden] { display: none; }
+.graph-card-title { min-width: 0; overflow-wrap: anywhere; }
+
+/* ---------------------------------------------------------------- list --- */
+.graph-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: var(--s-3) var(--s-4) var(--s-5);
+  overflow: auto;
+}
+.graph-list[hidden] { display: none; }
+.graph-table-scroll { max-width: 100%; overflow-x: auto; }
+.graph-table { width: 100%; border-collapse: collapse; font-size: 0.8125rem; }
+.graph-table-caption { padding-bottom: var(--s-2); color: var(--ink-muted); text-align: left; }
+.graph-table th {
+  padding: var(--s-1) var(--s-2);
+  border-bottom: var(--hair);
+  color: var(--ink-muted);
+  font-weight: 500;
+  text-align: left;
+}
+.graph-table td { padding: var(--s-1) var(--s-2); border-bottom: var(--hair); vertical-align: middle; }
+.graph-mono { font-family: var(--font-mono); font-size: 0.75rem; color: var(--ink-muted); }
+.graph-col-date { white-space: nowrap; }
+.graph-more { margin-top: var(--s-3); }
+.graph-more[hidden] { display: none; }
+
+/* The list's title buttons: links in look, buttons in kind. */
+.graph-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--rule);
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.graph-link:hover { color: var(--accent); text-decoration-color: currentColor; }
+.graph-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.graph-link:active { color: var(--ink-muted); }
+
+/* --------------------------------------------------------- responsive --- */
+/* Gate 1 touch targets, written as its two halves like controls.css.
+   The switch's whole label is its hit area, so the label is what grows. */
+@media (max-width: 1279px) {
+  .graph-chip, .graph-link { min-block-size: 2.75rem; }
+  .graph-search, .graph-switch { min-block-size: 2.75rem; }
+}
+@media (pointer: coarse) {
+  .graph-chip, .graph-link { min-block-size: 2.75rem; }
+  .graph-search, .graph-switch { min-block-size: 2.75rem; }
+}
+/* ≤1599 px: the filter groups (inside the display: contents wrapper) go after
+   the tools, so mode, search and the tools share the first row and the filters
+   wrap below, instead of five icon buttons stranded on a row of their own.
+   ≤780 px the wrapper is a flex box of its own, so the order changes nothing. */
+@media (max-width: 1599px) {
+  .graph-filters > * { order: 1; }
+}
+@media (max-width: 780px) {
+  .graph-toolbar { padding: var(--s-2) var(--s-3); gap: var(--s-2); }
+  .graph-tools { margin-left: 0; }
+  .graph-search { flex-basis: 100%; max-width: none; }
+  .graph-legend { top: var(--s-2); left: var(--s-2); }
+  .graph-filters-toggle { display: inline-flex; }
+  .graph-filters-toggle[hidden] { display: none; }
+  .graph-filters {
+    display: flex;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-2) var(--s-4);
+  }
+  .graph-toolbar[data-filters="closed"] .graph-filters { display: none; }
+  .graph-col-wide { display: none; }
+  .graph-list { padding-inline: var(--s-3); }
+}

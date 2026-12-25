@@ -116,20 +116,50 @@ function newNote() {
   $("new-title").focus();
 }
 
+/* The Graph tab (U2-02 §2.6) is a DYNAMIC import, made the first time the tab is
+   shown: nothing graph-related or vendored is fetched at boot. Once imported,
+   leaving the tab pauses its canvas. */
+let graphTab = null;
+const loadGraphTab = () => (graphTab ||= import("/static/js/graph_tab.js"));
+
+/* Visited notes for the graph's Plain mode (GI:137-146,2085): every note opened is
+   recorded from boot, not only once the graph module has loaded. Same rule as
+   graph_model.visited(): newest first, at most 500 ids, never a title. Inline so
+   that recording a visit fetches nothing graph-related. */
+const VISITED_KEY = "brain-ui-graph-visited";
+let lastVisited = null;
+function recordVisited() {
+  const id = state.selectedId;
+  if (!id || id === lastVisited) return;
+  lastVisited = id;
+  try {
+    const prior = JSON.parse(localStorage.getItem(VISITED_KEY) || "[]");
+    const rest = Array.isArray(prior) ? prior.filter((x) => typeof x === "string" && x !== id) : [];
+    localStorage.setItem(VISITED_KEY, JSON.stringify([id, ...rest].slice(0, 500)));
+  } catch (e) { /* storage off or a corrupt value: the graph just shows nothing visited */ }
+}
+
 function wireTabs() {
   for (const tab of document.querySelectorAll(".tab")) {
     tab.addEventListener("click", () => {
+      const previous = document.body.dataset.tab;
       for (const other of document.querySelectorAll(".tab")) {
         other.classList.toggle("is-active", other === tab);
         if (other === tab) other.setAttribute("aria-current", "page");
         else other.removeAttribute("aria-current");
       }
-      for (const name of ["notes", "ingest", "agent"]) {
+      for (const name of ["notes", "graph", "ingest", "agent"]) {
         $(`tab-${name}`).hidden = name !== tab.dataset.tab;
       }
       /* The pane toggles show only on the tab that has the panes (U2-19). */
       document.body.dataset.tab = tab.dataset.tab;
       closeDrawer({ returnFocus: false });
+      if (tab.dataset.tab === "graph") {
+        loadGraphTab().then((graph) => graph.showGraphTab(previous))
+          .catch(() => toast("The graph could not be loaded.", "error"));
+      } else if (previous === "graph" && graphTab) {
+        graphTab.then((graph) => graph.hideGraphTab()).catch(() => {});
+      }
     });
   }
 }
@@ -342,6 +372,7 @@ async function boot() {
   /* The "Linked from" card, split out of marginalia.js (U2-12). Placed by
      placeInspectorBlock like the three above, so its line is order-free. */
   wireBacklinks();
+  subscribe(recordVisited);
   wireWatcherStatus();
   wireIngest();
   wireAsk();

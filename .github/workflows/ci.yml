@@ -404,6 +404,11 @@ jobs:
           tests/test_ui_browser_graph_labels.py
           tests/test_ui_browser_graph_layout.py
           tests/test_ui_browser_graph_refit.py
+          tests/test_ui_browser_graph_tab.py
+          tests/test_ui_browser_graph_tab_focus.py
+          tests/test_ui_browser_graph_tab_layout.py
+          tests/test_ui_browser_graph_tab_states.py
+          tests/test_ui_browser_graph_tab_view.py
           tests/test_ui_browser_history.py
           tests/test_ui_browser_icons.py
           tests/test_ui_browser_ingest.py

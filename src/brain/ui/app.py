@@ -255,6 +255,7 @@ def create_app(context: UiContext) -> Starlette:
         Route("/api/facets", routes_meta.facets, methods=["GET"]),
         Route("/api/watcher", routes_meta.watcher, methods=["GET"]),
         Route("/api/tree", routes_tree.tree, methods=["GET"]),
+        Route("/api/graph", routes_graph.all_graph, methods=["GET"]),
         Route("/api/search", routes_search.search, methods=["GET"]),
         Route("/api/recent", routes_discovery.recent, methods=["GET"]),
         Route("/api/tags", routes_discovery.tags, methods=["GET"]),

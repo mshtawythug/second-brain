@@ -53,6 +53,7 @@
 <link rel="stylesheet" href="/static/css/palette.css">
 <link rel="stylesheet" href="/static/css/marginalia.css">
 <link rel="stylesheet" href="/static/css/graph.css">
+<link rel="stylesheet" href="/static/css/graph_view.css">
 <link rel="stylesheet" href="/static/css/related.css">
 <link rel="stylesheet" href="/static/css/aside.css">
 <link rel="stylesheet" href="/static/css/reading.css">
@@ -98,6 +99,7 @@
   </a>
   <nav class="tabs" aria-label="Sections">
     <button class="tab is-active" data-tab="notes" type="button" aria-current="page">Notes</button>
+    <button class="tab" data-tab="graph" type="button">Graph</button>
     <button class="tab" data-tab="ingest" type="button">Ingest</button>
     <button class="tab" data-tab="agent" type="button">Agent</button>
   </nav>
@@ -195,6 +197,17 @@
   <div class="scrim" id="scrim" hidden></div>
 
 </main>
+
+<!-- THE GRAPH TAB (U2-02, spec §2.6): Global, Local and Plain, the full-pane graph
+     that supersedes v0.3.0's fullscreen modals. Empty until js/graph_tab.js is
+     imported the first time the tab is shown (main.js wireTabs), so nothing
+     graph-related or vendored loads at boot; that module builds the toolbar,
+     the canvas host and the list view into #graph-root. Like the Ingest pane it
+     is NOT `class="shell"`, and css/graph_view.css restates `[hidden]` for it. -->
+<section class="graph-pane" id="tab-graph" aria-labelledby="graph-heading" hidden>
+  <h2 class="graph-heading" id="graph-heading">Graph</h2>
+  <div class="graph-root" id="graph-root"></div>
+</section>
 
 <!-- THE INGEST TAB (RM-11, Ingest spec §8). js/ingest.js wires it, and loads
      /api/ingest/config the first time the tab is shown: the fieldset ships
