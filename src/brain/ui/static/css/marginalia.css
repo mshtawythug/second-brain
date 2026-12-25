@@ -57,6 +57,10 @@
 
 /* ----------------------------------------------------------------- TOC --- */
 
+/* Collapsed (the disclosure sets `hidden`): kept explicit, so a later display
+   rule on the list cannot quietly un-hide it. */
+.marginalia .toc[hidden] { display: none; }
+
 .marginalia .toc ol {
   margin: 0;
   padding: 0;

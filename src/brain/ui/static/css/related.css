@@ -86,15 +86,21 @@
 /* Secondary to the title by size, never by a fainter colour (WCAG, above). */
 .related-rail .rail-row-snippet,
 .note-aside > .backlinks-rail .rail-row-folder {
-  grid-column: 2;
   min-width: 0;
   font-size: var(--t-meta);
+  line-height: var(--lead-dense);
   color: var(--ink-muted);
   overflow-wrap: anywhere;
 }
 
-/* Two lines, then the clamp's ellipsis. */
+.note-aside > .backlinks-rail .rail-row-folder { grid-column: 2; }
+
+/* Under the title, outside the link: indented by the row's padding, the icon
+   column and the gap, so it lines up with the title. Two lines, then the
+   clamp's ellipsis. */
 .related-rail .rail-row-snippet {
+  margin: 0;
+  padding: 0 var(--s-2) var(--s-1) calc(var(--s-2) + 1.25rem + var(--s-2));
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;

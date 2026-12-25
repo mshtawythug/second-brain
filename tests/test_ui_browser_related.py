@@ -107,17 +107,82 @@ def test_opening_a_note_paints_every_related_row_in_order(page: Any) -> None:
     assert titles == [row[1] for row in RELATED]
 
 
-def test_snippets_are_shown_and_a_truncated_one_is_marked(page: Any) -> None:
+def test_snippets_are_shown_exactly_as_the_server_sent_them(page: Any) -> None:
+    """The server cuts and adds the "…" (``plain_snippet``, U2-05(a)); the client
+    adds nothing, or a cut snippet would end in two."""
     _open(page)
     page.wait_for_selector(_RAIL)
     snippets = page.eval_on_selector_all(
-        f"{_RAIL} p.related-snippet", "els => els.map(e => e.textContent)"
+        f"{_RAIL} p.rail-row-snippet", "els => els.map(e => e.textContent)"
     )
-    (_, _, whole, whole_cut), (_, _, cut, cut_cut) = RELATED
-    assert (whole_cut, cut_cut) == (False, True), "precondition: fixture shape changed"
-    assert snippets == [whole, f"{cut}…"], (
-        "a whole snippet must be shown as sent and a truncated one with a trailing …"
+    assert snippets == [row[2] for row in RELATED]
+
+
+#: A snippet long enough to need more than two lines in the rail, one unbroken
+#: token, a slug title that equals its file stem, and two sources.
+_LONG_SNIPPET = " ".join(["synthetic words that keep the snippet going"] * 12)
+_LONG_TOKEN = "x" * 400
+
+
+def _compact_payload() -> dict[str, Any]:
+    payload = related_payload([
+        (ALPHA_ID, "q3-planning-notes", _LONG_SNIPPET, True),
+        (CHARLIE_ID, "Charlie Synthetic Note", _LONG_TOKEN, True),
+    ])
+    payload["related"][0]["vault_path"] = "projects/q3-planning-notes.md"
+    payload["related"][1]["source"] = "slack"
+    return payload
+
+
+def test_a_row_is_an_icon_a_one_line_title_and_a_two_line_snippet(page: Any) -> None:
+    _RELATED["payload"] = _compact_payload()
+    _open(page)
+    page.wait_for_selector(_RAIL)
+
+    rows = page.evaluate(
+        """(rail) => [...document.querySelectorAll(rail + " > ul > li")].map((li) => {
+            const title = li.querySelector(".rail-row-title");
+            const snippet = li.querySelector(".rail-row-snippet");
+            const lh = parseFloat(getComputedStyle(snippet).lineHeight);
+            return {
+                icon: li.querySelector("a svg.rail-row-icon").getAttribute("data-icon"),
+                title: title.textContent,
+                titleLines: Math.round(title.getBoundingClientRect().height / parseFloat(
+                    getComputedStyle(title).lineHeight)),
+                titleCut: title.scrollWidth > title.clientWidth,
+                snippetLines: Math.round(snippet.clientHeight / lh),
+                snippetCut: snippet.scrollHeight > snippet.clientHeight + 1,
+                bullet: getComputedStyle(li).listStyleType,
+            };
+        })""",
+        _RAIL,
     )
+
+    assert [row["icon"] for row in rows] == ["sprout", "message-square"]
+    assert rows[0]["title"] == "q3 planning notes"  # displayTitle: a slug reads as words
+    assert all(row["titleLines"] == 1 for row in rows), rows
+    assert all(row["snippetLines"] <= 2 for row in rows), rows
+    assert rows[0]["snippetCut"], "the long snippet was not clamped"
+    assert {row["bullet"] for row in rows} == {"none"}
+
+
+def test_a_long_token_does_not_widen_the_rail_at_1280(page: Any) -> None:
+    page.set_viewport_size({"width": 1280, "height": 900})
+    _RELATED["payload"] = _compact_payload()
+    _open(page)
+    page.wait_for_selector(_RAIL)
+
+    overflow = page.evaluate(
+        """(rail) => {
+            const over = (n) => n.scrollWidth - n.clientWidth;
+            const card = document.querySelector(rail);
+            return { aside: over(document.getElementById("note-aside")),
+                     card: over(card), page: over(document.documentElement),
+                     list: over(card.querySelector("ul")) };
+        }""",
+        _RAIL,
+    )
+    assert overflow == {"aside": 0, "card": 0, "page": 0, "list": 0}
 
 
 def test_the_score_is_not_displayed(page: Any) -> None:
@@ -137,7 +202,7 @@ def test_a_row_without_a_snippet_has_no_snippet_element(page: Any) -> None:
     _RELATED["payload"] = related_payload([(ALPHA_ID, "Alpha Synthetic Note", "", False)])
     _open(page)
     page.wait_for_selector(_RAIL)
-    assert page.locator(f"{_RAIL} p.related-snippet").count() == 0
+    assert page.locator(f"{_RAIL} p.rail-row-snippet").count() == 0
 
 
 # ------------------------------------------------------------- interaction --
@@ -294,7 +359,7 @@ def test_a_markup_title_and_snippet_render_as_literal_text(page: Any) -> None:
     _open(page)
     page.wait_for_selector(_RAIL)
     assert page.locator(f"{_RAIL} a[data-note-id]").text_content() == "<b>x</b>"
-    assert page.locator(f"{_RAIL} p.related-snippet").text_content() == "<i>y</i>"
+    assert page.locator(f"{_RAIL} p.rail-row-snippet").text_content() == "<i>y</i>"
     assert page.locator(f"{_RAIL} b, {_RAIL} i").count() == 0, (
         "a title or snippet was parsed as markup"
     )
@@ -321,7 +386,7 @@ def test_the_rail_is_readable_in_both_themes(page: Any) -> None:
             "(t) => document.documentElement.setAttribute('data-theme', t)", theme
         )
         page.wait_for_function("() => document.getAnimations().length === 0")
-        ratios = page.evaluate(_CONTRAST_JS, [f"{_RAIL} a", f"{_RAIL} p.related-snippet",
+        ratios = page.evaluate(_CONTRAST_JS, [f"{_RAIL} a", f"{_RAIL} p.rail-row-snippet",
                                               f"{_RAIL} .rail-heading"])
         for selector, ratio in ratios.items():
             assert ratio >= 4.5, f"{selector} is {ratio:.2f}:1 in {theme}, below AA"

@@ -5,10 +5,10 @@
  * Each render removes this card's previous copy first; the fetch is shared and
  * cached per note (note_fetch.js).
  *
- * COMPACT ROWS (U2-05(c)), the old site's RelatedDocs: the whole row is the
- * link, a two-column grid of the source icon and the text; the display title
- * (js display_name.js `displayTitle`) on one line with an ellipsis, then the
- * snippet clamped to two lines. The list scrolls inside the card past 32vh
+ * COMPACT ROWS (U2-05(c)), the old site's RelatedDocs: the link is a
+ * two-column grid of the source icon and the display title (display_name.js
+ * `displayTitle`) on one line with an ellipsis; the snippet sits under the
+ * title, clamped to two lines. The list scrolls inside the card past 32vh
  * (aside.css). js/backlinks.js draws its rows with the same `railRow`, so the
  * two cards read as one list style.
  *
@@ -151,22 +151,24 @@ function buildRail(rows) {
 
 function buildRow(row) {
   const item = el("li");
-  /* No snippet, no element: an empty line is a band of padding that says
-     nothing. */
-  const snippet = String(row.snippet ?? "").trim();
   item.appendChild(railRow({
     id: row.id,
     title: row.title,
     vaultPath: row.vault_path,
     iconName: rowIconName({ source_kind: row.source, content_type: row.content_type }),
-    detail: snippet ? el("span", "rail-row-snippet", snippet) : null,
   }));
+  /* Beside the link, not in it: the snippet is context, and inside the link it
+     would become part of the link's accessible name. No snippet, no element:
+     an empty line is a band of padding that says nothing. */
+  const snippet = String(row.snippet ?? "").trim();
+  if (snippet) item.appendChild(el("p", "rail-row-snippet", snippet));
   return item;
 }
 
 /* One rail row, the link: `[icon] title` on one line and an optional detail
- * line under the title. Shared with js/backlinks.js. `extra` nodes (a draft
- * dot) follow the title on its line. The same href the graph and the tree use,
+ * line under the title, inside the link because it names the row (Linked
+ * from's folder). Shared with js/backlinks.js. `extra` nodes (a draft dot)
+ * follow the title on its line. The same href the graph and the tree use,
  * so a middle-click or a copied link opens the same note a plain click does.
  */
 export function railRow({ id, title, vaultPath, iconName, detail = null, extra = [] }) {

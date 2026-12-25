@@ -110,7 +110,7 @@ function renderDisclosure(nav) {
   toggle.append(icon("chevron-down", { className: "toc-chevron" }), HEADING);
   const apply = () => {
     toggle.setAttribute("aria-expanded", String(!collapsed));
-    nav.hidden = collapsed;
+    nav.toggleAttribute("hidden", collapsed);
   };
   toggle.addEventListener("click", () => {
     collapsed = !collapsed;
