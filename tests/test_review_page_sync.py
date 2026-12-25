@@ -17,6 +17,7 @@ from brain.review.emit import emit_weekly_page
 from brain.review.weekly import WeeklyReport
 from brain.vault.frontmatter import parse_frontmatter
 from brain.vault.sync import sync_one_file
+from tests.conftest import FakeEmbedder
 
 _WEEK = "2026-W23"
 
@@ -50,7 +51,7 @@ def test_weekly_page_frontmatter_title_matches_h1(tmp_path: Path) -> None:
 
 
 def test_emitted_weekly_page_syncs_without_error(
-    test_db: psycopg.Connection, fake_embedder, tmp_path: Path
+    test_db: psycopg.Connection, fake_embedder: FakeEmbedder, tmp_path: Path
 ) -> None:
     # Setup
     vault = tmp_path / "vault"

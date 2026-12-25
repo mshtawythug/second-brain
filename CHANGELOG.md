@@ -64,8 +64,9 @@ to `compare/v0.4.0...HEAD`. -->
 - `brain review weekly` wrote `reviews/<week>.md` with no `title` in its frontmatter, so vault
   sync and the watcher rejected every weekly review page ("missing or empty 'title' in
   frontmatter") and none was searchable. The page now carries `title: Weekly review · <week>`,
-  the same text as its heading. A page written before this fix still lacks the title: run
-  `brain review weekly --week <week>` again to rewrite it, or add the line by hand.
+  the same text as its heading. A page written before this fix still lacks the title. Add the
+  `title:` line by hand to keep the page as it is; running `brain review weekly --week <week>`
+  again also fixes it, but rebuilds the whole page from the current data.
 - The other vault-page writers (the daily brief page, People pages and their index, the daily
   notes index, new notes, and the export mirror) already wrote a title; they are unchanged.
 
