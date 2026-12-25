@@ -104,12 +104,12 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       `second-brain/master` and push it; confirm CI runs on a PR into it. (Done: CI ran on #159.)
 - [ ] IB2 Start the :8766 preview exactly per spec §0.5's launch contract (`env -u
       BRAIN_PROD_DATABASE_URL -u BRAIN_SKIP_CANARY BRAIN_HOME=$HOME/.brain BRAIN_IGNORE_CWD_DOTENV=1
-      nohup <preview venv>/bin/brain ui --read-only --port 8766 --no-auto-port --no-open`, run from `~`,
-      from the integration worktree's venv, loopback, log `~/.brain/logs/ui-preview.log`; no `--host`,
-      `--lan`, `--include-confidential`; no watcher, daemon, `brain init` or migration). After every
-      merge into `feat/ui-round-2`: update that worktree, reinstall its venv, restart the preview (kill
-      the old one by PID), check it answers on 127.0.0.1:8766, and ping the owner with what changed.
-      Never create a `.env` in the preview worktree (spec §0.6, D2: it would override `~/.brain/.env`).
+      nohup <preview venv>/bin/brain ui --read-only --port 8766 --no-auto-port --no-open`, run from
+      `~`, from the integration worktree's venv (never with a `.env` in it: spec §0.6 D2), loopback, log
+      `~/.brain/logs/ui-preview.log`; no `--host`, `--lan`, `--include-confidential`; no watcher,
+      daemon, `brain init` or migration). After every merge into `feat/ui-round-2`: update that
+      worktree, reinstall its venv, restart the preview (kill the old one by PID), check it answers on
+      127.0.0.1:8766, and ping the owner with what changed.
 
 ## PR-L — vendored static (`feat/vendor-static`, merged as #159 → `1356b7d8`): U2-02 §2.9
 
@@ -179,13 +179,13 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       `graph_format.to_json`'s node keys stay `id`, `title`, `kind`; `doc_date` on `fetch_document`'s row (+
       `brain/queries.py` growth record and trail hop); F6 audit rows; fix the `brief.py:340-342` docstring.
 - [ ] M11 Spacing `px` guard over new CSS.
-- [ ] M14 U2-35 reload freshness (spec §0.6). Test first: `GET /`, one static `.css` and one `.js`
-      carry `Cache-Control: no-cache` and an `ETag`, and a matching `If-None-Match` gets 304; show it
-      fails on `1356b7d8`. Then set the header on the `index` route and in `_StaticAssets`
-      (`app.py:130-144,160`). Full security audit of the touched `app.py` (§0.5).
 - [ ] M12 Write `scripts/ui_screens.py` (task 0's copy is gone; PR-W's local
       `~/workspace/brain-qa/scripts/pr_w_screens.py` may seed it); capture gate-2 screenshots; CHANGELOG
       "Fixed".
+- [ ] M12b U2-35 (owner, 2026-12-24): `Cache-Control: no-cache` on `/`, `/static/**` and `/favicon.ico`
+      through the `StaticFiles` subclass (validators kept, 304 on `/` and `/favicon.ico` too; not
+      `no-store`); `tests/test_ui_cache_freshness.py` (header on `/`, `/static/index.html`, a CSS and a JS
+      file, the favicon; 304 revalidation; API keeps `no-store`), each proven to fail.
 - [ ] M13 Security audit + four-verdict loop.
 
 ## PR-N — layout shell (`feat/ui-layout-shell`): U2-12 shell, U2-06, U2-19, U2-21, U2-22, U2-27; keeps U2-34
