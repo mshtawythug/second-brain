@@ -857,10 +857,11 @@ def test_no_unset_label_is_cut_and_set_values_stay_legible(
         for control in controls:
             if not control["set"]:
                 assert not control["cut"], controls
-            else:
-                assert control["shown"] >= 4, controls
-                if control["cut"]:
-                    assert control["title"], controls
+            elif control["cut"]:
+                # Four characters plus the ellipsis must fit (round 4 M1: three
+                # did, and a bare ">= 4 chars" counted the ellipsis as one).
+                assert control["shown"] >= 5, controls
+                assert control["title"], controls
         assert len({round(b["top"]) for b in _row_boxes(page)}) == 1
         if width == 1440 and "type=" not in query:
             # Round 3 L1: a set Date takes only its value's width, so with two

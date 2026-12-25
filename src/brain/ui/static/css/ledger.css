@@ -57,9 +57,11 @@ kbd.hint {
 .filter-controls > .date-range:has(> .date-trigger:not(.is-set)) {
   flex: 1 0 auto;
 }
-/* A set Date takes its compact value's width and gives up any extra room to
-   the set pickers, whose values are longer (design review round 3, L1). */
-.filter-controls > .date-range:has(> .date-trigger.is-set) { flex: 0 1 auto; }
+/* A set Date takes an equal share like the set pickers, but never more than its
+   compact value needs: the rest goes to the pickers, whose values are longer
+   (design review rounds 3 L1 and 4 M1). When cut, its title and name keep the
+   full range. */
+.filter-controls > .date-range:has(> .date-trigger.is-set) { max-inline-size: max-content; }
 /* Once anything is set, an unset control takes only its label's width, so the
    room goes to the values. */
 .filter-controls:has(.is-set) > .picker:has(> .picker-trigger:not(.is-set)),
