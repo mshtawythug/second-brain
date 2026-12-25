@@ -252,15 +252,17 @@ def test_a_redirect_is_not_followed_to_a_demo_answer() -> None:
     demo = json.dumps({"status": "ok", "demo": True}).encode()
     with _health_server(demo) as demo_origin, _health_server(
             b"", redirect_to=f"{demo_origin}/api/health") as origin, pytest.raises(
-            screens.ScreensError, match="redirected"):
+            screens.ScreensError, match="redirected") as refused:
         screens.check_demo(origin)
+    assert "could not read" not in str(refused.value), "the refusal was re-wrapped"
 
 
 def test_an_oversized_health_answer_is_refused() -> None:
     big = json.dumps({"demo": True, "pad": "x" * screens.HEALTH_MAX_BYTES}).encode()
     with _health_server(big) as origin, pytest.raises(
-            screens.ScreensError, match="more than"):
+            screens.ScreensError, match="more than") as refused:
         screens.check_demo(origin)
+    assert "could not read" not in str(refused.value), "the refusal was re-wrapped"
 
 
 def test_a_deeply_nested_answer_is_refused_not_crashed() -> None:

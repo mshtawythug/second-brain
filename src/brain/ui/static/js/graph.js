@@ -205,8 +205,9 @@ export function renderGraph() {
   fitted = null;
 
   const note = state.note;
-  /* Editing: a graph beside raw markdown describes a rendering the reader is not looking at. Withheld: nothing about
-     a withheld note is drawn, including who it links with. */
+  /* Editing: a graph beside raw markdown describes a rendering the reader is
+     not looking at. Withheld: nothing about a withheld note is drawn,
+     including who it links with. */
   if (!note || state.editing || note.withheld) return;
 
   /* A confidential note this server will not graph: say so, and do NOT ask.

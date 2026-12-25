@@ -164,10 +164,13 @@ def fetch_health(origin: str) -> Any:
     try:
         with opener.open(Request(f"{origin}/api/health"), timeout=HEALTH_TIMEOUT_S) as response:
             body = response.read(HEALTH_MAX_BYTES + 1)
-        if len(body) > HEALTH_MAX_BYTES:
-            raise ScreensError(f"{origin}/api/health answered more than {HEALTH_MAX_BYTES} bytes")
+    except (URLError, OSError, http.client.HTTPException) as exc:
+        raise ScreensError(f"could not read {origin}/api/health: {exc}") from exc
+    if len(body) > HEALTH_MAX_BYTES:
+        raise ScreensError(f"{origin}/api/health answered more than {HEALTH_MAX_BYTES} bytes")
+    try:
         return json.loads(body.decode("utf-8"))
-    except (URLError, OSError, ValueError, http.client.HTTPException, RecursionError) as exc:
+    except (ValueError, RecursionError) as exc:
         raise ScreensError(f"could not read {origin}/api/health: {exc}") from exc
 
 
