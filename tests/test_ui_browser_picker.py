@@ -307,9 +307,13 @@ def test_sections_counts_the_fold_and_the_footer(loaded: Loaded) -> None:
     page.keyboard.press("Enter")
     assert root.locator(".picker-more").count() == 0
     assert _options(page, "sample") == ["Any", "alpha", "bravo", "charlie", "delta"]
-    # The option's text is its label then its count, "charlie" and "1".
-    assert _active_text(page, "sample") == "charlie", (
-        "the first revealed option is active (label only; its count sits beside it)")
+    # The active option's label is "charlie"; its count, "1", sits beside it.
+    assert _active_text(page, "sample") == "charlie", "the first revealed option is active"
+    assert page.evaluate("""() => { const root = document.querySelector('#sample + .picker');
+        const at = root.querySelector('[role=listbox]').getAttribute('aria-activedescendant')
+          || root.querySelector('.picker-filter').getAttribute('aria-activedescendant');
+        return document.getElementById(at).querySelector('.picker-count').textContent; }""") \
+        == "1", "the count beside the revealed option"
     assert root.locator(".picker-popover").is_visible(), "expanding does not close"
     page.keyboard.press("Enter")
     assert page.input_value("#sample") == "c"

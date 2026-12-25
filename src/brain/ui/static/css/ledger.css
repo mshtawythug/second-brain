@@ -181,7 +181,7 @@ kbd.hint {
 .date-popover {
   position: fixed; z-index: 40;
   display: grid; gap: var(--s-2);
-  inline-size: min(20rem, calc(100vw - var(--s-4)));
+  inline-size: min(22rem, calc(100vw - var(--s-4)));
   padding: var(--s-3);
   background: var(--paper-raised); color: var(--ink);
   border: var(--hair); border-radius: var(--radius);
@@ -228,7 +228,10 @@ kbd.hint {
 .date-step:active { background: var(--paper-sunk); box-shadow: inset 0 1px 0 var(--ink-muted); }
 .date-grid { inline-size: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: var(--t-meta); }
 .date-grid th { color: var(--ink-muted); font-weight: 400; padding: var(--s-1) 0; }
-.date-cell { text-align: center; padding: var(--s-1) 0; cursor: pointer; border-radius: var(--radius); }
+.date-cell {
+  text-align: center; padding: 0; cursor: pointer; border-radius: var(--radius);
+  block-size: var(--target-fine);
+}
 .date-cell:not([data-date]) { cursor: default; }
 .date-cell[data-date]:hover { background: var(--paper-sunk); }
 .date-cell.is-today { box-shadow: inset 0 0 0 1px var(--ink-muted); }
@@ -298,6 +301,7 @@ kbd.hint {
   .date-actions button, .filter-chip, .filter-clear, .state-retry,
   .date-popover .date-field .date-input { min-block-size: 2.75rem; }
   .date-step { min-inline-size: 2.75rem; }
+  .date-cell { block-size: 2.75rem; }
 }
 @media (pointer: coarse) {
   .search-box, .filters select, .filters input { min-block-size: 2.75rem; }
@@ -305,6 +309,7 @@ kbd.hint {
   .date-actions button, .filter-chip, .filter-clear, .state-retry,
   .date-popover .date-field .date-input { min-block-size: 2.75rem; }
   .date-step { min-inline-size: 2.75rem; }
+  .date-cell { block-size: 2.75rem; }
 }
 
 /* Motion is opt-in (U2-32): see components.css. */

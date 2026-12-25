@@ -162,7 +162,12 @@ def test_the_ui_request_channel_is_a_closed_name_set(browser: Any, origin: str) 
           ]) {{
             try {{ fn(); out[label] = 'no throw'; }} catch (e) {{ out[label] = e.message; }}
           }}
-          out.unanswered = s.requestUi('tag-picker');
+          // A second, handler-free instance of the module (a distinct URL is a
+          // distinct module): nobody answers there, so the request says so.
+          const bare = await import('/static/js/store.js?no-handlers');
+          out.unanswered = bare.requestUi('tag-picker');
+          // PR-P's filters.js answers "tag-picker" from boot (U2-14 "All tags…").
+          out.at_boot = s.requestUi('tag-picker');
           let ran = 0;
           s.onUiRequest('tag-picker', () => {{ ran += 1; }});
           out.answered = s.requestUi('tag-picker');
@@ -172,8 +177,8 @@ def test_the_ui_request_channel_is_a_closed_name_set(browser: Any, origin: str) 
         assert got["frozen"] and got["names"] == ["tag-picker"], got
         assert "unknown UI request" in got["request"], got
         assert "unknown UI request" in got["register"], got
-        # PR-P's filters.js answers "tag-picker" from boot (U2-14's "All tags…").
-        assert got["unanswered"] is True, got
+        assert got["unanswered"] is False, got
+        assert got["at_boot"] is True, got
         assert got["answered"] is True and got["ran"] == 1, got
     finally:
         page.context.close()

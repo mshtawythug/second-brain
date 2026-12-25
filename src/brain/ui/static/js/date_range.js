@@ -327,7 +327,11 @@ export function mountDateRange(host, { read, apply }) {
 
   function open() {
     if (!pop.hidden) return;
-    draft = { ...read() };
+    /* The URL is outside input: a value that is not a calendar day is ignored
+       here (the grid and its selectors need real days). */
+    const current = read();
+    draft = { after: isDay(current.after) ? current.after : "",
+              before: isDay(current.before) ? current.before : "" };
     fresh = true;
     focusDay = draft.after || draft.before || today();
     setFields();
@@ -362,8 +366,10 @@ export function mountDateRange(host, { read, apply }) {
     const checked = validateRange(fromInput.value, toInput.value);
     showError(checked.error);
     if (checked.ok) {
+      /* Only a typed CHANGE continues the range; tabbing through untouched
+         fields on the way to the grid leaves the next grid pick a fresh start. */
+      if (checked.after !== draft.after || checked.before !== draft.before) fresh = false;
       draft = { after: checked.after, before: checked.before };
-      fresh = false;
       if (draft.after || draft.before) focusDay = draft.after || draft.before;
       drawGrid();
     }

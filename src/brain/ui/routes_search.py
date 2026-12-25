@@ -14,8 +14,9 @@ and would drift silently.
 through :func:`brain.search_fallback.search_with_fts_fallback`, the helper
 ``brain search`` and MCP ``brain_search`` already use. The route used to answer
 ``503 embedding_unavailable`` and show nothing; it now returns the text-only
-results with the four ``fallback*`` keys, and the Notes tab shows the
-class-only ``fallback_note`` above the ledger (``static/js/results.js``).
+results with ``fallback`` and ``fallback_code`` (``transient`` or ``permanent``,
+U2-24: no exception name), and the Notes tab shows a plain sentence for the code
+above the ledger (``static/js/ledger_status.js``).
 
 **Since RM-09 the route searches through** :func:`brain.search_pipeline.run_search`,
 like every other user-facing surface, so a configured ranking stage applies

@@ -75,6 +75,12 @@ let brief = null;
 let tagIndex = null;
 let tagView = null;
 let loadError = null;
+/* The tag whose load failed: Retry re-opens it rather than redrawing an empty
+   view of it. */
+let retryTag = null;
+/* The selector of the control that opened the folder view, focused again when
+   the view's Back closes it. */
+let folderReturn = null;
 
 /* The count a tag carries in the index, or null when the index has not loaded.
    Looked up rather than threaded through the click handler so the tag view can
@@ -141,12 +147,23 @@ export function skeletonList(rows = SKELETON_ROWS) {
   return list;
 }
 
-/* Open a folder in the ledger (U2-14 "All briefs"; the folder view). */
-export function openFolder(path) {
+/* Open a folder in the ledger (U2-14 "All briefs"; the folder view). `from` is
+   the selector of the opening control, focused again when the view closes. */
+export function openFolder(path, { from = null } = {}) {
   state.folder = path;
   tagView = null;
+  folderReturn = path ? from : folderReturn;
   syncUrl();
   render();
+}
+
+function closeFolder() {
+  const target = folderReturn;
+  folderReturn = null;
+  openFolder("");
+  const host = $("discovery");
+  const node = target && host ? host.querySelector(target) : null;
+  if (node) node.focus({ preventScroll: true });
 }
 
 function sectionHead(text, id) {
@@ -176,7 +193,7 @@ function renderRecent(host) {
     if (brief) {
       const all = el("button", "disc-link disc-all-briefs", "All briefs");
       all.type = "button";
-      all.addEventListener("click", () => openFolder(BRIEF_FOLDER));
+      all.addEventListener("click", () => openFolder(BRIEF_FOLDER, { from: ".disc-all-briefs" }));
       section.appendChild(all);
     }
   }
@@ -284,7 +301,14 @@ function renderLoadError(host) {
   const retry = withIcon(el("button", "ghost-btn state-retry"), "refresh-cw", "Retry");
   retry.type = "button";
   retry.addEventListener("click", () => {
-    loadError = null; recent = null; tagIndex = null;
+    loadError = null;
+    if (retryTag) {
+      const tag = retryTag;
+      retryTag = null;
+      openTag(tag);
+      return;
+    }
+    recent = null; tagIndex = null;
     render();
     load();
   });
@@ -293,6 +317,7 @@ function renderLoadError(host) {
 }
 
 let shownTagView = null;
+let shownFolder = "";
 
 export function render() {
   const host = $("discovery");
@@ -304,8 +329,12 @@ export function render() {
   if (state.searchStatus !== "idle") { host.hidden = true; return; }
   host.hidden = false;
 
+  if (!state.folder) shownFolder = "";
   if (state.folder) {
-    renderFolderView(host, { onClose: () => openFolder("") });
+    /* Focus moves to the back button only when the view first opens. */
+    const opening = shownFolder !== state.folder;
+    shownFolder = state.folder;
+    renderFolderView(host, { onClose: closeFolder, focusBack: opening });
   } else if (loadError) {
     renderLoadError(host);
   } else if (tagView) {
@@ -332,8 +361,9 @@ async function openTag(tag) {
     /* UI-08: a tag no listable note carries is a 404 `tag_not_found`, the
        empty state under the tag that was asked for. Only a real failure takes
        the column over with `loadError`. */
-    tagView = { tag, documents: [], missing: error.status === 404 && error.code === "tag_not_found" };
-    if (!tagView.missing) loadError = error.message;
+    const missing = error.status === 404 && error.code === "tag_not_found";
+    tagView = missing ? { tag, documents: [], missing } : null;
+    if (!missing) { loadError = error.message; retryTag = tag; }
   }
   render();
 }

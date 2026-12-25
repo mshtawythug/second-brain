@@ -507,3 +507,100 @@ def test_no_horizontal_overflow_in_the_column(browser: Any, origin: str, width: 
         assert box["x"] >= 0 and box["x"] + box["width"] <= width, box
     finally:
         _close(loaded)
+
+
+# ------------------------------------------- review regressions (PR-P loop) --
+
+
+def test_tabbing_to_the_grid_does_not_spend_the_fresh_start(browser: Any, origin: str) -> None:
+    # Code review M1: blurring the untouched From/To fields on the way to the
+    # grid made the first grid pick set To.
+    loaded = boot(browser, origin, stubs=IDLE, query="?after=2026-03-11")
+    page = loaded.page
+    try:
+        _open_dates(page)
+        page.focus(".date-popover input >> nth=0")
+        page.keyboard.press("Tab")  # To
+        page.keyboard.press("Tab")  # previous month
+        page.keyboard.press("Tab")  # next month
+        page.keyboard.press("Tab")  # the grid
+        assert page.evaluate("() => document.activeElement.dataset.date") == "2026-03-11"
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press("Enter")
+        assert page.input_value(".date-popover input >> nth=0") == "2026-03-12"
+        assert page.input_value(".date-popover input >> nth=1") == ""
+    finally:
+        _close(loaded)
+
+
+@pytest.mark.parametrize("value", ["garbage", "2026-01-01T00:00", "2026-01-0'1"])
+def test_a_bad_url_date_does_not_break_the_picker(browser: Any, origin: str,
+                                                  value: str) -> None:
+    # Security review L1: the raw URL value reached the grid and a selector.
+    loaded = boot(browser, origin, stubs=IDLE, query=f"?after={value}")
+    page = loaded.page
+    try:
+        _open_dates(page)
+        assert page.locator(".date-grid [data-date]").count() >= 28
+        assert page.input_value(".date-popover input >> nth=0") == ""
+    finally:
+        _close(loaded)
+
+
+@pytest.mark.parametrize(("width", "least"), [(375, 44), (1024, 44), (1440, 24)])
+def test_date_cells_are_full_size_targets(browser: Any, origin: str, width: int,
+                                          least: int) -> None:
+    # Code review M4: cells measured 42 x 22.8 px.
+    loaded = boot(browser, origin, stubs=IDLE, width=width)
+    page = loaded.page
+    try:
+        _open_dates(page)
+        sizes = page.evaluate("""() => [...document.querySelectorAll('.date-grid [data-date]')]
+            .map((c) => { const r = c.getBoundingClientRect(); return [r.width, r.height]; })""")
+        assert min(h for _, h in sizes) >= least, sizes[:3]
+        assert min(w for w, _ in sizes) >= least, sizes[:3]
+    finally:
+        _close(loaded)
+
+
+def test_the_folder_view_moves_focus_in_and_back(browser: Any, origin: str) -> None:
+    # Code review M3: opening and leaving the folder view dropped focus to <body>.
+    loaded = boot(browser, origin, stubs=IDLE)
+    page = loaded.page
+    try:
+        page.focus("#discovery .disc-all-briefs")
+        page.keyboard.press("Enter")
+        page.wait_for_selector("#discovery .disc-folder-view")
+        assert page.evaluate("() => document.activeElement.classList.contains('disc-back')")
+        page.keyboard.press("Enter")
+        page.wait_for_selector("#discovery .disc-all-briefs")
+        assert page.evaluate(
+            "() => document.activeElement.classList.contains('disc-all-briefs')")
+    finally:
+        _close(loaded)
+
+
+def test_retry_after_a_failed_tag_load_reopens_the_tag(browser: Any, origin: str) -> None:
+    # Code review M2: Retry redrew the failed tag as "0 notes".
+    calls: list[int] = []
+    loaded = boot(browser, origin, stubs=IDLE)
+    page = loaded.page
+    try:
+        def tag_route(route: Any) -> None:
+            calls.append(1)
+            if len(calls) == 1:
+                route.fulfill(status=500, content_type="application/json", body=json.dumps(
+                    {"error": {"code": "internal", "message": "synthetic failure"}}))
+                return
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(
+                {"tag": "syn-tag-01", "documents": RECENT[:2], "count": 2}))
+
+        page.route("**/api/tags/syn-tag-01", tag_route)
+        page.click('#discovery .disc-tag[data-tag="syn-tag-01"]')
+        page.wait_for_selector("#discovery .disc-error .state-retry")
+        page.click("#discovery .disc-error .state-retry")
+        page.wait_for_selector("#discovery h2.view-head")
+        assert page.locator("#discovery .view-head-count").inner_text() == "2 notes"
+        assert len(calls) == 2
+    finally:
+        _close(loaded)

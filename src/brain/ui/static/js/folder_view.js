@@ -48,8 +48,9 @@ export function folderNotes(node) {
   });
 }
 
-/* Render the view for `state.folder` into `host`; `onClose` leaves it. */
-export function renderFolderView(host, { onClose }) {
+/* Render the view for `state.folder` into `host`; `onClose` leaves it, and
+   `focusBack` focuses its back button (set when the view first opens). */
+export function renderFolderView(host, { onClose, focusBack = false }) {
   const section = el("section", "disc-panel disc-folder-view");
   section.setAttribute("aria-labelledby", "disc-folder-head");
   const back = withIcon(el("button", "disc-back"), "arrow-left", "Back");
@@ -65,6 +66,7 @@ export function renderFolderView(host, { onClose }) {
   if (!state.tree) {
     section.appendChild(skeletonList());
     host.appendChild(section);
+    if (focusBack) back.focus({ preventScroll: true });
     return;
   }
   const notes = folderNotes(findFolder(state.tree, state.folder));
@@ -84,4 +86,5 @@ export function renderFolderView(host, { onClose }) {
     section.appendChild(list);
   }
   host.appendChild(section);
+  if (focusBack) back.focus({ preventScroll: true });
 }
