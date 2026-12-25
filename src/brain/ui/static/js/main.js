@@ -122,6 +122,23 @@ function newNote() {
 let graphTab = null;
 const loadGraphTab = () => (graphTab ||= import("/static/js/graph_tab.js"));
 
+/* Visited notes for the graph's Plain mode (GI:137-146,2085): every note opened is
+   recorded from boot, not only once the graph module has loaded. Same rule as
+   graph_model.visited(): newest first, at most 500 ids, never a title. Inline so
+   that recording a visit fetches nothing graph-related. */
+const VISITED_KEY = "brain-ui-graph-visited";
+let lastVisited = null;
+function recordVisited() {
+  const id = state.selectedId;
+  if (!id || id === lastVisited) return;
+  lastVisited = id;
+  try {
+    const prior = JSON.parse(localStorage.getItem(VISITED_KEY) || "[]");
+    const rest = Array.isArray(prior) ? prior.filter((x) => typeof x === "string" && x !== id) : [];
+    localStorage.setItem(VISITED_KEY, JSON.stringify([id, ...rest].slice(0, 500)));
+  } catch (e) { /* storage off or a corrupt value: the graph just shows nothing visited */ }
+}
+
 function wireTabs() {
   for (const tab of document.querySelectorAll(".tab")) {
     tab.addEventListener("click", () => {
@@ -355,6 +372,7 @@ async function boot() {
   /* The "Linked from" card, split out of marginalia.js (U2-12). Placed by
      placeInspectorBlock like the three above, so its line is order-free. */
   wireBacklinks();
+  subscribe(recordVisited);
   wireWatcherStatus();
   wireIngest();
   wireAsk();
