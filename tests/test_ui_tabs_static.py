@@ -156,3 +156,17 @@ def test_the_graph_shortcut_and_slash_reach_the_graph_tab() -> None:
     assert "graph.toggleGraph()" in code
     assert "graph.focusSearch()" in code
     assert 'event.key === "g"' in code
+
+
+def test_the_two_visited_writers_share_one_key_and_one_cap() -> None:
+    """main.js records visits from boot (no graph module at boot) and graph_tab.js
+    records them once loaded: both must write the same key with graph_model's cap."""
+    static = static_dir()
+    model = (static / "graph_model.js").read_text(encoding="utf-8")
+    main = (static / "js" / "main.js").read_text(encoding="utf-8")
+    tab = (static / "js" / "graph_tab.js").read_text(encoding="utf-8")
+    cap = re.search(r"export const VISITED_MAX = (\d+);", model)
+    assert cap is not None
+    key = 'const VISITED_KEY = "brain-ui-graph-visited";'
+    assert key in main and key in tab
+    assert f".slice(0, {cap.group(1)})" in main
