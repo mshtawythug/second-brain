@@ -18,6 +18,7 @@ from __future__ import annotations
 #: ``tests/test_brief_self_reference.py`` pins it against the writer's real output path.
 BRIEF_PAGE_VAULT_PATH_RE = r"^daily/[0-9]{4}/[0-9]{4}-[0-9]{2}-[0-9]{2}-brief\.md$"
 
+
 def is_brief_page_sql(alias: str) -> str:
     """A predicate that is true for a brief page, over the ``documents`` alias ``alias``.
 

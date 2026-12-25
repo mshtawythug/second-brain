@@ -4,7 +4,7 @@ Consecutive brief pages (``daily/<YYYY>/<date>-brief.md``) share most of their t
 vault sync ingests them, ``brain dedup scan`` paired them and inflated the brief's "Possible
 duplicates (N)" line. A scan now finds a brief page no partner and never offers it as a
 candidate; every read hides a pair with a brief page at either end, so rows recorded earlier are
-skipped, never deleted. All bodies are synthetic.
+skipped, not purged. All bodies are synthetic.
 """
 from __future__ import annotations
 
@@ -95,16 +95,20 @@ def test_notes_that_only_look_like_briefs_still_pair(test_db: psycopg.Connection
 def test_refreshing_a_brief_page_drops_its_open_pair_and_keeps_labelled_ones(
     test_db: psycopg.Connection[Any],
 ) -> None:
-    page_a, page_b = _two_pages(test_db)
-    note = insert_doc(test_db, body(400, 9), title="Ordinary note")
-    _record(test_db, page_a, page_b, "open")
-    _record(test_db, page_a, note, "confirmed")
+    """The note is signed and verifies against the page, so only the refresh guard drops it."""
+    text = body(400, 9)
+    note = insert_doc(test_db, near_copy(text), title="Ordinary note")
+    near_dup_store.scan(test_db)
+    page_a = _page(test_db, text, PAGE_A)
+    other = insert_doc(test_db, body(400, 13), title="Other note")
+    _record(test_db, page_a, note, "open")
+    _record(test_db, page_a, other, "confirmed")
 
     with test_db.transaction():
         result = near_dup_store.refresh_document(test_db, page_a)
 
     assert result is not None and result.pairs_new == 0 and result.pairs_dropped == 1
-    assert pairs(test_db) == [(*near_dup.ordered_pair(page_a, note), "confirmed")]
+    assert pairs(test_db) == [(*near_dup.ordered_pair(page_a, other), "confirmed")]
 
 
 # --- reads: rows recorded before the rule are skipped, never deleted ---------------------------

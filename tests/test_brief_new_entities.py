@@ -205,7 +205,11 @@ def test_new_entities_alone_publish_no_brief(
     test_db: psycopg.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Standing state (BF-01 ruling): no page, no model call, nothing sent."""
-    _new(test_db, "Open Example")
+    # Two days back: inside the 7-day entity window, well clear of the 24-hour capture window
+    # even if the database clock and the host clock drift apart.
+    two_days_ago = datetime.now(UTC) - timedelta(days=2)
+    entity = seed_entity(test_db, "Open Example", created_at=two_days_ago)
+    seed_mention(test_db, entity, seed_doc(test_db, ingested_at=two_days_ago))
     calls: list[BriefData] = []
 
     def _suggest(brief: BriefData, _cfg: Config) -> list[str]:

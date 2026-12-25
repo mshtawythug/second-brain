@@ -22,7 +22,8 @@ The arithmetic lives in the pure leaf :mod:`brain.near_dup`; every statement ove
   and inflate the brief's "Possible duplicates (N)". A scan keeps a page's signature (so it is
   not revisited) but finds it no partner and is never offered it as a candidate; every read
   (:func:`list_pairs`, :func:`count_open`, :func:`check_document`) also hides a pair with a
-  brief page at either end, so rows recorded before this rule are skipped, never deleted.
+  brief page at either end, so rows recorded before this rule are skipped, not purged (an open
+  one is still dropped, as any open pair that no longer verifies, when either end is re-signed).
 
 Nothing here refuses, merges or deletes a document (RM-19.D1). Plan:
 ``docs/plans/2026-10-30-rm-19-near-duplicates.md``.
