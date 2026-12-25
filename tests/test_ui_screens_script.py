@@ -9,9 +9,15 @@ by hand against the ``brain demo`` sandbox, not here.
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 
@@ -81,7 +87,8 @@ def test_defaults_are_gate_two(tmp_path: Path) -> None:
     assert config.themes == ("light", "dark")
     assert config.surfaces == tuple(screens.SURFACES)
     assert {"home", "note", "search", "picker-source", "picker-type", "picker-tag", "tag",
-            "ingest", "agent", "tree-drawer"} <= set(config.surfaces)
+            "ingest", "agent", "tree-drawer", "aside-drawer", "rail-hidden"} <= set(
+                config.surfaces)
     assert config.origin == "http://127.0.0.1:8799"
 
 
@@ -136,3 +143,89 @@ def test_metrics_document_is_keyed_by_file_name() -> None:
     assert screens.metrics_document([result]) == {"home-375-light.png": {
         "metrics": {"page": 0}, "console_errors": ["boom"], "error": None, "skipped": None,
     }}
+
+
+# ------------------------------------------------ PRM-D1: demo data only --
+
+
+@pytest.mark.parametrize("origin", [
+    "http://127.0.0.1:8765", "http://localhost:8765/", "https://[::1]:8765",
+    "http://127.0.0.1:8766", "http://localhost:8766",
+])
+def test_the_owners_ports_are_refused(origin: str) -> None:
+    """8765 (the owner's brain ui) and 8766 (the preview) serve real data."""
+    with pytest.raises(screens.ScreensError, match="refusing port"):
+        screens.check_loopback(origin)
+
+
+def test_a_malformed_port_is_refused_not_crashed() -> None:
+    with pytest.raises(screens.ScreensError, match="invalid port"):
+        screens.check_loopback("http://127.0.0.1:99999")
+
+
+def test_main_exits_2_on_the_owners_port(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    code = screens.main(["--origin", "http://127.0.0.1:8765", "--out", str(tmp_path / "o")])
+
+    assert code == 2
+    assert "refusing port 8765" in capsys.readouterr().err
+    assert not (tmp_path / "o").exists()
+
+
+def test_a_server_reporting_the_demo_database_passes() -> None:
+    screens.check_demo("http://127.0.0.1:1", fetch=lambda _origin: {"demo": True})
+
+
+@pytest.mark.parametrize("payload", [
+    {}, {"demo": False}, {"demo": "true"}, {"demo": 1}, {"demo": None}, [], "demo",
+])
+def test_anything_but_demo_true_is_refused(payload: Any) -> None:
+    with pytest.raises(screens.ScreensError, match="does not report the brain demo"):
+        screens.check_demo("http://127.0.0.1:1", fetch=lambda _origin: payload)
+
+
+@contextmanager
+def _health_server(body: bytes) -> Iterator[str]:
+    """A loopback HTTP server answering every GET with ``body``, on a free port."""
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802 - the stdlib's name
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args: Any) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_fetch_health_reads_the_servers_marker() -> None:
+    with _health_server(json.dumps({"status": "ok", "demo": True}).encode()) as origin:
+        screens.check_demo(origin)
+
+
+def test_main_exits_2_before_capturing_from_a_real_data_server(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The check runs BEFORE any browser or output directory: nothing is captured."""
+    with _health_server(json.dumps({"status": "ok"}).encode()) as origin:
+        code = screens.main(["--origin", origin, "--out", str(tmp_path / "o")])
+
+    assert code == 2
+    assert "does not report the brain demo database" in capsys.readouterr().err
+    assert not (tmp_path / "o").exists()
+
+
+def test_an_unreachable_server_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
+    with _health_server(b"not json") as origin, pytest.raises(
+            screens.ScreensError, match="could not read"):
+        screens.check_demo(origin)

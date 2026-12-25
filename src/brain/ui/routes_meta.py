@@ -9,6 +9,7 @@ from starlette.responses import JSONResponse
 from ..queries import summary_counts
 from . import queries as ui_queries
 from ._http import context_of, db_guard, ok
+from .demo_marker import is_demo_database
 from .ingest_service import unavailable_reason
 from .schemas import SOURCE_NONE, VALID_SOURCE_KINDS
 
@@ -51,6 +52,10 @@ async def health(request: Request) -> JSONResponse:
             # `GET /api/ingest/config` carries the reason.
             "ingest_enabled": unavailable_reason(ctx) is None,
             "notices": list(ctx.notices),
+            # PRM-D1: true only when this server's database is the `brain demo`
+            # sandbox, so the screenshot script can refuse real data. A boolean,
+            # never the URL (demo_marker.py).
+            "demo": is_demo_database(ctx.cfg.database_url),
         }
     )
 

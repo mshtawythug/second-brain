@@ -2,8 +2,12 @@
 
 Point it at a LOOPBACK `brain ui` started against the `brain demo` sandbox (synthetic data
 only). It refuses any origin whose host is not 127.0.0.1, ::1 or localhost, so it can
-never be aimed at a shared or remote server. For each width and theme it opens a fresh
-browser context, prepares each named surface, and writes `<surface>-<width>-<theme>.png`
+never be aimed at a shared or remote server; it refuses ports 8765 and 8766 (the owner's
+own `brain ui` and the integration preview, both on real data); and before it captures
+anything it asks the server's `/api/health` and requires `"demo": true`, which a `brain
+ui` reports only when its database is the `brain demo` sandbox (PRM-D1). For each width
+and theme it opens a fresh browser context, prepares each named surface, and writes
+`<surface>-<width>-<theme>.png`
 plus one `metrics.json` holding, per shot, the page's and each pane's horizontal overflow
 (px past the client width) and the console errors the page logged.
 
@@ -16,7 +20,8 @@ usage: python scripts/ui_screens.py --origin http://127.0.0.1:8799 --out DIR
            [--note-id PREFIX] [--query TEXT] [--height 1000]
 
 Exit codes: 0 all shots taken; 1 a surface failed to prepare (the rest are still taken
-and `metrics.json` still written); 2 bad arguments or a non-loopback origin.
+and `metrics.json` still written); 2 bad arguments, a non-loopback origin, a refused port,
+or a server that is not the demo sandbox.
 
 The screenshots are local review artefacts written outside every repository; they are
 never committed (gate 2's ruling).
@@ -31,13 +36,19 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.error import URLError
 from urllib.parse import quote, urlsplit
+from urllib.request import urlopen
 
 #: Gate 2's widths; gate 1 adds 320, 768, 1280 and 2560 (pass them with --widths).
 DEFAULT_WIDTHS: tuple[int, ...] = (375, 1024, 1440, 1920)
 THEMES: tuple[str, ...] = ("light", "dark", "os-light", "os-dark")
 DEFAULT_THEMES: tuple[str, ...] = ("light", "dark")
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
+#: PRM-D1: the owner's `brain ui` (8765, master, real data) and the read-only integration
+#: preview (8766, real data). Loopback alone cannot tell them from the demo sandbox.
+REFUSED_PORTS = frozenset({8765, 8766})
+HEALTH_TIMEOUT_S = 5
 DEFAULT_HEIGHT = 1000
 DEFAULT_QUERY = "project"
 MIN_WIDTH = 200
@@ -120,7 +131,39 @@ def check_loopback(origin: str) -> str:
         )
     if parts.path not in ("", "/") or parts.query or parts.fragment:
         raise ScreensError(f"origin must be scheme://host:port only, got {origin!r}")
+    try:
+        port = parts.port
+    except ValueError as exc:
+        raise ScreensError(f"origin has an invalid port: {origin!r}") from exc
+    if port in REFUSED_PORTS:
+        raise ScreensError(
+            f"refusing port {port}: it serves real data (8765 is the owner's brain ui, "
+            "8766 the integration preview); start `brain ui` on the demo sandbox elsewhere"
+        )
     return f"{parts.scheme}://{parts.netloc}"
+
+
+def fetch_health(origin: str) -> Any:
+    """GET `<origin>/api/health` (loopback, already checked) and return the parsed JSON."""
+    try:
+        with urlopen(f"{origin}/api/health", timeout=HEALTH_TIMEOUT_S) as response:  # noqa: S310
+            return json.loads(response.read().decode("utf-8"))
+    except (URLError, OSError, ValueError) as exc:
+        raise ScreensError(f"could not read {origin}/api/health: {exc}") from exc
+
+
+def check_demo(origin: str, fetch: Callable[[str], Any] = fetch_health) -> None:
+    """Raise unless the server reports the `brain demo` database (PRM-D1).
+
+    `"demo": true` exactly: a missing key, a string, or any other value is refused, so
+    a server too old to report the marker is treated as real data.
+    """
+    payload = fetch(origin)
+    if not isinstance(payload, dict) or payload.get("demo") is not True:
+        raise ScreensError(
+            f"{origin} does not report the brain demo database (/api/health \"demo\" is "
+            "not true); screenshots are taken from the demo sandbox only"
+        )
 
 
 def shot_name(surface: str, width: int, theme: str) -> str:
@@ -236,10 +279,26 @@ def _tag(page: Page, run: RunContext) -> None:
 
 def _tree_drawer(page: Page, run: RunContext) -> None:
     _boot(page, f"{run.origin}/")
-    if not page.is_visible("#rail-toggle"):
+    if page.evaluate("() => matchMedia('(min-width: 1600px)').matches"):
         raise SkipSurface("no drawer at this width (the tree is a column)")
     page.click("#rail-toggle")
     page.wait_for_selector(".rail.is-open", timeout=WAIT_MS)
+
+
+def _aside_drawer(page: Page, run: RunContext) -> None:
+    _note(page, run)
+    if page.evaluate("() => matchMedia('(min-width: 1280px)').matches"):
+        raise SkipSurface("no drawer at this width (the note's rail is a column)")
+    page.click("#aside-toggle")
+    page.wait_for_selector(".note-aside.is-open", timeout=WAIT_MS)
+
+
+def _rail_hidden(page: Page, run: RunContext) -> None:
+    _note(page, run)
+    if not page.evaluate("() => matchMedia('(min-width: 1280px)').matches"):
+        raise SkipSurface("the note's rail is a drawer at this width")
+    page.click("#aside-toggle")
+    page.wait_for_function("() => document.body.dataset.aside === 'hidden'", timeout=WAIT_MS)
 
 
 SURFACES: dict[str, Callable[[Page, RunContext], None]] = {
@@ -253,6 +312,8 @@ SURFACES: dict[str, Callable[[Page, RunContext], None]] = {
     "ingest": _tab("ingest"),
     "agent": _tab("agent"),
     "tree-drawer": _tree_drawer,
+    "aside-drawer": _aside_drawer,
+    "rail-hidden": _rail_hidden,
 }
 
 
@@ -350,6 +411,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"ui_screens: {exc}", file=sys.stderr)
         return 2
     try:
+        check_demo(config.origin)
         results = capture(config)
     except ScreensError as exc:
         print(f"ui_screens: {exc}", file=sys.stderr)
