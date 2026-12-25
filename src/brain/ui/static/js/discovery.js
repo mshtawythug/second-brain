@@ -1,5 +1,14 @@
 /* The ledger's idle state: what you captured recently, and what you tag.
  *
+ * U2-16 COMPOSITION, top to bottom under the search head: "Recent" (the pinned
+ * newest daily brief, then at most 12 rows: type icon, display title, one-line
+ * date), then "Top tags" (the 15 most used, two weights, each with its count)
+ * and "All tags…", which opens the Tag picker. A tag opens the tag view (U2-31:
+ * an `h2` naming the tag and its count, and a full-size back button). With
+ * `state.folder` set the column is the folder view instead (js/folder_view.js).
+ * Every state is designed: a skeleton while loading, one sentence and the
+ * "+ New" / Ingest actions for an empty corpus, the reason and Retry on error.
+ *
  * NEW DESIGN, not a port. The wiki had a home page; `brain ui` has a ledger
  * that is BLANK until you type — `renderResults` returns early on
  * `searchStatus === "idle"` after clearing the host, so the widest column of
@@ -40,18 +49,29 @@
 
 import { api } from "/static/js/api.js";
 import { $, el, syncTruncationTitles, watchTruncation } from "/static/js/dom.js";
-import { dayTime } from "/static/js/dates.js";
+import { dayTime, formatDay } from "/static/js/dates.js";
+import { openTagPicker } from "/static/js/filters.js";
+import { renderFolderView } from "/static/js/folder_view.js";
 import { icon, rowIconName, withIcon } from "/static/js/icons.js";
 import { displayTitle } from "/static/display_name.js";
-import { state, subscribe } from "/static/js/store.js";
+import { state, subscribe, syncUrl } from "/static/js/store.js";
 import { openNote } from "/static/js/inspector.js";
 
 /* Row icons come from the one map in js/icons.js (spec gate 3), shared with the
    ledger: `rowIconName` gives a vault note (null `source_kind`) its content type
    or the vault sprout, and any other row its source. */
 
+/* How many tags the idle column shows (U2-16), and the share drawn heavier. */
+export const TOP_TAGS = 15;
+const HEAVY_SHARE = 1 / 3;
+/* Skeleton rows while the rail loads. */
+const SKELETON_ROWS = 3;
+/* The folder "All briefs" opens (U2-14): the brief writer's `daily/YYYY/…`. */
+export const BRIEF_FOLDER = "daily";
+
 let wired = false;
 let recent = null;
+let brief = null;
 let tagIndex = null;
 let tagView = null;
 let loadError = null;
@@ -65,55 +85,39 @@ function indexedCountFor(tag) {
   return bucket ? bucket.count : null;
 }
 
-/* THE HONEST LINE — and it no longer names a cause, deliberately.
- *
- * `/api/tags` now serves `browseable_tag_counts`, scoped to the same
- * `_DISCOVERABLE` predicates as the tag page, so the count and its
- * click-through describe the SAME corpus. The old divergence — drafts,
- * generated pages, sensitivity — is gone at the source rather than explained
- * away here.
- *
- * WHAT REMAINS is the server's page limit (`routes_discovery.TAG_PAGE_LIMIT`),
- * so a shortfall today has exactly one cause. This line still does not SAY so,
- * and that is the same restraint as before rather than a leftover: the payload
- * does not carry the cap, so "capped at 50" would be a guess rendered as a
- * fact — and it would silently become a WRONG guess the moment another
- * predicate diverges. Stating both numbers is true under every scope this
- * surface might later be given.
- *
- * The earlier version of this string named "drafts and generated pages", which
- * was already incomplete when the sensitivity predicate landed: a confidential
- * document tagged `hr` made it read "4 tagged · 3 shown — browsing hides drafts
- * and generated pages", which was false about that document. An attribution has
- * to be re-audited every time the scope moves; a bare statement of both numbers
- * does not.
- */
+/* THE HONEST LINE. `/api/tags` serves `browseable_tag_counts`, scoped to the
+   same `_DISCOVERABLE` predicates as the tag page, so the count and its
+   click-through describe the same corpus; what remains is the server's page
+   limit (`routes_discovery.TAG_PAGE_LIMIT`). The payload does not carry the cap,
+   so the line states both numbers rather than guessing a cause. */
 function tagScopeNote(tag, shown) {
   const indexed = indexedCountFor(tag);
   if (indexed == null || shown >= indexed) return null;
   return `${indexed} tagged · ${shown} shown on this page.`;
 }
 
-function documentRow(doc) {
+/* One browse row. `options.label` replaces the title (the pinned brief row);
+   `options.draft` badges a draft (the folder view). */
+export function documentRow(doc, options = {}) {
   const item = document.createElement("li");
   const row = el("a", "disc-row");
   /* Same href shape as the ledger's result rows, so a middle-click or
      Cmd-click opens a real, shareable URL instead of being swallowed. */
   row.href = `?id=${encodeURIComponent(doc.id)}`;
   /* No id tooltip (U2-17): the row's `title` is the full display title, set by
-     syncTruncationTitles only when the one-line title is cut. */
-
-  /* aria-hidden (icons.js's default) for the same reason as the ledger's
-     gutter: the title beside it is the row's name. */
-  row.appendChild(icon(rowIconName(doc), { className: "disc-icon" }));
+     syncTruncationTitles only when the one-line title is cut. aria-hidden icon
+     (icons.js's default): the title beside it is the row's name. */
+  row.appendChild(icon(options.icon || rowIconName(doc), { className: "disc-icon" }));
 
   const main = el("div", "disc-main");
-  main.appendChild(el("div", "disc-title", displayTitle(doc.title, doc.vault_path)));
-  /* One line, the app's one format (U2-04): never the raw timestamp. */
-  const meta = el("div", "disc-meta");
-  meta.appendChild(dayTime(doc.date) || document.createTextNode("—"));
-  main.appendChild(meta);
+  const title = el("div", "disc-title", options.label || displayTitle(doc.title, doc.vault_path));
+  main.appendChild(title);
   row.appendChild(main);
+  /* One line, the app's one format (U2-04), in the mono gutter: never raw. */
+  const meta = el("div", "disc-meta");
+  if (options.draft) meta.appendChild(el("span", "badge disc-draft", "draft"));
+  meta.appendChild(dayTime(doc.date) || document.createTextNode("—"));
+  row.appendChild(meta);
 
   row.addEventListener("click", (event) => {
     if (event.metaKey || event.ctrlKey || event.button !== 0) return;
@@ -124,26 +128,91 @@ function documentRow(doc) {
   return item;
 }
 
+/* A loading skeleton in the rows' own shape, so nothing shifts when they land. */
+export function skeletonList(rows = SKELETON_ROWS) {
+  const list = el("ol", "disc-list disc-skeleton");
+  list.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < rows; i += 1) {
+    const item = el("li", "disc-skeleton-row");
+    item.append(el("span", "skeleton-bar skeleton-icon"), el("span", "skeleton-bar skeleton-title"),
+      el("span", "skeleton-bar skeleton-date"));
+    list.appendChild(item);
+  }
+  return list;
+}
+
+/* Open a folder in the ledger (U2-14 "All briefs"; the folder view). */
+export function openFolder(path) {
+  state.folder = path;
+  tagView = null;
+  syncUrl();
+  render();
+}
+
+function sectionHead(text, id) {
+  const head = el("h2", "disc-head", text);
+  head.id = id;
+  return head;
+}
+
 function renderRecent(host) {
   const section = el("section", "disc-panel");
-  section.appendChild(el("h2", "disc-head", "Recently captured"));
+  section.setAttribute("aria-labelledby", "disc-recent-head");
+  section.appendChild(sectionHead("Recent", "disc-recent-head"));
   if (!recent) {
-    section.appendChild(el("p", "disc-empty", "Loading…"));
-  } else if (recent.length === 0) {
-    section.appendChild(el("p", "disc-empty", "Nothing captured yet."));
+    section.appendChild(skeletonList());
+  } else if (recent.length === 0 && !brief) {
+    section.appendChild(emptyCorpus());
   } else {
     const list = el("ol", "disc-list");
+    if (brief) {
+      const label = `Daily brief · ${formatDay(brief.date) || "latest"}`;
+      const pinned = documentRow(brief, { label, icon: "calendar-days" });
+      pinned.classList.add("disc-pinned");
+      list.appendChild(pinned);
+    }
     for (const doc of recent) list.appendChild(documentRow(doc));
     section.appendChild(list);
+    if (brief) {
+      const all = el("button", "disc-link disc-all-briefs", "All briefs");
+      all.type = "button";
+      all.addEventListener("click", () => openFolder(BRIEF_FOLDER));
+      section.appendChild(all);
+    }
   }
   host.appendChild(section);
 }
 
-function renderTagIndex(host) {
+/* An empty corpus: one sentence and the two ways to fill it (U2-16). */
+function emptyCorpus() {
+  const wrap = el("div", "disc-empty-state");
+  wrap.appendChild(el("p", "disc-empty", "Nothing captured yet. Write a note or ingest a file."));
+  const actions = el("div", "disc-actions");
+  const write = withIcon(el("button", "ghost-btn"), "plus", "New note");
+  write.type = "button";
+  write.addEventListener("click", () => { $("new-note").click(); });
+  const ingest = withIcon(el("button", "ghost-btn"), "upload", "Ingest");
+  ingest.type = "button";
+  ingest.addEventListener("click", () => {
+    document.querySelector('.tab[data-tab="ingest"]').click();
+  });
+  actions.append(write, ingest);
+  wrap.appendChild(actions);
+  return wrap;
+}
+
+/* The most used tags, highest first (ties by name), at most `limit`. */
+export function topTags(buckets, limit = TOP_TAGS) {
+  return buckets.slice().sort((a, b) => (b.count - a.count) || a.value.localeCompare(b.value))
+    .slice(0, limit);
+}
+
+function renderTopTags(host) {
   const section = el("section", "disc-panel");
-  section.appendChild(el("h2", "disc-head", "Tags"));
+  section.setAttribute("aria-labelledby", "disc-tags-head");
+  section.appendChild(sectionHead("Top tags", "disc-tags-head"));
   if (!tagIndex) {
-    section.appendChild(el("p", "disc-empty", "Loading…"));
+    section.appendChild(skeletonList(1));
     host.appendChild(section);
     return;
   }
@@ -152,47 +221,51 @@ function renderTagIndex(host) {
     host.appendChild(section);
     return;
   }
-  /* #31 offered two ways to stop a count from lying about its own
-     click-through: derive it from a browse-consistent query, or label it. This
-     used to say "counts cover the whole corpus, including drafts and generated
-     pages that browsing hides" — the LABEL option, taken because the query did
-     not exist and was not this task's to add.
-     `browseable_tag_counts` now exists, so the counts below ARE the rows a
-     click produces, and that sentence would be false. The label is now a
-     statement of scope rather than an apology for it. */
-  section.appendChild(el("p", "disc-note",
-    "Counts are the documents you can browse to."));
+  const top = topTags(tagIndex);
+  const heavy = Math.ceil(top.length * HEAVY_SHARE);
   const list = el("ul", "disc-tags");
-  for (const bucket of tagIndex) {
+  top.forEach((bucket, index) => {
     const item = document.createElement("li");
-    const button = el("button", "disc-tag");
+    const button = el("button", index < heavy ? "disc-tag is-heavy" : "disc-tag");
     button.type = "button";
     button.dataset.tag = bucket.value;
-    button.appendChild(el("span", "disc-tag-name", bucket.value));
-    button.appendChild(el("span", "disc-tag-count", String(bucket.count)));
+    button.append(el("span", "disc-tag-name", bucket.value),
+      el("span", "disc-tag-count", String(bucket.count)));
     button.addEventListener("click", () => { openTag(bucket.value); });
     item.appendChild(button);
     list.appendChild(item);
-  }
+  });
   section.appendChild(list);
+  const all = el("button", "disc-link disc-all-tags", "All tags…");
+  all.type = "button";
+  all.setAttribute("aria-haspopup", "listbox");
+  all.addEventListener("click", () => { openTagPicker(); });
+  section.appendChild(all);
   host.appendChild(section);
 }
 
-function renderTagView(host) {
-  const section = el("section", "disc-panel");
+/* The tag view (U2-31): a real view with a heading, not a filter chip. */
+function renderTagView(host, focusBack) {
+  const section = el("section", "disc-panel disc-tag-view");
+  section.setAttribute("aria-labelledby", "disc-tag-view-head");
   const back = withIcon(el("button", "disc-back"), "arrow-left", "All tags");
   back.type = "button";
   back.addEventListener("click", () => { tagView = null; render(); });
   section.appendChild(back);
-  section.appendChild(el("h2", "disc-head", `#${tagView.tag}`));
+  const heading = el("h2", "view-head");
+  heading.id = "disc-tag-view-head";
+  const count = tagView.documents.length;
+  heading.append(icon("tag", { className: "view-head-icon" }),
+    el("span", "view-head-name", tagView.tag),
+    el("span", "view-head-count", `${count} ${count === 1 ? "note" : "notes"}`));
+  section.appendChild(heading);
 
   /* A tag the server does not know (404 `tag_not_found`, UI-08) gets no
-     reconciliation line: the index's count is stale, and "1 tagged · 0 shown"
-     would claim rows were held back from a page that has none. */
-  const note = tagView.missing ? null : tagScopeNote(tagView.tag, tagView.documents.length);
+     reconciliation line: the index's count is stale. */
+  const note = tagView.missing ? null : tagScopeNote(tagView.tag, count);
   if (note) section.appendChild(el("p", "disc-note", note));
 
-  if (tagView.documents.length === 0) {
+  if (count === 0) {
     section.appendChild(el("p", "disc-empty", "No notes carry this tag."));
   } else {
     const list = el("ol", "disc-list");
@@ -200,7 +273,25 @@ function renderTagView(host) {
     section.appendChild(list);
   }
   host.appendChild(section);
+  if (focusBack) back.focus({ preventScroll: true });
 }
+
+function renderLoadError(host) {
+  const wrap = el("div", "disc-error");
+  wrap.setAttribute("role", "alert");
+  wrap.appendChild(el("p", "disc-empty", loadError));
+  const retry = withIcon(el("button", "ghost-btn state-retry"), "refresh-cw", "Retry");
+  retry.type = "button";
+  retry.addEventListener("click", () => {
+    loadError = null; recent = null; tagIndex = null;
+    render();
+    load();
+  });
+  wrap.appendChild(retry);
+  host.appendChild(wrap);
+}
+
+let shownTagView = null;
 
 export function render() {
   const host = $("discovery");
@@ -208,17 +299,24 @@ export function render() {
   host.textContent = "";
 
   /* The ledger has ONE occupant at a time. Anything other than `idle` means
-     results.js is drawing into #results directly below, and two lists of
-     documents in one column is not a richer page, it is an ambiguous one. */
+     results.js is drawing into #results directly below. */
   if (state.searchStatus !== "idle") { host.hidden = true; return; }
   host.hidden = false;
 
-  if (loadError) {
-    host.appendChild(el("p", "disc-empty", loadError));
-    return;
+  if (state.folder) {
+    renderFolderView(host, { onClose: () => openFolder("") });
+  } else if (loadError) {
+    renderLoadError(host);
+  } else if (tagView) {
+    /* Focus moves to the back button only when the view first opens. */
+    const opening = shownTagView !== tagView;
+    shownTagView = tagView;
+    renderTagView(host, opening);
+  } else {
+    shownTagView = null;
+    renderRecent(host);
+    renderTopTags(host);
   }
-  if (tagView) renderTagView(host);
-  else { renderRecent(host); renderTagIndex(host); }
   syncTruncationTitles(host, ".disc-row", ".disc-title");
   watchTruncation(host, ".disc-row", ".disc-title");
 }
@@ -227,8 +325,7 @@ async function openTag(tag) {
   try {
     const payload = await api(`/api/tags/${encodeURIComponent(tag)}`);
     /* The response's OWN `tag` is used, not the clicked label: the route
-       canonicalizes, so echoing the click would title the page with a spelling
-       the rows were never matched on. */
+       canonicalizes. */
     tagView = { tag: payload.tag, documents: payload.documents, missing: false };
   } catch (error) {
     /* UI-08: a tag no listable note carries is a 404 `tag_not_found`, the
@@ -246,11 +343,11 @@ async function load() {
       api("/api/recent"), api("/api/tags"),
     ]);
     recent = recentPayload.documents;
+    brief = recentPayload.brief || null;
     tagIndex = tagPayload.tags;
   } catch (error) {
-    /* A dead discovery rail must not take the search box with it. The ledger
-       still works; this column says so and stops. */
-    loadError = "Could not load the recent rail.";
+    /* A dead discovery rail must not take the search box with it. */
+    loadError = "Could not load recent notes and tags.";
   }
   render();
 }

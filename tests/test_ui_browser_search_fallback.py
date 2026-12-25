@@ -1,12 +1,13 @@
 """The text-only fallback notice above the ledger, EXECUTED in a real browser.
 
 Roadmap ticket RM-03. When the query embed fails, ``GET /api/search`` now
-answers 200 with text-only results and four ``fallback*`` keys instead of
-``503 embedding_unavailable``. What only a browser can show is the reader's
-half: that the class-only ``fallback_note`` appears ABOVE the results, that the
-next normal search takes it away, and that it is drawn as text, never parsed as
-markup (``results.js`` sets ``textContent``; the single-``innerHTML`` rule in
-``tests/test_ui_static_behaviour.py`` covers the source side).
+answers 200 with text-only results instead of ``503 embedding_unavailable``.
+Since U2-24 it sends ``fallback`` and a ``fallback_code`` ("transient" or
+"permanent"), never the exception class or its own sentence, and the browser
+words the code plainly. What only a browser can show is the reader's half: the
+plain notice appears ABOVE the results, the next normal search takes it away,
+the meta line is the count alone, and a server that still sent its old
+``fallback_note`` (with markup in it) is never echoed.
 
 Hermetic, like ``tests/test_ui_browser.py`` (see its "WHY IT IS HERMETIC"): a
 plain static server for the real ``static/`` tree, with ``/api/**`` fulfilled
@@ -26,6 +27,10 @@ import pytest
 from tests.ui_static_server import serve_static_tree
 
 pytestmark = pytest.mark.browser
+
+#: The plain notice for a transient fallback (ledger_status.FALLBACK_COPY).
+PLAIN = ("Showing keyword matches — the local embedding model isn't running, "
+         "so meaning-based ranking is off.")
 
 #: Enough of a boot for the page to evaluate its modules and settle.
 _STUBS: dict[str, Any] = {
@@ -68,8 +73,8 @@ def _payload(query: str, *, fallback: bool) -> dict[str, Any]:
         "ranking": {"status": "exhausted", "ranked_documents": 2,
                     "max_ranked_documents": 100},
         "fallback": "fts_only" if fallback else None,
-        "fallback_reason": "OllamaEmbedError" if fallback else None,
-        "fallback_transient": True if fallback else None,
+        "fallback_code": "transient" if fallback else None,
+        # What an older server sent: the client must never show it (U2-24).
         "fallback_note": NOTE if fallback else None,
         "results": [
             {"id": f"{i:032x}", "title": f"Synthetic note {i + 1}",
@@ -151,7 +156,7 @@ def _wait_for_answer(pg: Any, count: int) -> None:
     """Block until the ``count``-th search is answered AND rendered."""
     pg.wait_for_function("n => window.__searchAnswered >= n", arg=count, timeout=5000)
     pg.wait_for_function(
-        "() => document.getElementById('meta').textContent !== 'searching…'",
+        "() => document.getElementById('meta').textContent !== 'Searching…'",
         timeout=5000,
     )
 
@@ -162,12 +167,13 @@ def _search(pg: Any, query: str, count: int) -> None:
 
 
 def test_a_fallback_shows_the_note_above_the_results(page: Any) -> None:
-    """AC 2: the note and the results, with the meta line still ``fts-only``."""
+    """AC 2, U2-24: plain copy above the results; the meta line is the count."""
     assert page.is_visible("#search-fallback"), "the fallback notice is not on screen"
-    assert page.text_content("#search-fallback") == NOTE
+    assert page.text_content("#search-fallback") == PLAIN
     assert page.get_attribute("#search-fallback", "role") == "status"
     assert page.locator("#results .result").count() == 2
-    assert "fts-only" in page.inner_text("#meta-sub")
+    assert page.text_content("#meta") == "2 notes"
+    assert page.text_content("#meta-sub") == ""
 
     notice = page.locator("#search-fallback").bounding_box()
     results = page.locator("#results").bounding_box()
@@ -177,10 +183,12 @@ def test_a_fallback_shows_the_note_above_the_results(page: Any) -> None:
     )
 
 
-def test_the_note_is_text_not_markup(page: Any) -> None:
-    """Server-built and class-only, and still never parsed: ``textContent``."""
+def test_the_server_note_is_never_shown(page: Any) -> None:
+    """U2-24: no class name and no server text; never parsed as markup either."""
     assert page.locator("#search-fallback b").count() == 0
-    assert "<b>OllamaEmbedError</b>" in page.inner_text("#search-fallback")
+    text = page.inner_text("#search-fallback")
+    assert "OllamaEmbedError" not in text and "Error" not in text
+    assert "FTS" not in text
 
 
 def test_a_following_normal_search_hides_the_note(page: Any) -> None:
@@ -192,7 +200,7 @@ def test_a_following_normal_search_hides_the_note(page: Any) -> None:
     )
     assert page.text_content("#search-fallback") == ""
     assert page.locator("#results .result").count() == 2
-    assert "fts-only" not in page.inner_text("#meta-sub")
+    assert page.text_content("#meta") == "2 notes"
 
 
 def test_a_failed_search_hides_the_note(page: Any) -> None:

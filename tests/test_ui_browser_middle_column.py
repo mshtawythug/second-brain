@@ -1,0 +1,509 @@
+"""PR-P, the middle column, EXECUTED in a real browser (U2-08, U2-09, U2-14, U2-16,
+U2-18, U2-31, and the folder view).
+
+Hermetic: the real ``static/`` tree, every ``/api/**`` call stubbed
+(``tests/ui_middle_harness.py``). Synthetic data only.
+"""
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+
+from tests.ui_controls_support import FACETS, browser_fixture  # noqa: F401
+from tests.ui_middle_harness import boot, result_row, search_payload, type_query
+from tests.ui_static_server import serve_static_tree
+
+pytestmark = pytest.mark.browser
+
+#: Forty tags: counts 40 … 1 for the first thirty, then ten used once.
+MANY_TAGS = [{"value": f"syn-tag-{n:02d}", "count": 41 - n} for n in range(1, 31)] + [
+    {"value": f"syn-once-{n:02d}", "count": 1} for n in range(1, 11)]
+TAG_FACETS = {**FACETS, "tags": MANY_TAGS}
+
+BRIEF = {"id": "b-1", "title": "Brain Brief · 2026-03-09", "content_type": "note",
+         "vault_path": "daily/2026/2026-03-09-brief.md", "source_kind": None,
+         "date": "2026-03-09"}
+RECENT = [
+    {"id": "n-1", "title": "Kickoff (1).docx", "vault_path": None, "source_kind": "gmail",
+     "content_type": "email", "date": "2026-03-08"},
+    {"id": "n-2", "title": "Standup", "vault_path": None, "source_kind": "krisp",
+     "content_type": "transcript", "date": "2026-03-07"},
+    {"id": "n-3", "title": "Garden plan", "vault_path": "notes/garden-plan.md",
+     "source_kind": None, "content_type": "note", "date": "2026-03-06"},
+] + [{"id": f"n-x{n}", "title": f"Filler {n}", "vault_path": f"notes/f{n}.md",
+      "source_kind": None, "content_type": "note", "date": "2026-03-01"} for n in range(9)]
+TREE = {
+    "count": 4, "name": "", "path": "", "empty_hint": "none", "vault_count": 4,
+    "ingested_count": 0, "notes": [],
+    "children": [
+        {"name": "daily", "path": "daily", "notes": [], "children": [
+            {"name": "2026", "path": "daily/2026", "children": [], "notes": [
+                {"id": "b-0", "title": "Brain Brief · 2026-03-02", "draft": False,
+                 "path": "daily/2026/2026-03-02-brief.md", "tier": "vault",
+                 "date": "2026-03-02"},
+                {"id": "b-1", "title": "Brain Brief · 2026-03-09", "draft": False,
+                 "path": "daily/2026/2026-03-09-brief.md", "tier": "vault",
+                 "date": "2026-03-09"},
+                {"id": "b-2", "title": "Brain Brief draft", "draft": True,
+                 "path": "daily/2026/2026-03-05-brief.md", "tier": "vault",
+                 "date": "2026-03-05"},
+            ]}]},
+        {"name": "empty", "path": "empty", "notes": [], "children": []},
+    ],
+}
+IDLE = {
+    "/api/facets": TAG_FACETS,
+    "/api/recent": {"documents": RECENT, "count": len(RECENT), "brief": BRIEF},
+    "/api/tags": {"tags": MANY_TAGS, "count": len(MANY_TAGS)},
+    "/api/tree": TREE,
+}
+
+
+@pytest.fixture(scope="module", name="origin")
+def origin_fixture() -> Iterator[str]:
+    with serve_static_tree() as origin:
+        yield origin
+
+
+def _close(loaded: Any) -> None:
+    loaded.page.context.close()
+
+
+def _tag_options(page: Any) -> list[tuple[str, str]]:
+    return page.evaluate("""() => [...document.querySelectorAll(
+        '#f-tag + .picker [role="option"].picker-option')].map((o) => [
+        o.querySelector('.picker-option-label').textContent,
+        (o.querySelector('.picker-count') || {textContent: ''}).textContent])""")
+
+
+# ---------------------------------------------------------- U2-08 / U2-18 --
+
+
+def test_tag_picker_sorts_by_count_shows_counts_and_folds_one_offs(
+        browser: Any, origin: str) -> None:
+    loaded = boot(browser, origin, stubs=IDLE)
+    page = loaded.page
+    try:
+        page.click("#f-tag-picker")
+        options = _tag_options(page)[1:]  # after the reset row
+        assert [label for label, _ in options] == [t["value"] for t in MANY_TAGS[:30]]
+        assert [count for _, count in options] == [str(t["count"]) for t in MANY_TAGS[:30]]
+        more = page.locator("#f-tag + .picker .picker-more")
+        assert more.inner_text() == "Show 10 tags used once"
+        footer = page.locator("#f-tag + .picker .picker-footer")
+        assert footer.is_visible()
+        assert footer.inner_text().strip() == "Similar tags? Run brain tags suggest-merges."
+        more.click()
+        labels = [label for label, _ in _tag_options(page)]
+        assert "syn-once-01" in labels
+        # Scroll containment: the list scrolls inside a popover the window holds.
+        box = page.evaluate("""() => { const l = document.querySelector(
+            '#f-tag + .picker .picker-list'); const p = l.closest('.picker-popover');
+            const r = p.getBoundingClientRect(); return [l.scrollHeight > l.clientHeight,
+            getComputedStyle(l).overflowY, r.bottom <= innerHeight]; }""")
+        assert box == [True, "auto", True], box
+    finally:
+        _close(loaded)
+
+
+def test_tag_picker_opens_from_the_ui_request_and_from_all_tags(
+        browser: Any, origin: str) -> None:
+    loaded = boot(browser, origin, stubs=IDLE)
+    page = loaded.page
+    try:
+        assert page.evaluate("async () => (await import('/static/js/store.js'))"
+                             ".requestUi('tag-picker')") is True
+        assert page.locator("#f-tag + .picker .picker-popover").is_visible()
+        assert page.evaluate("() => document.activeElement.classList"
+                             ".contains('picker-filter')")
+        page.keyboard.press("Escape")
+        assert page.evaluate("() => document.activeElement.id") == "f-tag-picker"
+        page.click("#discovery .disc-all-tags")
+        assert page.locator("#f-tag + .picker .picker-popover").is_visible()
+        # Keyboard: type, move, choose; the URL carries the tag.
+        page.keyboard.type("tag-03")
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => new URLSearchParams(location.search).get('tag')"
+                               " === 'syn-tag-03'")
+    finally:
+        _close(loaded)
+
+
+def test_tag_picker_refills_from_the_search_facets(browser: Any, origin: str) -> None:
+    scoped = {"source": [], "content_type": [], "tag_truncated": False,
+              "tag": [{"value": "syn-tag-05", "count": 2}, {"value": "syn-tag-09", "count": 7}]}
+
+    def search(_params: dict[str, list[str]]) -> tuple[int, dict[str, Any]]:
+        return 200, search_payload([result_row(1)], facets=scoped)
+
+    loaded = boot(browser, origin, stubs=IDLE, search=search)
+    page = loaded.page
+    try:
+        type_query(page, "kelp")
+        page.click("#f-tag-picker")
+        assert _tag_options(page)[1:] == [("syn-tag-09", "7"), ("syn-tag-05", "2")]
+        page.keyboard.press("Escape")
+        page.fill("#q", "")
+        page.wait_for_function("() => !document.getElementById('discovery').hidden")
+        page.click("#f-tag-picker")
+        assert len(_tag_options(page)) == 31, "idle again: the corpus counts"
+    finally:
+        _close(loaded)
+
+
+# ------------------------------------------------------------- U2-09 row --
+
+
+def _row_boxes(page: Any) -> list[dict[str, float]]:
+    return page.evaluate("""() => ['#f-source-picker', '#f-type-picker', '#f-tag-picker',
+        '#f-date'].map((s) => { const r = document.querySelector(s).getBoundingClientRect();
+        return {top: r.top, height: r.height, right: r.right}; })""")
+
+
+@pytest.mark.parametrize("width", [1280, 1920])
+def test_the_filter_row_is_one_row(browser: Any, origin: str, width: int) -> None:
+    loaded = boot(browser, origin, stubs=IDLE, width=width,
+                  query="?tag=syn-tag-02&after=2026-03-01&before=2026-03-09")
+    page = loaded.page
+    try:
+        boxes = _row_boxes(page)
+        assert len({round(b["top"]) for b in boxes}) == 1, boxes
+        assert page.locator('input[type="date"]').count() == 0
+        assert page.locator("#f-date").inner_text().strip() == "Mar 1 – Mar 9"
+        assert page.input_value("#f-tag") == "syn-tag-02"
+        chips = page.locator("#filter-chips .filter-chip").all_inner_texts()
+        assert [c.strip() for c in chips] == ["Tag: syn-tag-02", "Mar 1 – Mar 9"]
+    finally:
+        _close(loaded)
+
+
+@pytest.mark.parametrize("width", [375, 768, 1024])
+def test_the_filter_row_controls_are_one_height(browser: Any, origin: str, width: int) -> None:
+    loaded = boot(browser, origin, stubs=IDLE, width=width)
+    page = loaded.page
+    try:
+        heights = [round(b["height"], 1) for b in _row_boxes(page)]
+        assert len(set(heights)) == 1 and heights[0] >= 44, heights
+        assert len({round(b["top"]) for b in _row_boxes(page)}) == 1
+    finally:
+        _close(loaded)
+
+
+# ---------------------------------------------------------- U2-09 picker --
+
+
+def _open_dates(page: Any) -> None:
+    page.click("#f-date")
+    page.wait_for_selector(".date-popover", state="visible")
+
+
+def test_a_preset_sets_the_after_param(browser: Any, origin: str) -> None:
+    loaded = boot(browser, origin, stubs=IDLE)
+    page = loaded.page
+    try:
+        _open_dates(page)
+        page.click(".date-preset:text-is('Past week')")
+        expected = page.evaluate("""() => { const d = new Date(); d.setDate(d.getDate() - 7);
+            const p = (n) => String(n).padStart(2, '0');
+            return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }""")
+        assert loaded.url_params().get("after") == expected
+        assert "before" not in loaded.url_params()
+        assert page.locator(".date-popover").is_hidden()
+        assert page.evaluate("() => document.activeElement.id") == "f-date"
+    finally:
+        _close(loaded)
+
+
+def test_a_typed_range_applies_and_an_invalid_one_does_not(
+        browser: Any, origin: str) -> None:
+    loaded = boot(browser, origin, stubs=IDLE)
+    page = loaded.page
+    try:
+        _open_dates(page)
+        page.fill(".date-popover input >> nth=0", "2026-03-09")
+        page.fill(".date-popover input >> nth=1", "2026-03-01")
+        page.click(".date-apply")
+        assert page.locator(".date-error").inner_text() == "From is after To."
+        assert "after" not in loaded.url_params()
+        page.fill(".date-popover input >> nth=1", "2026-03-20")
+        page.click(".date-apply")
+        params = loaded.url_params()
+        assert (params.get("after"), params.get("before")) == ("2026-03-09", "2026-03-20")
+        _open_dates(page)
+        page.click(".date-clear")
+        assert "after" not in loaded.url_params() and "before" not in loaded.url_params()
+        assert page.locator("#f-date").inner_text().strip() == "Date"
+    finally:
+        _close(loaded)
+
+
+def test_the_grid_keyboard_path(browser: Any, origin: str) -> None:
+    loaded = boot(browser, origin, stubs=IDLE, query="?after=2026-03-11")
+    page = loaded.page
+    try:
+        _open_dates(page)
+        page.focus('.date-cell[data-date="2026-03-11"]')
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press("ArrowDown")
+        assert page.evaluate("() => document.activeElement.dataset.date") == "2026-03-19"
+        page.keyboard.press("PageDown")
+        assert page.evaluate("() => document.activeElement.dataset.date") == "2026-04-19"
+        assert page.locator(".date-month").inner_text() == "Apr 2026"
+        page.keyboard.press("PageUp")
+        page.keyboard.press("Enter")  # first pick: From
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press("Enter")  # second pick: To
+        assert page.input_value(".date-popover input >> nth=0") == "2026-03-19"
+        assert page.input_value(".date-popover input >> nth=1") == "2026-03-20"
+        page.keyboard.press("Escape")
+        assert page.locator(".date-popover").is_hidden()
+        assert page.evaluate("() => document.activeElement.id") == "f-date"
+        assert loaded.url_params().get("after") == "2026-03-11", "Escape applies nothing"
+    finally:
+        _close(loaded)
+
+
+# --------------------------------------------------------- U2-14 / U2-16 --
+
+
+def test_the_idle_column_composition(browser: Any, origin: str) -> None:
+    loaded = boot(browser, origin, stubs=IDLE)
+    page = loaded.page
+    try:
+        page.wait_for_selector("#discovery .disc-row")
+        got = page.evaluate("""() => { const d = document.getElementById('discovery');
+            return { heads: [...d.querySelectorAll('h2')].map((h) => h.textContent),
+              rows: d.querySelectorAll('.disc-list .disc-row').length,
+              pinned: d.querySelectorAll('.disc-pinned').length,
+              first: d.querySelector('.disc-list .disc-title').textContent,
+              tags: d.querySelectorAll('.disc-tag').length,
+              counts: [...d.querySelectorAll('.disc-tag-count')].every((c) => c.textContent),
+              heavy: d.querySelectorAll('.disc-tag.is-heavy').length,
+              notes: d.querySelectorAll('.disc-note').length,
+              all: !!d.querySelector('.disc-all-tags') }; }""")
+        assert got["heads"] == ["Recent", "Top tags"]
+        assert got["rows"] <= 13 and got["pinned"] == 1
+        assert got["first"] == "Daily brief · Mar 9"
+        assert got["tags"] == 15 and got["counts"] and got["heavy"] == 5
+        assert got["notes"] == 0 and got["all"]
+    finally:
+        _close(loaded)
+
+
+def test_recent_rows_have_type_icons_and_no_extensions(browser: Any, origin: str) -> None:
+    loaded = boot(browser, origin, stubs=IDLE)
+    page = loaded.page
+    try:
+        page.wait_for_selector("#discovery .disc-row")
+        titles = page.locator("#discovery .disc-title").all_inner_texts()
+        assert "Kickoff (1)" in titles
+        assert not any(t.endswith((".docx", ".md", ".pdf")) for t in titles)
+        icons = page.evaluate("""() => [...document.querySelectorAll(
+            '#discovery .disc-list .disc-icon')].slice(0, 4).map((s) => s.innerHTML)""")
+        assert len(set(icons)) == 4, "brief, email, meeting and note rows share an icon"
+        dates = page.locator("#discovery .disc-list .disc-meta").all_inner_texts()
+        assert all("T" not in d and ":" not in d for d in dates), dates
+    finally:
+        _close(loaded)
+
+
+def test_all_briefs_opens_the_daily_folder_view(browser: Any, origin: str) -> None:
+    loaded = boot(browser, origin, stubs=IDLE)
+    page = loaded.page
+    try:
+        page.click("#discovery .disc-all-briefs")
+        page.wait_for_selector("#discovery .disc-folder-view")
+        assert loaded.url_params().get("folder") == "daily"
+        assert page.locator("#discovery h2.view-head .view-head-name").inner_text() == "daily"
+        titles = page.locator("#discovery .disc-title").all_inner_texts()
+        assert titles == ["Brain Brief · 2026-03-09", "Brain Brief draft",
+                          "Brain Brief · 2026-03-02"], "newest first"
+        badges = page.locator("#discovery .disc-draft").count()
+        assert badges == 1
+        page.go_back()
+        page.wait_for_selector("#discovery .disc-all-briefs")
+    finally:
+        _close(loaded)
+
+
+def test_an_empty_folder_says_so(browser: Any, origin: str) -> None:
+    loaded = boot(browser, origin, stubs=IDLE, query="?folder=empty")
+    page = loaded.page
+    try:
+        page.wait_for_selector("#discovery .disc-folder-view")
+        assert page.locator("#discovery .disc-empty").inner_text() == "No notes in this folder"
+    finally:
+        _close(loaded)
+
+
+def test_recent_rows_have_separators_in_the_rule_colour(browser: Any, origin: str) -> None:
+    loaded = boot(browser, origin, stubs=IDLE)
+    page = loaded.page
+    try:
+        page.wait_for_selector("#discovery .disc-row")
+        got = page.evaluate("""() => { const probe = document.createElement('div');
+            probe.style.color = 'var(--rule)'; document.body.append(probe);
+            const rule = getComputedStyle(probe).color; probe.remove();
+            const rows = [...document.querySelectorAll('#discovery .disc-list .disc-row')];
+            return [rule, rows.slice(0, -1).map((r) => [getComputedStyle(r).borderBottomWidth,
+              getComputedStyle(r).borderBottomColor])]; }""")
+        rule, borders = got
+        assert borders and all(w == "1px" and c == rule for w, c in borders), got
+    finally:
+        _close(loaded)
+
+
+def test_the_keyboard_path_runs_down_the_column_in_order(browser: Any, origin: str) -> None:
+    loaded = boot(browser, origin, stubs=IDLE)
+    page = loaded.page
+    try:
+        page.wait_for_selector("#discovery .disc-tag")
+        page.focus("#q")
+        seen = []
+        for _ in range(26):
+            page.keyboard.press("Tab")
+            seen.append(page.evaluate("""() => { const a = document.activeElement;
+                return a.id || a.className || a.tagName; }"""))
+        assert seen[:4] == ["f-source-picker", "f-type-picker", "f-tag-picker", "f-date"], seen
+        assert "disc-row" in " ".join(seen) and "disc-tag" in " ".join(seen), seen
+        assert seen.index(next(s for s in seen if "disc-row" in s)) < seen.index(
+            next(s for s in seen if "disc-tag" in s))
+    finally:
+        _close(loaded)
+
+
+# ------------------------------------------------------------------ U2-31 --
+
+
+@pytest.mark.parametrize("width", [375, 1024])
+def test_the_tag_view_has_a_heading_and_a_full_size_back(
+        browser: Any, origin: str, width: int) -> None:
+    stubs = {**IDLE, "/api/tags/syn-tag-01": {"tag": "syn-tag-01", "documents": RECENT[:2],
+                                               "count": 2}}
+    loaded = boot(browser, origin, stubs=stubs, width=width)
+    page = loaded.page
+    try:
+        page.click('#discovery .disc-tag[data-tag="syn-tag-01"]')
+        page.wait_for_selector("#discovery h2.view-head")
+        assert page.locator("#discovery h2.view-head .view-head-name").inner_text() == "syn-tag-01"
+        assert page.locator("#discovery h2.view-head .view-head-count").inner_text() == "2 notes"
+        box = page.locator("#discovery .disc-back").bounding_box()
+        assert box["height"] >= 44, box
+        assert page.evaluate("() => document.activeElement.classList.contains('disc-back')")
+    finally:
+        _close(loaded)
+
+
+# ------------------------------------------------------- U2-16 the states --
+
+
+def test_loading_is_a_skeleton_then_rows(browser: Any, origin: str) -> None:
+    loaded = boot(browser, origin, stubs=IDLE, hold_search=True)
+    page = loaded.page
+    try:
+        page.fill("#q", "kelp")
+        page.wait_for_selector("#results .result-skeleton")
+        assert page.locator("#results .result-skeleton").count() == 3
+        assert page.get_attribute("#results", "aria-busy") == "true"
+        route = loaded.held[-1]
+        route.fulfill(status=200, content_type="application/json",
+                      body=json.dumps(search_payload([result_row(1)])))
+        page.wait_for_selector("#results .result")
+        assert page.locator("#results .result-skeleton").count() == 0
+        assert page.text_content("#meta") == "1 note"
+    finally:
+        _close(loaded)
+
+
+def test_no_results_names_the_query_and_offers_the_filters(browser: Any, origin: str) -> None:
+    def search(_params: dict[str, list[str]]) -> tuple[int, dict[str, Any]]:
+        return 200, search_payload([])
+
+    loaded = boot(browser, origin, stubs=IDLE, search=search, query="?tag=syn-tag-02")
+    page = loaded.page
+    try:
+        type_query(page, "kelp")
+        state = page.locator("#results .empty-state")
+        assert "“kelp”" in state.inner_text() and "Try fewer filters" in state.inner_text()
+        assert state.locator(".filter-chip").count() == 1
+        state.locator(".filter-clear").click()
+        page.wait_for_function("() => !new URLSearchParams(location.search).has('tag')")
+        page.wait_for_selector("#results .empty-state")
+        text = page.locator("#results .empty-state").inner_text()
+        assert "Try fewer filters" not in text, "no filter set: no hint"
+        assert page.locator("#results .empty-state .filter-clear").count() == 0
+    finally:
+        _close(loaded)
+
+
+def test_an_error_gives_the_reason_and_retry(browser: Any, origin: str) -> None:
+    calls = []
+
+    def search(_params: dict[str, list[str]]) -> tuple[int, dict[str, Any]]:
+        calls.append(1)
+        if len(calls) == 1:
+            return 500, {"error": {"code": "internal", "message": "synthetic failure"}}
+        return 200, search_payload([result_row(1)])
+
+    loaded = boot(browser, origin, stubs=IDLE, search=search)
+    page = loaded.page
+    try:
+        page.fill("#q", "kelp")
+        page.wait_for_selector("#results .error-state .state-retry")
+        assert "synthetic failure" in page.locator("#results .error-state").inner_text()
+        page.click("#results .state-retry")
+        page.wait_for_selector("#results .result")
+    finally:
+        _close(loaded)
+
+
+def test_an_empty_corpus_offers_new_and_ingest(browser: Any, origin: str) -> None:
+    stubs = {**IDLE, "/api/recent": {"documents": [], "count": 0, "brief": None}}
+    loaded = boot(browser, origin, stubs=stubs)
+    page = loaded.page
+    try:
+        page.wait_for_selector("#discovery .disc-empty-state")
+        buttons = page.locator("#discovery .disc-actions button").all_inner_texts()
+        assert [b.strip() for b in buttons] == ["New note", "Ingest"]
+    finally:
+        _close(loaded)
+
+
+def test_a_focused_row_is_never_under_the_sticky_head(browser: Any, origin: str) -> None:
+    def search(_params: dict[str, list[str]]) -> tuple[int, dict[str, Any]]:
+        return 200, search_payload([result_row(n) for n in range(25)])
+
+    loaded = boot(browser, origin, stubs=IDLE, search=search, width=1024, height=700)
+    page = loaded.page
+    try:
+        type_query(page, "kelp")
+        page.evaluate("() => { document.querySelector('.ledger').scrollTop = 1e6; }")
+        page.focus("#results .result >> nth=3")
+        page.keyboard.press("Shift+Tab")
+        got = page.evaluate("""() => { const head = document.querySelector('.search-head')
+            .getBoundingClientRect(); const row = document.activeElement
+            .getBoundingClientRect(); return [row.top, head.bottom]; }""")
+        assert got[0] >= got[1] - 1, got
+    finally:
+        _close(loaded)
+
+
+@pytest.mark.parametrize("width", [320, 375, 768, 1024, 1280, 1440, 1920, 2560])
+def test_no_horizontal_overflow_in_the_column(browser: Any, origin: str, width: int) -> None:
+    loaded = boot(browser, origin, stubs=IDLE, width=width,
+                  query="?tag=syn-tag-02&after=2025-11-01&before=2026-03-09")
+    page = loaded.page
+    try:
+        page.wait_for_selector("#discovery .disc-row")
+        _open_dates(page)
+        over = page.evaluate("""() => [document.scrollingElement, document.querySelector(
+            '.ledger'), document.querySelector('.filter-controls')].filter(
+            (e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.className || e.tagName)""")
+        assert over == [], over
+        box = page.locator(".date-popover").bounding_box()
+        assert box["x"] >= 0 and box["x"] + box["width"] <= width, box
+    finally:
+        _close(loaded)

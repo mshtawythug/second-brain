@@ -35,7 +35,9 @@ pytestmark = pytest.mark.nodb
 LEDGER_STATUS = Path(str(static_dir())) / "js" / "ledger_status.js"
 
 HARNESS = """\
-import { emptyLedgerMessage, ceilingNote, CEILING, UNKNOWN } from "./ledger_status.mjs";
+import {
+  emptyLedgerMessage, ceilingNote, CEILING, UNKNOWN, FALLBACK_COPY, fallbackNotice, resultCount,
+} from "./ledger_status.mjs";
 
 const failures = [];
 function has(actual, needle, what) {
@@ -141,6 +143,28 @@ eq(ceilingNote({ total_documents: 3,
    "", "a genuinely exhausted page gets no ceiling note");
 eq(ceilingNote(null), "", "a null payload yields no note");
 eq(ceilingNote({}), "", "a payload with no `ranking` key yields no note");
+
+/* --- U2-16: the hint only when a filter is set; the query named --------- */
+eq(emptyLedgerMessage({ total_documents: 0 }, { filtered: false, query: "kelp" }),
+   "No notes matched “kelp”.", "no filter set: no 'try fewer filters'");
+eq(emptyLedgerMessage({ total_documents: 0 }, { filtered: true, query: "kelp" }),
+   "No notes matched “kelp”. Try fewer filters.", "a filter set: the hint");
+eq(emptyLedgerMessage({ total_documents: 0 }, { filtered: false }), "No notes matched.",
+   "no query passed: the plain sentence");
+
+/* --- U2-24: the meta line is the count, the notice is plain copy --------- */
+eq(resultCount({ total_documents: 9, timing_ms: { total: 12 } }, 3), "9 notes",
+   "the count alone, whatever timings a payload still carries");
+eq(resultCount({ total_documents: 1 }, 1), "1 note", "singular");
+eq(resultCount({ total_documents: null }, 4), "4 notes", "an unknown total counts the rows");
+eq(fallbackNotice("transient"), FALLBACK_COPY.transient, "transient copy");
+eq(fallbackNotice("permanent"), FALLBACK_COPY.permanent, "permanent copy");
+eq(fallbackNotice("toString"), FALLBACK_COPY.transient, "an unknown code: never a prototype key");
+has(FALLBACK_COPY.transient, "embedding model isn't running", "the owner's wording");
+for (const text of Object.values(FALLBACK_COPY)) {
+  lacks(text, "Error", "no exception class name in the notice");
+  lacks(text, "FTS", "no internal mode name in the notice");
+}
 
 if (failures.length) {
   console.error(failures.join("\\n"));

@@ -19,9 +19,17 @@ class-only ``fallback_note`` above the ledger (``static/js/results.js``).
 
 **Since RM-09 the route searches through** :func:`brain.search_pipeline.run_search`,
 like every other user-facing surface, so a configured ranking stage applies
-here too. The response carries no ``stages`` key (only the ``brain search
---json --meta`` envelope and MCP do); a stage's time is added to ``timing_ms``
-instead (``"rerank"``, RM-14a), which the Notes tab's meta line shows.
+here too. The response carries no ``stages`` key and, since U2-24, no
+``timing_ms`` either: phase timings are a developer aid, kept by ``brain search
+--json --meta`` and MCP ``brain_search``, and the Notes tab's meta line shows
+only the count. Nor does it carry ``fallback_reason`` or ``fallback_note``,
+which name exception classes: the route ships ``fallback`` and a
+``fallback_code`` (``"transient"`` or ``"permanent"``) through
+:func:`_ui_fallback`, and the browser maps the code to plain copy.
+
+**Snippets are plain text** (U2-05(a), Q16): each hit's snippet goes through
+:func:`brain.snippet_text.plain_snippet` before :func:`_redact` runs, so a
+withheld snippet is blanked last and stays empty.
 
 **Paging with a flapping embedder.** Every request tries the query embed afresh
 (RM-03.D1), so if the embedder comes and goes between two requests, page 1 can
@@ -46,12 +54,13 @@ from starlette.responses import JSONResponse
 
 from ..errors import PersonAmbiguous, PersonNotFound
 from ..facets import compute_facets
-from ..format_search import search_meta_json, timing_with_stages
+from ..format_search import search_meta_json
 from ..search import SearchDiagnostics, build_tsquery
-from ..search_fallback import fallback_json
+from ..search_fallback import FALLBACK_MODE, SearchFallback
 from ..search_pipeline import run_search
 from ..search_predicate import build_predicate
 from ..sensitivity import DEFAULT_SENSITIVITY
+from ..snippet_text import plain_snippet
 from . import telemetry
 from ._http import context_of, db_guard, ok
 from .errors import UiBadRequest
@@ -61,7 +70,7 @@ logger = logging.getLogger(__name__)
 
 
 async def search(request: Request) -> JSONResponse:
-    """Run one hybrid search and return results, facets, and the phase timing."""
+    """Run one hybrid search and return results and facets (no phase timing, U2-24)."""
     ctx = context_of(request)
     spec = parse_search_params(request.query_params)
     session_id = uuid.uuid4()
@@ -159,11 +168,9 @@ async def search(request: Request) -> JSONResponse:
     except psycopg.Error as exc:
         raise db_guard(exc) from exc
 
-    # A stage's time joins ``timing_ms`` (the meta line's ``rerank``, RM-14a);
-    # with no stage configured the response is exactly what it was.
-    meta = timing_with_stages(
-        search_meta_json(diagnostics, returned=len(page), facets=facets), searched.stages
-    )
+    # U2-24: the shared meta projection minus its phase timings, which stay a
+    # CLI and MCP aid; a configured stage's time is not added either.
+    meta = _ui_meta(search_meta_json(diagnostics, returned=len(page), facets=facets))
     # After a detected bypass the search's own totals counted the screened-out
     # rows, so they are reported as unknown (null), never as numbers.
     total_documents = None if screened.bypassed else diagnostics.total_documents
@@ -197,14 +204,56 @@ async def search(request: Request) -> JSONResponse:
             ),
             **meta,
             # Always present, ``null`` unless the query embed failed and the
-            # search ran text-only — the same four keys ``brain search --json
-            # --meta`` and MCP ``brain_search`` carry.
-            **fallback_json(searched.fallback),
+            # search ran text-only. Two keys, not the CLI's four (U2-24).
+            **_ui_fallback(searched.fallback),
             "results": [
-                _redact(search_result_payload(r), screened.redacted) for r in page
+                _redact(
+                    _plain(search_result_payload(r), ctx.cfg.snippet_max_chars),
+                    screened.redacted,
+                )
+                for r in page
             ],
         }
     )
+
+
+#: The ``fallback_code`` values (U2-24): from ``SearchFallback.transient``.
+FALLBACK_TRANSIENT = "transient"
+FALLBACK_PERMANENT = "permanent"
+
+
+def _ui_meta(meta: dict[str, Any]) -> dict[str, Any]:
+    """``meta`` without ``timing_ms`` (U2-24): no phase timing reaches the browser."""
+    return {key: value for key, value in meta.items() if key != "timing_ms"}
+
+
+def _ui_fallback(fallback: SearchFallback | None) -> dict[str, Any]:
+    """The route's two fallback keys: the mode and a content-free code (U2-24).
+
+    The CLI and MCP keep :func:`brain.search_fallback.fallback_json`'s four keys.
+    This projection drops ``fallback_reason`` (an exception class name, such as
+    "OllamaEmbedError from ConnectError") and ``fallback_note`` (which quotes
+    it), so no exception name reaches the browser; ``static/js/results.js``
+    words the code.
+    """
+    if fallback is None:
+        return {"fallback": None, "fallback_code": None}
+    return {
+        "fallback": FALLBACK_MODE,
+        "fallback_code": FALLBACK_TRANSIENT if fallback.transient else FALLBACK_PERMANENT,
+    }
+
+
+def _plain(payload: dict[str, Any], max_chars: int) -> dict[str, Any]:
+    """``payload`` with its snippet as one line of plain text (U2-05(a), Q16).
+
+    Runs BEFORE :func:`_redact`, so a redacted hit's snippet is blanked after
+    this and ships empty: the order is the security property (spec §3, PR-P).
+    """
+    snippet = payload.get("snippet")
+    if snippet:
+        payload["snippet"], _cut = plain_snippet(snippet, max_chars)
+    return payload
 
 
 @dataclass(frozen=True)

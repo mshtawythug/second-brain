@@ -31,8 +31,11 @@ export const CEILING = "ceiling";
 export const UNKNOWN = "unknown";
 
 /* The message for an EMPTY result list. Never returns "", because an empty
-   ledger with no explanation is the defect. */
-export function emptyLedgerMessage(meta) {
+   ledger with no explanation is the defect. `query` names what was searched;
+   "Try fewer filters" is said only when `filtered` (U2-16: it used to be said
+   when no filter was set). The defaults keep the old sentence for a caller that
+   passes neither. */
+export function emptyLedgerMessage(meta, { filtered = true, query = "" } = {}) {
   const ranking = (meta && meta.ranking) || null;
   const status = ranking ? ranking.status : null;
 
@@ -52,7 +55,28 @@ export function emptyLedgerMessage(meta) {
   /* `exhausted`, and also the no-`ranking`-key case: a server older than #27
      must keep the message it always had rather than a new one it cannot
      justify. */
-  return "No notes matched. Try fewer filters.";
+  const what = query ? `No notes matched “${query}”.` : "No notes matched.";
+  return filtered ? `${what} Try fewer filters.` : what;
+}
+
+/* The meta line (U2-24): the count alone, "9 notes" / "1 note", never a timing.
+   `total_documents` is the match total; null (unknown) falls back to the rows. */
+export function resultCount(meta, rows) {
+  const total = meta && meta.total_documents != null ? meta.total_documents : rows;
+  return `${total} ${total === 1 ? "note" : "notes"}`;
+}
+
+/* The text-only notice for a `fallback_code` (U2-24): plain words, no exception
+   or class name (the server no longer sends any). */
+export const FALLBACK_COPY = Object.freeze({
+  transient: "Showing keyword matches — the local embedding model isn't running, "
+    + "so meaning-based ranking is off.",
+  permanent: "Showing keyword matches — meaning-based ranking is off for this search. "
+    + "Run brain doctor to see why.",
+});
+
+export function fallbackNotice(code) {
+  return Object.hasOwn(FALLBACK_COPY, code) ? FALLBACK_COPY[code] : FALLBACK_COPY.transient;
 }
 
 /* A trailing note for a NON-EMPTY page that is nonetheless the end of what the
