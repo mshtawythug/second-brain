@@ -85,8 +85,9 @@ to `compare/v0.4.0...HEAD`. -->
   minimums in both themes.
 - Buttons, tabs and the search box have designed hover, focus and pressed states. With "reduce
   motion" set in the system, no transition runs.
-- The Source, Type, Tag, Ingest type and Agent mode menus are designed pickers with a filter and
-  full keyboard support. Settings checkboxes are switches; radio choices are drawn as segmented
+- The Source, Type, Tag, Ingest type and Agent mode menus are designed pickers with full keyboard
+  support. The Source, Type and Tag pickers are each searchable: typing narrows the list, and a
+  query that matches nothing says so. Settings checkboxes are switches; radio choices are drawn as segmented
   controls or cards; task-list boxes in notes are styled. Controls in a read-only form look
   disabled.
 - A normal reload now shows a new version of the interface: the page, styles and scripts are

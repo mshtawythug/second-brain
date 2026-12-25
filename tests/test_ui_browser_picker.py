@@ -118,7 +118,8 @@ def test_the_keyboard_path_chooses_writes_the_select_and_searches(loaded: Loaded
                   ".addEventListener('change', () => { window.__changes += 1; }); }")
     page.focus("#f-source-picker")
     page.keyboard.press("ArrowDown")
-    assert page.evaluate("() => document.activeElement.getAttribute('role')") == "listbox"
+    # A filter picker (owner, 2026-12-24): its filter field, the combobox, holds focus.
+    assert page.evaluate("() => document.activeElement.getAttribute('role')") == "combobox"
     assert _active_text(page, "f-source") == "Source", "opens on the chosen option"
     page.keyboard.press("ArrowDown")
     page.keyboard.press("ArrowDown")
@@ -184,25 +185,28 @@ def test_typing_opens_the_tag_filter_and_narrows_it(loaded: Loaded) -> None:
     page.focus("#f-tag-picker")
     page.keyboard.press("q")
     page.keyboard.type("zzz")
-    assert page.locator("#f-tag + .picker .picker-empty").is_hidden(), (
-        "the clear option still matches, so the list is not empty")
+    assert page.locator("#f-tag + .picker .picker-empty").is_visible(), (
+        "the reset row stays while searching but is not a match: 'No tags match'")
     assert _options(page, "f-tag") == ["Tag"]
 
 
 def test_the_listbox_type_ahead_without_a_filter(loaded: Loaded) -> None:
+    # The Agent mode picker: a short list that is not a filter picker, so it has
+    # no filter field and the listbox takes the type-ahead. (The Source picker was
+    # this case until the owner made the three filter pickers searchable.)
     page = loaded.page
-    page.focus("#f-source-picker")
-    page.keyboard.press("k")
-    assert page.locator("#f-source + .picker .picker-filter").is_hidden()
-    assert _active_text(page, "f-source") == "krisp (2)"
+    show_tab(page, "agent")
+    before = page.input_value("#agent-mode")
+    page.focus("#agent-mode-picker")
+    page.keyboard.press("l")
+    assert page.locator("#agent-mode + .picker .picker-filter").is_hidden()
+    assert page.evaluate("() => document.activeElement.getAttribute('role')") == "listbox"
+    assert "local" in _active_text(page, "agent-mode").lower()
     page.wait_for_timeout(600)  # past the type-ahead window: a new word
-    page.keyboard.press("s")
-    assert _active_text(page, "f-source") == "slack (1)"
-    page.wait_for_timeout(600)
-    page.keyboard.press("s")
-    assert _active_text(page, "f-source") == "Source", "a repeated initial cycles round"
+    page.keyboard.press("f")
+    assert "fuse" in _active_text(page, "agent-mode").lower()
     page.keyboard.press("Escape")
-    assert page.input_value("#f-source") == ""
+    assert page.input_value("#agent-mode") == before
 
 
 # ----------------------------------------------- the select is the source --

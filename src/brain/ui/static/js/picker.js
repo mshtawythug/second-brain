@@ -6,7 +6,7 @@
  *   <div class="picker">
  *     <button class="picker-trigger" aria-haspopup="listbox" aria-expanded>value ⌄</button>
  *     <div class="picker-popover" hidden>
- *       <input class="picker-filter" role="combobox" …>   (only for a long list)
+ *       <input class="picker-filter" role="combobox" …>   (long lists; always on a filter picker)
  *       <ul class="picker-list" role="listbox">…options, sections, "Show N more"…</ul>
  *       <p class="picker-empty">No matches</p>
  *       <div class="picker-footer"></div>                (the footer slot)
@@ -39,6 +39,13 @@
  *   moreLabel(n) → text,  footer(node)  fills the footer slot (called once per config)
  * An option's count defaults to its `data-count`; its section to its <optgroup>'s
  * label; `minor` to its `data-minor`.
+ *
+ * A FILTER PICKER is declared in the markup: `data-filter-noun="tags"` on the
+ * select. Its filter field is always shown, whatever the list length and whatever
+ * `config.filter` says, with "Filter tags…" and "No tags match" (owner request,
+ * 2026-12-24: the Source, Type and Tag pickers are each searchable). Declared on
+ * the select rather than in a call, so the rule moves with the markup and no
+ * later configuration can switch it off.
  */
 
 import { el } from "/static/js/dom.js";
@@ -201,10 +208,12 @@ class Picker {
 
   configure(config) {
     this.config = { ...this.config, ...config };
-    const placeholder = this.config.filterLabel || filterPlaceholder(this.nameText);
+    const noun = this.filterNoun();
+    const placeholder = noun ? `Filter ${noun}…`
+      : this.config.filterLabel || filterPlaceholder(this.nameText);
     this.filter.placeholder = placeholder;
     this.filter.setAttribute("aria-label", placeholder);
-    this.empty.textContent = this.config.emptyText || "No matches";
+    this.empty.textContent = noun ? `No ${noun} match` : this.config.emptyText || "No matches";
     if (typeof config.footer === "function") {
       this.footer.replaceChildren();
       config.footer(this.footer);
@@ -239,7 +248,11 @@ class Picker {
 
   options() { return readOptions(this.select, this.config); }
 
+  /* The noun a filter picker filters ("tags"), or "" for any other picker. */
+  filterNoun() { return (this.select.dataset.filterNoun || "").trim(); }
+
   hasFilter() {
+    if (this.filterNoun()) return true;
     const want = this.config.filter ?? "auto";
     if (want === "auto") return this.select.options.length > FILTER_AUTO;
     return Boolean(want);
@@ -268,7 +281,10 @@ class Picker {
       sectionOrder: this.config.sectionOrder || null,
     });
     this.list.replaceChildren(...this.drawRows());
-    const anyOption = this.rows.some((row) => row.type !== "section");
+    /* While searching, the reset row (value "") is kept but is not a match. */
+    const searching = !this.filter.hidden && this.filter.value.trim() !== "";
+    const anyOption = this.rows.some((row) => row.type !== "section"
+      && !(searching && row.type === "option" && row.option.value === ""));
     for (const emptyLine of this.root.querySelectorAll(".picker-empty")) emptyLine.hidden = anyOption;
     if (resetActive) return;
     const again = keepValue === null ? -1 : indexOfValue(this.rows, keepValue);

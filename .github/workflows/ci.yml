@@ -398,6 +398,7 @@ jobs:
           tests/test_ui_browser_draft_history.py
           tests/test_ui_browser_draft_replace.py
           tests/test_ui_browser_draft_safety.py
+          tests/test_ui_browser_filter_search.py
           tests/test_ui_browser_fonts.py
           tests/test_ui_browser_graph.py
           tests/test_ui_browser_graph_labels.py
