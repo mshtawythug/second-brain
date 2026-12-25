@@ -92,13 +92,14 @@
 
 /* --------------------------------------------------------- link kinds ----- */
 
-/* FOUR kinds, and four is the complete set. `brain.ui.render.classify_link_kind`
-   emits tag / external / ingested / wiki and nothing else. The Quartz overlay
+/* FIVE kinds, and five is the complete set. `brain.ui.render_links.classify_link_kind`
+   emits tag / external / folder / ingested / wiki and nothing else (`folder`
+   joined in U2-07: a link to a vault folder, opened in the ledger's folder view). The Quartz overlay
    has a fifth, `derived` — a link inside a Phase D evidence fence — and it is
    ABSENT HERE ON PURPOSE, not forgotten: `vault.sync` strips that fence out of
    documents.content before anything reaches the renderer, so no derived link
    exists on this path and a rule for one could never be exercised. Pinned by
-   `test_reading_css_styles_exactly_the_four_emitted_kinds`, which strips
+   `test_reading_css_styles_exactly_the_emitted_kinds`, which strips
    comments before looking so this very paragraph cannot satisfy it.
    If the fence is ever surfaced in the inspector, a rule belongs here and a
    branch belongs in classify_link_kind, in the same change.
@@ -154,4 +155,19 @@
 .note-body a[data-brain-link-kind="external"] .link-out {
   margin-inline-start: 0.15em;
   width: 0.85em; height: 0.85em;
+}
+
+/* A folder link (U2-07) opens a listing, not a page: accented like a wiki link,
+   with a dashed underline and a leading `folder` icon (js/links.js adds it,
+   aria-hidden) so it reads as "a place", not "a note". */
+.note-body a[data-brain-link-kind="folder"] {
+  color: var(--accent);
+  text-decoration: underline dashed;
+  text-underline-offset: 2px;
+}
+
+.note-body a[data-brain-link-kind="folder"] .link-folder {
+  margin-inline-end: 0.2em;
+  width: 0.85em; height: 0.85em;
+  vertical-align: -0.1em;
 }

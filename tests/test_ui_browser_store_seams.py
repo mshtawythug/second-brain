@@ -109,8 +109,10 @@ def test_moving_a_note_moves_the_corpus_revision(browser: Any, origin: str) -> N
     try:
         open_root(page)
         before = _rev(page)
-        page.once("dialog", lambda dialog: dialog.accept("projects"))
+        # PR-R (U2-11): the Move dialog replaced prompt(); "Vault root" is chosen.
         page.click(".note-head button:has-text('Move')")
+        page.wait_for_selector("dialog.move-dialog[open]")
+        page.click("dialog.move-dialog button[type='submit']")
         _wait_rev_above(page, before)
     finally:
         page.context.close()
