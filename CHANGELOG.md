@@ -59,6 +59,32 @@ to `compare/v0.4.0...HEAD`. -->
    corrected AGE image re-runs setup with the stack stopped (*Fixed — the `full` profile pulled
    the old AGE image*).
 
+### Fixed — the daily brief no longer reports itself, and is only made for fresh news (BF-01)
+
+- A brief page written to the vault is synced back in as a document, so the next morning's brief
+  listed yesterday's brief as its only recent capture, suggested reviewing it, and was published
+  every day with nothing new in it. A brief page (any document at
+  `daily/<YYYY>/<YYYY-MM-DD>-brief.md` in the vault) now never counts toward a brief:
+  - It is not a capture in `brain brief` (terminal, `--json`, `--wiki`, delivery) or MCP
+    `brain_brief`, so its title never reaches the model.
+  - It is never recorded as a watch hit, lexical or semantic: `brain watch add` does not seed it,
+    and `brain watch check`, peek and the check the 07:00 brief runs do not report it. A hit
+    recorded on a brief page before this release is no longer listed by `brain watch hits`, the
+    brief or MCP `brain_brief`; the next `--wiki` brief marks it notified without listing it. A
+    lexical check's "N more matched" count can still include a brief page beyond the 50-result
+    cap.
+  - It is not a mention for *New this week*, so a draft's title on a page cannot surface a name.
+  - A brief page moved or renamed elsewhere in the vault is treated as an ordinary note.
+- Owner ruling: a brief is made only for fresh news, meaning a recent capture or a watch hit. For
+  the `--wiki` page and the delivered message, the hits are the ones the owner has not yet been
+  sent, including one held over from an earlier run without `--wiki` or from a failed delivery. The
+  terminal `brain brief` and MCP `brain_brief` list every hit first seen in the window, sent or not.
+  Open todos, pins, new entities, watch notes (such as a skipped watch) and the possible-duplicates
+  count are standing state: they are still shown whenever a brief is made, but on their own they
+  write no page, send nothing and ask the model nothing. The terminal `brain brief` still prints
+  them, and MCP `brain_brief` still returns them.
+- Nothing is deleted. Brief pages already in the vault stay there and stay searchable.
+
 ### Fixed — `brain ui`: the logo and favicon, and the note fills the window (U2-01, U2-34)
 
 - The top bar shows the logo (a light and a dark version, one per theme) and the "Second Brain"
@@ -99,11 +125,12 @@ to `compare/v0.4.0...HEAD`. -->
 ### Changed — an empty daily brief writes no page
 
 - `brain brief --wiki`, and so the 07:00 `com.brain.brief` job, writes no
-  `<vault>/daily/<YYYY>/<date>-brief.md` page when the brief is empty. Because no page is
-  written, no document appears for it in `brain ui`. Empty means: no captures, open todos, pins,
-  watch hits or watch notes, new entities, or possible duplicates. These are counted as the page
-  counts them, with confidential documents excluded, so a brief whose only content is
-  confidential writes no page either. The command prints the line
+  `<vault>/daily/<YYYY>/<date>-brief.md` page when the brief is empty. Because no page is written,
+  no document appears for it in `brain ui`. Empty means: no recent captures and no watch hits
+  (standing state such as todos and pins never counts alone, nor does an earlier brief page; see
+  *Fixed — the daily brief no longer reports itself, and is only made for fresh news*). These are
+  counted as the page counts them, with confidential documents excluded, so a brief whose only
+  content is confidential writes no page either. The command prints the line
   `No page written for <date>: nothing to publish (confidential documents excluded).` and exits
   0. `--json` keeps its shape.
 - The decision is made before any model call. An empty brief asks the model for no next steps,

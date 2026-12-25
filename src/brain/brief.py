@@ -149,22 +149,24 @@ class BriefData:
 
 
 def is_empty(brief: BriefData) -> bool:
-    """True when ``brief``'s assembled (pre-model) data is empty; ``suggestions`` is never read.
+    """True when ``brief`` has no fresh news; its (pre-model) data decides, never ``suggestions``.
 
     The one place emptiness is decided. ``brief_publish.build_brief`` asks it BEFORE any model
     call, and an empty published payload writes no page, so model output can never rescue an
-    otherwise-empty brief. The fixed sections' placeholder lines are rendering, not data. A watch
-    note counts: "watch X was skipped" is news for the owner.
+    otherwise-empty brief. The fixed sections' placeholder lines are rendering, not data.
+
+    Only fresh news makes a brief (owner ruling, BF-01: "if there are no recent captures a daily
+    brief shouldn't have been generated anyway"): a recent capture or a watch hit. Which hits a
+    payload carries is its caller's choice: the published payload carries the unnotified ones
+    (``build_brief`` swaps in ``unnotified_view``), so a hit held over from a failed delivery
+    still makes a page; the terminal and MCP payloads carry every hit first seen in the window,
+    sent or not. A prior brief page is neither a capture nor a hit (:mod:`brain.brief_page`).
+    Everything else is standing state, the same morning after morning until the owner acts: open
+    todos, pins (no window at all), new entities (a 7-day window), watch notes (a skipped watch,
+    e.g. while the embedder is down) and the possible-duplicates count. Those are shown whenever
+    a brief is made, and never make one on their own.
     """
-    return not (
-        brief.captures
-        or brief.open_todos
-        or brief.pinned
-        or brief.watch_hits
-        or brief.watch_notes
-        or brief.new_entities
-        or brief.possible_duplicates
-    )
+    return not (brief.captures or brief.watch_hits)
 
 
 def assemble_brief(
@@ -205,6 +207,8 @@ def assemble_brief(
         since_hours=since_hours,
         limit=cfg.brief_capture_limit,
         exclude_confidential=exclude_confidential,
+        # BF-01: a prior brief page, synced back in from the vault, is never a capture.
+        exclude_briefs=True,
     )
     open_todos = list(
         iter_action_item_docs(
@@ -337,9 +341,10 @@ def write_brief_to_vault(vault_path: Path, on_date: date, brief: BriefData) -> P
     """Write the brief to ``<vault>/daily/<YYYY>/<date>-brief.md`` (read-only note).
 
     A separate filename from ``brain daily``'s ``<date>.md`` so the two never
-    collide. The file is NOT ingested into Postgres — it is a rendered digest,
-    not a corpus document, so it creates no embedding churn. Surfaces titles +
-    todo texts only; never document bodies.
+    collide. This function does not ingest the page, but the vault sync does
+    (it is a note in the vault like any other), so the next brief's capture read
+    excludes this path (:data:`brain.brief_page.BRIEF_PAGE_VAULT_PATH_RE`, BF-01).
+    Surfaces titles + todo texts only; never document bodies.
     """
     year_folder = f"{on_date.year:04d}"
     target = vault_path / "daily" / year_folder / f"{on_date.isoformat()}-brief.md"

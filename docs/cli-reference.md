@@ -2127,10 +2127,13 @@ document bodies**. On macOS the installer wires a launchd agent
 (`com.brain.brief`) that runs `brain brief --wiki` once at **07:00 local** each
 day and writes the digest to `<vault>/daily/<YYYY>/<date>-brief.md`.
 
-**An empty brief writes no page.** When the page would carry nothing (no captures,
-open todos, pins, watch hits or watch notes, new entities or possible duplicates,
-counted with confidential documents excluded), `--wiki` writes and sends nothing,
-asks the model for no suggestions, and prints the line
+**An empty brief writes no page.** A brief needs fresh news: a recent capture or a
+watch hit (for the page, one not yet sent), counted with confidential documents
+excluded. Open todos, pins, new entities, watch notes and the possible-duplicates
+count are standing state: they are shown beside fresh news but never make a brief
+alone. An earlier brief page synced from the vault is never a capture or a watch hit.
+Without fresh news, `--wiki` writes and sends nothing, asks the model for no page
+suggestions, and prints the line
 `No page written for <date>: nothing to publish (confidential documents excluded).`;
 the exit code is 0. A page already written for that date is
 left as it is. `--json` keeps its shape (empty lists, a `0` count).
