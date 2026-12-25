@@ -86,10 +86,10 @@ to `compare/v0.4.0...HEAD`. -->
 - Buttons, tabs and the search box have designed hover, focus and pressed states. With "reduce
   motion" set in the system, no transition runs.
 - The Source, Type, Tag, Ingest type and Agent mode menus are designed pickers with full keyboard
-  support. The Source, Type and Tag pickers are each searchable: typing narrows the list, and a
-  query that matches nothing says so. Settings checkboxes are switches; radio choices are drawn as segmented
-  controls or cards; task-list boxes in notes are styled. Controls in a read-only form look
-  disabled.
+  support. The Source, Type and Tag pickers always have a filter field, however short the list:
+  typing narrows it, Enter chooses the first match, and a query that matches nothing says so.
+  Settings checkboxes are switches; radio choices are drawn as segmented controls or cards;
+  task-list boxes in notes are styled. Controls in a read-only form look disabled.
 - A normal reload now shows a new version of the interface: the page, styles and scripts are
   revalidated on every load (`Cache-Control: no-cache`), and an unchanged file costs a 304.
   Before, a browser could keep showing the old page until a hard refresh.

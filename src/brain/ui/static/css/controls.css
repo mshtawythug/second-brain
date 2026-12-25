@@ -218,6 +218,9 @@
 }
 @media (max-width: 780px) {
   .filters .picker-trigger { max-width: 7rem; }
+  /* components.css caps `.filters input` at 7rem here; that cap is for the row's
+     own fields, not the filter field inside a picker's popover, which it clipped. */
+  .filters .picker-filter { max-width: none; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

@@ -291,6 +291,17 @@ class Picker {
     this.setActive(again >= 0 ? again : moveActive(this.rows, this.active, "next"));
   }
 
+  /* Where the active row goes after typing: with a query, the first real match,
+     never the pinned reset row (so "kri" then Enter chooses krisp); with no
+     query, or no match, the first navigable row. */
+  firstMatch() {
+    const first = moveActive(this.rows, -1, "first");
+    if (this.filter.hidden || !this.filter.value.trim()) return first;
+    const match = this.rows.findIndex((row) => isNavigable(row)
+      && !(row.type === "option" && row.option.value === ""));
+    return match >= 0 ? match : first;
+  }
+
   drawRows() {
     const nodes = [];
     let group = null;
@@ -374,6 +385,7 @@ class Picker {
     if (movement === "first" || movement === "last" || chosen < 0 || typed) {
       start = moveActive(this.rows, -1, movement === "last" ? "last" : "first");
     }
+    if (typed && !this.filter.hidden) start = this.firstMatch();
     if (typed && this.filter.hidden) {
       const hit = typeahead(this.rows, typed, -1);
       if (hit >= 0) start = hit;
@@ -464,7 +476,7 @@ class Picker {
     this.list.addEventListener("keydown", (event) => this.onPopupKey(event));
     this.filter.addEventListener("input", () => {
       this.render(true);
-      this.setActive(moveActive(this.rows, -1, "first"));
+      this.setActive(this.firstMatch());
     });
     /* A press keeps focus where it is (the field or the list), then the click chooses. */
     this.list.addEventListener("mousedown", (event) => event.preventDefault());

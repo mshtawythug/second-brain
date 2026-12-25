@@ -17,6 +17,10 @@ const TRAILING_QUERY = /\?[^?\s]*$/;
 /* A slug is one token joined by "-" or "_", with no spaces. */
 const SLUG = /^[^\s]*[-_][^\s]*$/;
 
+/* Digits and separators only ("2026-12-09", a daily note): a date, not a slug,
+   so it keeps its hyphens. */
+const DATE_LIKE = /^[\d_-]+$/;
+
 /* Remove `pattern` from `text`, unless that would leave nothing to show. */
 function strip(text, pattern) {
   const stripped = text.replace(pattern, "");
@@ -33,14 +37,15 @@ function fileStem(vaultPath) {
 
 /* `title` as it should read: no trailing ?query, no known document extension,
    and a slug that is exactly its file's stem read as words
-   ("q3-planning-notes" -> "q3 planning notes"). A non-string title is "". */
+   ("q3-planning-notes" -> "q3 planning notes"); a date-like stem ("2026-12-09")
+   stays as written. A non-string title is "". */
 export function displayTitle(title, vaultPath) {
   if (typeof title !== "string") return "";
   let shown = title.trim();
   if (!shown) return "";
   shown = strip(shown, TRAILING_QUERY);
   shown = strip(shown, DOCUMENT_EXTENSION);
-  if (SLUG.test(shown) && shown === fileStem(vaultPath)) {
+  if (SLUG.test(shown) && !DATE_LIKE.test(shown) && shown === fileStem(vaultPath)) {
     shown = shown.replace(/[-_]+/g, " ").trim() || shown;
   }
   return shown;

@@ -176,7 +176,8 @@ def test_typing_opens_the_tag_filter_and_narrows_it(loaded: Loaded) -> None:
     assert field.get_attribute("aria-expanded") == "true"
     page.keyboard.type("ote")
     assert _options(page, "f-tag") == ["Tag", "synthetic-hotel (8)"]
-    assert _active_text(page, "f-tag") == "Tag"
+    assert _active_text(page, "f-tag") == "synthetic-hotel (8)", (
+        "the first match, not the reset row")
     page.keyboard.press("ArrowDown")
     page.keyboard.press("Enter")
     assert page.input_value("#f-tag") == "synthetic-hotel"

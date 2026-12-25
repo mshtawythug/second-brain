@@ -90,6 +90,56 @@ def test_a_query_with_no_match_says_so(loaded: Loaded, select_id: str, noun: str
     assert empty.inner_text().strip() == f"No {noun} match"
 
 
+@pytest.mark.parametrize(("select_id", "query", "value"), [
+    ("f-source", "kri", "krisp"), ("f-source", "k", "krisp"),
+    ("f-type", "trans", "transcript"),
+    ("f-tag", "ech", "synthetic-echo")])
+def test_typing_then_enter_chooses_the_first_match(
+    loaded: Loaded, select_id: str, query: str, value: str
+) -> None:
+    # Design review HIGH: Enter chose the pinned reset row, so it cleared the filter.
+    # One key ("k") is the opening keystroke alone; more keys are the field's input.
+    page = loaded.page
+    page.focus(f"#{select_id}-picker")
+    page.keyboard.type(query)
+    page.keyboard.press("Enter")
+    assert page.input_value(f"#{select_id}") == value
+
+
+def test_the_placeholder_is_not_cut_off_on_a_phone(browser: Any, origin: str) -> None:
+    # Design review: at 375 "Filter sources…" was clipped. The field must fill the
+    # popover, and leave at least one character of room past its placeholder.
+    loaded = load(browser, origin, width=375, height=812)
+    try:
+        page = loaded.page
+        for select_id, *_ in CASES:
+            picker = _open(page, select_id)
+            room, need, spare, fills = page.evaluate(
+                """(field) => {
+                     const style = getComputedStyle(field);
+                     const pop = field.parentElement;
+                     const popStyle = getComputedStyle(pop);
+                     const ctx = document.createElement("canvas").getContext("2d");
+                     ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+                     const edge = (s, a, b) => parseFloat(s[a]) + parseFloat(s[b]);
+                     const inner = pop.getBoundingClientRect().width
+                       - edge(popStyle, "paddingLeft", "paddingRight")
+                       - edge(popStyle, "borderLeftWidth", "borderRightWidth");
+                     const box = field.getBoundingClientRect().width;
+                     return [box - edge(style, "paddingLeft", "paddingRight")
+                               - edge(style, "borderLeftWidth", "borderRightWidth"),
+                             ctx.measureText(field.placeholder).width,
+                             ctx.measureText("M").width,
+                             Math.abs(box - inner) <= 1]; }""",
+                picker.locator(".picker-filter").element_handle())
+            assert fills, f"{select_id}: the filter field does not fill its popover"
+            assert room >= need + spare, (
+                f"{select_id}: placeholder needs {need:.0f}px + {spare:.0f}, field has {room:.0f}")
+            page.keyboard.press("Escape")
+    finally:
+        loaded.page.context.close()
+
+
 def test_a_later_configuration_cannot_turn_the_filter_off(loaded: Loaded) -> None:
     page = loaded.page
     page.evaluate(

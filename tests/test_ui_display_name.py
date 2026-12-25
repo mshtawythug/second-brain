@@ -2,7 +2,8 @@
 
 Strips a trailing ``?query``; strips a known document extension; and when the
 title has no spaces, contains ``-`` or ``_`` and equals the path's file stem,
-reads the slug as words. Stored titles are never rewritten (U2-18), so this is
+reads the slug as words, unless it is all digits and separators (a date such
+as ``2026-12-09`` keeps its hyphens). Stored titles are never rewritten (U2-18), so this is
 pure and DOM-free, kept outside ``js/`` like ``tree_nav.js`` and run under node.
 """
 from __future__ import annotations
@@ -38,6 +39,12 @@ eq(displayTitle("q3-planning-notes.md", "projects/q3-planning-notes.md"),
 eq(displayTitle("q3-planning-notes", "projects/other.md"), "q3-planning-notes",
    "a slug that is NOT the file stem stays as written");
 eq(displayTitle("q3-planning-notes", null), "q3-planning-notes", "no path, no slug rule");
+eq(displayTitle("2026-12-09", "daily/2026/2026-12-09.md"), "2026-12-09",
+   "an ISO-date stem is a date, not a slug: its hyphens stay");
+eq(displayTitle("2026_12_09", "daily/2026_12_09.md"), "2026_12_09",
+   "any digits-and-separators stem stays");
+eq(displayTitle("2026-12-09-brief", "daily/2026/2026-12-09-brief.md"), "2026 12 09 brief",
+   "a stem with words in it is still a slug");
 eq(displayTitle("Re: q3-planning", "q3-planning.md"), "Re: q3-planning",
    "a title with spaces is a real title");
 eq(displayTitle("Synthetic", "Synthetic.md"), "Synthetic", "no separator, nothing to do");
