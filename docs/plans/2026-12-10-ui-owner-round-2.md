@@ -191,14 +191,18 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       `graph_format.to_json`'s node keys stay `id`, `title`, `kind`; `doc_date` on `fetch_document`'s row (+
       `brain/queries.py` growth record and trail hop); F6 audit rows; fix the `brief.py:340-342` docstring.
 - [ ] M11 Spacing `px` guard over new CSS.
-- [ ] M10b One brief signal (spec §0.6 item 8). **Moved out of PR-M to PR-M2** (team-lead,
+- [x] M10b One brief signal (spec §0.6 item 8). **Moved out of PR-M to PR-M2** (team-lead,
       2026-12-25): a small PR into `feat/ui-round-2`, opened by the merge train right after #161 merges
       to master and master is merged into `feat/ui-round-2`, not folded into PR-N. It follows BF-01's
       final, stricter rule (no brief without at least one non-brief recent capture or a new watch hit;
       todos, pins, entities and duplicates render only beside one). Gate: CI 5/5, code review, security
-      review. `generated_pages` becomes the single brief signal, tightened to
-      BF-01's anchored `^daily/YYYY/YYYY-MM-DD-brief.md$`; `activity.recent_captures` composes it; a
-      parity test pins both uses to one answer (proven to fail with either pattern changed).
+      review. ~~`generated_pages` becomes the single brief signal~~ **Done in PR-M2: `brain.brief_page`
+      is the single signal** (`BRIEF_PAGE_VAULT_PATH_RE` / `IS_BRIEF_PAGE_SQL`, BF-01's anchored
+      `^daily/YYYY/YYYY-MM-DD-brief.md$`); `generated_pages.DAILY_BRIEF_SQL` is now an alias of
+      `IS_BRIEF_PAGE_SQL` and `NOT_GENERATED_PAGE_SQL` composes it, so browse and `newest_brief`
+      tightened to the anchored pattern. `activity.recent_captures` and the watch reads already
+      composed `brief_page` (unchanged). `tests/test_brief_signal_parity.py` pins both uses to one
+      answer (Postgres and Python `re`, NULL included), proven to fail with either pattern changed.
 - [ ] M12 Write `scripts/ui_screens.py` (task 0's copy is gone; PR-W's local
       `~/workspace/brain-qa/scripts/pr_w_screens.py` may seed it); capture gate-2 screenshots; CHANGELOG
       "Fixed".

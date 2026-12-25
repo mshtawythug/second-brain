@@ -353,9 +353,11 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
      `exclude_briefs`). Moved 2026-12-25 (team-lead): PR-M merges without this; a small follow-up PR,
      PR-M2, opened right after #161 merges to master and master is merged into `feat/ui-round-2`,
      follows BF-01's final, stricter rule (no brief without at least one non-brief recent capture or
-     a new watch hit). In PR-M2, `generated_pages` becomes the single brief signal, tightened to
-     BF-01's anchored pattern `^daily/YYYY/YYYY-MM-DD-brief.md$`, `activity.recent_captures` composes
-     it, and a parity test pins the two uses to one answer. Plan M10b.
+     a new watch hit). In PR-M2, `brain.brief_page` (BF-01's anchored pattern
+     `^daily/YYYY/YYYY-MM-DD-brief.md$`, `IS_BRIEF_PAGE_SQL`) is the single brief signal:
+     `generated_pages.DAILY_BRIEF_SQL` composes it (an alias, not a second pattern), so browse and
+     the newest-brief read tighten to the anchored pattern; `activity.recent_captures` and the watch
+     reads already compose it; and a parity test pins the uses to one answer. Plan M10b.
    - **BF-02 (deferred, owner-visible).** `brain review weekly`'s "New captures" uses its own query and
      will list daily brief pages, the same class of bug as BF-01. Fixed after #161 with the shared brief
      signal; mentioned to the owner.

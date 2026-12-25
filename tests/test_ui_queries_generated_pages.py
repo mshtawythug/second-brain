@@ -37,6 +37,8 @@ GENERATED_PATHS = (
 AUTHORED_LOOKALIKES = (
     "daily/2026/2026-12-09.md",  # `brain daily`'s note
     "notes/daily/2026-12-09-brief.md",  # not at the vault root
+    "daily/2026-12-09-brief.md",  # no year folder: not the writer's path (brief_page)
+    "daily/2026/x/2026-12-09-brief.md",  # nested deeper than the writer writes
     "notes/index.md",
     "notes/people/synthetic-roster.md",
 )

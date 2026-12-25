@@ -177,3 +177,16 @@ above; the two `ui/queries.py` hits are this PR's, the rest are unchanged.
   draft rows were already returned (the rail shows them with a draft badge, U2-03).
 - `queries.fetch_document`: now also selects `doc_date`. No `draft` filter; it already returns
   `sensitivity` with the body so callers gate in the same fetch.
+
+**PR-M2 (M10b, one brief signal), 2026-12-25: statements judged.** Re-derived with the grep above.
+No statement gains or loses a `draft` or `sensitivity` predicate. `generated_pages.DAILY_BRIEF_SQL`
+became an alias of `brief_page.IS_BRIEF_PAGE_SQL` (the anchored brief-page regex), so two hits
+change only in which rows their path clause names a brief:
+
+- `ui/queries._DISCOVERABLE_ANY_SENSITIVITY` (and every statement composing it or `_DISCOVERABLE`):
+  still the permissive half of the frozen pair (outcome 2). A path that is not the brief writer's
+  exact `daily/<YYYY>/<YYYY-MM-DD>-brief.md` (for example `daily/<date>-brief.md` or a deeper
+  nesting) is now browseable rather than hidden; it is an authored note and goes through the same
+  draft and sensitivity gates as any other. A NULL path is still dropped.
+- `ui/queries._NEWEST_BRIEF_SQL` / `_NEWEST_BRIEF_SQL_ANY`: unchanged gating (strict gated,
+  permissive ungated with the reason above); they select only rows at the writer's exact path.
