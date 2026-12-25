@@ -12,6 +12,8 @@ listbox at boot; the select stays the value holder. Pinned here:
   the URL), and focus returns to the trigger; Escape closes without a change and
   returns focus; Tab closes and moves on (no keyboard trap);
 * type-ahead into the filter field of a long list (the Tag filter), narrowing it;
+* the automatic filter rule on a plain picker (no ``data-filter-noun``): a
+  filter field over 8 options, none at exactly 8;
 * the select is still the source: options added later (facets, ingest config)
   and a script setting ``select.value`` (Back restoring a filter) redraw the
   picker; ``disabled`` follows the select;
@@ -304,6 +306,34 @@ def test_sections_counts_the_fold_and_the_footer(loaded: Loaded) -> None:
     assert root.locator(".picker-popover").is_visible(), "expanding does not close"
     page.keyboard.press("Enter")
     assert page.input_value("#sample") == "c"
+
+
+_PLAIN = """async (count) => {
+  const { upgradeSelect } = await import('/static/js/picker.js');
+  const select = document.createElement('select');
+  select.id = `plain-${count}`;
+  select.setAttribute('aria-label', 'Synthetic plain');
+  for (let i = 0; i < count; i += 1) select.append(new Option(`option ${i}`, `v${i}`));
+  document.querySelector('.filters').append(select);
+  upgradeSelect(select);
+}"""
+
+
+@pytest.mark.parametrize(("count", "filtered"), [(8, False), (9, True)])
+def test_a_plain_picker_gets_a_filter_only_above_eight_options(loaded: Loaded, count: int,
+                                                               filtered: bool) -> None:
+    # A picker with no data-filter-noun and no config keeps the automatic rule
+    # (spec U2-08, plan M5): a filter field over FILTER_AUTO (8) options, none at 8.
+    page = loaded.page
+    select_id = f"plain-{count}"
+    page.evaluate(_PLAIN, count)
+    assert page.get_attribute(f"#{select_id}", "data-filter-noun") is None
+    page.click(f"#{select_id}-picker")
+    root = _picker(page, select_id)
+    assert root.locator(".picker-popover").is_visible()
+    assert len(_options(page, select_id)) == count
+    assert root.locator(".picker-filter").is_visible() is filtered, (
+        f"{count} options: filter field {'shown' if filtered else 'hidden'}")
 
 
 # ----------------------------------------------------- touch sizing (gate 1) --
