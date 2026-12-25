@@ -140,140 +140,72 @@ _GUARD_LINES = _GUARD_SOURCE.splitlines()
 STATIC = Path(str(static_dir()))
 INDEX_HTML = (STATIC / "index.html").read_text(encoding="utf-8")
 
-#: The stylesheet is several files — four shared tiers (tokens / base / layout /
-#: components) then one per feature — in cascade order. Each guard below is handed the
-#: ONE file whose property it asserts, which keeps :func:`_block`'s uniqueness
-#: check scoped to a single file — an anchor that is unique in components.css
-#: but also appears in tokens.css must still be an error, and it is, because the
-#: guard never sees both. The concatenation is offered separately, and only to
-#: the one invariant that is genuinely stylesheet-wide.
+#: THE ROSTERS ARE DISCOVERED (PR-N, spec §3), not remembered.
 #:
-#: The per-feature sheets (``palette.css``, ``marginalia.css``) come after the
-#: four shared tiers, and that is load-bearing twice over: each is layered on
-#: the component tier, and ``check_every_stylesheet_is_linked_in_order`` asserts
-#: ``links == list(CSS_ORDER)`` — an EXACT match, not a superset — so this tuple
-#: and index.html's <link> block are one fact stored in two places and must
-#: agree. Adding a sheet is therefore always a two-file change.
+#: Both used to be hand-maintained tuples, and four modules escaped every guard in
+#: this file by simply not being in one: palette.js, marginalia.js and discovery.js
+#: in turn, then thread.js and thread.css together; marginalia.css carried a real
+#: WCAG contrast defect for exactly as long as it sat outside the stylesheet roster.
+#: A list a human must remember to extend is the defect class itself.
 #:
-#: THAT EXACTNESS IS NOT PEDANTRY, AND THERE IS NOW A PRICE TAG ON IT.
-#: ``marginalia.css`` shipped with ``var(--ink-faint)`` on
-#: ``.marginalia .breadcrumbs li`` — real text, below WCAG AA in both themes —
-#: and NOTHING could see it, because a sheet outside this tuple is never handed
-#: to ``check_ink_faint_used_once`` or any other ``css/*`` guard. The defect
-#: surfaced the moment the name was added here, which is the whole argument for
-#: the roster being exact rather than a floor: a sheet that is linked but
-#: unrostered is styling the app while exempt from every rule the app has.
-CSS_ORDER = (
-    "tokens.css", "base.css", "layout.css", "components.css", "controls.css",
-    "palette.css", "marginalia.css", "graph.css", "related.css", "reading.css", "explorer.css",
-    "discovery.css", "thread.css", "ingest.css", "ask.css",
-)
+#: THE STYLESHEETS: :data:`CSS_ORDER` is READ from ``index.html``'s ``<link>`` list,
+#: in its order. That list IS the cascade, and there is now one copy of it rather
+#: than two that had to agree. What keeps it honest is the filesystem:
+#: ``check_every_stylesheet_is_linked_in_order`` requires the links to be exactly
+#: the sheets under ``static/css/`` minus :data:`CSS_OPT_OUT` (nothing unlinked,
+#: nothing linked twice), and requires the four shared tiers first, in order
+#: (:data:`SHARED_TIERS`). Each guard below is still handed the ONE file whose
+#: property it asserts, which keeps :func:`_block`'s uniqueness check scoped to a
+#: single file; the concatenation is offered separately, and only to the invariants
+#: that are genuinely stylesheet-wide.
+SHARED_TIERS = ("tokens.css", "base.css", "layout.css", "components.css")
+_STYLESHEET_LINK = re.compile(r'<link rel="stylesheet" href="/static/css/([^"]+)">')
+
+
+def _linked_stylesheets(html: str) -> list[str]:
+    """The ``<link>``ed sheets of ``html``, in order, comments ignored."""
+    return _STYLESHEET_LINK.findall(re.sub(r"<!--.*?-->", "", html, flags=re.DOTALL))
+
+
+CSS_ORDER = tuple(_linked_stylesheets(INDEX_HTML))
 CSS = {name: (STATIC / "css" / name).read_text(encoding="utf-8") for name in CSS_ORDER}
 ALL_CSS = "\n".join(CSS[name] for name in CSS_ORDER)
 
-#: Every ES module the app loads. NO COUNT IS STATED — this tuple said "ten"
-#: while listing thirteen, and a roster whose own header miscounts it is the
-#: hand-maintained-list failure in miniature. The order is fixed and arbitrary
-#: — NOT a dependency
-#: order, because none exists: ``tree.js`` imports ``openNote`` from
-#: ``inspector.js`` while ``inspector.js`` imports ``loadTree`` from
-#: ``tree.js``, so the graph has a cycle and cannot be topologically sorted.
-#: (An earlier revision of this comment claimed "dependency order (leaves
-#: first)" three lines above the cycle it contradicts.) All this order has to
-#: be is STABLE, so ``JS_ALL`` concatenates the same way every run and a guard
-#: reading it cannot depend on collection order. Same discipline as
-#: the stylesheet above: a guard is handed the single module whose property it
-#: asserts, so ``_block`` cannot slice across a file boundary. ``JS_ALL`` exists
-#: for the one rule that is genuinely front-end-wide.
-#:
-#: ``tree_nav.js`` is deliberately NOT here. It is pure, DOM-free and executed
-#: directly by ``tests/test_ui_tree_nav.py``; nothing about it needs asserting
-#: as text. See the design spec §2 for why it stayed outside ``js/``.
-#:
-#: THIS ROSTER IS HAND-MAINTAINED, AND THAT IS A KNOWN WEAKNESS. A module that
-#: is not listed is not *failed* by any JS_ALL guard — it is never looked at,
-#: and the guards stay green while meaning less than they appear to. That is
-#: exactly what happened to ``palette.js``, which shipped complete and invisible
-#: to ``check_single_innerhtml`` until it was added here by hand — and then
-#: immediately again to ``marginalia.js``, one wave later, by the same
-#: mechanism. Two instances is not bad luck; it is the roster's shape. The
-#: stylesheet half of the same gap is worse than invisible: adding
-#: ``marginalia.css`` to :data:`CSS_ORDER` made ``check_ink_faint_used_once``
-#: fail on the SHIPPED source, i.e. the file had been carrying a real WCAG
-#: defect for as long as it had been outside the roster. The structural
-#: fix is to DISCOVER the roster from ``js/`` with an explicit opt-out list for
-#: ``tree_nav.js``, the same marker-discovery shape the CI browser-selection
-#: guard was rewritten into for this identical reason; it is tracked separately
-#: and is deliberately not bundled into the wiring change that exposed it.
-#: Until then: a new module MUST be added to this tuple in the same change that
-#: creates it.
-JS_ORDER = (
-    "dom.js", "icons.js", "dates.js", "picker_core.js", "picker.js",
-    "api.js", "store.js", "ledger_status.js", "pager.js",
-    "inspector.js", "tree.js", "results.js", "keys.js",
-    "palette.js", "note_fetch.js", "marginalia.js", "graph.js", "related.js",
-    "discovery.js", "thread.js", "watcher_status.js", "watcher.js",
-    "jobs.js", "ingest_view.js", "upload.js", "ingest_file.js", "ingest_inbox.js",
-    "ingest_history.js", "ingest.js",
-    "ask_view.js", "ask.js", "main.js",
-)
+#: Stylesheets under ``static/css/`` deliberately left unlinked, each with its
+#: reason. Empty, and that is the correct state: every sheet that exists is linked.
+#: Declared so the first author who wants an exclusion has to write down why.
+CSS_OPT_OUT: dict[str, str] = {}
+
+#: THE MODULES: every ``.js`` directly under ``static/js/`` is in the roster by
+#: being there. :data:`JS_ORDER` is that directory listing, sorted, so ``JS_ALL``
+#: concatenates the same way every run. Membership buys the ``js/*`` guards (the
+#: single-innerHTML sink rule, import and wiring checks); it does not by itself
+#: mean a module is tested in a browser.
+JS_ORDER = tuple(sorted(path.name for path in (STATIC / "js").glob("*.js")))
 JS = {name: (STATIC / "js" / name).read_text(encoding="utf-8") for name in JS_ORDER}
 JS_ALL = "\n".join(JS[name] for name in JS_ORDER)
 
-#: The reason every file under ``static/vendor/`` carries in :data:`JS_OPT_OUT`.
-_VENDORED = (
-    "Vendored upstream code, byte-checked by tests/test_ui_vendor.py against "
-    "literal upstream hashes; the js/* guards are for code written here "
-    "(spec U2-02 section 2.9)."
-)
-
-#: Shipped ``.js`` files that are deliberately OUTSIDE :data:`JS_ORDER`, each
-#: with the reason it is out.
-#:
-#: A DICT, NOT A SET, AND THAT IS THE MECHANISM. The roster gap this closes was
-#: never that exclusions are wrong — ``tree_nav.js`` genuinely should not be in
-#: ``JS_ORDER``. It was that an exclusion and an OVERSIGHT looked identical:
-#: both were simply an absence. Requiring a reason string makes a silent
-#: exclusion inexpressible, and :func:`test_the_js_roster_is_every_shipped_module`
-#: rejects an empty one.
-#:
-#: Keys are paths relative to ``static/``, because the discovery walks all of
-#: ``static/`` rather than only ``static/js/`` — see that test for why.
-JS_OPT_OUT: dict[str, str] = {
-    "tree_nav.js": (
-        "Pure, DOM-free decision logic, deliberately kept outside js/ so it can "
-        "be imported and executed directly by tests/test_ui_tree_nav.py. It is "
-        "covered by real execution, which is strictly better than the source "
-        "assertions JS_ALL applies — see the design spec §2."
+#: The LOCATIONS outside ``static/js/`` where a ``.js`` may ship, each with the
+#: reason everything there is opted out of the ``js/*`` guards. A ``.js`` anywhere
+#: else fails :func:`test_the_js_roster_is_every_shipped_module`, so an exclusion
+#: is a decision about a place, written down once, and never an oversight.
+#: Keys are ``static/``-relative directory prefixes; ``""`` is ``static/`` itself
+#: (files directly in it, not its subdirectories).
+JS_OPT_OUT_LOCATIONS: dict[str, str] = {
+    "": (
+        "Files directly under static/ are pure, DOM-free logic executed by node "
+        "from their own tests (tree_nav.js by tests/test_ui_tree_nav.py, "
+        "display_name.js by tests/test_ui_display_name.py), which is strictly "
+        "better coverage than the source assertions JS_ALL applies, plus "
+        "theme.js, a pre-paint shim that is not an ES module (index.html's own "
+        "<script> tag pins it). Spec §2.9 and §3."
     ),
-    "display_name.js": (
-        "Pure, DOM-free display-title logic (spec U2-05(d)), kept outside js/ like "
-        "tree_nav.js so tests/test_ui_display_name.py imports and executes it "
-        "directly. It is covered by real execution, which is strictly better than "
-        "the source assertions JS_ALL applies — see the design spec §2.9."
+    "vendor/": (
+        "Vendored upstream code, byte-checked by tests/test_ui_vendor.py against "
+        "literal upstream hashes; the js/* guards are for code written here "
+        "(spec U2-02 section 2.9)."
     ),
-    "theme.js": (
-        "Not an ES module and not part of the app graph: 20 lines loaded "
-        "non-deferred in <head> so the stored theme is applied before first "
-        "paint. The JS_ALL guards assert module-shaped properties (a single "
-        "innerHTML sink, import hygiene) that do not apply to a pre-paint "
-        "shim, and index.html's own <script> tag is what pins its existence."
-    ),
-    **{
-        f"vendor/{name}": _VENDORED
-        for name in (
-            "d3-dispatch.js", "d3-force.js", "d3-quadtree.js", "d3-timer.js",
-            "lucide-icons.js",
-        )
-    },
 }
-
-#: Stylesheets under ``static/css/`` deliberately outside :data:`CSS_ORDER`.
-#: Empty today, and that is the correct state — every stylesheet that exists is
-#: linked and rostered. It is declared anyway so that the first author who wants
-#: an exclusion has to write down why, rather than discovering that omission is
-#: free.
-CSS_OPT_OUT: dict[str, str] = {}
 
 
 def _block(source: str, opening: str, closing: str) -> str:
@@ -813,6 +745,10 @@ def check_resize_is_not_inert(js: str) -> None:
     # defect this guard names, passing green.
     render = _block(js, "function renderInspector(", "\nexport async function saveNote(")
     appends = render.count("host.appendChild(")
+    # PR-N (U2-12) re-checked this count and left it at 5: the rail's cards now
+    # go to `#note-aside` through placeInspectorBlock, never to this host, and
+    # thread.js puts its filter inside `.note-head`, so neither adds an append
+    # here — the note is the inspector's only content.
     assert appends == 5, (
         "renderInspector appends to the inspector host "
         f"{appends} times, expected 5 (empty | head | withheld | editor | body). "
@@ -1021,7 +957,11 @@ def check_every_var_reference_is_defined(css: str) -> None:
 
 
 def check_quiet_text_uses_muted(css: str) -> None:
-    """FIX 9, part 3 of 3 — the six repointed rules, all in components.css.
+    """FIX 9, part 3 of 3 — the six repointed rules, across the split sheets.
+
+    Handed the stylesheet-wide concatenation since PR-N split components.css:
+    the six rules now live in ledger.css, note.css and components.css, and each
+    anchor is still unique across every sheet (each mutation row declares 1).
 
     KEPT as a source guard rather than converted, and the reason is specific.
     ``test_quiet_text_meets_AA_against_its_own_background`` measures a real
@@ -1050,18 +990,18 @@ def check_quiet_text_uses_muted(css: str) -> None:
         # `.mono, .meta-line, .gutter, kbd { font-variant-numeric: ... }` rule
         # first, so the guard would inspect a completely different block and
         # report a contrast failure that did not exist. Since the split that
-        # rule lives in base.css and this guard only ever sees components.css,
-        # which removes the collision — but the anchor stays explicit, because
-        # relying on a file boundary to disambiguate is the same bet that
-        # failed before, just with a longer fuse.
-        rule = _block(css, f"{selector} {{", "}")
+        # rule lives in base.css, and since PR-N this guard sees every sheet,
+        # so the explicit anchor is again what disambiguates.
+        # Line-start anchors: across every sheet, `.gutter {` also ends a
+        # descendant selector elsewhere.
+        rule = _block(css, f"\n{selector} {{", "}")
         assert "var(--ink-muted)" in rule, (
             f"{selector} no longer uses --ink-muted, so it is back below AA"
         )
 
 
 def check_editor_sizing(css: str) -> None:
-    """FIX 6 + N2 — the `.editor` half, in components.css.
+    """FIX 6 + N2 — the `.editor` half, in note.css (components.css before PR-N).
 
     KEPT, after an attempt to retire it was MEASURED to be wrong. The reasoning
     for retiring it was that
@@ -1195,13 +1135,25 @@ def check_every_stylesheet_is_linked_in_order(html: str) -> None:
     the four-link form exists to avoid, and would move the real load order out
     of this file where this guard can no longer see it.
     """
-    links = re.findall(r'<link rel="stylesheet" href="/static/css/([^"]+)">', html)
-    assert links == list(CSS_ORDER), (
-        f"index.html links {links}, expected exactly {list(CSS_ORDER)} in that "
-        "order. A missing sheet renders a page that still passes the browser "
-        "harness (verified: dropping layout.css left it at 15 passed), and a "
-        "reordered one silently flips every same-specificity pair — all of "
-        "the responsive overrides."
+    links = _linked_stylesheets(html)
+    assert len(links) == len(set(links)), f"a stylesheet is linked twice: {links}"
+    # THE FILESYSTEM IS THE ORACLE (PR-N, the discovered roster). CSS_ORDER is
+    # read from these same links, so comparing to it would compare the list to
+    # itself; what ships under css/ is the independent fact.
+    shipped = {path.name for path in (STATIC / "css").glob("*.css")}
+    expected = shipped - set(CSS_OPT_OUT)
+    assert set(links) == expected, (
+        f"index.html links {sorted(set(links) - expected)} that css/ does not "
+        f"ship (or opts out), and does not link {sorted(expected - set(links))}. "
+        "A missing sheet renders a page that still passes the browser harness "
+        "(verified: dropping layout.css left it at 15 passed); a sheet that ships "
+        "unlinked is exempt from every css/* guard here."
+    )
+    assert tuple(links[: len(SHARED_TIERS)]) == SHARED_TIERS, (
+        f"index.html links {links[: len(SHARED_TIERS)]} first; the shared tiers "
+        f"must load first and in order, {list(SHARED_TIERS)}: every later sheet "
+        "builds on them, and a reordered pair silently flips same-specificity "
+        "rules."
     )
     # COMMENTS STRIPPED FIRST, and this is a correctness fix, not tidying. The
     # `@import` check shipped BLIND: index.html's own header comment explains
@@ -1808,10 +1760,11 @@ def check_hidden_toggles_survive_the_cascade(bundle: str) -> None:
     ``#ingest-error`` and ``#ingest-jobs-empty``, RM-40's ``#ingest-inbox-empty``,
     and UI-03's ``#ingest-history-empty``;
     RM-40's ``#ingest-inbox-fields`` is an ``.ingest-group``, saved by its rule).
-    Three carry a defensive ``[hidden]`` rule with nothing to compete against (``.toast``,
-    ``.thread-message`` and RM-03's ``.search-fallback``). The guard does not
-    demand a rule on those three defensive ones — requiring a rule that changes
-    no pixel would be the roster habit in a new costume — it demands only that
+    Five carry a defensive ``[hidden]`` rule with nothing to compete against (``.toast``,
+    ``.thread-message``, RM-03's ``.search-fallback``, and PR-N's ``.scrim`` and
+    ``.field-hint``). The guard does not demand a rule on those defensive ones —
+    requiring a rule that changes no pixel would be the roster habit in a new costume — it demands
+    only that
     the winner is ``none`` wherever a winner exists at all.
     """
     parts = _parts(bundle)
@@ -1888,18 +1841,13 @@ def check_hidden_toggles_survive_the_cascade(bundle: str) -> None:
 #: property a single-pair guard cannot have: a seventh could land beside it in
 #: silence, which is how the `.rail-head` pair went unnoticed until an audit
 #: went looking.
+#:
+#: EMPTY SINCE PR-N, and that is the target state rather than a gap. PR-N moved
+#: the shell's own breakpoints (`.shell`, `.inspector`, `.ledger`) to the end of
+#: layout.css, the sheet whose rules they override, and made both drawers
+#: layout.css's (U2-19), which took the tree drawer's restated `.rail` values
+#: with them. No selector is declared in two linked sheets for one property.
 CROSS_SHEET_OVERLAPS: dict[str, tuple[str, str]] = {
-    # `.shell`'s three declarations — layout.css's base plus the 1100px and
-    # 780px overrides — collapse to ONE entry, because the key is the fight and
-    # not the pairing. The 780px rule is last and wins wherever it applies.
-    ".shell {grid-template-columns}": ("components.css", "1fr"),
-    ".inspector {padding}": ("components.css", "var(--s-5) var(--s-4)"),
-    ".ledger {border-right}": ("components.css", "0"),
-    # INERT TODAY, rostered anyway: components.css restates layout.css's values
-    # unchanged, so the order decides nothing — until somebody edits one of the
-    # two, which is the edit the recorded value catches.
-    ".rail {background}": ("components.css", "var(--paper)"),
-    ".rail {border-right}": ("components.css", "var(--hair)"),
     # The second shape (DIFFERENT selectors, equal specificity, one element) has
     # no live instance since RM-18b removed the last `class="shell deferred-tab"`
     # pane and its CSS. The scan for it stays, and stays proven: the
@@ -2249,7 +2197,7 @@ GUARDS: list[tuple[str, object, str, str, str, int]] = [
     ("color-scheme-dark", check_color_scheme, "css/tokens.css",
      ':root[data-theme="dark"] {\n  color-scheme: dark;\n',
      ':root[data-theme="dark"] {\n', 1),
-    ("ink-faint-text", check_quiet_text_uses_muted, "css/components.css",
+    ("ink-faint-text", check_quiet_text_uses_muted, "css/*",
      ".gutter {\n  font-family: var(--font-mono); font-size: var(--t-meta);\n"
      "  color: var(--ink-muted);",
      ".gutter {\n  font-family: var(--font-mono); font-size: var(--t-meta);\n"
@@ -2258,24 +2206,24 @@ GUARDS: list[tuple[str, object, str, str, str, int]] = [
     # mutation, so five of the six selectors in that loop were asserted and
     # never proven able to fail — a loop is one line of code but six
     # independent claims.
-    ("ink-faint-placeholder", check_quiet_text_uses_muted, "css/components.css",
+    ("ink-faint-placeholder", check_quiet_text_uses_muted, "css/*",
      "#q::placeholder { color: var(--ink-muted); }",
      "#q::placeholder { color: var(--ink-faint); }", 1),
-    ("ink-faint-kbd-hint", check_quiet_text_uses_muted, "css/components.css",
+    ("ink-faint-kbd-hint", check_quiet_text_uses_muted, "css/*",
      "kbd.hint {\n  font-family: var(--font-mono); font-size: var(--t-meta);\n"
      "  color: var(--ink-muted);",
      "kbd.hint {\n  font-family: var(--font-mono); font-size: var(--t-meta);\n"
      "  color: var(--ink-faint);", 1),
-    ("ink-faint-meta-sub", check_quiet_text_uses_muted, "css/components.css",
+    ("ink-faint-meta-sub", check_quiet_text_uses_muted, "css/*",
      ".meta-sub {\n  font-family: var(--font-mono); font-size: var(--t-meta);\n"
      "  color: var(--ink-muted);\n}",
      ".meta-sub {\n  font-family: var(--font-mono); font-size: var(--t-meta);\n"
      "  color: var(--ink-faint);\n}", 1),
-    ("ink-faint-empty-state", check_quiet_text_uses_muted, "css/components.css",
+    ("ink-faint-empty-state", check_quiet_text_uses_muted, "css/*",
      ".empty, .error-state { color: var(--ink-muted); font-style: italic; }",
      ".empty, .error-state { color: var(--ink-faint); font-style: italic; }", 1),
     ("ink-faint-unresolved-wikilink", check_quiet_text_uses_muted,
-     "css/components.css",
+     "css/*",
      ".wikilink--unresolved { color: var(--ink-muted); text-decoration: line-through;",
      ".wikilink--unresolved { color: var(--ink-faint); text-decoration: line-through;",
      1),
@@ -2296,15 +2244,15 @@ GUARDS: list[tuple[str, object, str, str, str, int]] = [
     # `.editor` sizing, in components.css. Retained rather than retired: see the
     # docstring — dropping layout.css wholesale left the browser harness green,
     # so its measurements do not stand in for these.
-    ("editor-not-clamped", check_editor_sizing, "css/components.css",
+    ("editor-not-clamped", check_editor_sizing, "css/note.css",
      "  width: 100%; min-height: 26rem;",
      "  width: 100%; min-height: 26rem; height: clamp(26rem, 60vh, 100%);", 1),
-    ("editor-no-flex-grow", check_editor_sizing, "css/components.css",
+    ("editor-no-flex-grow", check_editor_sizing, "css/note.css",
      "  width: 100%; min-height: 26rem;",
      "  width: 100%; min-height: 26rem; flex: 1 1 auto;", 1),
-    ("editor-floor", check_editor_sizing, "css/components.css",
+    ("editor-floor", check_editor_sizing, "css/note.css",
      "min-height: 26rem;", "", 1),
-    ("editor-resize", check_editor_sizing, "css/components.css",
+    ("editor-resize", check_editor_sizing, "css/note.css",
      "resize: vertical;", "", 1),
     # `.inspector` grid, in layout.css — the other half of the same fix.
     ("inspector-is-grid", check_inspector_is_a_grid, "css/layout.css",
@@ -2316,6 +2264,14 @@ GUARDS: list[tuple[str, object, str, str, str, int]] = [
     ("stylesheet-link-missing", check_every_stylesheet_is_linked_in_order,
      "index.html",
      '<link rel="stylesheet" href="/static/css/layout.css">\n', "", 1),
+    # A sheet linked twice (PR-N): the set still matches css/, so only the
+    # duplicate check can see it, and a second copy re-applies its rules after
+    # every sheet between the two links.
+    ("stylesheet-linked-twice", check_every_stylesheet_is_linked_in_order,
+     "index.html",
+     '<link rel="stylesheet" href="/static/css/note.css">\n',
+     '<link rel="stylesheet" href="/static/css/note.css">\n'
+     '<link rel="stylesheet" href="/static/css/note.css">\n', 1),
     # The palette sheet SPECIFICALLY. `stylesheet-link-missing` above already
     # fires this assertion by dropping layout.css, so this entry is not needed
     # for clause (d) — it is here because the new <link> is the half of the
@@ -2453,8 +2409,9 @@ GUARDS: list[tuple[str, object, str, str, str, int]] = [
     # guard is green while looking at an empty list. Renaming the property at
     # all eleven sites is the shape that produces that.
     ("hidden-toggle-scan-finds-nothing", check_hidden_toggles_survive_the_cascade,
-     # UI-05: + #agent-mode-field; M5: + 8 in js/picker.js.
-     "static/*", ".hidden =", ".hiddenFlag =", 39),
+     # UI-05: + #agent-mode-field; M5: + 8 in js/picker.js; PR-N: + the
+     # drawer scrim (shell.js) and the new-note title hint (main.js).
+     "static/*", ".hidden =", ".hiddenFlag =", 41),
     # The DISCOVERY clause. `toast()`'s element stops being resolvable, the site
     # count is unchanged so the first assertion stays green, and only
     # "cannot tell what this hides" can fire. A guard that skipped the site
@@ -2491,7 +2448,7 @@ GUARDS: list[tuple[str, object, str, str, str, int]] = [
      ".ingest-pane .ingest-group[hidden] { display: none; }",
      ".graph-pane .ingest-group[hidden] { display: none; }", 1),
     # ---------------------------------------------- the cross-sheet class --
-    # A NEW duplicate: explorer.css starts declaring a property components.css
+    # A NEW duplicate: explorer.css starts declaring a property tree.css
     # already declares for `.rail-head`, so which padding the header gets
     # depends on <link> order and nothing says so. The unrostered-overlap
     # assertion is the first in the guard, so only it can fire.
@@ -2509,17 +2466,9 @@ GUARDS: list[tuple[str, object, str, str, str, int]] = [
      check_cross_sheet_overlaps_are_rostered, "static/*",
      '<section class="agent-pane" id="tab-agent"',
      '<section class="agent-pane shell" id="tab-agent"', 1),
-    # The WINNER, not the set. Swapping two <link> tags leaves every overlap key
-    # unchanged — a fight is the same fight whoever wins it — so the first
-    # assertion stays green and only the recorded-winner one can fire. This is
-    # the mutation `check_layout_precedes_components` makes for one pair,
-    # generalised to every rostered pair.
-    ("cross-sheet-winner-flipped-by-link-order",
-     check_cross_sheet_overlaps_are_rostered, "static/*",
-     '<link rel="stylesheet" href="/static/css/layout.css">\n'
-     '<link rel="stylesheet" href="/static/css/components.css">',
-     '<link rel="stylesheet" href="/static/css/components.css">\n'
-     '<link rel="stylesheet" href="/static/css/layout.css">', 1),
+    # (No winner-flip row while CROSS_SHEET_OVERLAPS is empty: with nothing
+    # rostered there is no recorded winner to flip, and any overlap a mutation
+    # adds fails the set assertion first. See UNFIREABLE.)
 ]
 
 #: ``check_*`` functions deliberately absent from :data:`GUARDS`, each with the
@@ -2530,9 +2479,8 @@ GUARDS: list[tuple[str, object, str, str, str, int]] = [
 #: leaving it out is free and silent.
 #:
 #: The dict shape and its two self-checks (an entry must name a real function,
-#: and must carry a non-empty reason) are shared with :data:`JS_OPT_OUT` via
-#: :func:`_check_opt_out`, and were mutation-proven there — see
-#: :func:`test_the_js_roster_is_every_shipped_module`.
+#: and must carry a non-empty reason) are :func:`_check_opt_out`'s, the shape the
+#: hand-kept JS roster used before PR-N discovered it.
 GUARDS_OPT_OUT: dict[str, str] = {}
 
 #: Guards are addressed by the file they read. The per-stylesheet entries and
@@ -2640,14 +2588,36 @@ def test_every_guard_can_fail(
 #: Assertions that no single mutation can reach, keyed by
 #: ``"<guard>::<assertion source text>"``, mapped to WHY.
 #:
-#: Currently empty, and that is a claim, not an oversight: every assertion in
-#: every guard is reachable by one of the 38 entries. The dict exists because
+#: One entry since PR-N (the recorded-winner check, unreachable while the
+#: overlap roster is empty, and tied to it by a test). The dict exists because
 #: the first genuinely-unreachable assertion must be annotated rather than
 #: silently tolerated — and because an exemption list with no guard on its own
 #: contents is how "temporarily excluded" becomes permanent. `test_no_stale_
 #: exemptions` below is that guard: an entry that names an assertion which no
 #: longer exists, or one that IS now fired, fails.
-UNFIREABLE: dict[str, str] = {}
+UNFIREABLE: dict[str, str] = {
+    # PR-N emptied CROSS_SHEET_OVERLAPS. The recorded-winner assertion compares
+    # each FOUND overlap with its roster entry, and the set assertion before it
+    # already fails on any found overlap the roster lacks, so with an empty
+    # roster the winner comparison is reached only with nothing to compare.
+    # It revives the moment an overlap is rostered, and
+    # test_the_winner_exemption_lasts_only_while_the_roster_is_empty then fails
+    # until this entry is deleted and a link-order-swap row proves it again.
+    "check_cross_sheet_overlaps_are_rostered::assert not wrong, (":
+        "no rostered overlap exists to have a winner (CROSS_SHEET_OVERLAPS is "
+        "empty since PR-N)",
+}
+
+
+def test_the_winner_exemption_lasts_only_while_the_roster_is_empty() -> None:
+    """The one UNFIREABLE entry is true only while nothing is rostered."""
+    key = "check_cross_sheet_overlaps_are_rostered::assert not wrong, ("
+    assert (key in UNFIREABLE) == (not CROSS_SHEET_OVERLAPS), (
+        "CROSS_SHEET_OVERLAPS and the recorded-winner exemption disagree: a "
+        "rostered overlap needs the winner assertion proven again (restore a "
+        "link-order-swap GUARDS row and delete the exemption); an empty roster "
+        "needs the exemption."
+    )
 
 
 def _assert_lines(function_name: str) -> dict[int, str]:
@@ -3174,82 +3144,89 @@ def _check_opt_out(opt_out: dict[str, str], shipped: set[str], label: str) -> No
         )
 
 
+def _unaccounted_js(shipped: set[str], rostered: set[str]) -> list[str]:
+    """Shipped ``.js`` paths neither in ``js/`` (rostered) nor in an opted-out location."""
+    def opted_out(path: str) -> bool:
+        folder, _, _ = path.rpartition("/")
+        prefix = f"{folder}/" if folder else ""
+        if prefix in JS_OPT_OUT_LOCATIONS:
+            return True
+        return any(loc and path.startswith(loc) for loc in JS_OPT_OUT_LOCATIONS)
+    return sorted(path for path in shipped if path not in rostered and not opted_out(path))
+
+
 def test_the_js_roster_is_every_shipped_module() -> None:
-    """JS_ORDER + JS_OPT_OUT must account for every ``.js`` file that ships.
+    """Every ``.js`` under ``static/`` is rostered (``js/``) or in an opted-out location.
 
-    THE WALK IS ALL OF ``static/``, NOT ``static/js/``, deliberately. Scoping it
-    to ``js/`` would make the two root-level scripts — ``theme.js`` and
-    ``tree_nav.js`` — invisible to this check by construction, which is the
-    identical mistake one directory up: a filename oracle agreeing with the
-    thing it is supposed to audit. Both are now EXCLUSIONS WITH REASONS in
-    :data:`JS_OPT_OUT` rather than absences nobody decided on.
-
-    WHAT MEMBERSHIP BUYS, stated precisely so this does not install a false
-    belief where a known gap used to be. Being in ``JS_ORDER`` means a module is
-    handed to the ``js/*`` guards — today: the single-innerHTML sink rule and
-    the import/wiring checks. It does NOT mean the module is tested, reviewed,
-    or exercised in a browser. This closes a VISIBILITY gap; it does not create
-    coverage. A newly-visible module gains exactly the guards listed in
-    :data:`GUARDS`, and nothing else.
-
-    RED PHASE, and why this does not punish it (#40). The failure fires on a
-    file that EXISTS on disk but is unrostered — never on a test that imports a
-    module not yet written, which is the legitimate intermediate state of TDD
-    and which this check cannot even see, because discovery walks the
-    filesystem. Creating the module is the moment the roster line is owed, and
-    the fix is one line, named in the message. An author mid-red-phase sees a
-    precise instruction, not a mystery.
+    THE WALK IS ALL OF ``static/``, NOT ``static/js/``, deliberately: scoping it to
+    ``js/`` would make every other location invisible by construction, the
+    filename-oracle mistake one directory up. Since PR-N the roster is discovered
+    from ``js/`` itself, so a new module there is covered the moment it exists; this
+    test is what stops a module landing anywhere ELSE (``static/lib/x.js``) and
+    escaping every guard. Each opted-out location must exist and carry a reason.
     """
     shipped = _shipped(STATIC, ".js")
-    _check_opt_out(JS_OPT_OUT, shipped, "JS_OPT_OUT")
-
+    for location, reason in sorted(JS_OPT_OUT_LOCATIONS.items()):
+        assert reason.strip(), f"JS_OPT_OUT_LOCATIONS[{location!r}] has no reason"
+        assert any(
+            path.startswith(location) and (location or "/" not in path) for path in shipped
+        ), (
+            f"JS_OPT_OUT_LOCATIONS names {location!r}, where nothing ships. Delete "
+            "the entry: a stale location silently pre-authorises future files there."
+        )
     rostered = {f"js/{name}" for name in JS_ORDER}
-    accounted = rostered | set(JS_OPT_OUT)
-    assert shipped == accounted, (
-        f"static/ ships {sorted(shipped - accounted)} that no roster accounts "
-        f"for, and claims {sorted(accounted - shipped)} that do not exist. Add "
-        "each shipped module to JS_ORDER in the same change that creates it, or "
-        "to JS_OPT_OUT with the reason it is excluded. A module in neither is "
-        "invisible to every guard in this file while looking covered — that is "
-        "how palette.js, marginalia.js, discovery.js and thread.js each shipped "
-        "unchecked."
+    assert rostered <= shipped
+    assert not (unaccounted := _unaccounted_js(shipped, rostered)), (
+        f"static/ ships {unaccounted} outside js/ and outside every opted-out "
+        "location. Put an app module in js/ (rostered by being there), or add the "
+        "location to JS_OPT_OUT_LOCATIONS with the reason everything there is "
+        "exempt from the js/* guards."
     )
+
+
+def test_the_js_roster_check_can_fail() -> None:
+    """An unlisted location fails; root files and vendor/ do not (PR-N, proven)."""
+    rostered = {"js/main.js"}
+    assert _unaccounted_js({"js/main.js", "tree_nav.js", "vendor/d3.js"}, rostered) == []
+    assert _unaccounted_js({"js/main.js", "lib/helper.js"}, rostered) == ["lib/helper.js"]
+    assert _unaccounted_js({"js/main.js", "js/sub/deep.js"}, rostered) == ["js/sub/deep.js"]
 
 
 def test_the_css_roster_is_every_shipped_stylesheet() -> None:
-    """CSS_ORDER + CSS_OPT_OUT must account for every stylesheet that ships.
+    """CSS_ORDER (read from the links) + CSS_OPT_OUT account for every sheet that ships.
 
-    MEMBERSHIP IS ASSERTED AS A SET, AND THE ORDER STAYS HAND-WRITTEN. That is
-    not laziness: :data:`CSS_ORDER` is the CASCADE — four shared tiers then the
-    per-feature sheets — and the cascade is a design decision that cannot be
-    derived from a directory listing. Sorting it would silently reorder
-    same-specificity pairs. So the filesystem answers "is anything missing",
-    which is the question it can answer, and
-    ``check_every_stylesheet_is_linked_in_order`` keeps answering "are the
-    roster and index.html in the same order", which it already does well.
-    Together they close the gap neither could close alone.
-
-    WHAT MEMBERSHIP BUYS (#46). A rostered sheet is handed to the ``css/*``
-    guards, which today means ONE contrast policy — ``--ink-faint`` must be used
-    exactly once, on the decorative ``.search-glyph`` — plus the linked-in-order
-    check. It does NOT mean the sheet has been checked for contrast generally,
-    for focus states, or for anything else WCAG asks. ``marginalia.css``'s defect
-    was caught because its author reached for that ONE token; a sheet failing AA
-    with a different colour would pass every guard here. Do not read a green
-    suite as an accessibility result.
+    The order is the cascade and is read from ``index.html``; the filesystem
+    answers "is anything missing". Membership buys the ``css/*`` guards — one
+    contrast policy, the px and token checks — and does not by itself mean a sheet
+    has been checked for contrast generally. Do not read a green suite as an
+    accessibility result.
     """
     shipped = _shipped(STATIC / "css", ".css")
-    _check_opt_out(CSS_OPT_OUT, shipped, "CSS_OPT_OUT")
-
-    rostered = {f"css/{name}" for name in CSS_ORDER}
-    accounted = rostered | {f"css/{name}" for name in CSS_OPT_OUT}
+    for name, reason in sorted(CSS_OPT_OUT.items()):
+        assert f"css/{name}" in shipped and reason.strip(), (name, reason)
+    accounted = {f"css/{name}" for name in (*CSS_ORDER, *CSS_OPT_OUT)}
     assert shipped == accounted, (
-        f"static/css/ ships {sorted(shipped - accounted)} that CSS_ORDER does "
-        f"not list, and CSS_ORDER claims {sorted(accounted - shipped)} that do "
-        "not exist. A stylesheet outside the roster is styling the app while "
-        "exempt from every rule the app has — marginalia.css carried a real "
-        "WCAG AA failure for exactly as long as it sat there."
+        f"static/css/ ships {sorted(shipped - accounted)} that index.html does not "
+        f"link, and links {sorted(accounted - shipped)} that do not exist. A "
+        "stylesheet outside the roster is styling the app while exempt from every "
+        "rule the app has — marginalia.css carried a real WCAG AA failure for "
+        "exactly as long as it sat there."
     )
+
+
+def test_the_css_roster_check_can_fail() -> None:
+    """An unlinked sheet and a missing link each fail the linked-in-order guard."""
+    dropped = INDEX_HTML.replace(
+        '<link rel="stylesheet" href="/static/css/note.css">\n', "", 1)
+    assert dropped != INDEX_HTML
+    with pytest.raises(AssertionError):
+        check_every_stylesheet_is_linked_in_order(dropped)
+    doubled = INDEX_HTML.replace(
+        '<link rel="stylesheet" href="/static/css/note.css">',
+        '<link rel="stylesheet" href="/static/css/note.css">\n'
+        '<link rel="stylesheet" href="/static/css/unshipped.css">', 1)
+    with pytest.raises(AssertionError):
+        check_every_stylesheet_is_linked_in_order(doubled)
 
 
 @pytest.mark.parametrize(

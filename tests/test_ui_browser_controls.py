@@ -5,7 +5,8 @@ list open), Ingest (paste and inbox modes) and Agent surfaces:
 
 * no ``select`` is visible (each is upgraded to the picker);
 * no native date input is visible except one carrying its ``u2-native-ok``
-  marker comment (the two filter dates, until PR-P);
+  marker (a comment after it in markup, ``data-native-ok`` when built by JS: the
+  two filter dates, ``js/filters.js``, until PR-P);
 * every visible checkbox and radio is drawn by the app (computed ``appearance``
   is ``none``): the switches, the segmented radios, the radio cards and the
   task-list boxes;
@@ -42,6 +43,9 @@ _OFFENDERS = r"""() => {
     + `${el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : ''}`
     + `[${el.type || ''}]`;
   const marked = (el) => {
+    // A JS-built control carries the marker as data-native-ok (PR-N moved the
+    // filter dates into js/filters.js); static markup as a comment after it.
+    if (el.dataset.nativeOk === 'U2-09') return true;
     for (let n = el.nextSibling; n; n = n.nextSibling) {
       if (n.nodeType === Node.COMMENT_NODE) return /u2-native-ok:\s*U2-09/.test(n.data);
       if (n.nodeType === Node.TEXT_NODE && !n.data.trim()) continue;
@@ -168,6 +172,12 @@ def test_setting_checkboxes_are_switches(browser: Any, origin: str) -> None:
     loaded = load(browser, origin)
     page = loaded.page
     try:
+        # 1440: the vault tree, where the switch lives, is a drawer (U2-12). Wait
+        # for its slide to end, so no click lands on a moving target.
+        page.click("#rail-toggle")
+        page.wait_for_function(
+            "() => document.querySelector('.show-ingested').checkVisibility()"
+            " && document.getElementById('vault-rail').getAnimations().length === 0")
         toggle = page.locator(".show-ingested input")
         assert toggle.get_attribute("role") == "switch"
         assert toggle.get_attribute("type") == "checkbox"

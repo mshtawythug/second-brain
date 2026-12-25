@@ -35,22 +35,26 @@
   go stale, which is the defect class that has already produced two false
   comments in this phase.
 
-  THIS BLOCK AND `CSS_ORDER` IN tests/test_ui_static_behaviour.py ARE ONE FACT
-  STORED TWICE. `check_every_stylesheet_is_linked_in_order` asserts they are
-  equal as SEQUENCES — exact, not a superset — so adding a sheet to one without
-  the other reddens the suite immediately. That is deliberate: a sheet linked
-  but unrostered escapes every `css/*` guard, and marginalia.css shipped a real
-  WCAG contrast defect for exactly as long as it sat outside the roster.
+  THIS LIST IS THE ROSTER (PR-N). tests/test_ui_static_behaviour.py reads
+  `CSS_ORDER` from it, and `check_every_stylesheet_is_linked_in_order` requires
+  it to be exactly the sheets under css/, each once, the four shared tiers
+  first. A sheet added to css/ without a link here reddens the suite at once:
+  a sheet linked but unrostered escapes every `css/*` guard, and marginalia.css
+  shipped a real WCAG contrast defect for exactly as long as it sat outside.
 -->
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/base.css">
 <link rel="stylesheet" href="/static/css/layout.css">
 <link rel="stylesheet" href="/static/css/components.css">
+<link rel="stylesheet" href="/static/css/tree.css">
+<link rel="stylesheet" href="/static/css/ledger.css">
+<link rel="stylesheet" href="/static/css/note.css">
 <link rel="stylesheet" href="/static/css/controls.css">
 <link rel="stylesheet" href="/static/css/palette.css">
 <link rel="stylesheet" href="/static/css/marginalia.css">
 <link rel="stylesheet" href="/static/css/graph.css">
 <link rel="stylesheet" href="/static/css/related.css">
+<link rel="stylesheet" href="/static/css/aside.css">
 <link rel="stylesheet" href="/static/css/reading.css">
 <link rel="stylesheet" href="/static/css/explorer.css">
 <link rel="stylesheet" href="/static/css/discovery.css">
@@ -69,15 +73,21 @@
      wireMarginalia() safe only after subscribe(renderInspector). -->
 <script type="module" src="/static/js/discovery.js"></script>
 </head>
-<body>
+<!-- data-view="list" from the first paint (U2-21): at <=780px the ledger and the
+     note are a two-view stack, and boot shows the list. data-tab names the
+     showing tab, so the two pane toggles hide on tabs without those panes. -->
+<body data-view="list" data-tab="notes">
 
 <!-- ICONS (spec gate 3, one icon set). Every `<svg data-icon="…">` below is an
      empty placeholder that js/icons.js `hydrateIcons` fills at boot from the
      vendored Lucide subset, so the path data lives in one place. CSS reserves
      each one's 1em box, so filling it moves nothing. -->
 <header class="topbar">
-  <button class="icon-btn rail-toggle" id="rail-toggle" type="button"
-          aria-label="Show or hide the vault (Cmd+B)"><svg class="icon" data-icon="menu" aria-hidden="true" focusable="false"></svg></button>
+  <!-- The two pane toggles (U2-12, U2-19): js/shell.js owns both, their
+       aria-expanded / aria-pressed state and the drawers they open. -->
+  <button class="icon-btn pane-toggle tree-toggle" id="rail-toggle" type="button"
+          aria-controls="vault-rail" aria-expanded="true"
+          aria-label="Show or hide the vault (⌘B)"><svg class="icon" data-icon="menu" aria-hidden="true" focusable="false"></svg></button>
   <!-- U2-01: the owner's logo and the "Second Brain" wordmark, linking home. Both
        PNGs ship and CSS shows one per theme (components.css, "the brand"); the
        click goes through the draft-safety guard in js/main.js (goHome). -->
@@ -102,12 +112,15 @@
     <p class="watcher-status" id="watcher-status" role="status" aria-live="polite"><span class="watcher-full"></span><span class="watcher-short" aria-hidden="true"></span></p>
     <span class="badge" id="mode-badge" hidden>read-only</span>
     <button class="icon-btn" id="theme-toggle" type="button" aria-label="Toggle colour theme"><svg class="icon" data-icon="moon" aria-hidden="true" focusable="false"></svg></button>
+    <button class="icon-btn pane-toggle aside-toggle" id="aside-toggle" type="button"
+            aria-controls="note-aside" aria-pressed="true" aria-expanded="true"
+            aria-label="Show or hide the side panel (⌘\)"><svg class="icon" data-icon="panel-right" aria-hidden="true" focusable="false"></svg></button>
   </div>
 </header>
 
 <main class="shell" id="tab-notes">
 
-  <nav class="rail" aria-label="Vault">
+  <nav class="rail" id="vault-rail" aria-label="Vault">
     <div class="rail-head">
       <h2 class="rail-title">Vault</h2>
       <button class="ghost-btn" id="new-note" type="button">+ New</button>
@@ -128,13 +141,9 @@
                aria-label="Search query" autocomplete="off" spellcheck="false">
         <kbd class="hint">⌘K</kbd>
       </div>
-      <div class="filters">
-        <select id="f-source" data-upgrade="picker" data-filter-noun="sources" aria-label="Filter by source"><option value="">Source</option></select>
-        <select id="f-type" data-upgrade="picker" data-filter-noun="types" aria-label="Filter by type"><option value="">Type</option></select>
-        <select id="f-tag" data-upgrade="picker" data-filter-noun="tags" aria-label="Filter by tag"><option value="">Tag</option></select>
-        <input type="date" id="f-after" aria-label="Updated after"> <!-- u2-native-ok: U2-09 -->
-        <input type="date" id="f-before" aria-label="Updated before"> <!-- u2-native-ok: U2-09 -->
-      </div>
+      <!-- THE FILTER ROW is drawn by js/filters.js (PR-N seam, spec §3): the
+           middle-column work edits that module, never this file. -->
+      <div class="filters" id="filter-row"></div>
       <p class="meta-line" id="meta" aria-live="polite"></p>
       <p class="meta-sub" id="meta-sub"></p>
       <!-- THE TEXT-ONLY NOTICE (RM-03). When the query embed fails, /api/search
@@ -175,6 +184,15 @@
   <article class="inspector" id="inspector" aria-label="Note">
     <p class="empty">Select a note from the vault, or search.</p>
   </article>
+
+  <!-- THE RIGHT RAIL (U2-12): the note's Graph view, Table of contents, Related
+       and Linked from, as cards, in that order (js/dom.js INSPECTOR_BLOCKS). A
+       sibling of #inspector, not inside its grid. A column at >=1280px, a
+       drawer from the right below; js/shell.js owns showing and hiding it. -->
+  <aside class="note-aside" id="note-aside" aria-label="About this note"></aside>
+
+  <!-- The drawers' scrim: a click closes the open drawer (U2-19). -->
+  <div class="scrim" id="scrim" hidden></div>
 
 </main>
 
@@ -391,14 +409,20 @@
   <form method="dialog" class="modal-body">
     <h2>New note</h2>
     <label class="field"><span>Title</span>
-      <input type="text" id="new-title" autocomplete="off"></label>
+      <input type="text" id="new-title" autocomplete="off" required
+             aria-describedby="new-title-hint"></label>
+    <!-- U2-27: Create stays disabled until the title has a non-space character. -->
+    <p class="field-hint" id="new-title-hint">A title is required</p>
     <label class="field"><span>Folder (optional)</span>
-      <input type="text" id="new-folder" autocomplete="off" placeholder="projects"></label>
+      <input type="text" id="new-folder" autocomplete="off" placeholder="e.g. projects"></label>
     <label class="field"><span>Tags (comma separated)</span>
       <input type="text" id="new-tags" autocomplete="off"></label>
+    <!-- Create is the form's ONLY submit button, so it is the default button:
+         Enter in a field submits through it, and does nothing while it is
+         disabled (U2-27). Cancel closes the dialog from main.js. -->
     <menu class="modal-actions">
-      <button value="cancel" class="ghost-btn" type="submit">Cancel</button>
-      <button value="ok" class="accent-btn" type="submit">Create</button>
+      <button value="cancel" class="ghost-btn" id="new-cancel" type="button">Cancel</button>
+      <button value="ok" class="accent-btn" id="new-create" type="submit" disabled>Create</button>
     </menu>
   </form>
 </dialog>

@@ -1,0 +1,59 @@
+/* tree — the left column: the vault tree and its head (PR-N, moved out of
+ * components.css unchanged). Its drawer is layout.css's (U2-19: one drawer
+ * behaviour for both panes); its motion sits at the end of this sheet.
+ */
+
+/* ----------------------------------------------------------------- rail --- */
+
+.rail-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: var(--s-3) var(--s-4);
+  border-bottom: var(--hair);
+  position: sticky; top: 0; background: var(--paper); z-index: 1;
+}
+.rail-title {
+  font-family: var(--font-mono); font-size: var(--t-meta);
+  text-transform: uppercase; letter-spacing: 0.09em; color: var(--ink-muted);
+}
+.tree { padding: var(--s-2) 0 var(--s-6); }
+.tree-group { margin: 0; padding: 0 0 0 var(--s-3); list-style: none; }
+.tree-folder > .tree-label { cursor: pointer; font-weight: 600; }
+.tree-label {
+  display: flex; align-items: center; gap: var(--s-1);
+  padding: 2px var(--s-4); color: var(--ink-muted);
+  text-decoration: none; border-radius: var(--radius);
+  min-block-size: var(--target-fine);
+}
+.tree-label:hover { background: var(--paper-sunk); color: var(--ink); }
+.tree-note.is-selected > .tree-label,
+.tree-label.is-selected { background: var(--accent-soft); color: var(--ink); }
+/* --ink-faint is TEXT-UNSAFE on every ground in BOTH themes — measured against
+   the three paper tokens: 2.69-3.03:1 light, 3.34-3.84:1 dark. Every rule below
+   that renders READING MATTER therefore points at --ink-muted, which is
+   5.66-7.27:1 across the same six pairings. The token itself is left alone: it
+   is one tier of a three-tier ink scale a later redesign re-cuts, and darkening
+   it enough to pass AA would collapse it into --ink-muted. Its one surviving
+   use is .search-glyph, aria-hidden decoration and therefore exempt.
+   .twisty is a UI glyph judged at 3:1, not 4.5:1 — but at 2.90:1 on the rail's
+   --paper it failed even that, so this is a repair, not a tidy-up.
+   The token DEFINITIONS live in tokens.css; only the uses are here. */
+.twisty { width: 0.8em; display: inline-block; color: var(--ink-muted); }
+.tree-note .tree-label { padding-left: var(--s-5); }
+.dot-draft { color: var(--flag-draft); font-size: 0.7em; }
+
+/* Touch targets (U2-22, gate 1): 44px rows at <=1279px or on a coarse pointer,
+   as gate 1's two halves (see components.css). */
+@media (max-width: 1279px) {
+  .tree-label { min-block-size: 2.75rem; }
+}
+@media (pointer: coarse) {
+  .tree-label { min-block-size: 2.75rem; }
+}
+
+/* Motion is opt-in (U2-32): see components.css. */
+@media (prefers-reduced-motion: no-preference) {
+  .tree-label {
+    transition: background-color var(--dur-fast) var(--ease),
+                color var(--dur-fast) var(--ease);
+  }
+}

@@ -76,10 +76,11 @@ def read_only_page(static_origin: str) -> Iterator[tuple[Any, dict[str, bool]]]:
     with sync_api.sync_playwright() as p:
         browser = p.chromium.launch()
         try:
-            pg = browser.new_page()
+            # 1600px: the vault tree is a column from 1600 (U2-12); below it, a closed drawer.
+            pg = browser.new_page(viewport={"width": 1600, "height": 900})
             pg.route("**/api/**", route_api)
             pg.goto(f"{static_origin}/static/index.html")
-            pg.wait_for_selector('[role="treeitem"]', timeout=8000)
+            pg.wait_for_selector('[role="treeitem"]', state="attached", timeout=8000)
             yield pg, refuse
         finally:
             browser.close()

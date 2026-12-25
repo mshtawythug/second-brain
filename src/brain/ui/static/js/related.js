@@ -30,7 +30,7 @@
  * the reader can act on.
  */
 
-import { $, el, placeInspectorBlock } from "/static/js/dom.js";
+import { el, placeInspectorBlock, railCard, railHost } from "/static/js/dom.js";
 import { perNoteFetch } from "/static/js/note_fetch.js";
 import {
   isConfidentialNote, servesConfidential, state, subscribe,
@@ -69,7 +69,7 @@ export function wireRelated() {
 }
 
 export function renderRelated() {
-  const host = $("inspector");
+  const host = railHost();
   if (!host) return;
 
   /* Remove our own previous block BEFORE deciding whether to draw. Not every
@@ -79,9 +79,8 @@ export function renderRelated() {
   if (stale) stale.remove();
 
   const note = state.note;
-  /* Editing: the editor owns the 1fr track, and similarity computed from the
-     saved text describes something the user is in the middle of changing.
-     Withheld: nothing about a withheld note is drawn — and, because this check
+  /* Editing: similarity computed from the saved text describes something the
+     user is in the middle of changing. Withheld: nothing about a withheld note is drawn — and, because this check
      precedes the fetch, nothing about it is even requested. */
   if (!note || state.editing || note.withheld) return;
 
@@ -123,7 +122,7 @@ function relatedRefusedHere(note) {
    rail's slot in the canonical order (placeInspectorBlock) and is removed with
    it on the next render. A section, not a nav: it holds no links. */
 function buildRefusedNotice() {
-  const section = el("section", "related-rail");
+  const section = railCard("section", "related-rail", "Related");
   section.setAttribute("aria-label", RAIL_LABEL);
   section.appendChild(el("p", "related-withheld", RELATED_REFUSED_NOTICE));
   return section;
@@ -137,9 +136,8 @@ function normalise(payload) {
 }
 
 function buildRail(rows) {
-  const nav = el("nav", "related-rail");
+  const nav = railCard("nav", "related-rail", "Related");
   nav.setAttribute("aria-label", RAIL_LABEL);
-  nav.appendChild(el("h2", "rail-heading", "Related"));
 
   const list = el("ul");
   for (const row of rows) list.appendChild(buildRow(row));

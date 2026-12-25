@@ -41,10 +41,10 @@ SEMANTIC_TOKENS = (
 #: ``(sheet, selector)``: the selector exactly as the parser normalises it.
 CONTROL_BORDERS = frozenset({
     ("components.css", ".icon-btn"),
-    ("components.css", ".search-box"),
-    ("components.css", ".filters select"),
-    ("components.css", ".filters input"),
-    ("components.css", ".editor"),
+    ("ledger.css", ".search-box"),
+    ("ledger.css", ".filters select"),
+    ("ledger.css", ".filters input"),
+    ("note.css", ".editor"),
     ("components.css", ".ghost-btn"),
     ("components.css", ".accent-btn"),
     ("components.css", ".danger-btn"),
@@ -174,8 +174,8 @@ def test_a_divider_using_rule_strong_fails() -> None:
 
 def test_a_control_back_on_hair_fails() -> None:
     sheets = dict(CSS)
-    sheets["components.css"] += "\n.search-box { border: var(--hair); }\n"
-    assert ("components.css .search-box: control border still border: var(--hair)"
+    sheets["ledger.css"] += "\n.search-box { border: var(--hair); }\n"
+    assert ("ledger.css .search-box: control border still border: var(--hair)"
             in control_border_failures(_all_decls(sheets)))
 
 

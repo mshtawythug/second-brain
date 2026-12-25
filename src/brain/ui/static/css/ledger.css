@@ -1,0 +1,163 @@
+/* ledger — the middle column: the search head, the filter row, the result
+ * rows and the pager (PR-N, moved out of components.css unchanged). Its
+ * narrow-screen overrides and its motion sit at the end of this sheet.
+ */
+
+/* --------------------------------------------------------------- ledger --- */
+
+.search-head {
+  position: sticky; top: 0; z-index: 1;
+  background: var(--paper-sunk);
+  padding: var(--s-3) var(--s-4) var(--s-2);
+  border-bottom: var(--hair);
+}
+.search-box {
+  display: flex; align-items: center; gap: var(--s-2);
+  border: 1px solid var(--rule-strong); border-radius: var(--radius);
+  background: var(--paper); padding: var(--s-2) var(--s-3);
+}
+/* U2-29: the search field's focus is the app's 2px accent ring, drawn on the box
+   that holds the glyph, the field and the hint, so the ring frames all three. The
+   field's own ring is made transparent, not removed: a transparent outline is
+   still painted in forced-colors (Windows high contrast) mode, where the box's
+   ring may not be, so keyboard focus stays visible there too. */
+.search-box:focus-within {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+.search-box #q:focus-visible { outline: 2px solid transparent; }
+.search-glyph { color: var(--ink-faint); }
+#q { flex: 1; border: 0; background: none; min-width: 0; }
+#q::placeholder { color: var(--ink-muted); }
+kbd.hint {
+  font-family: var(--font-mono); font-size: var(--t-meta);
+  color: var(--ink-muted); border: var(--hair);
+  border-radius: var(--radius-chip); padding: 0 var(--s-1);
+}
+.filters {
+  display: flex; flex-wrap: wrap; gap: var(--s-1);
+  margin-top: var(--s-2);
+}
+.filters select, .filters input {
+  font-size: var(--t-meta); font-family: var(--font-mono);
+  border: 1px solid var(--rule-strong); border-radius: var(--radius);
+  background: var(--paper); padding: 2px var(--s-1);
+  color: var(--ink-muted); max-width: 9rem;
+  min-block-size: var(--target-fine);
+}
+.meta-line {
+  margin-top: var(--s-2);
+  font-family: var(--font-mono); font-size: var(--t-meta);
+  color: var(--ink-muted);
+}
+.meta-sub {
+  font-family: var(--font-mono); font-size: var(--t-meta);
+  color: var(--ink-muted);
+}
+/* The text-only fallback notice (RM-03). Amber, the draft flag's colour,
+   because it qualifies the results rather than reporting a failure: the
+   oxide danger colour is reserved for destructive actions. No author
+   `display` competes today; `[hidden]` is restated so that one added later
+   cannot beat the UA rule on origin (see `.thread-message[hidden]` in
+   thread.css). It is standing insurance, not a fix for today. */
+.search-fallback {
+  margin-top: var(--s-2);
+  padding: var(--s-1) var(--s-2);
+  border-left: 3px solid var(--flag-draft);
+  background: var(--paper);
+  font-size: var(--t-meta);
+  color: var(--ink);
+}
+.search-fallback[hidden] { display: none; }
+
+.results { list-style: none; margin: 0; padding: 0; }
+.result {
+  /* `minmax(0, 1fr)`, not `1fr` (= minmax(auto, 1fr)): a long title must shrink
+     the track, not widen the ledger (U2-12). */
+  display: grid; grid-template-columns: var(--gutter-w) minmax(0, 1fr);
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-4) var(--s-3);
+  border-bottom: var(--hair);
+  cursor: pointer;
+  text-decoration: none; color: inherit;
+}
+.result:hover { background: var(--paper); }
+.result.is-selected { background: var(--accent-soft); }
+.gutter {
+  font-family: var(--font-mono); font-size: var(--t-meta);
+  color: var(--ink-muted); line-height: 1.5;
+}
+/* One line with an ellipsis (U2-17: the row's tooltip carries the full title,
+   and only while it is cut). `.result-main` lets the 1fr track shrink below the
+   title's unbroken width instead of overflowing the ledger. */
+.result-main { min-width: 0; }
+.result-title {
+  font-size: var(--t-title); font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.result-snippet {
+  color: var(--ink-muted); margin-top: 2px;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.chips { display: flex; flex-wrap: wrap; gap: var(--s-1); margin-top: var(--s-1); }
+.chip {
+  font-family: var(--font-mono); font-size: var(--t-chip);
+  border: var(--hair); border-radius: var(--radius-chip);
+  padding: 0 var(--s-1); color: var(--ink-muted);
+}
+
+/* The end-of-ranked-results note (#27). Shares the muted voice of the
+   empty state — it is an explanation, not a result — but keeps its own
+   selector so it can gain a rule (a top border, say) without dragging
+   the empty and error states along with it. */
+.ledger-note { color: var(--ink-muted); font-style: italic; padding: var(--s-3) 0; }
+
+/* The pagination control. Sits below .results inside the .ledger column, and is
+   the ledger's LAST row rather than a sticky bar: the ledger scrolls as one
+   column, and a bar pinned over it would cover a result on every short
+   viewport. */
+.pager {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--s-2);
+  padding: var(--s-3) var(--s-4) var(--s-4);
+  border-top: var(--hair);
+}
+/* THE `[hidden]` TRAP, fourth instance in this codebase — see `.field[hidden]`
+   below and `.shell[hidden]` in layout.css, which carries the full explanation.
+   `.pager { display: flex }` is an AUTHOR declaration and the UA sheet's
+   `[hidden] { display: none }` is not, so the author rule wins on cascade
+   ORIGIN and js/results.js setting the attribute would hide NOTHING. The equal
+   (0,1,0) specificity this comment used to cite is real and irrelevant: origin
+   is sorted first, so the comparison never happens.
+   The control would sit under every idle ledger with both buttons dead. */
+.pager[hidden] { display: none; }
+/* Centred between the two buttons and allowed to shrink, so a long boundary
+   phrase wraps rather than pushing Next off the column on a narrow ledger. */
+.pager-status {
+  font-family: var(--font-mono); font-size: var(--t-meta);
+  color: var(--ink-muted); text-align: center; min-width: 0;
+}
+
+/* ----------------------------------------------------------- responsive --- */
+
+@media (max-width: 780px) {
+  .filters select, .filters input { max-width: 7rem; }
+}
+
+/* Touch targets (U2-22, gate 1): 44px rows at <=1279px or on a coarse pointer,
+   as gate 1's two halves (see components.css). */
+@media (max-width: 1279px) {
+  .search-box, .filters select, .filters input { min-block-size: 2.75rem; }
+}
+@media (pointer: coarse) {
+  .search-box, .filters select, .filters input { min-block-size: 2.75rem; }
+}
+
+/* Motion is opt-in (U2-32): see components.css. */
+@media (prefers-reduced-motion: no-preference) {
+  .result {
+    transition: background-color var(--dur-fast) var(--ease),
+                color var(--dur-fast) var(--ease);
+  }
+}

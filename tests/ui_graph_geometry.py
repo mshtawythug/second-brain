@@ -117,7 +117,7 @@ def _assert_the_face_bit(page: Any, face: str) -> None:
 _EXTENTS_JS = """() => {
     const svg = document.querySelector('.local-graph svg');
     const ctm = svg.getScreenCTM();
-    const host = document.getElementById('inspector');
+    const host = document.querySelector('.local-graph');
     const edge = host.getBoundingClientRect().left + host.clientLeft;
     return {
         left: (edge - ctm.e) / ctm.a,
@@ -288,7 +288,7 @@ _FIT_EPSILON = 1e-6
 _FIT_JS = """([clearance, cap, rows]) => {
     const svg = document.querySelector('.local-graph svg');
     const ctm = svg.getScreenCTM();
-    const host = document.getElementById('inspector');
+    const host = document.querySelector('.local-graph');
     const edge = host.getBoundingClientRect().left + host.clientLeft;
     const left = (edge - ctm.e) / ctm.a + clearance;
     const right = (edge + host.clientWidth - ctm.e) / ctm.a - clearance;
@@ -449,7 +449,7 @@ _LABELS_JS = """() => {
 }"""
 
 _INSPECTOR_BOX_JS = """() => {
-    const r = document.getElementById('inspector').getBoundingClientRect();
+    const r = document.querySelector('.local-graph').getBoundingClientRect();
     return [r.left, r.right];
 }"""
 

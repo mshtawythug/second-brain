@@ -29,6 +29,12 @@ export const state = {
   offset: 0,
   results: [], meta: null, searchStatus: "idle",
   selectedId: null, note: null, editing: false,
+  /* Where the open note was opened from, for the narrow back control (U2-21). */
+  noteOrigin: "Back",
+  /* The folder the ledger's folder view lists (PR-N seam; the view is the
+     middle column's). In the URL as `folder`, so Back works and a folder view
+     is shareable. */
+  folder: "",
   saveStatus: "saved", draftBody: "",
   tree: null, expanded: loadExpanded(), health: null, sessionId: null,
 };
@@ -69,6 +75,51 @@ function noteRevision(id) {
 
 export function bumpNoteRevision(id) {
   noteRevisions.set(id, noteRevision(id) + 1);
+  /* Every save changes the corpus too. */
+  bumpCorpusRevision();
+}
+
+/* THE CORPUS REVISION (PR-N seam, spec §2.6 "Freshness"): one counter that
+   moves on every write the app makes — a save (through bumpNoteRevision), a
+   note created, deleted or moved, an ingest job settling. A view that shows the
+   whole corpus (the Graph tab) refetches when it changed since its last fetch.
+   Global on purpose, unlike the per-note revisions above: any write can change
+   a whole-corpus view. */
+let corpusRev = 0;
+
+export function corpusRevision() {
+  return corpusRev;
+}
+
+export function bumpCorpusRevision() {
+  corpusRev += 1;
+}
+
+/* THE UI REQUEST CHANNEL (PR-N seam, spec §3, U2-07): one module asks for a
+   piece of UI another module owns, by name, with NO payload — a link in a note
+   asks for "tag-picker" and the filter row answers by opening it. The names
+   are a frozen set, so a value read from a URL can never become a request, and
+   an unknown name is an error rather than a silent no-op. */
+export const UI_REQUESTS = Object.freeze(["tag-picker"]);
+const uiHandlers = new Map();
+
+function checkUiRequest(name) {
+  if (!UI_REQUESTS.includes(name)) throw new Error(`unknown UI request: ${name}`);
+}
+
+/* One handler per name; a second registration replaces the first. */
+export function onUiRequest(name, fn) {
+  checkUiRequest(name);
+  uiHandlers.set(name, fn);
+}
+
+/* True when a handler answered. */
+export function requestUi(name) {
+  checkUiRequest(name);
+  const fn = uiHandlers.get(name);
+  if (!fn) return false;
+  fn();
+  return true;
 }
 
 /* The cache key for anything fetched about note `id` at its current revision. */
@@ -162,7 +213,7 @@ export function saveExpanded() {
    this list behind — the hand-maintained-roster failure that has cost this
    project a shipped WCAG defect and two blind guards this week. `q` is
    deliberately absent; that absence IS the debounce exception. */
-const NAVIGATIONAL_PARAMS = ["id", ...Object.keys(state.filters)];
+const NAVIGATIONAL_PARAMS = ["id", "folder", ...Object.keys(state.filters)];
 
 const URL_DEBOUNCE_MS = 200;
 
@@ -173,6 +224,7 @@ function targetQuery() {
   const params = new URLSearchParams();
   if (state.q) params.set("q", state.q);
   for (const [key, value] of Object.entries(state.filters)) if (value) params.set(key, value);
+  if (state.folder) params.set("folder", state.folder);
   if (state.selectedId) params.set("id", state.selectedId);
   return params.toString();
 }
@@ -195,8 +247,17 @@ function isNavigation(query) {
   );
 }
 
-export function syncUrl() {
+/* `{replace: true}` writes the URL in place, now, with no new history entry:
+   for a navigation the user did not make (the landing note opened at boot,
+   U2-07), where a pushed entry would make Back land on an empty page first. */
+export function syncUrl({ replace = false } = {}) {
   const query = targetQuery();
+
+  if (replace) {
+    clearTimeout(urlTimer);
+    if (query !== currentQuery()) history.replaceState(null, "", href(query));
+    return;
+  }
 
   /* Already there. Recording it again would push a duplicate entry that Back
      appears to ignore — the user presses it and nothing moves. This is also
@@ -248,6 +309,7 @@ export function readUrl() {
   state.q = params.get("q") || "";
   for (const key of Object.keys(state.filters)) state.filters[key] = params.get(key) || "";
   state.selectedId = params.get("id");
+  state.folder = params.get("folder") || "";
   /* The URL carries no offset, so reading it means page one. Without this a
      Back out of a search — which re-reads the URL and re-runs the search —
      would ask for the offset the user had paged to under a URL that never

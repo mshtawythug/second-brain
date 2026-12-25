@@ -173,7 +173,7 @@ def _boot(
     else:
         page.route("**/api/**", lambda route: _route_api(route, stubs))
     page.goto(f"{origin}/static/index.html")
-    page.wait_for_selector('[role="treeitem"]', timeout=8000)
+    page.wait_for_selector('[role="treeitem"]', state="attached", timeout=8000)
     return page
 
 

@@ -339,9 +339,11 @@ def release_held(page: Any, order: list[str]) -> None:
 #: The supplementary fetches behind the three blocks after the note.
 KINDS = ("links", "graph", "related")
 
-#: The canonical order of those blocks in ``#inspector``, as the class each
-#: carries — the test-side statement of ``INSPECTOR_BLOCKS`` in ``js/dom.js``.
-CANONICAL_BLOCKS = ["marginalia", "local-graph", "related-rail"]
+#: The canonical order of the cards in the note's rail (``#note-aside``, U2-12),
+#: as the block class each carries — the test-side statement of
+#: ``INSPECTOR_BLOCKS`` in ``js/dom.js``: Graph view, Table of contents, Related,
+#: Linked from (``backlinks-rail``, split out of the marginalia by PR-N).
+CANONICAL_BLOCKS = ["local-graph", "marginalia", "related-rail", "backlinks-rail"]
 
 
 def inspector_children(page: Any) -> list[str]:
@@ -351,18 +353,24 @@ def inspector_children(page: Any) -> list[str]:
     )
 
 
-def assert_canonical_blocks(children: list[str], context: str) -> None:
-    """The note's head and body first, then exactly the three blocks in order."""
-    assert children[:2] == ["note-head", "note-body"], (
-        f"{context}: the note's own children are not first: {children}"
+def rail_children(page: Any) -> list[str]:
+    """The block class (the first class) of each card in the rail, in DOM order."""
+    return page.evaluate(
+        "() => [...document.getElementById('note-aside').children]"
+        ".map(c => c.classList[0])"
     )
-    blocks = [c for c in children[2:] if c in CANONICAL_BLOCKS]
-    assert blocks == CANONICAL_BLOCKS, (
-        f"{context}: blocks are out of the canonical order (marginalia, graph, "
-        f"related) or missing: {children}"
+
+
+def assert_canonical_blocks(page: Any, context: str) -> None:
+    """The note is only its head and body; the rail is exactly the four cards, in order."""
+    note = inspector_children(page)
+    assert note == ["note-head", "note-body"], (
+        f"{context}: #inspector holds more than the note: {note}"
     )
-    assert len(children) == 2 + len(CANONICAL_BLOCKS), (
-        f"{context}: stray children: {children}"
+    cards = rail_children(page)
+    assert cards == CANONICAL_BLOCKS, (
+        f"{context}: the rail's cards are out of the canonical order (graph, "
+        f"contents, related, linked from), missing, or joined by strays: {cards}"
     )
 
 
@@ -415,7 +423,7 @@ def reboot(page: Any) -> None:
     The request log is cleared so a test sees only the rebooted page's
     requests."""
     page.reload()
-    page.wait_for_selector('[role="treeitem"]', timeout=8000)
+    page.wait_for_selector('[role="treeitem"]', state="attached", timeout=8000)
     _REQUESTS.clear()
 
 
@@ -454,7 +462,7 @@ def _page_fixture(static_origin: str) -> Iterator[Any]:
             ))
             pg.route("**/api/**", _route_api)
             pg.goto(f"{static_origin}/static/index.html")
-            pg.wait_for_selector('[role="treeitem"]', timeout=8000)
+            pg.wait_for_selector('[role="treeitem"]', state="attached", timeout=8000)
             yield pg
         finally:
             browser.close()
@@ -493,6 +501,26 @@ def _open(page: Any, note_id: str = ROOT_ID) -> None:
             await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
             const store = await import("/static/js/store.js");
             store.dispatch({});
+        }"""
+    )
+    show_rail(page)
+
+
+def show_rail(page: Any) -> None:
+    """Make the note's rail (``#note-aside``, the graph's host since PR-N) visible.
+
+    A column at >=1280px (U2-12), so this is a no-op there; below 1280 it is a
+    drawer, closed by default and closed again whenever a note is chosen
+    (U2-19), so a test measuring the graph at a narrow width opens it after
+    opening the note, through the real toggle, and waits for the slide to end.
+    """
+    page.evaluate(
+        """async () => {
+            const shell = await import("/static/js/shell.js");
+            if (shell.isDrawer("aside") && !shell.isShowing("aside")) shell.toggleAside();
+            const rail = document.getElementById("note-aside");
+            await Promise.all(rail.getAnimations().map((a) => a.finished));
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
         }"""
     )
 

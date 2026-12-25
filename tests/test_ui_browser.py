@@ -252,14 +252,15 @@ def page(static_origin: str) -> Iterator[Any]:
     with sync_api.sync_playwright() as p:
         browser = p.chromium.launch()
         try:
-            pg = browser.new_page()
+            # 1600px: the vault tree is a column from 1600 (U2-12); below it, a closed drawer.
+            pg = browser.new_page(viewport={"width": 1600, "height": 900})
             pg.route("**/api/**", route_api)
             pg.goto(f"{static_origin}/static/index.html")
             # The rail is rendered by an async boot; wait for a real treeitem
             # rather than a timeout.
             # Short timeout on purpose: if the app did not boot, that is a
             # blank page and waiting 30s to learn it wastes a run.
-            pg.wait_for_selector('[role="treeitem"]', timeout=8000)
+            pg.wait_for_selector('[role="treeitem"]', state="attached", timeout=8000)
             yield pg
         finally:
             browser.close()
@@ -1444,7 +1445,7 @@ def test_the_toggle_survives_a_reload(page: Any) -> None:
     )
 
     page.reload()
-    page.wait_for_selector('[role="treeitem"]')
+    page.wait_for_selector('[role="treeitem"]', state="attached")
     _mount_toggle(page)
     assert "_ingested" in _folder_names(page), (
         "the toggle reset to OFF across a reload — the preference is not "

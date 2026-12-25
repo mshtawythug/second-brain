@@ -8,7 +8,7 @@
 import { api } from "/static/js/api.js";
 import { $, el, toast } from "/static/js/dom.js";
 import {
-  bumpNoteRevision, dispatch, hasUnsavedDraft, state, syncUrl,
+  bumpCorpusRevision, bumpNoteRevision, dispatch, hasUnsavedDraft, state, syncUrl,
 } from "/static/js/store.js";
 import { loadTree } from "/static/js/tree.js";
 import { icon, withIcon } from "/static/js/icons.js";
@@ -57,7 +57,37 @@ function setSaveStatus(next) {
   drawSaveState(node, next);
 }
 
-export async function openNote(id) {
+/* WHERE A NOTE WAS OPENED FROM (U2-21), for the narrow view's back control:
+   "Results", "Recent", "Home", else "Back". A caller that knows says so
+   (`openNote(id, {origin: "Home"})`); otherwise the click that led here is
+   read by a capture listener, so the ledger's modules need not pass anything.
+   Read once per open and cleared, so a stale click never labels a later open. */
+const ORIGIN_BY_REGION = [["#results", "Results"], ["#discovery", "Recent"]];
+let clickedOrigin = null;
+document.addEventListener("click", (event) => {
+  const target = event.target instanceof Element ? event.target : null;
+  const hit = target && ORIGIN_BY_REGION.find(([sel]) => target.closest(sel));
+  clickedOrigin = hit ? hit[1] : null;
+}, true);
+
+/* Back on a phone (U2-21): the list again, with focus on the row of the note
+   just left (results or recent, both `?id=` links), else on the search box, so
+   keyboard and screen-reader users land where they were, not on the page. */
+function returnToList() {
+  document.body.dataset.view = "list";
+  const href = `?id=${encodeURIComponent(state.selectedId || "")}`;
+  const row = [...document.querySelectorAll("#results a.result, #discovery a.disc-row")]
+    .find((link) => link.getAttribute("href") === href);
+  (row || $("q")).focus({ preventScroll: false });
+}
+
+export function backLabel(origin) {
+  return ["Results", "Recent", "Home"].includes(origin) ? origin : "Back";
+}
+
+export async function openNote(id, { origin } = {}) {
+  const from = origin || clickedOrigin;
+  clickedOrigin = null;
   /* A7: ask BEFORE the dispatch below, which is what destroys the draft.
      Only when there is something to lose — a guard that prompted on every
      reopen would make the app unusable and would be the over-reaching form of
@@ -65,7 +95,7 @@ export async function openNote(id) {
      note it is replacing must stay the open one. */
   if (refuseWhileReplacing()) return;
   if (!(await confirmDiscardDraft())) return;
-  dispatch({ selectedId: id, editing: false, saveStatus: "saved" });
+  dispatch({ selectedId: id, editing: false, saveStatus: "saved", noteOrigin: backLabel(from) });
   syncUrl();
   document.body.dataset.view = "note";
   try {
@@ -177,9 +207,9 @@ export function renderInspector() {
      note replaces the result list entirely. Without this the only way back is
      the browser's back button — a dead end on a touch device. CSS shows it
      only at that breakpoint; every shortcut needs a visible equivalent. */
-  const back = withIcon(el("button", "ghost-btn back-btn"), "arrow-left", "Results");
+  const back = withIcon(el("button", "ghost-btn back-btn"), "arrow-left", state.noteOrigin || "Back");
   back.type = "button";
-  back.addEventListener("click", () => { document.body.dataset.view = "list"; });
+  back.addEventListener("click", returnToList);
   head.appendChild(back);
 
   head.appendChild(el("h1", "note-title", note.title));
@@ -378,6 +408,7 @@ async function moveNote() {
     await api(`/api/notes/${encodeURIComponent(state.note.id)}/move`, {
       method: "POST", body: { confirm: true, new_folder: folder },
     });
+    bumpCorpusRevision();
     toast("Moved");
     await openNote(state.note.id);
     loadTree();
@@ -642,6 +673,7 @@ function deleteNote() {
         method: "DELETE",
         body: { confirm: true, expected_title: input.value },
       });
+      bumpCorpusRevision();
       dispatch({ note: null, selectedId: null });
       loadTree();
       toast("Deleted");

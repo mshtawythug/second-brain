@@ -47,8 +47,9 @@ MARKER_KINDS = {"U2-09": "date", "U2-11": "dialog"}
 #: The sites the shipped source allows by marker. Asserted exactly, so a marker
 #: that stopped being seen (the scan broke) fails rather than passing quietly.
 EXPECTED_ALLOWED = {
-    ("index.html", "date", "U2-09", 'id="f-after"'),
-    ("index.html", "date", "U2-09", 'id="f-before"'),
+    # PR-N moved the filter row into js/filters.js (the N8 seam): ONE marked
+    # line builds both date inputs (f-after, f-before), so one site.
+    ("js/filters.js", "date", "U2-09", 'input.type = "date"; // u2-native-ok: U2-09'),
     ("js/inspector.js", "dialog", "U2-11", "prompt("),
 }
 
@@ -192,11 +193,7 @@ def _failures_with(path: str, old: str, new: str) -> list[str]:
 
 
 def test_an_unmarked_date_input_fails() -> None:
-    failures = _failures_with(
-        "index.html",
-        '<input type="date" id="f-after" aria-label="Updated after"> '
-        "<!-- u2-native-ok: U2-09 -->",
-        '<input type="date" id="f-after" aria-label="Updated after">')
+    failures = _failures_with("js/filters.js", ' // u2-native-ok: U2-09', "")
     assert len(failures) == 1 and "native date" in failures[0], failures
 
 

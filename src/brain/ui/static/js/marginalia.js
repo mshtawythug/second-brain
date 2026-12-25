@@ -1,40 +1,15 @@
-/* The marginalia block: breadcrumbs and a table of contents for the open note.
+/* The table of contents card: breadcrumbs and the open note's headings.
  *
- * WHERE IT ATTACHES, AND WHY THERE. `#inspector` is the only container the
- * reading surface has: `.shell` is a three-column grid (rail | ledger |
- * inspector) declared in index.html and layout.css, and BOTH of those files are
- * integrator-owned for the whole of phase 2. A true right-hand marginalia
- * *column* needs a fourth grid track and a DOM slot, so this module does the
- * one thing it can do without touching either: it places its own
- * `<aside class="marginalia">` in `.inspector`.
+ * A CARD IN THE NOTE'S RAIL (U2-12), "Table of contents", placed by
+ * `placeInspectorBlock` (dom.js), which holds the one order of the cards and
+ * inserts this one before any card that ranks after it. Until PR-N this block
+ * sat in `#inspector` after the note and also carried the backlinks; those are
+ * now their own card, js/backlinks.js, behaviour unchanged.
  *
- * PLACED AFTER THE NOTE, and that is load-bearing rather than incidental.
- * `.inspector` is `grid-template-rows: auto 1fr` — the first child gets `auto`, the second
- * `1fr`, and any further child an implicit `auto` row. `.note-head` must keep
- * `auto` and `.note-body`/`.editor` must keep `1fr` (layout.css records the
- * measurement behind that: an explicit height defeats grid's `stretch` but is
- * only a base size under `flex-grow`, which is what makes `resize: vertical` on
- * the editor mean anything). Inserting this block anywhere earlier hands the
- * `1fr` track to the wrong child and pushes the body to the foot of the pane.
- * Placing it after the note is also what layout.css's `.inspector > * {
- * align-self: start }` explicitly anticipates: "the NEXT child added here is
- * safe".
- *
- * IT DOES NOT APPEND, IT PLACES. This block, the graph and the related rail
- * each re-render when their own fetch resolves, so a bare `host.appendChild`
- * made the order on screen the order the network answered in — a late
- * `/links` response put the marginalia below the graph. `placeInspectorBlock`
- * (dom.js) holds the one order (marginalia, graph, related) and inserts this
- * block before any block that ranks after it, never before the note.
- *
- * SUBSCRIBER ORDER IS A WIRING CONTRACT. `renderInspector` rebuilds `#inspector`
- * from scratch on every dispatch (`host.textContent = ""`), so this renderer
- * must run AFTER it or its block is wiped the instant it is drawn. main.js
- * registers `subscribe(renderInspector)` last of the three at boot, so
- * `wireMarginalia()` must be called AFTER that line — not alongside
- * `wirePalette()` above it. Getting this backwards does not error; the feature
- * simply never appears. The integration note on the task records the same
- * constraint.
+ * SUBSCRIBER ORDER. main.js still wires this after subscribe(renderInspector),
+ * and the guard that pins it stays: the rail is no longer wiped by
+ * renderInspector, but this renderer reads the note renderInspector has just
+ * drawn (the heading anchors), so drawing after it is still the safe order.
  *
  * NO innerHTML ANYWHERE. Every node is built with `el()` from dom.js, which
  * sets `textContent`. Heading text arrives from the server as a plain string
@@ -42,25 +17,10 @@
  * it is inserted as text, never parsed.
  */
 
-import { $, el, placeInspectorBlock } from "/static/js/dom.js";
-import { perNoteFetch } from "/static/js/note_fetch.js";
+import { el, placeInspectorBlock, railCard, railHost } from "/static/js/dom.js";
 import { state, subscribe } from "/static/js/store.js";
 
 let wired = false;
-
-/* The backlink rows for a note, through the shared per-note fetch (note_fetch.js
- * — read its header for the cache, the revision key, the failure sentinel and
- * the stale-response guard). What is THIS module's: the rows are
- * `payload.backlinks`, and a FAILED fetch caches `[]` — an empty rail, i.e.
- * none — where the graph and the related rail cache `null`. */
-const fetchBacklinks = perNoteFetch({
-  endpoint: "links",
-  normalise: (payload) => (
-    Array.isArray(payload && payload.backlinks) ? payload.backlinks : []
-  ),
-  failed: [],
-  rerender: () => renderMarginalia(),
-});
 
 /* Idempotent by design, and that idempotence is now LOAD-BEARING rather than
  * anticipatory: main.js's boot() calls this, AND the browser harness calls it
@@ -95,13 +55,13 @@ function breadcrumbTrail(note) {
 }
 
 export function renderMarginalia() {
-  const host = $("inspector");
+  const host = railHost();
   if (!host) return;
 
   /* Remove our own previous block before deciding whether to draw a new one.
-     renderInspector's wipe usually does this for us, but not every dispatch
-     that changes OUR inputs rebuilds the inspector, and a stale TOC describing
-     the previously-open note is worse than none. */
+     The rail lives outside the inspector (U2-12), so renderInspector's wipe
+     never reaches it: this removal is the only thing that clears it, and a
+     stale TOC describing the previously-open note is worse than none. */
   const stale = host.querySelector(".marginalia");
   if (stale) stale.remove();
 
@@ -117,78 +77,11 @@ export function renderMarginalia() {
      <nav> is chrome that promises a table of contents and delivers a blank. */
   if (!headings.length && !crumbs.length) return;
 
-  const aside = el("aside", "marginalia");
-  aside.setAttribute("aria-label", "Note contents");
+  const card = railCard("section", "marginalia", "Table of contents");
+  if (crumbs.length) card.appendChild(renderBreadcrumbs(crumbs));
+  if (headings.length) card.appendChild(renderToc(headings));
 
-  if (crumbs.length) aside.appendChild(renderBreadcrumbs(crumbs));
-  if (headings.length) aside.appendChild(renderToc(headings));
-
-  placeInspectorBlock(host, aside);
-
-  /* LAST, and deliberately NOT awaited. The note is already in the DOM by the
-     time this runs; the backlinks are a second request that must never stand
-     between the reader and the note they asked for. See attachBacklinks. */
-  attachBacklinks(note, aside);
-}
-
-/* The backlinks rail: which documents link INTO the open note.
- *
- * SYNCHRONOUS WHEN CACHED, one fetch otherwise — `fetchBacklinks` answers from
- * its cache or starts the request and answers `undefined`. When the answer
- * lands it re-renders the whole marginalia rather than appending to this
- * `aside`, which may be detached by then.
- *
- * NOT AWAITED, and that is the T14 requirement rather than a style choice. The
- * note body is painted by renderInspector before this runs; making the rail's
- * request block would put a second round trip between the reader and a note
- * that is already fetched and ready. A blocking form is the mutation this is
- * tested against.
- *
- * SILENT ON FAILURE — no toast, no placeholder, no empty rail; see
- * note_fetch.js.
- */
-function attachBacklinks(note, aside) {
-  const rows = fetchBacklinks(note);
-  if (rows !== undefined && rows.length) aside.appendChild(renderBacklinks(rows));
-}
-
-function renderBacklinks(rows) {
-  const nav = el("nav", "backlinks-rail");
-  nav.setAttribute("aria-label", "Linked from");
-  nav.appendChild(el("h2", "rail-heading", "Linked from"));
-
-  const list = el("ul");
-  for (const row of rows) {
-    const item = el("li");
-    /* The TITLE, not the link text. `link_text` is what the AUTHOR typed inside
-       the brackets — an alias, a partial, sometimes a lower-cased fragment —
-       and a rail that showed it would name the same document differently on
-       every page that links to it. The title is the document's own name. */
-    const link = el("a", null, row.title);
-    link.setAttribute("href", `?id=${encodeURIComponent(row.id)}`);
-    link.dataset.noteId = row.id;
-    /* `derived` edges are computed, not authored, so they are marked: a reader
-       deciding whether a connection is one they made needs to see which are
-       theirs. The attribute carries it rather than a class, so the distinction
-       survives restyling. */
-    if (row.link_kind) link.dataset.linkKind = row.link_kind;
-    link.addEventListener("click", (event) => {
-      event.preventDefault();
-      openNoteById(row.id);
-    });
-    item.appendChild(link);
-    list.appendChild(item);
-  }
-
-  nav.appendChild(list);
-  return nav;
-}
-
-/* Imported lazily, at click time, to keep this module out of the
-   inspector <-> tree import cycle that store.js's header documents. */
-async function openNoteById(id) {
-  const inspector = await import("/static/js/inspector.js");
-  inspector.openNote(id);
+  placeInspectorBlock(host, card);
 }
 
 function renderBreadcrumbs(crumbs) {
