@@ -48,6 +48,7 @@ from tests.ui_graph_harness import (
     _page_fixture,  # noqa: F401 — registers the `page` fixture
     _static_origin_fixture,  # noqa: F401 — registers `static_origin`, which `page` uses
     reboot,
+    show_rail,
 )
 
 pytestmark = pytest.mark.browser
@@ -71,6 +72,8 @@ def test_labels_are_refitted_when_the_inspector_narrows(page: Any) -> None:
     wide_cut = page.evaluate(_LABEL_TEXTS_JS)
 
     page.set_viewport_size({"width": 320, "height": 800})
+    # Below 1280 the rail is a drawer (U2-12), closed on crossing the breakpoint.
+    show_rail(page)
     page.evaluate(_TWO_FRAMES_JS)
     labels = page.evaluate(_LABELS_JS)
     left, right = page.evaluate(_INSPECTOR_BOX_JS)
@@ -81,17 +84,18 @@ def test_labels_are_refitted_when_the_inspector_narrows(page: Any) -> None:
     assert narrow_cut != wide_cut, "precondition: narrowing changed no label's cut"
 
 
-#: Hide the inspector the way the phone layout does (components.css: list view
-#: below 780px sets it `display: none`), redraw, and read the labels IN THE
-#: SAME TASK. Read a frame later and the ResizeObserver has already refitted
-#: them, so a broken draw-time fit would be repaired before any assertion saw
+#: Hide the graph's host, the note's rail, the way its toggle does at column
+#: width (layout.css: `body[data-aside="hidden"]` sets it `display: none`, U2-12),
+#: redraw, and read the labels IN THE SAME TASK. Read a frame later and the
+#: ResizeObserver has already refitted them, so a broken draw-time fit would be repaired before any
+#: assertion saw
 #: it.
 _DRAW_WHILE_HIDDEN_JS = """async () => {
     const graph = await import("/static/js/graph.js");
-    document.body.dataset.view = "list";
+    document.body.dataset.aside = "hidden";
     graph.renderGraph();
-    const inspector = document.getElementById("inspector");
-    return [getComputedStyle(inspector).display,
+    const rail = document.getElementById("note-aside");
+    return [getComputedStyle(rail).display,
             [...document.querySelectorAll('.local-graph text')].map((t) => t.textContent)];
 }"""
 
@@ -103,12 +107,15 @@ def test_a_graph_drawn_in_a_hidden_inspector_is_not_cut_to_ellipses(page: Any) -
     The regression: in Chromium a ``display: none`` svg still returns a
     non-null ``getScreenCTM()`` (a = 1), so a guard on the CTM passed, the
     inspector's all-zero rect made every slot negative, and every label — the
-    root's included — became a bare "…". Phone width, list view, any dispatch
-    while a note is open. Then, shown again, the labels must be fitted exactly
-    as a fresh draw on the visible inspector fits them. Wide face, so that fit
+    root's included — became a bare "…". Then: phone width, list view; since
+    PR-N: the rail hidden by its toggle, any dispatch while a note is open.
+    Then, shown again, the labels must be fitted exactly as a fresh draw on the visible inspector
+    fits them. Wide face, so that fit
     has cuts to make and "fitted correctly" is not trivially "untouched".
     """
-    page.set_viewport_size({"width": 400, "height": 800})
+    # 1440: the rail is a column, 18rem — narrower than the ring, so the fit
+    # has cuts to make — and its toggle hides it with `display: none`.
+    page.set_viewport_size({"width": 1440, "height": 800})
     _use_face(page, "wide")
     _GRAPH["payload"] = _server_ring_payload()
     _open(page)
@@ -120,7 +127,7 @@ def test_a_graph_drawn_in_a_hidden_inspector_is_not_cut_to_ellipses(page: Any) -
     bare = [text for text in hidden if text == "…"]
     assert bare == [], f"drawn while hidden, {len(bare)} labels became a bare ellipsis: {hidden}"
 
-    page.evaluate("() => { document.body.dataset.view = 'note'; }")
+    page.evaluate("() => { document.body.dataset.aside = 'shown'; }")
     page.evaluate(_TWO_FRAMES_JS)
     refitted = page.evaluate(_LABEL_TEXTS_JS)
     labels = page.evaluate(_LABELS_JS)
@@ -145,7 +152,7 @@ _SVG_BOX_JS = """() => {
 
 #: The inspector's padding-box width without any scrollbar: the width fitLabels
 #: fits to.
-_INSPECTOR_WIDTH_JS = "() => document.getElementById('inspector').clientWidth"
+_INSPECTOR_WIDTH_JS = "() => document.querySelector('.local-graph').clientWidth"
 
 
 def _assert_refitted_as_a_fresh_draw(page: Any, before: list[str], change: str) -> None:
@@ -164,15 +171,17 @@ def _assert_refitted_as_a_fresh_draw(page: Any, before: list[str], change: str) 
 
 def test_labels_are_refitted_when_only_the_inspector_resizes(page: Any) -> None:
     """(15f) The drawing's box need not move when the inspector's does: the
-    svg is capped at 24rem, and only its PERCENTAGE gutter makes its content
-    box follow the figure on a wide desktop. Pin the drawing — 24rem with a
-    fixed 2rem gutter, the cap's own size at 1280 — and narrow the window to
-    320: only the inspector moves, and the labels must still be refitted.
-    Wide face, so the narrowed fit has cuts to make.
+    svg could be capped (graph.css caps it at 24rem outside the rail). Since
+    PR-N the host is the graph's card in the rail: pin the drawing — 24rem
+    with a fixed 2rem gutter, at the rail card's own specificity — and narrow
+    the window from 1600 (a 20rem rail) to 1280 (18rem): only the card moves,
+    and the labels must still be refitted. Wide face, so the narrowed fit has
+    cuts to make.
     """
-    page.set_viewport_size({"width": 1280, "height": 800})
+    page.set_viewport_size({"width": 1600, "height": 800})
     _use_face(page, "wide")
-    page.add_style_tag(content=".local-graph svg { width: 24rem; padding-inline: 2rem; }")
+    page.add_style_tag(
+        content=".note-aside > .local-graph svg { width: 24rem; padding-inline: 2rem; }")
     _GRAPH["payload"] = _server_ring_payload()
     _open(page)
     page.wait_for_selector(".local-graph svg")
@@ -181,7 +190,7 @@ def test_labels_are_refitted_when_only_the_inspector_resizes(page: Any) -> None:
     inspector_width = page.evaluate(_INSPECTOR_WIDTH_JS)
     before = page.evaluate(_LABEL_TEXTS_JS)
 
-    page.set_viewport_size({"width": 320, "height": 800})
+    page.set_viewport_size({"width": 1280, "height": 800})
     assert page.evaluate(_SVG_BOX_JS) == svg_box, "precondition: the drawing's box moved"
     assert page.evaluate(_INSPECTOR_WIDTH_JS) < inspector_width, (
         "precondition: the inspector did not narrow"
@@ -206,7 +215,7 @@ def test_labels_are_refitted_when_only_the_drawing_resizes(page: Any) -> None:
     inspector_width = page.evaluate(_INSPECTOR_WIDTH_JS)
     before = page.evaluate(_LABEL_TEXTS_JS)
 
-    page.add_style_tag(content=".local-graph svg { max-width: 12rem; }")
+    page.add_style_tag(content=".note-aside > .local-graph svg { max-width: 12rem; }")
     assert page.evaluate(_SVG_BOX_JS) != svg_box, "precondition: the drawing did not resize"
     assert page.evaluate(_INSPECTOR_WIDTH_JS) == inspector_width, (
         "precondition: the inspector resized"
@@ -234,13 +243,13 @@ _RECORDING_RESIZE_OBSERVER_JS = """(() => {
     };
 })();"""
 
-#: [how many targets are watched, is the drawn svg one, is #inspector one,
+#: [how many targets are watched, is the drawn svg one, is the graph card one,
 #: how many watched targets are detached from the document].
 _RESIZE_TARGETS_JS = """() => {
     const targets = window.__resizeTargets();
     const svg = document.querySelector('.local-graph svg');
     return [targets.length, svg !== null && targets.includes(svg),
-            targets.includes(document.getElementById('inspector')),
+            targets.includes(document.querySelector('.local-graph')),
             targets.filter((t) => !t.isConnected).length];
 }"""
 
@@ -254,7 +263,7 @@ _HOLD_WEAKLY_JS = (
 
 def test_the_refit_observer_watches_only_the_drawn_graph(page: Any) -> None:
     """(15h) Every draw lets go of the previous one: the observer watches the
-    drawn svg and #inspector and nothing else — not the svg a redraw replaced,
+    drawn svg and its card and nothing else — not the svg a redraw replaced,
     which would stay alive, detached, for as long as the page — and once no
     graph is drawn (the editor owns the inspector), it watches nothing.
 
@@ -274,7 +283,7 @@ def test_the_refit_observer_watches_only_the_drawn_graph(page: Any) -> None:
     # svg alive from Playwright's side and void the collection check below.
     # _open has settled the draw, and the target check sees the svg or fails.
     assert page.evaluate(_RESIZE_TARGETS_JS) == [2, True, True, 0], (
-        "after a redraw, the observer does not watch exactly the drawn svg and #inspector"
+        "after a redraw, the observer does not watch exactly the drawn svg and its card"
     )
     page.evaluate(_HOLD_WEAKLY_JS)
 

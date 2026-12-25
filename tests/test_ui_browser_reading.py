@@ -14,7 +14,8 @@ modules in this suite open a database connection at import time). This file is
 inside the glob by construction.
 
 WHAT IS COVERED HERE (T13): the table of contents and the breadcrumb trail in
-the marginalia block.
+the marginalia block — since PR-N the rail's "Table of contents" card in
+``#note-aside`` — and (T14) the "Linked from" card, ``js/backlinks.js``.
 
 **WHY THE TEST MOUNTS THE MARGINALIA ITSELF.** ``wireMarginalia()`` is called
 from ``page.evaluate`` rather than reached through ``js/main.js``'s ``boot()``,
@@ -252,7 +253,7 @@ def page(static_origin: str) -> Iterator[Any]:
             pg.goto(f"{static_origin}/static/index.html")
             # Short timeout on purpose: a page that did not boot is a blank
             # page, and waiting 30s to learn that wastes a run.
-            pg.wait_for_selector('[role="treeitem"]', timeout=8000)
+            pg.wait_for_selector('[role="treeitem"]', state="attached", timeout=8000)
             yield pg
         finally:
             browser.close()
@@ -550,9 +551,9 @@ def test_a_backlink_names_the_document_that_links_in(page: Any) -> None:
     the wrong document, the open note itself, or a blank row.
     """
     _open_note(page)
-    page.wait_for_selector(".marginalia .backlinks-rail a", timeout=4000)
+    page.wait_for_selector("#note-aside > .backlinks-rail a", timeout=4000)
     titles = page.eval_on_selector_all(
-        ".marginalia .backlinks-rail a", "els => els.map(e => e.textContent)"
+        "#note-aside > .backlinks-rail a", "els => els.map(e => e.textContent)"
     )
     assert titles == [SOURCE_TITLE], (
         f"backlinks rail shows {titles}, expected exactly [{SOURCE_TITLE!r}] — "
@@ -570,8 +571,8 @@ def test_the_rail_shows_the_document_title_not_the_authored_link_text(
     every page that links to it.
     """
     _open_note(page)
-    page.wait_for_selector(".marginalia .backlinks-rail a", timeout=4000)
-    shown = page.locator(".marginalia .backlinks-rail a").first.inner_text()
+    page.wait_for_selector("#note-aside > .backlinks-rail a", timeout=4000)
+    shown = page.locator("#note-aside > .backlinks-rail a").first.inner_text()
     assert shown == SOURCE_TITLE, f"rail shows {shown!r}, expected {SOURCE_TITLE!r}"
     assert shown != SOURCE_LINK_TEXT, (
         "the rail rendered the authored link text instead of the title"
@@ -586,10 +587,11 @@ def test_the_note_is_readable_before_the_backlinks_arrive(page: Any) -> None:
     which is what stops "absent" from being vacuously true.
 
     MUTATION THAT MUST GO RED (measured, not assumed): in
-    ``js/marginalia.js``, replace the ``api(...).then(...)`` call in
-    ``attachBacklinks`` with a synchronous ``XMLHttpRequest`` (``open(..., false)``
-    then ``send()``) and append the rail inline. The request bypasses the page's
-    patched ``window.fetch``, so the rail is present on the very first paint and
+    ``js/backlinks.js`` (split out of ``js/marginalia.js`` by PR-N), replace the
+    ``perNoteFetch`` call with a synchronous ``XMLHttpRequest``
+    (``open(..., false)`` then ``send()``) and append the card inline. The
+    request bypasses the page's patched ``window.fetch``, so the rail is present on the very first
+    paint and
     the "not yet" assertion below fails.
     """
     _gate_links(page)
@@ -600,15 +602,15 @@ def test_the_note_is_readable_before_the_backlinks_arrive(page: Any) -> None:
         "the note body is not rendered while the links request is outstanding — "
         "the rail's fetch is standing between the reader and the note"
     )
-    assert page.locator(".marginalia .backlinks-rail").count() == 0, (
+    assert page.locator("#note-aside > .backlinks-rail").count() == 0, (
         "the backlinks rail rendered before its response was released, so the "
         "fetch is not lazy: a blocking request would produce exactly this"
     )
 
     page.evaluate("() => window.__releaseLinks()")
-    page.wait_for_selector(".marginalia .backlinks-rail a", timeout=4000)
+    page.wait_for_selector("#note-aside > .backlinks-rail a", timeout=4000)
     titles = page.eval_on_selector_all(
-        ".marginalia .backlinks-rail a", "els => els.map(e => e.textContent)"
+        "#note-aside > .backlinks-rail a", "els => els.map(e => e.textContent)"
     )
     assert titles == [SOURCE_TITLE], (
         "the rail never arrived after the response was released, so the "
@@ -634,7 +636,7 @@ def test_a_failing_links_route_leaves_the_note_readable_and_silent(
     assert page.locator(".note-body").count() == 1, (
         "a failing links route took the note down with it"
     )
-    assert page.locator(".marginalia .backlinks-rail").count() == 0, (
+    assert page.locator("#note-aside > .backlinks-rail").count() == 0, (
         "a failed rail rendered chrome anyway"
     )
     # The toast element is shipped hidden and unhidden by dom.js's toast().
@@ -656,7 +658,7 @@ def test_a_note_with_no_backlinks_renders_no_rail(page: Any) -> None:
     _open_note(page)
 
     page.wait_for_selector(".marginalia .toc a", timeout=4000)
-    assert page.locator(".marginalia .backlinks-rail").count() == 0, (
+    assert page.locator("#note-aside > .backlinks-rail").count() == 0, (
         "a note with zero backlinks still rendered the rail"
     )
 
@@ -708,6 +710,8 @@ def _real_health_payload(*, user_email: str | None) -> dict[str, Any]:
 
     class _Cfg:
         vault_path = "/vault"
+        # Read by health's PRM-D1 `demo` marker; not the demo sandbox.
+        database_url = "postgresql://user:pw@localhost:5432/nowhere"
         user_email: str | None = None
 
     cfg = _Cfg()
@@ -803,7 +807,7 @@ def thread_page(static_origin: str, request: Any) -> Iterator[Any]:
             pg = browser.new_page(viewport={"width": 1280, "height": 700})
             pg.route("**/api/**", route_api)
             pg.goto(f"{static_origin}/static/index.html")
-            pg.wait_for_selector('[role="treeitem"]', timeout=8000)
+            pg.wait_for_selector('[role="treeitem"]', state="attached", timeout=8000)
             pg.evaluate(
                 """async () => {
                     const thread = await import("/static/js/thread.js");

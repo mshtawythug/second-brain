@@ -115,14 +115,17 @@ function mountFilter(body) {
      answer, so the control is not offered. A checkbox that filtered to nothing
      would look like "you wrote none of these" rather than "unconfigured". */
   if (!owner) return;
-  if (body.parentElement.querySelector(".thread-filter")) return;
+  const head = body.parentElement.querySelector(".note-head");
+  if (!head || head.querySelector(".thread-filter")) return;
 
   const label = el("label", "thread-filter");
   const box = switchInput();
   box.addEventListener("change", () => applyFilter(body, box.checked));
   label.appendChild(box);
   label.appendChild(el("span", null, "Only my replies"));
-  body.parentElement.insertBefore(label, body);
+  /* Into the note's header (U2-12), not between the header and the body as a
+     third child of #inspector, where it took the body's 1fr row. */
+  head.appendChild(label);
 }
 
 /* Matched on the SUMMARY text, which is where the address is.

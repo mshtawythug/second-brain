@@ -74,7 +74,8 @@ def page(static_origin: str) -> Iterator[Any]:
     with sync_api.sync_playwright() as p:
         browser = p.chromium.launch()
         try:
-            pg = browser.new_page(viewport={"width": 1280, "height": 800})
+            # 1600px: the vault tree is a column from 1600 (U2-12); below it, a closed drawer.
+            pg = browser.new_page(viewport={"width": 1600, "height": 900})
             pg.route("**/api/**", route_api)
             pg.goto(f"{static_origin}/static/index.html?id=n-icons")
             wait_for_boot(pg)

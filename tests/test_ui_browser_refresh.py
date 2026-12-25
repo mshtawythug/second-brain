@@ -1,6 +1,6 @@
-"""The inspector's three blocks REFRESH after a save, EXECUTED in a real browser.
+"""The note rail's blocks REFRESH after a save, EXECUTED in a real browser.
 
-``js/marginalia.js`` (backlinks), ``js/graph.js`` and ``js/related.js`` each
+``js/backlinks.js`` (Linked from), ``js/graph.js`` and ``js/related.js`` each
 cache per note, so before this a saved ``[[wikilink]]`` showed up in none of
 them until a full reload. ONE mechanism fixes all three: a successful save
 bumps the saved note's revision (``bumpNoteRevision`` in ``js/store.js``) and
@@ -43,7 +43,6 @@ from tests.ui_graph_harness import (
     _static_origin_fixture,  # noqa: F401 — registers `static_origin`, which `page` uses
     assert_canonical_blocks,
     graph_payload,
-    inspector_children,
     related_payload,
     release_held,
     settle,
@@ -74,9 +73,9 @@ _EDIT = '.note-bar button:has-text("Edit")'
 def _open_settled(page: Any, note_id: str) -> None:
     """Open a note and wait until all three blocks are drawn from their fetches."""
     start_open(page, note_id)
-    page.wait_for_selector("#inspector > nav.related-rail")
-    page.wait_for_selector("#inspector > figure.local-graph svg")
-    page.wait_for_selector("#inspector > .marginalia .backlinks-rail a")
+    page.wait_for_selector("#note-aside > nav.related-rail")
+    page.wait_for_selector("#note-aside > figure.local-graph svg")
+    page.wait_for_selector("#note-aside > .backlinks-rail a")
     settle(page)
 
 
@@ -150,7 +149,7 @@ def test_saving_a_note_refreshes_all_three_blocks(page: Any) -> None:
     assert _fetches(ROOT_ID) == {k: 2 for k in KINDS}, (
         f"each block must refetch exactly once after a save: {_fetches(ROOT_ID)}"
     )
-    assert_canonical_blocks(inspector_children(page), "after a save")
+    assert_canonical_blocks(page, "after a save")
     assert _ERRORS == [], f"uncaught errors: {_ERRORS}"
 
 
@@ -184,9 +183,9 @@ def test_an_unsaved_edit_does_not_refetch_and_other_notes_keep_their_cache(
         "(t) => document.querySelector('.note-title')?.textContent === t",
         arg="Alpha Synthetic Note",
     )
-    page.wait_for_selector("#inspector > nav.related-rail")
-    page.wait_for_selector("#inspector > figure.local-graph svg")
-    page.wait_for_selector("#inspector > .marginalia .backlinks-rail a")
+    page.wait_for_selector("#note-aside > nav.related-rail")
+    page.wait_for_selector("#note-aside > figure.local-graph svg")
+    page.wait_for_selector("#note-aside > .backlinks-rail a")
     settle(page)
     _open_settled(page, ROOT_ID)
     # A BOUNDED ABSENCE CHECK, not a sleep-to-pass: the assertion below is that
@@ -207,7 +206,7 @@ def test_an_unsaved_edit_does_not_refetch_and_other_notes_keep_their_cache(
         "(t) => document.querySelector('.note-title')?.textContent === t",
         arg="Alpha Synthetic Note",
     )
-    page.wait_for_selector("#inspector > nav.related-rail")
+    page.wait_for_selector("#note-aside > nav.related-rail")
     # A BOUNDED ABSENCE CHECK, not a sleep-to-pass: the assertion below is that
     # no refetch happened, and absence has no event to wait for. This only gives
     # a wrongly-issued request time to show up; with a correct client the test
@@ -230,7 +229,7 @@ def test_a_pre_save_response_landing_after_the_save_never_paints(page: Any) -> N
     """
     _HOLD.update({"related", "links"})
     start_open(page, ROOT_ID)
-    page.wait_for_selector("#inspector > figure.local-graph svg")
+    page.wait_for_selector("#note-aside > figure.local-graph svg")
     wait_for_held(page, 2)  # the PRE-save /related and /links, parked with N1 bodies
 
     _HOLD.clear()  # the post-save refetches are delivered as they arrive

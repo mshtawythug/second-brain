@@ -55,7 +55,7 @@ from tests.ui_graph_harness import (
 
 pytestmark = [pytest.mark.browser, pytest.mark.usefixtures("serve_related")]
 
-_RAIL = "#inspector > nav.related-rail"
+_RAIL = "#note-aside > nav.related-rail"
 
 
 def _open(page: Any, note_id: str = ROOT_ID) -> None:
@@ -221,7 +221,7 @@ def test_an_empty_list_draws_no_rail_at_all(page: Any) -> None:
         "precondition: /related was never requested, so the empty path never ran"
     )
     assert page.locator(".related-rail").count() == 0
-    assert page.locator("#inspector .rail-heading", has_text="Related").count() == 0
+    assert page.locator("#note-aside .rail-heading", has_text="Related").count() == 0
 
 
 @pytest.mark.parametrize("status", [500, 403], ids=["server-error", "related-withheld"])
@@ -327,7 +327,8 @@ def test_the_rail_is_readable_in_both_themes(page: Any) -> None:
             assert ratio >= 4.5, f"{selector} is {ratio:.2f}:1 in {theme}, below AA"
 
 
-#: Resolve each selector's computed colour against #inspector's background and
+#: Resolve each selector's computed colour against its rail card's background
+#: (U2-12; #inspector's for anything outside the rail) and
 #: return the WCAG contrast ratio. Colours are read through a 1x1 canvas so any
 #: CSS colour syntax (oklch included) comes back as sRGB bytes.
 _CONTRAST_JS = """(selectors) => {
@@ -345,10 +346,12 @@ _CONTRAST_JS = """(selectors) => {
         return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
     };
     const inspector = document.getElementById("inspector");
-    const ground = lum(rgb(getComputedStyle(inspector).backgroundColor));
     const out = {};
     for (const sel of selectors) {
-        const ink = lum(rgb(getComputedStyle(document.querySelector(sel)).color));
+        const node = document.querySelector(sel);
+        const card = node.closest(".rail-card") || inspector;
+        const ground = lum(rgb(getComputedStyle(card).backgroundColor));
+        const ink = lum(rgb(getComputedStyle(node).color));
         const [hi, lo] = ink > ground ? [ink, ground] : [ground, ink];
         out[sel] = (hi + 0.05) / (lo + 0.05);
     }
@@ -356,7 +359,7 @@ _CONTRAST_JS = """(selectors) => {
 }"""
 
 
-_RELATED_NOTICE = "#inspector > section.related-rail p.related-withheld"
+_RELATED_NOTICE = "#note-aside > section.related-rail p.related-withheld"
 
 
 def test_a_confidential_note_under_the_default_lenses_never_requests_related(
@@ -373,7 +376,7 @@ def test_a_confidential_note_under_the_default_lenses_never_requests_related(
     """
     _NOTE_EXTRA["sensitivity"] = "confidential"
     open_without_waiting_on_blocks(page)
-    page.wait_for_selector("#inspector > .marginalia .backlinks-rail a")
+    page.wait_for_selector("#note-aside > .backlinks-rail a")
 
     assert f"/api/notes/{ROOT_ID}" in _REQUESTS, (
         "precondition: the note itself was never requested"
@@ -390,7 +393,7 @@ def test_a_confidential_note_under_the_default_lenses_never_requests_related(
         "Related notes are hidden for confidential notes on this server."
     )
     assert page.locator(_RAIL).count() == 0
-    assert page.locator(".marginalia .backlinks-rail").text_content().count(
+    assert page.locator("#note-aside > .backlinks-rail").text_content().count(
         "Synthetic Linker"
     ) == 1, "the backlinks rail did not render beside the notice"
     assert _ERRORS == [], f"uncaught errors: {_ERRORS}"
@@ -418,7 +421,7 @@ def test_the_related_gate_mirrors_the_route_on_both_lenses(
     assert _ERRORS == [], f"uncaught errors: {_ERRORS}"
 
 
-_GRAPH_NOTICE = "#inspector > figure.local-graph p.graph-withheld"
+_GRAPH_NOTICE = "#note-aside > figure.local-graph p.graph-withheld"
 
 #: The two degraded health answers ``servesConfidential`` (store.js) must FAIL
 #: CLOSED on: no health at all (boot() catches the failure and still opens
@@ -458,7 +461,7 @@ def test_a_degraded_health_answer_fails_closed_for_a_confidential_note(
     _assert_health_is_degraded(page, degraded)
     _NOTE_EXTRA["sensitivity"] = "confidential"
     open_without_waiting_on_blocks(page)  # a bounded absence window — see its docstring
-    page.wait_for_selector("#inspector > .marginalia .backlinks-rail a")
+    page.wait_for_selector("#note-aside > .backlinks-rail a")
 
     assert f"/api/notes/{ROOT_ID}" in _REQUESTS, (
         "precondition: the note itself was never requested"
@@ -484,7 +487,7 @@ def test_a_degraded_health_answer_still_draws_both_blocks_for_a_normal_note(
     reboot(page)
     _assert_health_is_degraded(page, degraded)
     _open(page)
-    page.wait_for_selector("#inspector > figure.local-graph svg")
+    page.wait_for_selector("#note-aside > figure.local-graph svg")
     page.wait_for_selector(_RAIL)
 
     assert any(r.endswith("/graph") for r in _REQUESTS), _REQUESTS

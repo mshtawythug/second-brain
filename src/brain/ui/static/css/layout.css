@@ -12,12 +12,30 @@
 
 /* ---------------------------------------------------------------- shell --- */
 
+/* FOUR NAMED COLUMNS, ALWAYS (U2-12, spec §0.3 gate 1): tree | ledger | note |
+   aside. A pane that is a drawer at this width, or that its toggle has hidden,
+   gets a ZERO-width track rather than a different template, so one template
+   serves every width and state, and the note column takes everything freed:
+
+     >=1600px      tree, ledger, note, aside (20rem)
+     1280-1599px   ledger, note, aside (18rem); the tree is a drawer
+     781-1279px    ledger, note; the tree and the aside are drawers
+     <=780px       one view (body[data-view]); both are full-width drawers
+
+   The note track is `minmax(0, 1fr)`: never wider than what is left, so wide
+   content scrolls inside its own box instead of pushing the page sideways. */
 .shell {
+  --tree-col: 0px;
+  --aside-col: 0px;
   display: grid;
-  grid-template-columns: var(--rail-w) var(--ledger-w) 1fr;
-  height: calc(100vh - 2.75rem);
+  grid-template-columns: var(--tree-col) var(--ledger-w) minmax(0, 1fr) var(--aside-col);
+  grid-template-areas: "tree ledger note aside";
+  height: calc(100dvh - var(--topbar-h));
   min-height: 0;
 }
+.ledger { grid-area: ledger; }
+.inspector { grid-area: note; }
+.note-aside { grid-area: aside; }
 /* `[hidden]` alone loses to `.shell { display: grid }`, but NOT on specificity
    — the reason this file gave for years, and the wrong one. The cascade sorts
    by ORIGIN before it ever compares specificity, so any normal author `display`
@@ -34,7 +52,11 @@
    today this hides `#tab-notes` alone. */
 .shell[hidden] { display: none; }
 
-.rail, .ledger, .inspector { min-height: 0; overflow-y: auto; }
+.rail, .ledger, .inspector, .note-aside {
+  min-height: 0; min-width: 0; overflow-y: auto;
+}
+/* The rail scrolls as a whole, and its scroll never chains to the page. */
+.note-aside { overscroll-behavior: contain; }
 .rail   { border-right: var(--hair); background: var(--paper); }
 .ledger { border-right: var(--hair); background: var(--paper-sunk); }  /* a well  */
 .inspector { background: var(--paper-raised); }                        /* a sheet */
@@ -80,16 +102,71 @@
 /* ----------------------------------------------------------- responsive --- */
 
 /* The shell's own breakpoints, at the end of the sheet whose rules they
-   override (PR-N: each sheet owns its responsive block). */
-@media (max-width: 1100px) {
-  .shell { grid-template-columns: var(--ledger-w) 1fr; }
+   override (PR-N: each sheet owns its responsive block). The body attributes
+   are js/shell.js's: `data-tree` / `data-aside` are the column preferences,
+   and they apply only where the pane is a column. */
+@media (min-width: 1280px) {
+  .shell { --aside-col: var(--aside-w); }
+  body[data-aside="hidden"] .shell { --aside-col: 0px; }
+  body[data-aside="hidden"] .note-aside { display: none; }
 }
 
-/* Below 780px the ledger and inspector become a two-view stack. */
+@media (min-width: 1600px) {
+  .shell { --aside-w: 20rem; --tree-col: var(--rail-w); }
+  .rail { grid-area: tree; }
+  body[data-tree="hidden"] .shell { --tree-col: 0px; }
+  body[data-tree="hidden"] .rail { display: none; }
+}
+
+/* THE DRAWERS (U2-19): one behaviour for both panes. Off-screen AND hidden when
+   closed (js/shell.js also makes a closed drawer `inert`, so it is out of the
+   tab order and the accessibility tree); the scrim under an open one closes it.
+   Below the top bar, so the toggles stay reachable. */
+@media (max-width: 1599px) {
+  .rail {
+    position: fixed; top: var(--topbar-h); bottom: 0; left: 0; z-index: 5;
+    width: var(--rail-w);
+    transform: translateX(-101%); visibility: hidden;
+  }
+  .rail.is-open { transform: none; visibility: visible; }
+}
+
+@media (max-width: 1279px) {
+  .note-aside {
+    position: fixed; top: var(--topbar-h); bottom: 0; right: 0; z-index: 5;
+    width: var(--aside-w); border-left: var(--hair);
+    transform: translateX(101%); visibility: hidden;
+  }
+  .note-aside.is-open { transform: none; visibility: visible; }
+}
+
+.scrim {
+  position: fixed; top: var(--topbar-h); right: 0; bottom: 0; left: 0; z-index: 4;
+  background: color-mix(in oklch, var(--paper) 60%, transparent);
+}
+/* The `[hidden]` trap (see `.shell[hidden]` above): an author `display` would
+   beat the UA rule on origin, so the attribute is restated. */
+.scrim[hidden] { display: none; }
+
+/* Below 780px the ledger and inspector become a two-view stack, and both
+   drawers take the full width. */
 @media (max-width: 780px) {
-  .shell { grid-template-columns: 1fr; }
+  .shell { grid-template-columns: minmax(0, 1fr); grid-template-areas: "main"; }
+  .ledger, .inspector { grid-area: main; }
   .ledger { border-right: 0; }
   body[data-view="note"] .ledger { display: none; }
   body[data-view="list"] .inspector { display: none; }
   .inspector { padding: var(--s-5) var(--s-4); }
+  .rail, .note-aside { width: 100vw; border-right: 0; border-left: 0; }
+}
+
+/* Motion is opt-in (U2-32): the drawers slide only when motion is allowed, and
+   `visibility` waits for the slide out to finish. */
+@media (prefers-reduced-motion: no-preference) {
+  .rail, .note-aside {
+    transition: transform var(--dur) var(--ease), visibility 0s linear var(--dur);
+  }
+  .rail.is-open, .note-aside.is-open {
+    transition: transform var(--dur) var(--ease), visibility 0s;
+  }
 }

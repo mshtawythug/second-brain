@@ -1,0 +1,76 @@
+/* aside — the note's rail (U2-12): `#note-aside` and its cards.
+ *
+ * The rail itself (its column, its drawer, its scroll) is layout.css's; this
+ * sheet draws what is inside it. Every card — Graph view, Table of contents,
+ * Related, Linked from — is a `.rail-card` (js/dom.js `railCard`): a hairline
+ * and a raised ground, not a shadow (shadows are for modals only), with one
+ * heading style for all four (U2-06). The selectors carry `.note-aside >` so
+ * they outrank each feature sheet's older block rules (`.marginalia`,
+ * `.related-rail`, `.local-graph`, all (0,1,0)) whatever order the sheets load
+ * in, rather than depending on that order.
+ */
+
+.note-aside {
+  display: flex; flex-direction: column; gap: var(--s-3);
+  /* A narrow inline padding: every px here is a px off the graph's drawing. */
+  padding: var(--s-4) var(--s-2);
+  background: var(--paper);
+}
+
+.note-aside > .rail-card {
+  flex: 0 0 auto;
+  min-width: 0;
+  margin: 0;
+  padding: var(--s-3);
+  border: var(--hair);
+  border-radius: var(--radius);
+  background: var(--paper-raised);
+  font-family: var(--font-ui);
+  font-size: var(--t-ui);
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+
+/* The one heading style (U2-06): small, uppercase, muted, the same on every
+   card, so a heading from the note never appears unlabelled beside them. */
+.note-aside > .rail-card > h2 {
+  margin: 0 0 var(--s-2);
+  font-family: var(--font-ui);
+  font-size: var(--t-meta);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: var(--lead-dense);
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+/* A long table of contents scrolls inside its own card (the old site capped it
+   at 40vh), so it never squashes the cards below it. */
+.note-aside > .marginalia { max-height: 40vh; overflow-y: auto; }
+
+/* The "Linked from" list: one link per row, the same rhythm as Related. */
+.note-aside > .backlinks-rail ul { margin: 0; padding: 0; list-style: none; }
+.note-aside > .backlinks-rail li + li { margin-top: var(--s-1); }
+.note-aside > .backlinks-rail a {
+  display: block; padding: var(--s-1) var(--s-2);
+  color: var(--ink); text-decoration: none; line-height: var(--lead-dense);
+  border-radius: var(--radius);
+}
+.note-aside > .backlinks-rail a:hover { background: var(--paper-sunk); }
+.note-aside > .backlinks-rail a:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: -2px;
+}
+.note-aside > .backlinks-rail a:active { background: var(--accent-soft); }
+
+/* Related's list scrolls inside its card past 32vh, as the TOC does past 40vh. */
+.note-aside > .related-rail ul { max-height: 32vh; overflow-y: auto; }
+
+/* THE GRAPH IN ITS CARD (U2-12; PR-U redraws the card). The rail is 18-20rem,
+   so graph.css's 8% rim gutter would scale the drawing until its labels render
+   under 10px (8.4px at 1280, measured). In the card the drawing takes the
+   card's full content width instead (still capped at graph.css's 24rem and
+   centred, so a full-width phone drawer does not blow it up), and the card's
+   own padding is the gutter: js/graph.js fits every label inside the CARD (its
+   padding box), so a rim label is cut at the card's edge rather than run over
+   its border. */
+.note-aside > .local-graph svg { padding-inline: 0; }

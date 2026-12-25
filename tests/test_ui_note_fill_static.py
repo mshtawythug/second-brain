@@ -95,7 +95,9 @@ def test_the_measure_stays_for_ingest_agent_and_the_discovery_caption() -> None:
 #: long URL or path otherwise runs past the pane. ``.note-head`` carries it for the
 #: title, the metadata and the lede, which inherit it; the breadcrumb at the
 #: note's foot names a long path too.
-WRAPPING_BLOCKS = (".note-head", ".note-body", ".withheld", ".marginalia .breadcrumbs li")
+WRAPPING_BLOCKS = (".note-head", ".note-body", ".withheld", ".marginalia .breadcrumbs li",
+                   # PR-N (U2-12): every card in the note's rail.
+                   ".note-aside > .rail-card")
 
 
 def _wrap_rules(sheets: dict[str, str]) -> set[str]:
@@ -118,3 +120,32 @@ def test_the_wrap_guard_sees_a_missing_rule() -> None:
               " @media (max-width: 1px) { .withheld { overflow-wrap: anywhere; } }"
               " .marginalia .breadcrumbs li { overflow-wrap: normal; }"}
     assert _wrap_rules(sheets) == {".note-head", ".note-body"}
+
+
+# --------------------------------------- a table keeps whole words (N3b) --
+
+
+def _table_wrap_values(sheets: dict[str, str]) -> list[str]:
+    """Every top-level ``overflow-wrap`` declared on ``.note-body table``."""
+    return [
+        decl.value
+        for name, css in sheets.items()
+        for decl in _parse_css(name, css, 0)
+        if decl.prop == "overflow-wrap" and not decl.context
+        and decl.selector == ".note-body table"
+    ]
+
+
+def test_a_note_table_does_not_inherit_the_long_token_wrap() -> None:
+    """``.note-body``'s ``overflow-wrap: anywhere`` would squeeze a table's cells to
+    one character and split words mid-letter (design re-review @ b73c6624): the
+    table declares ``normal`` and scrolls in its own box instead. The browser half
+    is test_a_short_header_table_scrolls_in_its_box_with_whole_words."""
+    assert _table_wrap_values(CSS) == ["normal"]
+
+
+def test_the_table_guard_sees_the_declaration_removed() -> None:
+    sheets = {name: css.replace("overflow-wrap: normal", "") for name, css in CSS.items()}
+    assert _table_wrap_values(sheets) == []
+    assert _table_wrap_values(
+        {"x.css": ".note-body table { overflow-wrap: anywhere; }"}) == ["anywhere"]

@@ -236,7 +236,7 @@ def page(static_origin: str) -> Iterator[Any]:
             pg.goto(f"{static_origin}/static/index.html")
             # Short timeout on purpose: a page that did not boot is a blank
             # page, and waiting 30s to learn that wastes a run.
-            pg.wait_for_selector('[role="treeitem"]', timeout=8000)
+            pg.wait_for_selector('[role="treeitem"]', state="attached", timeout=8000)
             yield pg
         finally:
             browser.close()

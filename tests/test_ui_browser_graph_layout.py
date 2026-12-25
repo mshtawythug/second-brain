@@ -137,7 +137,7 @@ def test_rim_labels_stay_inside_the_inspector(page: Any, viewport_width: int, fa
 
     scroll, client = page.evaluate(
         """() => {
-            const i = document.getElementById('inspector');
+            const i = document.querySelector('.local-graph');
             return [i.scrollWidth, i.clientWidth];
         }"""
     )
@@ -147,7 +147,7 @@ def test_rim_labels_stay_inside_the_inspector(page: Any, viewport_width: int, fa
 
     spill = page.evaluate(
         """() => {
-            const box = document.getElementById('inspector').getBoundingClientRect();
+            const box = document.querySelector('.local-graph').getBoundingClientRect();
             return [...document.querySelectorAll('.local-graph text')]
               .map((t) => [t.textContent, t.getBoundingClientRect()])
               .filter(([, r]) => r.left < box.left || r.right > box.right)
@@ -254,11 +254,13 @@ def test_the_root_label_sits_above_the_root_on_a_row_of_its_own(page: Any) -> No
 # --------------------------------------------------------- crowded rings --
 
 
-_WIDTHS = [320, 400, 1280]
+_WIDTHS = [320, 400, 768, 1280]
 
 #: The one width at which a crowded ring's wide run cannot force a cut — see
-#: test_a_crowded_ring_labels_only_the_neighbour_in_hand's docstring.
-_EDGE_NEVER_BINDS_CROWDED = 1280
+#: test_a_crowded_ring_labels_only_the_neighbour_in_hand's docstring. 768 since
+#: PR-N: the graph's card sits in the note's rail, 18rem at 1280 (where the edge
+#: now binds), and at <=780px the rail is a full-width drawer.
+_EDGE_NEVER_BINDS_CROWDED = 768
 
 
 def _nearest_on_ring(count: int, clock_hour: int) -> int:
@@ -333,19 +335,20 @@ def test_a_crowded_ring_labels_only_the_neighbour_in_hand(
     no two labels show together, so fitLabels skips the row bound there; were
     it applied, a hidden neighbour's box would still cut the label in hand —
     beside 12 o'clock on the 24 ring, "Synthetic Planning Note 0001" became
-    "S…", and the box checks below stayed green. So: at 1280, where the edge
+    "S…", and the box checks below stayed green. So: at 768, where the edge
     never binds, the label is its whole (capped) title; at every width EVERY
     label — the one in hand and the hidden ones — is the LONGEST cut the
     edge-only slot holds: the oracle, without its row bound.
 
-    **The 1280 ``wide`` runs are exempt from the face bit, and are copies of
-    the 1280 ``platform`` runs.** On a crowded ring only the inspector's edge
-    binds a label (no two show together), and at 1280 the inspector centres
-    the graph with room to spare: measured, a rim label's slot is ~540
-    viewBox units, while the suite's widest 28-character title measures ~250
-    in the wide face — and the character cap cuts any longer title first. No
-    title this test uses reaches the edge there, so nothing at 1280 tests the fit;
-    320 and 400 do, and assert it.
+    **The 768 ``wide`` runs are exempt from the face bit, and are copies of
+    the 768 ``platform`` runs.** On a crowded ring only the card's edge binds a
+    label (no two show together), and at 768 the rail is a full-width drawer
+    whose graph card has room to spare (measured at 1280 before PR-N, in the
+    inspector: a rim label's slot ~540 viewBox units, the suite's widest
+    28-character title ~250 in the wide face — and the character cap cuts any
+    longer title first). No title this test uses reaches the edge there, so
+    nothing at 768 tests the fit; 320, 400 and 1280 (an 18rem rail) do, and
+    assert it.
     """
     count = _SPEC_LABEL_THRESHOLD + 1 if count_kind == "threshold+1" else 24
     _use_face(page, face)
@@ -391,7 +394,7 @@ def test_a_crowded_ring_labels_only_the_neighbour_in_hand(
         fit = next(f for f in fits if f["id"] == node_id)
         if viewport_width == _EDGE_NEVER_BINDS_CROWDED:
             assert fit["longer"] is None, (
-                f"{how} on #{index} at 1280, where the edge never binds: "
+                f"{how} on #{index} at {viewport_width}, where the edge never binds: "
                 f"{fit['shown']!r} is not the whole title {fit['title']!r}"
             )
         page.evaluate("() => document.activeElement && document.activeElement.blur()")
@@ -452,21 +455,21 @@ _NARROW_NODE_INSET = 16
 #: are clipped at is the border-box edge ``getBoundingClientRect`` reports, and
 #: the padding box's width (``clientWidth``) is not the border box's.
 _INSPECTOR_BORDER_CSS = (
-    "#inspector { border-left: 24px solid transparent;"
+    ".note-aside > .local-graph { border-left: 24px solid transparent;"
     " border-right: 24px solid transparent; }"
 )
 
 #: The inspector's two border widths, in px, and the svg's scale (px per
 #: viewBox unit).
 _BORDERS_JS = """() => {
-    const style = getComputedStyle(document.getElementById('inspector'));
+    const style = getComputedStyle(document.querySelector('.local-graph'));
     return [parseFloat(style.borderLeftWidth), parseFloat(style.borderRightWidth),
             document.querySelector('.local-graph svg').getScreenCTM().a];
 }"""
 
 #: Every label running past either of the inspector's PADDING edges.
 _PADDING_SPILL_JS = """() => {
-    const host = document.getElementById('inspector');
+    const host = document.querySelector('.local-graph');
     const left = host.getBoundingClientRect().left + host.clientLeft;
     const right = left + host.clientWidth;
     return [...document.querySelectorAll('.local-graph text')]
@@ -538,7 +541,7 @@ def test_the_edge_clearance_covers_the_label_halo(page: Any) -> None:
     The inspector carries a border on BOTH sides, so the edges fitLabels fits
     to must be the padding box's: ``+ host.clientLeft`` on the left, and
     ``clientWidth`` — not the border box's ``offsetWidth`` — on the right.
-    The app's own #inspector has no side border, which leaves both terms
+    The app's graph card has a hairline border only, which leaves both terms
     untested everywhere else; each border is wider, in the slot it would add,
     than one more character (measured), so a fit to the border box takes one.
     """

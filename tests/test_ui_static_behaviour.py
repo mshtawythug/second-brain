@@ -745,6 +745,10 @@ def check_resize_is_not_inert(js: str) -> None:
     # defect this guard names, passing green.
     render = _block(js, "function renderInspector(", "\nexport async function saveNote(")
     appends = render.count("host.appendChild(")
+    # PR-N (U2-12) re-checked this count and left it at 5: the rail's cards now
+    # go to `#note-aside` through placeInspectorBlock, never to this host, and
+    # thread.js puts its filter inside `.note-head`, so neither adds an append
+    # here — the note is the inspector's only content.
     assert appends == 5, (
         "renderInspector appends to the inspector host "
         f"{appends} times, expected 5 (empty | head | withheld | editor | body). "
@@ -1756,10 +1760,11 @@ def check_hidden_toggles_survive_the_cascade(bundle: str) -> None:
     ``#ingest-error`` and ``#ingest-jobs-empty``, RM-40's ``#ingest-inbox-empty``,
     and UI-03's ``#ingest-history-empty``;
     RM-40's ``#ingest-inbox-fields`` is an ``.ingest-group``, saved by its rule).
-    Three carry a defensive ``[hidden]`` rule with nothing to compete against (``.toast``,
-    ``.thread-message`` and RM-03's ``.search-fallback``). The guard does not
-    demand a rule on those three defensive ones — requiring a rule that changes
-    no pixel would be the roster habit in a new costume — it demands only that
+    Five carry a defensive ``[hidden]`` rule with nothing to compete against (``.toast``,
+    ``.thread-message``, RM-03's ``.search-fallback``, and PR-N's ``.scrim`` and
+    ``.field-hint``). The guard does not demand a rule on those defensive ones —
+    requiring a rule that changes no pixel would be the roster habit in a new costume — it demands
+    only that
     the winner is ``none`` wherever a winner exists at all.
     """
     parts = _parts(bundle)
@@ -1836,15 +1841,13 @@ def check_hidden_toggles_survive_the_cascade(bundle: str) -> None:
 #: property a single-pair guard cannot have: a seventh could land beside it in
 #: silence, which is how the `.rail-head` pair went unnoticed until an audit
 #: went looking.
+#:
+#: EMPTY SINCE PR-N, and that is the target state rather than a gap. PR-N moved
+#: the shell's own breakpoints (`.shell`, `.inspector`, `.ledger`) to the end of
+#: layout.css, the sheet whose rules they override, and made both drawers
+#: layout.css's (U2-19), which took the tree drawer's restated `.rail` values
+#: with them. No selector is declared in two linked sheets for one property.
 CROSS_SHEET_OVERLAPS: dict[str, tuple[str, str]] = {
-    # PR-N moved the shell's own breakpoints (`.shell`, `.inspector`, `.ledger`)
-    # to the end of layout.css, the sheet whose rules they override, so those
-    # three are no longer cross-sheet fights. INERT TODAY, rostered anyway: the
-    # tree drawer (tree.css) restates layout.css's `.rail` values unchanged, so
-    # the order decides nothing — until somebody edits one of the two, which is
-    # the edit the recorded value catches.
-    ".rail {background}": ("tree.css", "var(--paper)"),
-    ".rail {border-right}": ("tree.css", "var(--hair)"),
     # The second shape (DIFFERENT selectors, equal specificity, one element) has
     # no live instance since RM-18b removed the last `class="shell deferred-tab"`
     # pane and its CSS. The scan for it stays, and stays proven: the
@@ -2406,8 +2409,9 @@ GUARDS: list[tuple[str, object, str, str, str, int]] = [
     # guard is green while looking at an empty list. Renaming the property at
     # all eleven sites is the shape that produces that.
     ("hidden-toggle-scan-finds-nothing", check_hidden_toggles_survive_the_cascade,
-     # UI-05: + #agent-mode-field; M5: + 8 in js/picker.js.
-     "static/*", ".hidden =", ".hiddenFlag =", 39),
+     # UI-05: + #agent-mode-field; M5: + 8 in js/picker.js; PR-N: + the
+     # drawer scrim (shell.js) and the new-note title hint (main.js).
+     "static/*", ".hidden =", ".hiddenFlag =", 41),
     # The DISCOVERY clause. `toast()`'s element stops being resolvable, the site
     # count is unchanged so the first assertion stays green, and only
     # "cannot tell what this hides" can fire. A guard that skipped the site
@@ -2462,19 +2466,9 @@ GUARDS: list[tuple[str, object, str, str, str, int]] = [
      check_cross_sheet_overlaps_are_rostered, "static/*",
      '<section class="agent-pane" id="tab-agent"',
      '<section class="agent-pane shell" id="tab-agent"', 1),
-    # The WINNER, not the set. Swapping two <link> tags leaves every overlap key
-    # unchanged — a fight is the same fight whoever wins it — so the first
-    # assertion stays green and only the recorded-winner one can fire. This is
-    # the mutation `check_layout_precedes_components` makes for one pair,
-    # generalised to every rostered pair.
-    ("cross-sheet-winner-flipped-by-link-order",
-     check_cross_sheet_overlaps_are_rostered, "static/*",
-     '<link rel="stylesheet" href="/static/css/layout.css">\n'
-     '<link rel="stylesheet" href="/static/css/components.css">\n'
-     '<link rel="stylesheet" href="/static/css/tree.css">',
-     '<link rel="stylesheet" href="/static/css/tree.css">\n'
-     '<link rel="stylesheet" href="/static/css/layout.css">\n'
-     '<link rel="stylesheet" href="/static/css/components.css">', 1),
+    # (No winner-flip row while CROSS_SHEET_OVERLAPS is empty: with nothing
+    # rostered there is no recorded winner to flip, and any overlap a mutation
+    # adds fails the set assertion first. See UNFIREABLE.)
 ]
 
 #: ``check_*`` functions deliberately absent from :data:`GUARDS`, each with the
@@ -2594,14 +2588,36 @@ def test_every_guard_can_fail(
 #: Assertions that no single mutation can reach, keyed by
 #: ``"<guard>::<assertion source text>"``, mapped to WHY.
 #:
-#: Currently empty, and that is a claim, not an oversight: every assertion in
-#: every guard is reachable by one of the 38 entries. The dict exists because
+#: One entry since PR-N (the recorded-winner check, unreachable while the
+#: overlap roster is empty, and tied to it by a test). The dict exists because
 #: the first genuinely-unreachable assertion must be annotated rather than
 #: silently tolerated — and because an exemption list with no guard on its own
 #: contents is how "temporarily excluded" becomes permanent. `test_no_stale_
 #: exemptions` below is that guard: an entry that names an assertion which no
 #: longer exists, or one that IS now fired, fails.
-UNFIREABLE: dict[str, str] = {}
+UNFIREABLE: dict[str, str] = {
+    # PR-N emptied CROSS_SHEET_OVERLAPS. The recorded-winner assertion compares
+    # each FOUND overlap with its roster entry, and the set assertion before it
+    # already fails on any found overlap the roster lacks, so with an empty
+    # roster the winner comparison is reached only with nothing to compare.
+    # It revives the moment an overlap is rostered, and
+    # test_the_winner_exemption_lasts_only_while_the_roster_is_empty then fails
+    # until this entry is deleted and a link-order-swap row proves it again.
+    "check_cross_sheet_overlaps_are_rostered::assert not wrong, (":
+        "no rostered overlap exists to have a winner (CROSS_SHEET_OVERLAPS is "
+        "empty since PR-N)",
+}
+
+
+def test_the_winner_exemption_lasts_only_while_the_roster_is_empty() -> None:
+    """The one UNFIREABLE entry is true only while nothing is rostered."""
+    key = "check_cross_sheet_overlaps_are_rostered::assert not wrong, ("
+    assert (key in UNFIREABLE) == (not CROSS_SHEET_OVERLAPS), (
+        "CROSS_SHEET_OVERLAPS and the recorded-winner exemption disagree: a "
+        "rostered overlap needs the winner assertion proven again (restore a "
+        "link-order-swap GUARDS row and delete the exemption); an empty roster "
+        "needs the exemption."
+    )
 
 
 def _assert_lines(function_name: str) -> dict[int, str]:

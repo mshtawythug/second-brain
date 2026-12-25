@@ -21,10 +21,10 @@ module sits outside that glob. Run it by path:
 **UNLIKE THE MARGINALIA TESTS, THIS FILE DOES NOT MOUNT THE MODULE ITSELF.**
 ``test_ui_browser_reading.py`` calls ``wireMarginalia()`` from
 ``page.evaluate``, which is why it cannot see a mis-wired ``boot()``. Here the
-graph is reached ONLY through ``js/main.js``'s ``boot()``, so the last-child
+graph is reached ONLY through ``js/main.js``'s ``boot()``, so the first-card
 test runs against the real wiring. Since ``placeInspectorBlock`` (``js/dom.js``)
 took over the block order it no longer depends on REGISTRATION order; what
-the last-child test now pins is that order with the related rail absent, and
+the first-card test now pins is that order with the related rail absent, and
 ``tests/test_ui_browser_inspector_blocks.py`` pins it for every arrival order.
 
 The ``/graph`` payload follows the contract the server route implements: root
@@ -351,28 +351,31 @@ def test_edit_mode_removes_the_graph_and_leaving_restores_it(page: Any) -> None:
     assert page.locator(".local-graph svg").count() == 1
 
 
-def test_the_graph_is_the_last_child_of_the_inspector(page: Any) -> None:
-    """(7) The block order through boot(), related rail absent — see header."""
+def test_the_graph_is_the_first_card_in_the_rail(page: Any) -> None:
+    """(7) The card order through boot(), related rail absent — see header.
+
+    U2-12: the graph is the rail's FIRST card ("Graph view"), above the table of
+    contents and the backlinks, and it is never in ``#inspector``."""
     _open(page)
     page.wait_for_selector(".local-graph svg")
-    # Wait out the backlinks fetch: it re-renders the marginalia asynchronously,
+    # Wait out the backlinks fetch: it re-renders its card asynchronously,
     # and this test is about the synchronous order of a full dispatch.
-    page.wait_for_selector(".marginalia .backlinks-rail a")
+    page.wait_for_selector("#note-aside > .backlinks-rail a")
     _dispatch(page, "{}")
 
-    children = page.evaluate(
-        "() => [...document.getElementById('inspector').children].map(c => c.className)"
+    cards = page.evaluate(
+        "() => [...document.getElementById('note-aside').children].map(c => c.className)"
     )
-    assert any("marginalia" in c for c in children), (
-        f"precondition: the marginalia is not mounted ({children}), so 'last' "
+    assert len(cards) > 1 and any("marginalia" in c for c in cards), (
+        f"precondition: the contents card is not mounted ({cards}), so 'first' "
         "would be vacuously true"
     )
-    assert "local-graph" in children[-1], (
-        f"#inspector children are {children}; the graph must be LAST when no "
-        "related rail is drawn (the harness serves /related as 404 by default). "
-        "The order is placeInspectorBlock's (js/dom.js); every arrival order "
-        "is pinned by tests/test_ui_browser_inspector_blocks.py."
+    assert "local-graph" in cards[0], (
+        f"#note-aside cards are {cards}; the graph must be FIRST. The order is "
+        "placeInspectorBlock's (js/dom.js); every arrival order is pinned by "
+        "tests/test_ui_browser_inspector_blocks.py."
     )
+    assert page.locator("#inspector .local-graph").count() == 0
 
 
 # --------------------------------------------------------------- hardening --
@@ -465,7 +468,7 @@ def test_a_confidential_note_under_the_default_lenses_never_requests_its_graph(
     """
     _NOTE_EXTRA["sensitivity"] = "confidential"
     open_without_waiting_on_blocks(page)
-    page.wait_for_selector("#inspector > .marginalia .backlinks-rail a")
+    page.wait_for_selector("#note-aside > .backlinks-rail a")
 
     assert f"/api/notes/{ROOT_ID}" in _REQUESTS, (
         "precondition: the note itself was never requested"
@@ -482,7 +485,7 @@ def test_a_confidential_note_under_the_default_lenses_never_requests_its_graph(
         "The graph is hidden for confidential notes on this server."
     )
     assert page.locator(".local-graph svg").count() == 0
-    assert page.locator(".marginalia .backlinks-rail").text_content().count(
+    assert page.locator("#note-aside > .backlinks-rail").text_content().count(
         "Synthetic Linker"
     ) == 1, "the backlinks rail did not render beside the notice"
     assert _ERRORS == [], f"uncaught errors: {_ERRORS}"

@@ -3,18 +3,16 @@
  * SAME SHAPE AS marginalia.js, and every contract in that module's header
  * applies here verbatim — read it first. In short:
  *
- * PLACED AFTER THE NOTE in `#inspector`. `.inspector` is `grid-template-rows:
- * auto 1fr`; `.note-head` must keep `auto` and `.note-body`/`.editor` must keep
- * `1fr`. Any child after them lands on an implicit `auto` row, which is the
- * only safe place for a new block. The figure goes in through
- * `placeInspectorBlock` (dom.js), which holds the ONE order of the blocks —
- * marginalia, this graph, the related rail — whatever order their fetches
- * resolve in. It is no longer "appended last": the related rail follows it.
+ * THE "GRAPH VIEW" CARD, FIRST IN THE NOTE'S RAIL (U2-12, `#note-aside`). The
+ * figure goes in through `placeInspectorBlock` (dom.js), which holds the ONE
+ * order of the cards — this graph, the table of contents, Related, Linked from —
+ * whatever order their fetches resolve in. Labels are fitted to the CARD's padding
+ * box, inside the rail that would clip them, so a label never crosses the card's
+ * border (aside.css drops the svg's own rim gutter in the card).
  *
- * SUBSCRIBER ORDER IS A WIRING CONTRACT. `renderInspector` wipes `#inspector`
- * (`host.textContent = ""`) on every dispatch, so this renderer must be
- * registered AFTER it. Where the figure lands no longer depends on the order
- * the three block renderers are registered in — `placeInspectorBlock` decides.
+ * SUBSCRIBER ORDER. Registered after renderInspector, as before; where the
+ * figure lands does not depend on the order the card renderers are registered
+ * in — `placeInspectorBlock` decides.
  *
  * GEOMETRY IS THE SERVER'S. `GET /api/notes/{id}/graph` returns every node
  * already placed (root at the centre, neighbours on a ring). Nothing here
@@ -26,7 +24,7 @@
  * whoever wrote the note, and a title is never markup.
  */
 
-import { $, el, placeInspectorBlock } from "/static/js/dom.js";
+import { el, placeInspectorBlock, railCard, railHost } from "/static/js/dom.js";
 import { perNoteFetch } from "/static/js/note_fetch.js";
 import {
   isConfidentialNote, servesConfidential, state, subscribe,
@@ -44,7 +42,7 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const LABEL_MAX_CHARS = 28;
 
 /* Clearance, in viewBox units, that fitLabels keeps between a label and the
-   inspector's edge and between two labels sharing a row. It covers the
+   card's edge and between two labels sharing a row. It covers the
    3-unit halo graph.css strokes round every glyph, with room to spare.
    Pinned against that halo — read from the label's computed stroke-width,
    not from here — at both edges by test_the_edge_clearance_covers_the_label_halo
@@ -68,7 +66,7 @@ const DEFAULT_SIZE = 320;
    produces: the narrowest shared-row slot it makes is ~186 units (the
    ~190-unit pair below, less LABEL_CLEARANCE), and on a crowded ring no
    two labels show together at all. The floor is still pinned, on a slot a
-   test places below it — on the inspector's edge — by
+   test places below it — on the card's edge — by
    test_a_slot_narrower_than_the_ellipsis_leaves_the_bare_ellipsis, which
    requires the bare "…" there. The threshold decides when that
    slot is too narrow to be worth reading. On the server's ring
@@ -146,11 +144,11 @@ const ROOT_LABEL_GAP = 6;
 
 let wired = false;
 
-/* Refits the drawn graph's labels whenever its svg OR the inspector changes
-   size: a label's slot is partly the inspector's edge in viewBox units, which
+/* Refits the drawn graph's labels whenever its svg OR its card changes
+   size: a label's slot is partly the card's edge in viewBox units, which
    moves when either box does. BOTH, because neither box tracks the other for
    certain: the svg is capped at 24rem (graph.css), so on a wide desktop the
-   inspector can resize while the svg's border box does not. Today the svg's
+   card can resize while the svg's border box does not. Today the svg's
    content box still moves (its gutter is a percentage of the figure), but a
    fixed gutter would end that. Each is pinned by its own test. One callback per
    delivery refits the one drawn svg ONCE, however many of the two boxes
@@ -177,6 +175,14 @@ const fetchGraph = perNoteFetch({
   rerender: () => renderGraph(),
 });
 
+/* The "Graph view" card (U2-12): a figure carrying the shared rail-card heading,
+   named for what it draws. */
+function graphCard() {
+  const figure = railCard("figure", "local-graph", "Graph view");
+  figure.setAttribute("aria-label", GRAPH_LABEL);
+  return figure;
+}
+
 /* Idempotent, like wireMarginalia(): a second call must not register a second
    subscriber drawing a second figure over the first. */
 export function wireGraph() {
@@ -187,7 +193,7 @@ export function wireGraph() {
 }
 
 export function renderGraph() {
-  const host = $("inspector");
+  const host = railHost();
   if (!host) return;
 
   /* Remove our own previous block BEFORE deciding whether to draw. Not every
@@ -229,7 +235,7 @@ export function renderGraph() {
   fitted = svg;
   fitLabels(svg);
   refit.observe(svg);
-  refit.observe(host);
+  refit.observe(block);
 }
 
 /* MIRRORS routes_graph.note_graph's gate EXACTLY, and the two change together:
@@ -246,8 +252,7 @@ function graphRefusedHere(note) {
    canonical order (placeInspectorBlock) and is removed with it on the next
    render. Same shape as the "no links yet" notice in buildBlock. */
 function buildRefusedNotice() {
-  const figure = el("figure", "local-graph");
-  figure.setAttribute("aria-label", GRAPH_LABEL);
+  const figure = graphCard();
   figure.appendChild(el("p", "graph-withheld", GRAPH_REFUSED_NOTICE));
   return figure;
 }
@@ -285,8 +290,7 @@ function buildBlock(graph) {
   const isolated = graph.nodes.length === 1;
   if (isolated && graph.corpusLinked) return null;
 
-  const figure = el("figure", "local-graph");
-  figure.setAttribute("aria-label", GRAPH_LABEL);
+  const figure = graphCard();
 
   if (isolated) {
     figure.appendChild(
@@ -434,8 +438,8 @@ function cut(title, chars) {
  * those differ by more than the ring has to spare: a 28-char title that fits
  * between two nodes in SF Pro does not in DejaVu Sans. So every label gets a
  * SLOT, in viewBox units, from geometry alone —
- *   - centred on its node, it must stay inside the inspector, whose
- *     `overflow-y: auto` would clip it mid-word: twice the distance from the
+ *   - centred on its node, it must stay inside its card, inside the rail
+ *     whose `overflow-y: auto` would clip it mid-word: twice the distance from the
  *     node to the nearer edge;
  *   - on a ring where labels show together (not data-crowded), it must not
  *     meet a label whose row it shares: the distance between the two nodes,
@@ -453,11 +457,11 @@ function fitLabels(svg) {
      the all-zero inspector rect would make every slot negative and every
      label a bare "…". The observer refits when the box returns.
      The ONE guard. An svg with a box is rendered, so it is still inside the
-     #inspector it was placed in (nothing moves it), that inspector has a box
+     card it was placed in (nothing moves it), that card has a box
      too, and the svg's CTM is non-null; no stylesheet scales or mirrors the
      svg or an ancestor, so the CTM's `a` is its positive scale. */
   if (!svg.getBoundingClientRect().width) return;
-  const host = svg.closest("#inspector");
+  const host = svg.closest(".local-graph");
   const ctm = svg.getScreenCTM();
   const edge = host.getBoundingClientRect().left + host.clientLeft;
   const left = (edge - ctm.e) / ctm.a + LABEL_CLEARANCE;

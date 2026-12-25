@@ -71,7 +71,9 @@ kbd.hint {
 
 .results { list-style: none; margin: 0; padding: 0; }
 .result {
-  display: grid; grid-template-columns: var(--gutter-w) 1fr;
+  /* `minmax(0, 1fr)`, not `1fr` (= minmax(auto, 1fr)): a long title must shrink
+     the track, not widen the ledger (U2-12). */
+  display: grid; grid-template-columns: var(--gutter-w) minmax(0, 1fr);
   gap: var(--s-2);
   padding: var(--s-2) var(--s-4) var(--s-3);
   border-bottom: var(--hair);
@@ -140,6 +142,15 @@ kbd.hint {
 
 @media (max-width: 780px) {
   .filters select, .filters input { max-width: 7rem; }
+}
+
+/* Touch targets (U2-22, gate 1): 44px rows at <=1279px or on a coarse pointer,
+   as gate 1's two halves (see components.css). */
+@media (max-width: 1279px) {
+  .search-box, .filters select, .filters input { min-block-size: 2.75rem; }
+}
+@media (pointer: coarse) {
+  .search-box, .filters select, .filters input { min-block-size: 2.75rem; }
 }
 
 /* Motion is opt-in (U2-32): see components.css. */

@@ -150,8 +150,14 @@
   --s-1: 0.25rem; --s-2: 0.5rem; --s-3: 0.75rem; --s-4: 1rem;
   --s-5: 1.5rem;  --s-6: 2rem;   --s-7: 3rem;
 
+  /* The shell's columns (U2-12, gate 1): tree 15-20rem, ledger 21-28rem, the
+     note's rail 18rem (20rem from 1600px, layout.css). The top bar's height is
+     a token because the shell, the Ingest and Agent panes and the drawers all
+     subtract it, and it doubles at <=480px (components.css). */
   --rail-w:   clamp(15rem, 18vw, 20rem);
-  --ledger-w: clamp(21rem, 27vw, 30rem);
+  --ledger-w: clamp(21rem, 24vw, 28rem);
+  --aside-w:  18rem;
+  --topbar-h: 2.75rem;
   --gutter-w: 5.5rem;
   --radius: 3px;            /* near-square: index card, not pill */
   --radius-chip: 2px;

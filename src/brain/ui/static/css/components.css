@@ -31,7 +31,7 @@
   display: flex;
   align-items: center;
   gap: var(--s-5);
-  height: 2.75rem;
+  height: var(--topbar-h);
   padding: 0 var(--s-4);
   border-bottom: var(--hair);
   background: var(--paper-raised);
@@ -91,6 +91,7 @@
   cursor: pointer; padding: var(--s-1) var(--s-2); color: var(--ink-muted);
 }
 .badge {
+  white-space: nowrap;
   font-family: var(--font-mono); font-size: var(--t-meta);
   text-transform: uppercase; letter-spacing: 0.06em;
   color: var(--flag-draft-ink); border: 1px solid var(--flag-draft);
@@ -180,6 +181,14 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
   border: 1px solid var(--rule-strong); border-radius: var(--radius);
   background: var(--paper); padding: var(--s-2); font-size: var(--t-ui);
 }
+/* The new-note dialog's "A title is required" (U2-27): the muted voice of a
+   hint, shown only while Create is disabled. */
+.field-hint { margin: 0; font-size: var(--t-meta); color: var(--ink-muted); }
+.field-hint[hidden] { display: none; }
+/* --ink-muted, not the spec's --ink-faint: --ink-faint is text-unsafe on every
+   ground (check_ink_faint_used_once), and the "e.g." wording is what makes the
+   placeholder read as an example rather than a filled value. */
+.field input::placeholder { color: var(--ink-muted); }
 .modal-actions {
   display: flex; justify-content: flex-end; gap: var(--s-2);
   margin: var(--s-2) 0 0; padding: 0;
@@ -233,13 +242,16 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
 
 /* ----------------------------------------------------------- responsive --- */
 
-/* The menu button is hidden at desktop width and revealed below. Every keyboard
-   shortcut needs a visible, clickable equivalent — a drawer that only Cmd+B can
-   open is unusable on a touch device. */
-.rail-toggle { display: none; }
+/* THE PANE TOGGLES (U2-12, U2-19) show at every width on the Notes tab and
+   nowhere else: the Ingest and Agent tabs have no tree and no note rail.
+   js/shell.js gives each its state; `aria-pressed` on the rail's draws the
+   pressed look, so the state is visible as well as announced. */
+body:not([data-tab="notes"]) .pane-toggle { display: none; }
+.aside-toggle[aria-pressed="true"] {
+  color: var(--ink); background: var(--accent-soft); border-color: var(--accent);
+}
 
 @media (max-width: 1100px) {
-  .rail-toggle { display: inline-block; }
   /* The A9 sentence does not fit this top bar beside the badge (measured: it
      squeezed READ-ONLY onto two lines at 900px). Show the short form and keep
      the full one VISUALLY hidden — not display:none — so it stays the live
@@ -260,6 +272,30 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
     position: absolute; width: 1px; height: 1px; overflow: hidden;
     clip-path: inset(50%); white-space: nowrap;
   }
+}
+
+/* THE NARROW TOP BAR (U2-21): two rows at <=480px. The brand, the badge and the
+   icon toggles on the first; the tab strip on the second, full width, the tabs
+   sharing it equally, so no label is clipped and the strip never scrolls. The
+   bar's height is the token the shell and the drawers subtract. */
+@media (max-width: 480px) {
+  :root { --topbar-h: 5.5rem; }
+  .topbar { flex-wrap: wrap; row-gap: 0; align-content: stretch; }
+  .tabs { order: 1; flex: 1 0 100%; }
+  .tab { flex: 1 1 0; }
+}
+
+/* TOUCH TARGETS (U2-22, gate 1) for the shared chrome: 44px (2.75rem) at
+   <=1279px or on a coarse pointer, written as gate 1's two halves, one feature
+   per @media, exactly as controls.css does. Dense desktop sizes stay at
+   >=1280px with a fine pointer. */
+@media (max-width: 1279px) {
+  .icon-btn { min-block-size: 2.75rem; min-inline-size: 2.75rem; }
+  .tab, .ghost-btn, .accent-btn, .danger-btn, .field input { min-block-size: 2.75rem; }
+}
+@media (pointer: coarse) {
+  .icon-btn { min-block-size: 2.75rem; min-inline-size: 2.75rem; }
+  .tab, .ghost-btn, .accent-btn, .danger-btn, .field input { min-block-size: 2.75rem; }
 }
 
 /* Motion is opt-IN: every transition lives inside this block, so the

@@ -29,6 +29,7 @@
  */
 
 import { api } from "/static/js/api.js";
+import { bumpCorpusRevision } from "/static/js/store.js";
 
 export const POLL_FAST_MS = 1000;
 export const POLL_SLOW_MS = 3000;
@@ -178,6 +179,8 @@ export function pollJob(id, { onUpdate, onGone, onUnreachable, immediate = false
     onUpdate(snapshot);
     if (isTerminal(snapshot.state)) {
       stopped = true;
+      /* A settled job may have changed the corpus (PR-N seam). */
+      bumpCorpusRevision();
       return;
     }
     schedule(pollDelay(Date.now() - started, document.visibilityState === "hidden"));

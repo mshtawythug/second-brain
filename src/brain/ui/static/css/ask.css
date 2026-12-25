@@ -22,7 +22,7 @@
  */
 
 .agent-pane {
-  height: calc(100vh - 2.75rem);
+  height: calc(100dvh - var(--topbar-h));
   overflow-y: auto;
   background: var(--paper);
   color: var(--ink);

@@ -82,7 +82,8 @@ def page(static_origin: str) -> Iterator[Any]:
     with sync_api.sync_playwright() as p:
         browser = p.chromium.launch()
         try:
-            pg = browser.new_page()
+            # 1600px: the vault tree is a column from 1600 (U2-12); below it, a closed drawer.
+            pg = browser.new_page(viewport={"width": 1600, "height": 900})
             pg.route("**/api/**", route_api)
             pg.goto(f"{static_origin}/static/index.html")
             yield pg
@@ -190,7 +191,8 @@ def test_a_token_with_reserved_characters_reaches_the_api_intact(
     with sync_api.sync_playwright() as p:
         browser = p.chromium.launch()
         try:
-            pg = browser.new_page()
+            # 1600px: the vault tree is a column from 1600 (U2-12); below it, a closed drawer.
+            pg = browser.new_page(viewport={"width": 1600, "height": 900})
             errors: list[str] = []
             pg.on("pageerror", lambda exc: errors.append(str(exc)))
             pg.route("**/api/**", route_api)
@@ -299,7 +301,8 @@ def _load_against(
     with sync_api.sync_playwright() as p:
         browser = p.chromium.launch()
         try:
-            pg = browser.new_page()
+            # 1600px: the vault tree is a column from 1600 (U2-12); below it, a closed drawer.
+            pg = browser.new_page(viewport={"width": 1600, "height": 900})
             pg.route("**/api/**", route_api)
             pg.goto(f"{static_origin}/static/index.html{fragment}")
             pg.wait_for_load_state("networkidle")
@@ -410,7 +413,8 @@ def test_an_upload_refused_for_its_token_shows_the_notice(static_origin: str) ->
     with sync_api.sync_playwright() as p:
         browser = p.chromium.launch()
         try:
-            pg = browser.new_page()
+            # 1600px: the vault tree is a column from 1600 (U2-12); below it, a closed drawer.
+            pg = browser.new_page(viewport={"width": 1600, "height": 900})
             pg.route("**/api/**", route_api)
             pg.goto(f"{static_origin}/static/index.html")
             pg.wait_for_load_state("networkidle")
@@ -497,10 +501,11 @@ def app_page(static_origin: str) -> Iterator[tuple[Any, dict[str, bool]]]:
     with sync_api.sync_playwright() as p:
         browser = p.chromium.launch()
         try:
-            pg = browser.new_page()
+            # 1600px: the vault tree is a column from 1600 (U2-12); below it, a closed drawer.
+            pg = browser.new_page(viewport={"width": 1600, "height": 900})
             pg.route("**/api/**", route_api)
             pg.goto(f"{static_origin}/static/index.html")
-            pg.wait_for_selector('[role="treeitem"]', timeout=8000)
+            pg.wait_for_selector('[role="treeitem"]', state="attached", timeout=8000)
             yield pg, refuse
         finally:
             browser.close()

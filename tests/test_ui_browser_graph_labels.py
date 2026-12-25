@@ -269,7 +269,7 @@ _NO_SEGMENTER_JS = "delete Intl.Segmenter;"
 _EDGE_SLOT_JS = """(clearance) => {
     const svg = document.querySelector('.local-graph svg');
     const ctm = svg.getScreenCTM();
-    const host = document.getElementById('inspector');
+    const host = document.querySelector('.local-graph');
     const edge = host.getBoundingClientRect().left + host.clientLeft;
     const left = (edge - ctm.e) / ctm.a + clearance;
     const right = (edge + host.clientWidth - ctm.e) / ctm.a - clearance;
@@ -305,7 +305,7 @@ def test_a_label_is_cut_at_the_cap_by_whole_characters(page: Any, case: str) -> 
     if case.endswith("-absent"):
         page.add_init_script(_NO_SEGMENTER_JS)
         page.reload()
-        page.wait_for_selector('[role="treeitem"]')
+        page.wait_for_selector('[role="treeitem"]', state="attached")
         assert page.evaluate("() => typeof Intl.Segmenter") == "undefined", (
             "precondition: Intl.Segmenter is still present, so the fallback did not run"
         )

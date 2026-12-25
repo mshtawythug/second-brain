@@ -1,5 +1,5 @@
 /* The DOM primitives every render module uses — `$`, `el`, `toast` — and the
- * one rule for where a block goes in `#inspector` (`placeInspectorBlock`).
+ * one rule for where a card goes in the note's rail (`placeInspectorBlock`).
  *
  * NOT in the spec's §2 table, which lists seven js modules. `$`, `el` and
  * `toast` are used by tree.js, results.js, inspector.js and main.js alike, so
@@ -69,22 +69,35 @@ export function watchTruncation(host, rowSelector, textSelector) {
     .observe(host);
 }
 
-/* THE ORDER OF THE BLOCKS AFTER THE NOTE IN `#inspector`, DEFINED ONCE.
+/* THE NOTE'S RAIL: its host, its card shape, and the order of its cards,
+ * DEFINED ONCE (U2-12).
  *
- * Three modules draw a block into `#inspector` after the note's own children —
- * marginalia.js, graph.js, related.js — and each re-renders when ITS OWN fetch
- * resolves. With a bare `host.appendChild` the order on screen was the order
- * the network happened to answer in: a late `/links` response re-appended the
- * marginalia below the graph. This list is the one source of truth for the
- * order, by the class each block carries, and `placeInspectorBlock` is the
- * only way a block enters the host.
+ * Four modules draw a card into the rail, `#note-aside` — graph.js, marginalia.js
+ * (the table of contents), related.js and backlinks.js — and each re-renders
+ * when ITS OWN fetch resolves. With a bare `appendChild` the order on screen
+ * would be the order the network answered in. This list is the one source of
+ * truth for the order, by the class each card carries, and
+ * `placeInspectorBlock` is the only way a card enters the host. The order is
+ * the old site's right column: Graph view, Table of contents (above Related, so
+ * a long list cannot squash it), Related, then Linked from.
  *
- * Every block still lands AFTER the note's own children (`.note-head`, then
- * the body/editor on the `1fr` track — see marginalia.js's header), because a
- * block is only ever inserted before ANOTHER BLOCK that ranks after it, or
- * appended; never before a child that is not in this list.
+ * The rail is a sibling of `#inspector`, not inside its grid, so a card never
+ * takes one of the note's grid tracks; renderInspector's wipe does not reach it,
+ * and each renderer removes its own previous card before drawing.
  */
-const INSPECTOR_BLOCKS = ["marginalia", "local-graph", "related-rail"];
+const INSPECTOR_BLOCKS = ["local-graph", "marginalia", "related-rail", "backlinks-rail"];
+
+/* The rail every card is placed in. */
+export const railHost = () => $("note-aside");
+
+/* A rail card: `<tag class="<block> rail-card" aria-label=…>` opening with its
+   heading, one shared heading style for every card (U2-06). */
+export function railCard(tag, blockClass, heading) {
+  const card = el(tag, `${blockClass} rail-card`);
+  card.setAttribute("aria-label", heading);
+  card.appendChild(el("h2", "rail-heading", heading));
+  return card;
+}
 
 function blockRank(node) {
   return INSPECTOR_BLOCKS.findIndex((name) => node.classList.contains(name));

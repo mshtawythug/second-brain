@@ -22,9 +22,17 @@ import { $, toast } from "/static/js/dom.js";
 import { hydrateIcons } from "/static/js/icons.js";
 import { upgradeAll } from "/static/js/picker.js";
 import {
-  cancelPendingUrlWrite, dispatch, hasUnsavedDraft, readUrl, restoreUrl, state, subscribe,
-  syncUrl,
+  bumpCorpusRevision, cancelPendingUrlWrite, dispatch, hasUnsavedDraft, readUrl, restoreUrl,
+  state, subscribe, syncUrl,
 } from "/static/js/store.js";
+/* The filter row (PR-N seam): drawn into #filter-row BEFORE upgradeAll(), so its
+   selects are upgraded like the static markup they replaced. */
+import { loadFacets, mountFilterRow, syncFilterControls } from "/static/js/filters.js";
+/* The two side panes and their drawers (U2-12, U2-19). Order-free: it owns the
+   pane toggles and the scrim, and its subscriber only closes a drawer. */
+import { closeDrawer, wireShell } from "/static/js/shell.js";
+/* What boot shows with no note in the URL (PR-N seam, U2-07 builds on it). */
+import { showLanding } from "/static/js/landing.js";
 import {
   loadTree, onTreeKeydown, renderTree, wireIngestedToggle,
 } from "/static/js/tree.js";
@@ -55,6 +63,7 @@ import { wireGraph } from "/static/js/graph.js";
    draws into #inspector, so it is wired after subscribe(renderInspector). See
    boot(). */
 import { wireRelated } from "/static/js/related.js";
+import { wireBacklinks } from "/static/js/backlinks.js";
 import { wireThread } from "/static/js/thread.js";
 /* The Ingest tab (RM-11). Order-free like wirePalette(): it owns #tab-ingest,
    which no renderer touches, and subscribes to nothing. It loads its config the
@@ -63,36 +72,19 @@ import { wireIngest } from "/static/js/ingest.js";
 /* RM-18b: the Agent tab, mounted like the Ingest tab (order-free, owns #tab-agent). */
 import { wireAsk } from "/static/js/ask.js";
 
-/* The filter controls, as [element id, state.filters key] pairs. Declared once
-   because boot() seeds them from the URL and wireControls() binds them, and two
-   hand-maintained copies of the same list is how one of them silently loses a
-   filter. */
-const FILTERS = [
-  ["f-source", "source"], ["f-type", "type"],
-  ["f-tag", "tag"], ["f-after", "after"], ["f-before", "before"],
-];
-
-async function loadFacets() {
-  try {
-    const facets = await api("/api/facets");
-    fillSelect($("f-source"), "Source", facets.sources);
-    fillSelect($("f-type"), "Type", facets.content_types);
-    fillSelect($("f-tag"), "Tag", facets.tags);
-  } catch (e) { /* dropdowns degrade to empty; search still works */ }
-}
-
-function fillSelect(node, label, buckets) {
-  node.textContent = "";
-  node.appendChild(new Option(label, ""));
-  for (const bucket of buckets) {
-    const text = bucket.count == null ? bucket.value : `${bucket.value} (${bucket.count})`;
-    node.appendChild(new Option(text, bucket.value));
-  }
+/* U2-27: Create is disabled until the title has a non-space character, with the
+   hint saying why, as the delete confirm gates its button. A disabled submit
+   also means Enter in a field cannot submit the form. */
+function syncNewNoteGate() {
+  const empty = !$("new-title").value.trim();
+  $("new-create").disabled = empty;
+  $("new-title-hint").hidden = !empty;
 }
 
 function newNote() {
   const dialog = $("new-dialog");
   $("new-title").value = ""; $("new-folder").value = ""; $("new-tags").value = "";
+  syncNewNoteGate();
   dialog.addEventListener("close", async () => {
     if (dialog.returnValue !== "ok") return;
     const title = $("new-title").value.trim();
@@ -106,6 +98,7 @@ function newNote() {
           tags: $("new-tags").value.split(",").map((t) => t.trim()).filter(Boolean),
         },
       });
+      bumpCorpusRevision();
       await loadTree();
       openNote(created.id);
       toast("Created");
@@ -130,6 +123,9 @@ function wireTabs() {
       for (const name of ["notes", "ingest", "agent"]) {
         $(`tab-${name}`).hidden = name !== tab.dataset.tab;
       }
+      /* The pane toggles show only on the tab that has the panes (U2-19). */
+      document.body.dataset.tab = tab.dataset.tab;
+      closeDrawer({ returnFocus: false });
     });
   }
 }
@@ -138,12 +134,10 @@ function wireTabs() {
    and onPopState() must agree: a Back that restored the note but left a stale
    query in the search box would show a URL, a result list and an input that
    disagree about what the user searched for. Two copies of this loop is how one
-   of them silently loses a filter — the same reason FILTERS is declared once. */
+   of them silently loses a filter — the same reason filters.js declares FILTERS once. */
 function seedControls() {
   $("q").value = state.q;
-  for (const [id, key] of FILTERS) {
-    $(id).value = state.filters[key];
-  }
+  syncFilterControls();
 }
 
 /* Back / Forward. The URL is the source of truth for shareable state, so the
@@ -225,6 +219,7 @@ async function goHome(event) {
   state.q = "";
   for (const key of Object.keys(state.filters)) state.filters[key] = "";
   state.selectedId = null;
+  state.folder = "";
   state.offset = 0;
   seedControls();
   document.body.dataset.view = "list";
@@ -237,19 +232,13 @@ function wireControls() {
   $("q").addEventListener("input", (event) => {
     state.q = event.target.value; syncUrl(); scheduleSearch();
   });
-  for (const [id, key] of FILTERS) {
-    $(id).addEventListener("change", (event) => {
-      state.filters[key] = event.target.value; syncUrl(); runSearch();
-    });
-  }
+  $("new-title").addEventListener("input", syncNewNoteGate);
+  $("new-cancel").addEventListener("click", () => $("new-dialog").close("cancel"));
   /* One listener on the container, which survives every renderTree — the tree's
      children are replaced wholesale, the container never is. */
   $("tree").addEventListener("keydown", onTreeKeydown);
   $("new-note").addEventListener("click", newNote);
   document.querySelector(".brand").addEventListener("click", goHome);
-  $("rail-toggle").addEventListener("click", () => {
-    document.querySelector(".rail").classList.toggle("is-open");
-  });
   window.addEventListener("popstate", onPopState);
   $("theme-toggle").addEventListener("click", () => {
     const next = effectiveTheme() === "dark" ? "light" : "dark";
@@ -288,10 +277,11 @@ async function boot() {
   /* First, and order-free: fills index.html's static <svg data-icon> chrome,
      which no renderer rebuilds. */
   hydrateIcons();
+  mountFilterRow();
   /* Also order-free, and before seedControls(): every `<select data-upgrade="picker">`
      in the markup (the three filters, the Ingest type, the Agent mode) is hidden
      and drawn as the designed picker (gate 3). The selects stay the value
-     holders, so the FILTERS listeners and seedControls() below are unchanged. */
+     holders, so filters.js's listeners and seedControls() below are unchanged. */
   upgradeAll();
   syncThemeToggle();
   readUrl();
@@ -308,6 +298,7 @@ async function boot() {
      nothing, so no renderer can wipe it. renderResults — which is what drives
      the control — is subscribed on the line below like every other renderer. */
   wireTabs(); wireKeys(); wireControls(); wirePalette(); wireIngestedToggle(); wirePager();
+  wireShell();
   /* wireMarginalia() IS LAST ON THIS LINE AND MAY NOT MOVE LEFT OF
      subscribe(renderInspector). store.js's dispatch() runs listeners in
      REGISTRATION order, and renderInspector opens with `host.textContent = ""`
@@ -344,6 +335,9 @@ async function boot() {
      to the block order. */
   wireGraph();
   wireRelated();
+  /* The "Linked from" card, split out of marginalia.js (U2-12). Placed by
+     placeInspectorBlock like the three above, so its line is order-free. */
+  wireBacklinks();
   wireWatcherStatus();
   wireIngest();
   wireAsk();
@@ -366,6 +360,7 @@ async function boot() {
   await Promise.all([loadTree(), loadFacets()]);
   if (state.q) runSearch();
   if (state.selectedId) openNote(state.selectedId);
+  else showLanding();
   dispatch({});
 }
 

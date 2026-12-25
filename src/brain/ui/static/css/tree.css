@@ -1,6 +1,6 @@
 /* tree — the left column: the vault tree and its head (PR-N, moved out of
- * components.css unchanged). Its drawer rules and its motion sit at the end of
- * this sheet, after the rules they override.
+ * components.css unchanged). Its drawer is layout.css's (U2-19: one drawer
+ * behaviour for both panes); its motion sits at the end of this sheet.
  */
 
 /* ----------------------------------------------------------------- rail --- */
@@ -40,16 +40,13 @@
 .tree-note .tree-label { padding-left: var(--s-5); }
 .dot-draft { color: var(--flag-draft); font-size: 0.7em; }
 
-/* ----------------------------------------------------------- responsive --- */
-
-/* Below 1100px the rail becomes an overlay drawer (Cmd+B, or the menu button). */
-@media (max-width: 1100px) {
-  .rail {
-    position: fixed; top: 2.75rem; bottom: 0; left: 0; width: var(--rail-w);
-    z-index: 5; border-right: var(--hair); background: var(--paper);
-    transform: translateX(-101%);
-  }
-  .rail.is-open { transform: none; }
+/* Touch targets (U2-22, gate 1): 44px rows at <=1279px or on a coarse pointer,
+   as gate 1's two halves (see components.css). */
+@media (max-width: 1279px) {
+  .tree-label { min-block-size: 2.75rem; }
+}
+@media (pointer: coarse) {
+  .tree-label { min-block-size: 2.75rem; }
 }
 
 /* Motion is opt-in (U2-32): see components.css. */
@@ -58,5 +55,4 @@
     transition: background-color var(--dur-fast) var(--ease),
                 color var(--dur-fast) var(--ease);
   }
-  .rail { transition: transform var(--dur) var(--ease); }
 }
