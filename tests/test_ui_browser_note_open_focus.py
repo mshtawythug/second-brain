@@ -299,6 +299,55 @@ def test_a_palette_pick_from_the_tree_focuses_the_title(browser: Any, origin: st
         page.context.close()
 
 
+def test_a_click_in_the_tree_column_keeps_focus_and_announces(
+        browser: Any, origin: str) -> None:
+    """#191 audit LOW-1: a pointer click on a tree note is a tree open, like Enter."""
+    loaded = boot(browser, origin, stubs=STUBS, width=1920)
+    page = loaded.page
+    try:
+        page.wait_for_selector(TREE_ITEM, state="visible")
+
+        page.click(TREE_ITEM)
+
+        page.wait_for_function(f"{ANNOUNCED} === 'Opened Synthetic result 1'", timeout=5000)
+        assert page.evaluate("() => Boolean(document.activeElement?.closest('#tree'))")
+        assert not page.evaluate(TITLE_HAS_FOCUS)
+    finally:
+        page.context.close()
+
+
+def test_arrowing_on_in_the_tree_while_a_palette_pick_loads_keeps_focus_there(
+        browser: Any, origin: str) -> None:
+    """#191 audit LOW-2: the palette returns focus to a tree item and opens a note
+    (not a tree open). If the user arrows to another tree item while it loads,
+    focus stays on that item: only the rebuilt opener itself counts as not moved."""
+    other_path = f"/api/notes/{OTHER_ID}"
+    loaded = boot(browser, origin, stubs=STUBS, hold=frozenset({other_path}), width=1920)
+    page = loaded.page
+    try:
+        page.wait_for_selector(TREE_ITEM, state="visible")
+        page.focus(TREE_ITEM)
+        page.keyboard.press("Control+p")
+        page.wait_for_selector("dialog.palette[open] input", state="visible")
+        page.keyboard.type("result 2")
+        with page.expect_request(lambda request: request.url.endswith(other_path)):
+            page.keyboard.press("Enter")
+        page.keyboard.press("ArrowDown")
+        moved_to = page.evaluate("() => document.activeElement?.getAttribute('href')")
+        assert moved_to not in (None, f"?id={NOTE_ID}")
+
+        loaded.wait_held(other_path).fulfill(
+            status=200, body=json.dumps(OTHER), content_type="application/json")
+
+        page.wait_for_function(
+            "() => document.querySelector('#inspector .note-title')?.textContent"
+            " === 'Synthetic result 2'", timeout=5000)
+        assert page.evaluate("() => document.activeElement?.getAttribute('href')") == moved_to
+        assert not page.evaluate(TITLE_HAS_FOCUS)
+    finally:
+        page.context.close()
+
+
 def test_a_failed_open_leaves_no_announcement(browser: Any, origin: str) -> None:
     """Sec (#190): after a tree-column announcement, an open of another note that
     fails leaves no sentence about the note that was open before."""

@@ -131,10 +131,13 @@ function focusNoteTitle(id, start) {
     announceOpened(id, document.querySelector("#inspector .note-title")?.textContent);
     return;
   }
-  /* An opener in the tree was rebuilt with it; renderTree put focus on the new
-     node for the same item, so focus in the tree counts as not moved. */
+  /* A tree opener is rebuilt with the tree, and renderTree puts focus on the
+     new node for the SAME item (same href): that is not a move. Another tree
+     item is: the user arrowed on while the note loaded (#191 audit LOW-2). */
+  const rebuiltOpener = Boolean(start.openerTreeHref) && Boolean(active?.closest("#tree"))
+    && active.getAttribute("href") === start.openerTreeHref;
   const stayed = !active || active === document.body || active === start.opener
-    || active === inspector || (start.openerInTree && Boolean(active.closest("#tree")));
+    || active === inspector || rebuiltOpener;
   if (!stayed) return;
   const title = document.querySelector("#inspector .note-title");
   if (title) title.focus({ preventScroll: true });
@@ -144,9 +147,9 @@ export async function openNote(id, { origin, landing = false } = {}) {
   /* Before any await: the rebuild detaches the opener. Only the tree COLUMN
      keeps focus; a drawer pick goes to the title (a phone hides #inspector). */
   const opener = document.activeElement;
-  const openerInTree = Boolean(opener?.closest?.("#tree"));
+  const openerTreeHref = opener?.closest?.("#tree") ? opener.getAttribute("href") : null;
   const inTree = isTreeOpen() && !isDrawer("tree");
-  const start = { opener, openerInTree, acted: hasUserActed(), inTree };
+  const start = { opener, openerTreeHref, acted: hasUserActed(), inTree };
   const from = origin || clickedOrigin;
   clickedOrigin = null;
   /* A7: ask BEFORE the dispatch below, which is what destroys the draft.
