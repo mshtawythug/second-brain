@@ -14,6 +14,7 @@ import {
 import { loadTree } from "/static/js/tree.js";
 import { withIcon } from "/static/js/icons.js";
 import { isDrawer } from "/static/js/shell.js";
+import { announceOpened } from "/static/js/note_announce.js";
 import { applyTag, decorateLinks, wireLinks } from "/static/js/links.js";
 import { homeNoteId, welcomePanel } from "/static/js/landing.js";
 import { openMoveDialog } from "/static/js/move_dialog.js";
@@ -120,30 +121,6 @@ for (const type of ["pointerdown", "keydown"]) {
   window.addEventListener(type, () => { userHasActed = true; }, { capture: true, once: true });
 }
 
-/* The polite, hidden live region for "Opened <title>", outside the redrawn
-   #inspector; made when an open STARTS, so it exists before its first words. */
-function noteAnnouncer() {
-  let region = document.getElementById("note-announce");
-  if (!region) {
-    region = el("p", "note-announce");
-    region.id = "note-announce";
-    region.setAttribute("role", "status");
-    region.setAttribute("aria-live", "polite");
-    document.body.appendChild(region);
-  }
-  return region;
-}
-
-/* Says what the heading shows (the display title). Cleared, then filled after
-   a timeout (not a frame a redraw can race), so a repeat open is said again. */
-const ANNOUNCE_DELAY_MS = 50;
-function announceOpened() {
-  const region = noteAnnouncer();
-  const shown = document.querySelector("#inspector .note-title")?.textContent || "note";
-  region.textContent = "";
-  setTimeout(() => { region.textContent = `Opened ${shown}`; }, ANNOUNCE_DELAY_MS);
-}
-
 /* `start` is taken when the open STARTS (what had focus; had the user acted):
    - an open before any input (boot, a `?id=` deep link) never moves focus,
      even if a key is pressed while it loads;
@@ -153,13 +130,14 @@ function announceOpened() {
    - an open from the tree COLUMN keeps focus in the tree (renderTree restores
      it, tree.js) and is announced instead; a drawer pick lands on #inspector,
      so it gets the title. */
-function focusNoteTitle(start) {
+function focusNoteTitle(id, start) {
   if (!start.acted) return;
   const active = document.activeElement;
   const inspector = document.getElementById("inspector");
   if (isTextEntry(active)) return;
   if (start.inTree && active !== inspector) {
-    announceOpened();
+    /* What the heading shows (the display title), not the raw note title. */
+    announceOpened(id, document.querySelector("#inspector .note-title")?.textContent);
     return;
   }
   const stayed = !active || active === document.body || active === start.opener
@@ -175,7 +153,6 @@ export async function openNote(id, { origin, landing = false } = {}) {
   const opener = document.activeElement;
   const inTree = Boolean(opener?.closest?.("#tree")) && !isDrawer("tree");
   const start = { opener, acted: userHasActed, inTree };
-  if (start.acted) noteAnnouncer();
   const from = origin || clickedOrigin;
   clickedOrigin = null;
   /* A7: ask BEFORE the dispatch below, which is what destroys the draft.
@@ -207,7 +184,7 @@ export async function openNote(id, { origin, landing = false } = {}) {
        prompt, and the token notice offers a copy box of nothing.
        tests/test_ui_browser_draft_safety.py pins both. */
     dispatch({ note, draftBody: note.body ?? "" });
-    focusNoteTitle(start);
+    focusNoteTitle(id, start);
   } catch (error) {
     if (state.selectedId !== id) return;
     dispatch({ note: null });

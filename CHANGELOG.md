@@ -146,7 +146,8 @@ to `compare/v0.4.0...HEAD`. -->
   keyboard or screen-reader user lands on the note. Focus is left alone when the page opens a
   note on load or from a link to it, when you are typing, and when you moved focus elsewhere
   while the note loaded. With the vault tree shown as a column, Enter on a note keeps focus in
-  the tree and the note's title is announced instead.
+  the tree and the note's title is announced instead. The announcement is cleared once that note
+  is no longer open, and a quick second open only announces the note that was opened last.
 
 ### Added — `brain ui`: a Graph tab with Global, Local and Plain modes (U2-02)
 
