@@ -24,18 +24,39 @@ resolves.
 
 A check runs no ranking stages (``stages=()``): a watch asks whether a document matches, which a
 reranker cannot change.
+
+**Person filters and the HTTP lens.** :func:`add_watch` takes ``public_only``, passed to
+:func:`~brain.queries.resolve_person_to_keys` when it validates the filter. MCP
+``brain_watch_add`` passes ``McpState.hide_confidential``, so over HTTP without
+``--include-confidential`` a person that only confidential documents name is unknown, and an
+ambiguity's candidate names (carried in the ``INVALID_PARAMS`` text) are public people only. This
+is the same rule as ``brain_search`` / ``brain_recall`` / ``brain_timeline`` (RM-46, sec-118b).
+A watch added that way saves the resolved person's directory name, not the caller's text: the
+seed and every recording check (the daily brief) resolve through the whole directory, and a
+partial name that is unique among public people can be ambiguous there, which would skip the
+watch every time and tell the caller a confidential-only namesake exists. The record's own
+directory key (``PersonMatch.directory_name``, not the title-cased display name, which does not
+round-trip a word starting ``ı``) resolves to that same person under both lenses. The CLI and
+stdio stay permissive and save the text as given: the directory is the local owner's own.
+
+A peek (:func:`peek_watch`, MCP ``brain_watch_check``) takes ``public_only`` too. A watch added
+at the terminal keeps the owner's typed text, and over HTTP a partial name could otherwise show
+``skipped`` only because a confidential-only namesake makes it ambiguous, a one-bit oracle. The
+recording check (:func:`check_watch`, the daily brief) runs locally and keeps the whole
+directory.
 """
 from __future__ import annotations
 
 import os
 import shlex
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 
 import psycopg
 
+from .brief_page import IS_BRIEF_PAGE_SQL
 from .config import Config, ConfigError
 from .errors import BrainError, PersonAmbiguous, PersonNotFound
 from .ingest import Embedder
@@ -206,13 +227,14 @@ def _search(
     *,
     updated_after: datetime | None,
     sensitivity: str | None = None,
+    public_only: bool = False,
 ) -> _Found:
     """The watch's matches, best first; raises :class:`_Skip` when it cannot be checked."""
     filters = watch.filters
     person = None
     if filters.person is not None:
         try:
-            person = resolve_person_to_keys(conn, filters.person)
+            person = resolve_person_to_keys(conn, filters.person, public_only=public_only)
         except (PersonNotFound, PersonAmbiguous) as exc:
             raise _Skip(SKIP_PERSON) from exc
     semantic = watch.mode == MODE_SEMANTIC
@@ -252,19 +274,42 @@ def _search(
         updated_after=updated_after,
         sensitivity=sensitivity,
     )
+    results = _without_brief_pages(conn, outcome.results)
     if not semantic:
         total = diagnostics.total_documents or 0
-        return _Found(outcome.results, unrecorded=max(0, total - len(outcome.results)))
+        return _Found(results, unrecorded=max(0, total - len(outcome.results)))
     if outcome.fallback is not None:
         raise _Skip(SKIP_EMBEDDER)
     kept = [
         result
-        for result in outcome.results
+        for result in results
         if result.explain is not None
         and result.explain.vector_cosine is not None
         and result.explain.vector_cosine >= floor
     ]
     return _Found(kept, capped=len(outcome.results) >= CHECK_LIMIT)
+
+
+def _without_brief_pages(
+    conn: psycopg.Connection[Any], results: list[SearchResult]
+) -> list[SearchResult]:
+    """``results`` minus published daily-brief pages (BF-01), order kept.
+
+    A brief page lists watch hits and pin titles, so once the vault sync ingests it, it matches
+    the same watches; recorded, it would make the next brief non-empty on its own. It is never
+    new knowledge, so no check, seed or peek reports it.
+    """
+    if not results:
+        return results
+    briefs = {
+        row[0]
+        for row in conn.execute(
+            f"SELECT d.id::text FROM documents d "
+            f"WHERE d.id = ANY(%s::uuid[]) AND {IS_BRIEF_PAGE_SQL}",
+            ([r.document_id for r in results],),
+        ).fetchall()
+    }
+    return [r for r in results if r.document_id not in briefs]
 
 
 def _matches(results: list[SearchResult], keep: set[str] | None = None) -> list[WatchMatch]:
@@ -309,6 +354,7 @@ def add_watch(
     filters: WatchFilters,
     mode: str,
     matcher: Matcher,
+    public_only: bool = False,
 ) -> tuple[SavedSearch, int]:
     """Validate, create and seed a watch in one transaction; return it and how many it seeded.
 
@@ -318,6 +364,10 @@ def add_watch(
     seed is every current match (the top :data:`CHECK_LIMIT`) plus every match in the first
     check's window, marked notified, so the first brief is not a flood and an immediate check
     reports nothing.
+
+    ``public_only`` validates the person through the public directory only (the HTTP lens) and
+    saves the resolved directory name in its place, so the seed and every later check resolve the
+    same person (see the module docstring).
 
     Raises:
         SavedSearchError: a bad name, query or mode, a taken name, or a semantic watch whose seed
@@ -337,7 +387,9 @@ def add_watch(
     )
     with conn.transaction():
         if filters.person is not None:
-            resolve_person_to_keys(conn, filters.person)
+            match = resolve_person_to_keys(conn, filters.person, public_only=public_only)
+            if public_only:
+                filters = replace(filters, person=match.directory_name)
         watch = create_watch(conn, name=name, query=query, filters=filters, mode=mode)
         try:
             current = _search(conn, watch, matcher, updated_after=None)
@@ -402,10 +454,14 @@ def peek_watch(
     matcher: Matcher,
     *,
     sensitivity: str | None = None,
+    public_only: bool = False,
 ) -> CheckResult:
     """What a check would report now, without recording anything or moving the window.
 
     ``sensitivity`` is the F6 lens in the search predicate (MCP passes ``"normal"``).
+    ``public_only`` resolves the watch's person through the public directory (MCP passes
+    ``McpState.hide_confidential``), so over HTTP whether the peek skips depends on public
+    people only (see the module docstring).
     """
     watch = get_watch(conn, name)
     try:
@@ -415,6 +471,7 @@ def peek_watch(
             matcher,
             updated_after=watch.last_checked_at - WINDOW_OVERLAP,
             sensitivity=sensitivity,
+            public_only=public_only,
         )
     except _Skip as exc:
         return CheckResult(
@@ -451,11 +508,15 @@ def check_enabled(conn: psycopg.Connection[Any], matcher: Matcher) -> list[Check
 
 
 def peek_enabled(
-    conn: psycopg.Connection[Any], matcher: Matcher, *, sensitivity: str | None = None
+    conn: psycopg.Connection[Any],
+    matcher: Matcher,
+    *,
+    sensitivity: str | None = None,
+    public_only: bool = False,
 ) -> list[CheckResult]:
     """Peek at every enabled watch, by name."""
     return [
-        peek_watch(conn, watch.name, matcher, sensitivity=sensitivity)
+        peek_watch(conn, watch.name, matcher, sensitivity=sensitivity, public_only=public_only)
         for watch in list_watches(conn, enabled_only=True)
     ]
 

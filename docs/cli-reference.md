@@ -2127,10 +2127,13 @@ document bodies**. On macOS the installer wires a launchd agent
 (`com.brain.brief`) that runs `brain brief --wiki` once at **07:00 local** each
 day and writes the digest to `<vault>/daily/<YYYY>/<date>-brief.md`.
 
-**An empty brief writes no page.** When the page would carry nothing (no captures,
-open todos, pins, watch hits or watch notes, new entities or possible duplicates,
-counted with confidential documents excluded), `--wiki` writes and sends nothing,
-asks the model for no suggestions, and prints the line
+**An empty brief writes no page.** A brief needs fresh news: a recent capture or a
+watch hit (for the page, one not yet sent), counted with confidential documents
+excluded. Open todos, pins, new entities, watch notes and the possible-duplicates
+count are standing state: they are shown beside fresh news but never make a brief
+alone. An earlier brief page synced from the vault is never a capture or a watch hit.
+Without fresh news, `--wiki` writes and sends nothing, asks the model for no page
+suggestions, and prints the line
 `No page written for <date>: nothing to publish (confidential documents excluded).`;
 the exit code is 0. A page already written for that date is
 left as it is. `--json` keeps its shape (empty lists, a `0` count).
@@ -2159,7 +2162,8 @@ entity tables, so it is absent when `BRAIN_GRAPH_ENABLED=false` or those tables
 do not exist. `--json` carries it as `new_entities`.
 
 A **Possible duplicates (N)** line appears when near-duplicate pairs (`brain
-dedup`, below) are open. It is a count, never a title. The terminal counts every
+dedup`, below) are open. It is a count, never a title, and a pair with a brief
+page at either end never counts. The terminal counts every
 open pair; the `--wiki` page, and anything delivered, counts only pairs whose
 two documents are neither confidential nor drafts. The brief never scans; the
 daily brief job runs `brain dedup scan --limit 500` just before it. `--json`
@@ -2237,6 +2241,8 @@ brain dedup confirm A B                      # duplicates (a label only)
   rows proposes candidates. A candidate is recorded only when its estimated
   word-5-gram Jaccard similarity is **at least 0.85**. Documents under **50
   words** are skipped, and two documents of one Gmail thread are never paired.
+  A published daily-brief page (`daily/<YYYY>/<YYYY-MM-DD>-brief.md`) is never
+  paired; a pair recorded with one before 0.4.0 is neither listed nor counted.
 - **`scan` signs only what is new or edited** (a document whose content hash
   changed since its last signature); `--all` re-signs everything, and `--limit`
   caps one run, reporting how many are left. The daily brief job runs
