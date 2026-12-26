@@ -310,7 +310,11 @@ def test_a_retryable_status_is_fetched_again(
 
     def flaky(argv: list[str]) -> str:
         if second in argv[7]:
-            raise DirectoryRefreshError("gws command failed (exit 1): x", log_detail="exit 1")
+            raise DirectoryRefreshError(
+                "`gws gmail users messages attachments get` failed (exit 1); "
+                "run it by hand to see why; bin/gws-reauth fixes an expired login",
+                log_detail="exit 1",
+            )
         return gws(argv)
 
     _serve(monkeypatch, gws)
