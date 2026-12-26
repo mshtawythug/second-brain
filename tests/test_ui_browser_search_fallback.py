@@ -173,7 +173,8 @@ def test_a_fallback_shows_the_note_above_the_results(page: Any) -> None:
     assert page.get_attribute("#search-fallback", "role") == "status"
     assert page.locator("#results .result").count() == 2
     assert page.text_content("#meta") == "2 notes"
-    assert page.text_content("#meta-sub") == ""
+    # The second meta line is gone (U2-24 left it always empty).
+    assert page.locator("#meta-sub").count() == 0
 
     notice = page.locator("#search-fallback").bounding_box()
     results = page.locator("#results").bounding_box()

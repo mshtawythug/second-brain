@@ -394,6 +394,12 @@ def test_the_tag_view_has_a_heading_and_a_full_size_back(
         box = page.locator("#discovery .disc-back").bounding_box()
         assert box["height"] >= 44, box
         assert page.evaluate("() => document.activeElement.classList.contains('disc-back')")
+        # A redraw (any dispatch) keeps the focused back button focused.
+        page.evaluate("""async () => {
+            const store = await import("/static/js/store.js");
+            store.dispatch({});
+        }""")
+        assert page.evaluate("() => document.activeElement.classList.contains('disc-back')")
     finally:
         _close(loaded)
 
@@ -579,6 +585,13 @@ def test_the_folder_view_moves_focus_in_and_back(browser: Any, origin: str) -> N
         page.focus("#discovery .disc-all-briefs")
         page.keyboard.press("Enter")
         page.wait_for_selector("#discovery .disc-folder-view")
+        assert page.evaluate("() => document.activeElement.classList.contains('disc-back')")
+        # Any dispatch redraws the column; the focused back button keeps focus
+        # (follow-up design H1: a second render dropped it to <body>).
+        page.evaluate("""async () => {
+            const store = await import("/static/js/store.js");
+            store.dispatch({});
+        }""")
         assert page.evaluate("() => document.activeElement.classList.contains('disc-back')")
         page.keyboard.press("Enter")
         page.wait_for_selector("#discovery .disc-all-briefs")

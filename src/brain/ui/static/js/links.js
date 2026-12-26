@@ -8,7 +8,9 @@
  *
  *   ?id=      → openNote (only an id-shaped value: a UUID or a hex prefix)
  *   ?folder=  → state.folder, which the ledger's folder view lists (PR-P) and
- *               the tree reveals (PR-Q); a navigation, so it is pushed
+ *               the tree reveals (PR-Q); a navigation, so it is pushed. Through
+ *               discovery.js's openFolderFromLink, which clears a showing
+ *               search first so the folder view is what the ledger shows
  *   ?tag=     → the tag filter, a plain dispatch of `filters.tag` (filters.js
  *               re-seeds its control from state on every dispatch)
  *   ?view=tags → requestUi("tag-picker"); every other `view` is ignored
@@ -25,6 +27,7 @@
  * store; nothing here builds markup from them.
  */
 
+import { openFolderFromLink } from "/static/js/discovery.js";
 import { toast } from "/static/js/dom.js";
 import { icon } from "/static/js/icons.js";
 import { openNote } from "/static/js/inspector.js";
@@ -91,8 +94,7 @@ function followQuery(params) {
   }
   const folder = params.get("folder");
   if (folder !== null) {
-    dispatch({ folder });
-    syncUrl();
+    openFolderFromLink(folder);
     return true;
   }
   const tag = params.get("tag");
