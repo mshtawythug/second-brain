@@ -13,7 +13,9 @@
  *   openGraph(mode, rootId)     the rail card's buttons (PR-U) and ⌘G
  *   toggleGraph()               ⌘G: Local around the open note, and back
  *   focusSearch()               keys.js's `/` on this tab
- *   registerMode(name, spec)    PR-T registers Workbench here
+ *   registerMode(name, spec)    a mode with hooks: setup/teardown on entering and
+ *                               leaving it, render on every draw, onHover/onFocus/
+ *                               onSelect from the canvas (the Workbench, js/workbench.js)
  *
  * Data: GET /api/graph (Global, Plain) and GET /api/notes/{id}/graph?depth=N
  * (Local). The server gates drafts and confidential notes and caps the size;
@@ -28,6 +30,7 @@ import { corpusRevision, state, subscribe } from "/static/js/store.js";
 import * as M from "/static/graph_model.js";
 import { createGraphView } from "/static/js/graph_canvas.js";
 import { mountGraphList } from "/static/js/graph_list.js";
+import { workbenchMode } from "/static/js/workbench.js";
 
 const VISITED_KEY = "brain-ui-graph-visited";
 const SEARCH_DEBOUNCE_MS = 100;
@@ -35,7 +38,8 @@ const JUMP_ZOOM = 2;
 const KEY_HELP = "Arrow keys move between notes; ] and [ step through the neighbours; "
   + "Enter opens the note; + and - zoom; 0 fits; / searches; Escape goes back.";
 
-/* The segmented control's modes, in order. PR-T inserts Workbench before Plain. */
+/* The segmented control's modes, in order; the Workbench registers itself before
+   Plain at the bottom of this module. */
 const MODES = [
   { name: "global", label: "Global", rooted: false },
   { name: "local", label: "Local", rooted: true },
@@ -44,7 +48,7 @@ const MODES = [
 export function registerMode(name, spec) {
   if (MODES.some((m) => m.name === name)) return;
   const at = spec.before ? MODES.findIndex((m) => m.name === spec.before) : -1;
-  const entry = { name, label: spec.label, rooted: Boolean(spec.rooted), setup: spec.setup };
+  const entry = { ...spec, name, label: spec.label, rooted: Boolean(spec.rooted) };
   if (at < 0) MODES.push(entry); else MODES.splice(at, 0, entry);
   if (ui) buildModes();
 }
@@ -62,6 +66,9 @@ let searchTimer = 0;
 /* -------------------------------------------------------------- helpers --- */
 const config = () => M.VIEW_CONFIGS[session.mode];
 const modeSpec = () => MODES.find((m) => m.name === session.mode) || MODES[0];
+/* Calls the current mode's hook, if it has one (the Workbench's; the others have none). */
+const hook = (name, ...args) => { const fn = modeSpec()[name]; return fn ? fn(...args) : undefined; };
+const hookContext = () => ({ view, ui, openNote });
 
 function readVisited() {
   try { return JSON.parse(localStorage.getItem(VISITED_KEY) || "[]"); } catch (e) { return []; }
@@ -185,10 +192,14 @@ function build() {
   const card = el("div", "graph-card");
   stage.append(host, legend, notice, status, card, keys, announcer);
   const list = el("div", "graph-list");
-  root.append(toolbar, stage, list);
+  /* The stage sits in a body a mode can add panes beside (the Workbench's lens
+     rail and inspector, §2.7); hidden with the stage when the List view is open. */
+  const body = el("div", "graph-body");
+  body.append(stage);
+  root.append(toolbar, body, list);
 
   ui = { root, toolbar, modes, depth, search, count, tiers, sources, unconnected,
-    unconnectedLabel, colour, filtersToggle, filtersBadge, host, legend, notice, status, announcer, card, stage, list,
+    unconnectedLabel, colour, filtersToggle, filtersBadge, host, legend, notice, status, announcer, card, stage, list, body,
     listView: mountGraphList(list, { onOpen: openNote }) };
 
   search.addEventListener("input", () => {
@@ -216,9 +227,10 @@ function makeView() {
   view = createGraphView(ui.host, {
     view: session.mode,
     onOpen: openNote,
-    onSelect: showCard,
+    onSelect: (id) => { showCard(id); hook("onSelect", id); },
+    onHover: (id) => hook("onHover", id),
     onStatus: (phase) => { ui.status.textContent = phase === "layout" ? "Laying out…" : ""; },
-    onFocus: (id, text) => { ui.announcer.textContent = text; },
+    onFocus: (id, text) => { ui.announcer.textContent = text; hook("onFocus", id); },
   });
   if (!view) {
     /* No canvas (§2.12): the list is the graph, opened, with a sentence. */
@@ -436,6 +448,7 @@ function clearView() {
   ui.legend.replaceChildren();
   ui.listView.render([], () => 0);
   ui.host.setAttribute("aria-label", "Graph");
+  hook("render", hookContext(), { nodes: [], edges: [] });
 }
 
 function draw({ keepPositions }) {
@@ -490,6 +503,7 @@ function applyFilters() {
     `Graph of ${shown.nodes.length} note${shown.nodes.length === 1 ? "" : "s"} and ${links} link${links === 1 ? "" : "s"}`);
   ui.listView.render(shown.nodes, (id) => degree.get(id) || 0);
   restyle(shown);
+  hook("render", hookContext(), shown);
   /* The search survives a chip change (GI:2090), re-counted over what is shown. */
   if (session.query && config().search) applySearch(session.query);
 }
@@ -570,7 +584,7 @@ function toggleList() {
 
 function syncList() {
   ui.list.toggleAttribute("hidden", !session.listOpen);
-  ui.stage.toggleAttribute("hidden", session.listOpen && Boolean(view));
+  ui.body.toggleAttribute("hidden", session.listOpen && Boolean(view));
   const toggleButton = $("graph-list-toggle");
   if (toggleButton) toggleButton.setAttribute("aria-pressed", String(session.listOpen));
   if (view) { if (session.listOpen) view.pause(); else view.resume(); }
@@ -578,11 +592,12 @@ function syncList() {
 
 function setMode(name) {
   if (name === session.mode) return;
+  hook("teardown", hookContext());
   session.mode = name;
   const spec = modeSpec();
   if (spec.rooted && state.selectedId) session.rootId = state.selectedId;
   syncModes();
-  if (spec.setup) spec.setup({ view, ui });
+  hook("setup", hookContext());
   load();
 }
 
@@ -619,14 +634,15 @@ export function showGraphTab(previousTab) {
   session.pending = null;
   if (pending) {
     const prior = session.mode;
-    session.mode = M.VIEW_CONFIGS[pending.mode] && MODES.some((m) => m.name === pending.mode)
+    const next = M.VIEW_CONFIGS[pending.mode] && MODES.some((m) => m.name === pending.mode)
       ? pending.mode : "global";
+    if (next !== prior) hook("teardown", hookContext());
+    session.mode = next;
     if (pending.rootId) session.rootId = pending.rootId;
     syncModes();
     /* The same setup setMode runs, so a mode opened from outside (the rail card's
        buttons, ⌘G) is wired exactly as one picked in the toolbar (review L1). */
-    const spec = modeSpec();
-    if (session.mode !== prior && spec.setup) spec.setup({ view, ui });
+    if (session.mode !== prior) hook("setup", hookContext());
   } else if (modeSpec().rooted && state.selectedId && state.selectedId !== session.rootId) {
     session.rootId = state.selectedId;
   }
@@ -663,3 +679,5 @@ export function focusSearch() {
 export function currentView() {
   return view;
 }
+
+registerMode("workbench", { ...workbenchMode, label: "Workbench", before: "plain" });
