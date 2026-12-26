@@ -1,6 +1,6 @@
 """U2-02 §2.7 (rows 45, 46 marked GM): the Workbench's diagnostics and lenses, executed.
 
-``static/graph_model.js`` computes, per render and over the post-filter graph, each
+``static/workbench_model.js`` computes, per render and over the post-filter graph, each
 node's incoming / outgoing written links (wiki and embed, by direction), its derived
 relations (undirected in storage, so counted ONCE, a recorded deviation from v0.3.0),
 its issues, and its five strongest relations (written first, then derived by weight).
@@ -20,9 +20,12 @@ from brain.ui.app import static_dir
 pytestmark = pytest.mark.nodb
 
 GRAPH_MODEL = Path(str(static_dir())) / "graph_model.js"
+WORKBENCH_MODEL = Path(str(static_dir())) / "workbench_model.js"
 
 HARNESS = r"""
-import * as M from "./graph_model.mjs";
+import * as G from "./graph_model.mjs";
+import * as W from "./workbench_model.mjs";
+const M = { ...G, ...W };
 
 const failures = [];
 function eq(actual, expected, what) {
@@ -216,6 +219,12 @@ def test_the_workbench_model_behaves(tmp_path: Path) -> None:
     if node is None:
         pytest.skip("node is not installed")
     shutil.copy(GRAPH_MODEL, tmp_path / "graph_model.mjs")
+    # The browser resolves the /static/ specifier; node gets the sibling copy.
+    source = WORKBENCH_MODEL.read_text(encoding="utf-8")
+    specifier = '"/static/graph_model.js"'
+    assert source.count(specifier) == 1
+    (tmp_path / "workbench_model.mjs").write_text(
+        source.replace(specifier, '"./graph_model.mjs"'), encoding="utf-8")
     (tmp_path / "harness.mjs").write_text(HARNESS, encoding="utf-8")
 
     result = subprocess.run(
