@@ -2412,10 +2412,12 @@ GUARDS: list[tuple[str, object, str, str, str, int]] = [
     # all eleven sites is the shape that produces that.
     ("hidden-toggle-scan-finds-nothing", check_hidden_toggles_survive_the_cascade,
      # UI-05: + #agent-mode-field; M5: + 8 in js/picker.js; PR-N: + the
-     # drawer scrim (shell.js) and the new-note title hint (main.js). PR-R:
-     # + 3 in js/note_header.js (breadcrumb segments and the "…" item) and
-     # + 2 in js/move_dialog.js (the error line, the new-folder field).
-     "static/*", ".hidden =", ".hiddenFlag =", 46),
+     # drawer scrim (shell.js) and the new-note title hint (main.js); PR-P: + 3
+     # in js/date_range.js (the popover) and + 2 in js/filters.js (the chips and
+     # the idle-filter hint); PR-R: + 3 in js/note_header.js (breadcrumb
+     # segments and the "…" item) and + 2 in js/move_dialog.js (the error line,
+     # the new-folder field).
+     "static/*", ".hidden =", ".hiddenFlag =", 51),
     # The DISCOVERY clause. `toast()`'s element stops being resolvable, the site
     # count is unchanged so the first assertion stays green, and only
     # "cannot tell what this hides" can fire. A guard that skipped the site

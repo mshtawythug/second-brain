@@ -41,6 +41,7 @@ from brain.ui.app import create_app
 from brain.ui.context import UiContext
 from brain.vault import init_vault
 from tests.rerank_fakes import FakeReranker, RaisingReranker, title_scorer
+from tests.ui_search_payload import timing_keys_in
 
 pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
 
@@ -224,7 +225,7 @@ def test_mcp_brain_explain_reranks_and_reports_the_reranker_score(
     assert rows[0]["explain"]["reranker_score"] is not None
 
 
-def test_ui_search_reranks_and_shows_the_rerank_timing(
+def test_ui_search_reranks_and_ships_no_timing(
     backend: Backend,
     titles: dict[str, str],
     test_db: psycopg.Connection[Any],
@@ -242,10 +243,9 @@ def test_ui_search_reranks_and_shows_the_rerank_timing(
     assert response.status_code == 200, response.text
     payload = response.json()
     assert [r["id"] for r in payload["results"]] == _flipped(plain)
-    assert isinstance(payload["timing_ms"]["rerank"], float)
-    # Off, the key does not exist at all: the response is what it always was.
-    assert "rerank" not in plain_payload["timing_ms"]
-    assert set(payload["timing_ms"]) == set(plain_payload["timing_ms"]) | {"rerank"}
+    # U2-24: the ranking still moves, and no phase timing ships, stage on or off.
+    assert timing_keys_in(payload) == set()
+    assert timing_keys_in(plain_payload) == set()
 
 
 def test_recall_reranks(

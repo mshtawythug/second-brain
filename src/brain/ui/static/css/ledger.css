@@ -35,15 +35,58 @@ kbd.hint {
   border-radius: var(--radius-chip); padding: 0 var(--s-1);
 }
 .filters {
-  display: flex; flex-wrap: wrap; gap: var(--s-1);
+  display: flex; flex-direction: column; gap: var(--s-2);
   margin-top: var(--s-2);
 }
+/* The filter row (U2-09): Source, Type, Tag and Date on ONE line at every ledger
+   width (>= 21rem). Each control shares the width and shrinks (its value
+   ellipsises); every control is the same height (the row stretches them, and each
+   button fills its wrapper), so the row is even at every width. */
+.filter-controls {
+  display: flex; flex-wrap: nowrap; align-items: stretch; gap: var(--s-1);
+  min-inline-size: 0;
+}
+/* An UNSET control keeps its whole label ("Source", "Type", "Tag", "Date") and
+   never shrinks; the SET controls share what is left equally and cut a long
+   value with an ellipsis (its full words are in the chip and the control's
+   title). One row, never wrapped (U2-09; design review round 2 H1). */
+.filter-controls > .picker, .filter-controls > .date-range {
+  display: flex; flex: 1 1 0; min-inline-size: 0;
+}
+.filter-controls > .picker:has(> .picker-trigger:not(.is-set)),
+.filter-controls > .date-range:has(> .date-trigger:not(.is-set)) {
+  flex: 1 0 auto;
+}
+/* A set Date takes an equal share like the set pickers, but never more than its
+   compact value needs: the rest goes to the pickers, whose values are longer
+   (design review rounds 3 L1 and 4 M1). When cut, its title and name keep the
+   full range. */
+.filter-controls > .date-range:has(> .date-trigger.is-set) { max-inline-size: max-content; }
+/* Once anything is set, an unset control takes only its label's width, so the
+   room goes to the values. */
+.filter-controls:has(.is-set) > .picker:has(> .picker-trigger:not(.is-set)),
+.filter-controls:has(.is-set) > .date-range:has(> .date-trigger:not(.is-set)) {
+  flex: 0 0 auto;
+}
+.filters .filter-controls .picker-trigger, .date-trigger {
+  inline-size: 100%; max-width: none; min-block-size: var(--target-fine);
+}
+/* Kept for the shipped-px freeze (tests/test_ui_css_px_guard.py): the row holds no
+   native select or input any more; the date fields restyle themselves below. */
 .filters select, .filters input {
   font-size: var(--t-meta); font-family: var(--font-mono);
   border: 1px solid var(--rule-strong); border-radius: var(--radius);
   background: var(--paper); padding: 2px var(--s-1);
-  color: var(--ink-muted); max-width: 9rem;
+  color: var(--ink-muted);
   min-block-size: var(--target-fine);
+}
+/* The pickers' filter field is an input inside .filters, so the frozen rule
+   above (0,1,1) outranks controls.css's .picker-filter (0,1,0). It no longer
+   caps the width (the row has no native field to cap); hand the field back its
+   own type and padding. */
+.filters .picker-filter {
+  padding: var(--s-1) var(--s-2);
+  font-family: var(--font-ui); font-size: var(--t-ui); color: var(--ink);
 }
 .meta-line {
   margin-top: var(--s-2);
@@ -91,6 +134,9 @@ kbd.hint {
    and only while it is cut). `.result-main` lets the 1fr track shrink below the
    title's unbroken width instead of overflowing the ledger. */
 .result-main { min-width: 0; }
+/* The ledger is the instrument, in the system sans (spec "Instrument & Page";
+   test_ui_browser_fonts); the Recent rows use the same face and size, so a hit
+   and a recent note read alike (design review M1). */
 .result-title {
   font-size: var(--t-title); font-weight: 600;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -139,19 +185,171 @@ kbd.hint {
   color: var(--ink-muted); text-align: center; min-width: 0;
 }
 
+/* ------------------------------------------------- the Date button (U2-09) -- */
+
+.date-range { position: relative; }
+.date-trigger {
+  display: inline-flex; align-items: center; gap: var(--s-1);
+  border: 1px solid var(--rule-strong); border-radius: var(--radius);
+  background: var(--paper); color: var(--ink-muted);
+  padding: var(--s-1) var(--s-2);
+  font-family: var(--font-mono); font-size: var(--t-meta);
+  text-align: start; cursor: pointer;
+}
+.date-trigger.is-set { color: var(--ink); }
+.date-value { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.date-glyph { flex: none; color: var(--ink-muted); }
+.date-trigger:hover { background: var(--paper-sunk); border-color: var(--ink-muted); }
+.date-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.date-trigger:active { background: var(--paper-sunk); box-shadow: inset 0 1px 0 var(--ink-muted); }
+.date-trigger[aria-expanded="true"] { border-color: var(--accent); }
+
+/* Fixed to the window by date_range.js, like the picker's popover. */
+.date-popover {
+  position: fixed; z-index: 40;
+  /* Never taller than the window: a short phone scrolls the popover instead of
+     pushing Apply off-screen (design review H1). */
+  max-block-size: calc(100dvh - var(--s-4)); overflow-y: auto; overscroll-behavior: contain;
+  display: grid; gap: var(--s-2);
+  inline-size: min(22rem, calc(100vw - var(--s-4)));
+  padding: var(--s-3);
+  background: var(--paper-raised); color: var(--ink);
+  border: var(--hair); border-radius: var(--radius);
+  font-family: var(--font-ui); font-size: var(--t-ui);
+}
+.date-popover[hidden] { display: none; }
+.date-presets { display: flex; flex-wrap: wrap; gap: var(--s-1); }
+.date-preset, .date-step, .date-actions button {
+  min-block-size: var(--target-fine);
+}
+.date-preset {
+  border: 1px solid var(--rule-strong); border-radius: var(--radius-chip);
+  background: var(--paper); color: var(--ink); cursor: pointer;
+  padding: var(--s-1) var(--s-2); font-size: var(--t-chip);
+}
+.date-preset:hover { background: var(--accent-soft); border-color: var(--accent); }
+.date-preset:active { background: var(--paper-sunk); }
+.date-preset:focus-visible, .date-step:focus-visible, .date-cell:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px;
+}
+.date-fields { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-2); }
+.date-field { display: grid; gap: var(--s-1); font-size: var(--t-meta); color: var(--ink-muted); }
+.date-popover .date-field .date-input {
+  max-width: none; inline-size: 100%;
+  font-family: var(--font-mono); font-size: var(--t-ui); color: var(--ink);
+  border: 1px solid var(--rule-strong); border-radius: var(--radius);
+  background: var(--paper); padding: var(--s-1) var(--s-2);
+  min-block-size: var(--target-fine);
+}
+.date-popover .date-field .date-input:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent);
+}
+.date-popover.has-error .date-input { border-color: var(--flag-danger); }
+/* The error line keeps its room when empty, on purpose (design review L5 was
+   tried and reverted): blurring a field clears the error, and a line that
+   collapsed then would move Apply between mousedown and mouseup and eat the
+   click (test_a_typed_range_applies_and_an_invalid_one_does_not). */
+.date-error { margin: 0; min-block-size: 1lh; color: var(--flag-danger-ink); font-size: var(--t-meta); }
+.date-nav { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); }
+.date-month { margin: 0; font-size: var(--t-ui); font-weight: 600; }
+.date-step {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-inline-size: var(--target-fine);
+  border: 1px solid var(--rule-strong); border-radius: var(--radius);
+  background: none; color: var(--ink); cursor: pointer;
+}
+.date-step:hover { background: var(--paper-sunk); }
+.date-step:active { background: var(--paper-sunk); box-shadow: inset 0 1px 0 var(--ink-muted); }
+.date-grid { inline-size: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: var(--t-meta); }
+.date-grid th { color: var(--ink-muted); font-weight: 400; padding: var(--s-1) 0; }
+.date-cell {
+  text-align: center; padding: 0; cursor: pointer; border-radius: var(--radius);
+  block-size: var(--target-fine);
+}
+.date-cell:not([data-date]) { cursor: default; }
+.date-cell[data-date]:hover { background: var(--paper-sunk); }
+.date-cell.is-today { box-shadow: inset 0 0 0 1px var(--ink-muted); }
+.date-cell.is-in-range { background: var(--accent-soft); }
+.date-cell.is-end { background: var(--accent); color: var(--paper); }
+.date-actions { display: flex; justify-content: flex-end; gap: var(--s-2); }
+
+/* Active filters as removable chips, under the row, only when set. */
+.filter-chips { display: flex; flex-wrap: wrap; gap: var(--s-1); }
+.filter-chips[hidden] { display: none; }
+.filter-idle-hint {
+  margin: 0; font-family: var(--font-ui); font-size: var(--t-meta); color: var(--ink-muted);
+}
+.filter-idle-hint[hidden] { display: none; }
+.filter-chip {
+  display: inline-flex; align-items: center; gap: var(--s-1);
+  border: 1px solid var(--accent); border-radius: var(--radius-chip);
+  background: var(--accent-soft); color: var(--ink);
+  padding: 0 var(--s-1); font-family: var(--font-mono); font-size: var(--t-chip);
+  min-block-size: var(--target-fine); cursor: pointer;
+}
+.filter-chip:hover { border-color: var(--ink); }
+.filter-chip:active { background: var(--paper-sunk); }
+.filter-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.filter-clear { font-size: var(--t-meta); min-block-size: var(--target-fine); }
+.picker-hint { margin: 0; }
+.picker-hint code { font-family: var(--font-mono); color: var(--ink); }
+
+/* ------------------------------------------ designed states (U2-16) -- */
+
+/* No row ever hides under the sticky head (U2-08): the head's measured height
+   (filters.js sets --search-head-h) pads the scroll snap of focus moves. */
+.ledger { --search-head-h: 0px; scroll-padding-top: var(--search-head-h); }
+.result-skeleton {
+  display: grid; grid-template-columns: var(--gutter-w) minmax(0, 1fr);
+  grid-template-rows: auto auto; gap: var(--s-2);
+  padding: var(--s-2) var(--s-4) var(--s-3); border-bottom: var(--hair);
+}
+.result-skeleton .skeleton-gutter { grid-row: 1 / span 2; }
+.skeleton-bar {
+  display: block; block-size: 0.75em; border-radius: var(--radius-chip);
+  background: var(--rule);
+}
+.skeleton-title { inline-size: 70%; block-size: 1em; }
+.skeleton-line { inline-size: 90%; }
+.skeleton-gutter { inline-size: 80%; }
+.empty-state, .error-state {
+  display: grid; gap: var(--s-2); justify-items: start;
+  padding: var(--s-4);
+}
+/* components.css sets `.error-state` italic (its older, one-line use); the
+   designed state's sentence and Retry are upright (design review M7). */
+.error-state > .state-text, .error-state > .state-retry { font-style: normal; }
+.empty-state { color: var(--ink-muted); }
+.state-text { margin: 0; color: var(--ink); }
+.state-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); }
+.error-state .state-text { color: var(--flag-danger-ink); }
+.state-retry { display: inline-flex; align-items: center; gap: var(--s-1); }
+
 /* ----------------------------------------------------------- responsive --- */
 
 @media (max-width: 780px) {
-  .filters select, .filters input { max-width: 7rem; }
+  /* At phone width the Date button keeps its glyph and drops its word when
+     there is no room; the value is still its accessible name. */
+  .date-trigger { padding-inline: var(--s-1); }
 }
 
 /* Touch targets (U2-22, gate 1): 44px rows at <=1279px or on a coarse pointer,
    as gate 1's two halves (see components.css). */
 @media (max-width: 1279px) {
   .search-box, .filters select, .filters input { min-block-size: 2.75rem; }
+  .filters .filter-controls .picker-trigger, .date-trigger, .date-preset, .date-step,
+  .date-actions button, .filter-chip, .filter-clear, .state-retry,
+  .date-popover .date-field .date-input { min-block-size: 2.75rem; }
+  .date-step { min-inline-size: 2.75rem; }
+  .date-cell { block-size: 2.75rem; }
 }
 @media (pointer: coarse) {
   .search-box, .filters select, .filters input { min-block-size: 2.75rem; }
+  .filters .filter-controls .picker-trigger, .date-trigger, .date-preset, .date-step,
+  .date-actions button, .filter-chip, .filter-clear, .state-retry,
+  .date-popover .date-field .date-input { min-block-size: 2.75rem; }
+  .date-step { min-inline-size: 2.75rem; }
+  .date-cell { block-size: 2.75rem; }
 }
 
 /* Motion is opt-in (U2-32): see components.css. */

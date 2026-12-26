@@ -169,8 +169,8 @@ above; the two `ui/queries.py` hits are this PR's, the rest are unchanged.
   The strict variant is **gated** (`d.sensitivity <> 'confidential'`); the permissive one is
   **ungated with a reason**: it is chosen only when the caller passes
   `exclude_confidential=False`, which a UI route does exactly when `ctx.serve_confidential_titles`
-  is true (PR-P wires it to `/api/recent`), the same rule as `_RECENT_SQL_ANY`. The function's
-  default is the strict one. It returns a title and path, no body.
+  is true (`/api/recent` passes `strict`, wired in PR-P), the same rule as `_RECENT_SQL_ANY`.
+  The function's default is the strict one. It returns a title and path, no body.
 - `vault/graph._BACKLINKS_SELECT` and `_DERIVED_SELECT`: now also **project** `draft` and
   `vault_path`. Neither filters `draft`, so the grep does not list them; recorded because they
   carry the draft flag to a new consumer. Their existing sensitivity pairs are unchanged, and

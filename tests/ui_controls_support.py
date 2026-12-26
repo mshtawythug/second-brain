@@ -58,7 +58,9 @@ STUBS: dict[str, Any] = {
                     "timing_ms": {"total": 1, "embed": 0, "sql": 1},
                     "session_id": "s-synthetic"},
     "/api/recent": {"documents": [], "count": 0},
-    "/api/tags": {"tags": [], "count": 0},
+    # The tag index carries the facets' tags: since PR-P the idle Tag picker
+    # takes its counts from /api/tags (the same numbers as Top tags).
+    "/api/tags": {"tags": FACETS["tags"], "count": len(FACETS["tags"])},
     "/api/ingest/config": INGEST_CONFIG,
     "/api/ingest/inbox": INBOX_LISTING,
     "/api/ask/config": {**ASK_CONFIG, "modes": ALL_MODES, "graph_modes_reason": None},

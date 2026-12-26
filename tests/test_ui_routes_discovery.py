@@ -243,6 +243,59 @@ def test_recent_count_matches_the_rows(
     assert payload["count"] == len(payload["documents"])
 
 
+# ---------------------------------------------- /api/recent's brief (U2-14) --
+
+
+def _brief(
+    conn: psycopg.Connection[Any], n: int, day: int, *, draft: bool = False
+) -> str:
+    return _make_doc(
+        conn,
+        doc_id=f"66666666-0000-4000-8000-00000000000{n}",
+        title=f"Brain Brief · 2026-03-{day:02d}",
+        vault_path=f"daily/2026/2026-03-{day:02d}-brief.md",
+        tags=["brief"],
+        sent_at=_at(day),
+        draft=draft,
+    )
+
+
+def test_recent_brief_is_null_without_a_brief(
+    client: TestClient, corpus: dict[str, str]
+) -> None:
+    assert _json(client, "/api/recent")["brief"] is None
+
+
+def test_recent_brief_is_the_newest_browseable_brief_and_never_a_row(
+    client: TestClient,
+    strict_client: TestClient,
+    corpus: dict[str, str],
+    test_db: psycopg.Connection[Any],
+) -> None:
+    older = _brief(test_db, 1, 10)
+    newest = _brief(test_db, 2, 12)
+    draft = _brief(test_db, 3, 20, draft=True)
+    sealed = _brief(test_db, 4, 18)
+    test_db.execute(
+        "UPDATE documents SET sensitivity = %s WHERE id = %s", (CONFIDENTIAL, sealed)
+    )
+
+    strict = _json(strict_client, "/api/recent")
+    permissive = _json(client, "/api/recent")
+
+    # A newer draft brief never; a newer confidential one not under the strict lens.
+    assert strict["brief"]["id"] == newest
+    assert permissive["brief"]["id"] == sealed
+    assert set(strict["brief"]) == {
+        "id", "title", "vault_path", "source_kind", "content_type", "date"}
+    for payload in (strict, permissive):
+        ids = {row["id"] for row in payload["documents"]}
+        # No generated page among the rows; the brief is the one pinned field.
+        assert not ids & {older, newest, draft, sealed}
+        assert payload["count"] == len(payload["documents"])
+    assert draft not in {strict["brief"]["id"], permissive["brief"]["id"]}
+
+
 # --------------------------------------------------------------- /api/tags --
 
 

@@ -346,28 +346,6 @@ def search_meta_json(
     }
 
 
-def timing_with_stages(
-    meta: dict[str, Any], stages: Sequence[StageReport]
-) -> dict[str, Any]:
-    """``meta`` with each stage's time added to its ``timing_ms`` (``"rerank": 412.0``).
-
-    For ``brain ui``'s ``GET /api/search``, whose response carries no ``stages``
-    key and whose meta line shows ``rerank`` beside ``embed`` and ``rank``
-    (RM-14a). ``total`` grows by the stages' time, which the meta line's
-    headline seconds read: the search's own total does not include a stage
-    that ran after it. A new dict: ``meta`` is not changed. With no stage it is
-    equal to ``meta``, so the response is byte-identical while every stage is
-    off.
-    """
-    if not stages:
-        return meta
-    timing = dict(meta["timing_ms"])
-    if timing.get("total") is not None:
-        timing["total"] = _round_ms(timing["total"] + sum(r.ms for r in stages))
-    timing.update({r.name: _round_ms(r.ms) for r in stages})
-    return {**meta, "timing_ms": timing}
-
-
 def search_envelope_json(
     query: str,
     results: list[SearchResult],

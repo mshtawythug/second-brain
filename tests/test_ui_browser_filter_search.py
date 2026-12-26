@@ -27,7 +27,7 @@ pytestmark = pytest.mark.browser
 CASES = (
     ("f-source", "sources", "kri", ["krisp"], "manual"),
     ("f-type", "types", "trans", ["transcript"], "note"),
-    ("f-tag", "tags", "ech", ["synthetic-echo"], "synthetic-alpha"),
+    ("f-tag", "tags", "ech", ["synthetic-echo"], "synthetic-bravo"),
 )
 
 

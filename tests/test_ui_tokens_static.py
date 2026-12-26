@@ -63,6 +63,13 @@ CONTROL_BORDERS = frozenset({
     ("controls.css", ".note-body .task-list-item-checkbox"),
     ("ingest.css", ".ingest-pane .ingest-segmented > .ingest-radio"),
     ("ingest.css", ".ingest-pane .ingest-inbox-file"),
+    # PR-P (U2-09, U2-31): the Date button and its popover's controls, and the
+    # full-size back button of the tag and folder views.
+    ("ledger.css", ".date-trigger"),
+    ("ledger.css", ".date-preset"),
+    ("ledger.css", ".date-popover .date-field .date-input"),
+    ("ledger.css", ".date-step"),
+    ("discovery.css", ".disc-back"),
 })
 
 #: Non-text glyphs allowed to take a bare flag colour as ``color`` (U2-23).

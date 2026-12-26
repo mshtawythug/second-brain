@@ -35,7 +35,10 @@ pytestmark = pytest.mark.nodb
 LEDGER_STATUS = Path(str(static_dir())) / "js" / "ledger_status.js"
 
 HARNESS = """\
-import { emptyLedgerMessage, ceilingNote, CEILING, UNKNOWN } from "./ledger_status.mjs";
+import {
+  emptyLedgerMessage, ceilingNote, CEILING, UNKNOWN, FALLBACK_COPY, fallbackNotice, resultCount,
+  searchErrorText,
+} from "./ledger_status.mjs";
 
 const failures = [];
 function has(actual, needle, what) {
@@ -141,6 +144,36 @@ eq(ceilingNote({ total_documents: 3,
    "", "a genuinely exhausted page gets no ceiling note");
 eq(ceilingNote(null), "", "a null payload yields no note");
 eq(ceilingNote({}), "", "a payload with no `ranking` key yields no note");
+
+/* --- U2-16: the hint only when a filter is set; the query named --------- */
+eq(emptyLedgerMessage({ total_documents: 0 }, { filtered: false, query: "kelp" }),
+   "No notes matched “kelp”.", "no filter set: no 'try fewer filters'");
+eq(emptyLedgerMessage({ total_documents: 0 }, { filtered: true, query: "kelp" }),
+   "No notes matched “kelp”. Try fewer filters.", "a filter set: the hint");
+eq(emptyLedgerMessage({ total_documents: 0 }, { filtered: false }), "No notes matched.",
+   "no query passed: the plain sentence");
+
+/* --- U2-24: the meta line is the count, the notice is plain copy --------- */
+eq(resultCount({ total_documents: 9, timing_ms: { total: 12 } }, 3), "9 notes",
+   "the count alone, whatever timings a payload still carries");
+eq(resultCount({ total_documents: 1 }, 1), "1 note", "singular");
+eq(resultCount({ total_documents: null }, 4), "4 notes", "an unknown total counts the rows");
+eq(fallbackNotice("transient"), FALLBACK_COPY.transient, "transient copy");
+eq(fallbackNotice("permanent"), FALLBACK_COPY.permanent, "permanent copy");
+eq(fallbackNotice("toString"), FALLBACK_COPY.transient, "an unknown code: never a prototype key");
+// Design review M7: a failed search in plain words, never the HTTP reason.
+const e500 = Object.assign(new Error("Internal Server Error"), { status: 500 });
+eq(searchErrorText(e500).includes("Internal Server Error"), false, "no HTTP reason on a 5xx");
+eq(searchErrorText(e500).startsWith("The search failed on the server"), true, "5xx sentence");
+eq(searchErrorText(new Error("fetch failed")).startsWith("The search got no answer"), true,
+   "no response");
+const e400 = Object.assign(new Error("after must be YYYY-MM-DD"), { status: 400 });
+eq(searchErrorText(e400), "after must be YYYY-MM-DD", "a 4xx keeps the route's message");
+has(FALLBACK_COPY.transient, "embedding model isn't running", "the owner's wording");
+for (const text of Object.values(FALLBACK_COPY)) {
+  lacks(text, "Error", "no exception class name in the notice");
+  lacks(text, "FTS", "no internal mode name in the notice");
+}
 
 if (failures.length) {
   console.error(failures.join("\\n"));
