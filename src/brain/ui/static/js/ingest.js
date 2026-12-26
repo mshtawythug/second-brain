@@ -83,27 +83,23 @@ function showError(message) {
   node.hidden = !message;
 }
 
-/* The hint beside Ingest: built here, beside the button, shown while it is blocked. */
-function submitHint() {
-  let hint = $("ingest-submit-hint");
-  if (!hint) {
-    hint = el("p", "ingest-submit-hint");
-    hint.id = "ingest-submit-hint";
-    hint.hidden = true;
-    $("ingest-submit").before(hint);
-  }
-  return hint;
+/* The hint beside Ingest: built once by wireIngest(), beside the button, and
+   shown while the button is blocked. */
+function buildSubmitHint() {
+  const hint = el("p", "ingest-submit-hint");
+  hint.id = "ingest-submit-hint";
+  hint.hidden = true;
+  $("ingest-submit").before(hint);
 }
 
 /* Ingest is enabled unless a submit is in flight or inbox mode has no pick. */
 function syncSubmit() {
   const blocked = mode() === "inbox" ? inboxProblem() : "";
   const button = $("ingest-submit");
-  const hint = submitHint();
   button.disabled = submitting || Boolean(blocked);
-  hint.textContent = blocked;
-  hint.hidden = !blocked;
-  if (blocked) button.setAttribute("aria-describedby", hint.id);
+  $("ingest-submit-hint").textContent = blocked;
+  $("ingest-submit-hint").hidden = !blocked;
+  if (blocked) button.setAttribute("aria-describedby", "ingest-submit-hint");
   else button.removeAttribute("aria-describedby");
 }
 
@@ -417,6 +413,6 @@ export function wireIngest() {
   $("ingest-history").addEventListener("click", onJobsClick);
   $("ingest-mode").addEventListener("change", onModeChange);
   wireFileMode({ config: () => config, showError, announce });
+  buildSubmitHint();
   wireInboxMode({ showError, announce, changed: syncSubmit });
-  submitHint();
 }

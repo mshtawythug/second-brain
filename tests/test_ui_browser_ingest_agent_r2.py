@@ -159,6 +159,14 @@ def _notice(page: Any) -> Any:
     return page.locator("#tab-agent .agent-model-notice")
 
 
+def _ask_and_settle(ask_harness: AskHarness, scenario: str, turns: int) -> Any:
+    """Ask, wait for the new turn to be the newest of ``turns``, then for it to settle."""
+    ask_harness.ask(scenario)
+    ask_harness.page.wait_for_function(
+        "(n) => document.querySelectorAll('#agent-turns > li').length === n", arg=turns)
+    return ask_harness.settled()
+
+
 @pytest.mark.usefixtures("scripts")
 def test_a_failure_shows_code_spans_as_code_and_never_the_raw_code(
     ask_harness: AskHarness,
@@ -183,8 +191,7 @@ def test_the_model_down_notice_stays_until_an_ask_succeeds(ask_harness: AskHarne
     ask_harness.open_tab()
     assert _notice(page).count() == 0 or _notice(page).is_hidden()
 
-    ask_harness.ask("ollama")
-    ask_harness.settled()
+    _ask_and_settle(ask_harness, "ollama", 1)
     notice = _notice(page)
     notice.wait_for(state="visible")
     assert notice.inner_text().startswith("The local model isn't running.")
@@ -195,12 +202,13 @@ def test_the_model_down_notice_stays_until_an_ask_succeeds(ask_harness: AskHarne
     assert page.locator("#agent-submit").is_enabled()
     assert page.locator("#agent-question").is_enabled()
 
-    ask_harness.ask("synth")  # another kind of failure: the notice stays
-    ask_harness.settled()
+    # Another kind of failure: the notice stays.
+    assert _ask_and_settle(ask_harness, "synth", 2).locator(
+        ".turn-outcome").text_content() == "Failed"
     assert notice.is_visible()
 
-    ask_harness.ask("answer")
-    ask_harness.settled()
+    assert _ask_and_settle(ask_harness, "answer", 3).locator(
+        ".turn-state").text_content() == "succeeded"
     notice.wait_for(state="hidden")
 
 

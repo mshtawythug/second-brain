@@ -103,34 +103,31 @@ function showError(message) {
 }
 
 /* The model-down notice: shown after a chat_unavailable failure, until an ask
-   succeeds. Built here, not in index.html, and placed above the form. */
-function modelNotice() {
-  let notice = $("agent-model-notice");
-  if (!notice) {
-    notice = el("p", "agent-model-notice");
-    notice.id = "agent-model-notice";
-    notice.setAttribute("role", "status");
-    notice.hidden = true;
-    $("agent-form").before(notice);
-  }
-  return notice;
+   succeeds. Built once by wireAsk(), not in index.html, and placed above the
+   form. `role` by property: the Agent tab sets no attribute from data. */
+function buildModelNotice() {
+  const notice = el("p", "agent-model-notice");
+  notice.id = "agent-model-notice";
+  notice.role = "status";
+  notice.hidden = true;
+  $("agent-form").before(notice);
 }
 
 function showModelDown(message) {
   const command = firstCode(message);
-  const notice = modelNotice();
+  const notice = $("agent-model-notice");
   notice.replaceChildren("The local model isn't running. ");
   if (command) {
     notice.append("Start it with ", el("code", "", command), ", then ask again.");
   } else {
     notice.append("Start it, then ask again.");
   }
-  notice.hidden = false;
+  $("agent-model-notice").hidden = false;
 }
 
 function syncModelNotice(record) {
   if (record.state === "succeeded" && !record.gone) {
-    modelNotice().hidden = true;
+    $("agent-model-notice").hidden = true;
   } else if (record.state === "failed" && record.error
              && record.error.code === CHAT_UNAVAILABLE) {
     showModelDown(String(record.error.message || ""));
@@ -465,7 +462,7 @@ function onTabShown() {
 }
 
 export function wireAsk() {
-  modelNotice();
+  buildModelNotice();
   document.querySelector('.tab[data-tab="agent"]').addEventListener("click", onTabShown);
   $("agent-form").addEventListener("submit", onSubmit);
   $("agent-turns").addEventListener("click", onTurnsClick);
