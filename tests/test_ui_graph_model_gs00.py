@@ -145,6 +145,11 @@ const midNumbers = new Map([[id(1), "Synthetic meeting note 0427 of a moderately
 const moved = M.hubLabels(midNumbers, [id(1), id(2)]);
 ok(moved.get(id(1)) !== moved.get(id(2)) && [...moved.get(id(1))].length <= 28,
    `a later cut separates titles that differ mid-way, within 28 (${moved.get(id(1))})`);
+const near27 = (n) => `Synthetic meeting note 042${n} of a moderately long title`;
+const lastPlace = M.hubLabels(new Map([[id(1), near27(7)], [id(2), near27(8)]]), [id(1), id(2)]);
+eq([lastPlace.get(id(1)), lastPlace.get(id(2))],
+   ["Synthetic meeting note 0427\u2026", "Synthetic meeting note 0428\u2026"],
+   "differing only at grapheme 27: the end is cut, still within 28");
 const sharedEnds = new Map([[id(1), `Weekly sync ${"x".repeat(30)} north ${"y".repeat(30)} end`],
   [id(2), `Weekly sync ${"x".repeat(30)} south ${"y".repeat(30)} end`],
   [id(3), "Same title"], [id(4), "Same title"]]);
