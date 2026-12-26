@@ -1,4 +1,4 @@
-"""The reading surfaces — TOC, breadcrumbs — EXECUTED in a real browser.
+"""The reading surfaces — the TOC card, the "Linked from" card — EXECUTED in a real browser.
 
 Third harness alongside ``tests/test_ui_browser.py`` and
 ``tests/test_ui_browser_nav.py``, built the same way: the real ``index.html``,
@@ -167,13 +167,35 @@ LINKS_PAYLOAD: dict[str, Any] = {
         "id": SOURCE_ID,
         "title": SOURCE_TITLE,
         "kind": "vault",
+        "vault_path": "meetings/planning-sync.md",
+        "draft": False,
         "link_text": SOURCE_LINK_TEXT,
+        "link_texts": [SOURCE_LINK_TEXT],
         "link_kind": "wiki",
         "rule": None,
         "weight": None,
     }],
     "outgoing": [],
     "counts": {"backlinks": 1, "outgoing": 0},
+}
+
+def _backlink(row_id: str, title: str, path: str, *, draft: bool = False,
+              kind: str = "wiki") -> dict[str, Any]:
+    return {"id": row_id, "title": title, "kind": "vault", "vault_path": path,
+            "draft": draft, "link_text": f"[[{title}]]", "link_texts": [f"[[{title}]]"],
+            "link_kind": kind, "rule": None, "weight": None}
+
+
+#: U2-03: two DIFFERENT documents with one title (one a draft), beside one more.
+COLLIDING_LINKS_PAYLOAD: dict[str, Any] = {
+    "id": NOTE_ID,
+    "backlinks": [
+        _backlink("n-sam-1", "Sam Sample", "people/Sam Sample.md"),
+        _backlink("n-sam-2", "Sam Sample", "archive/2025/Sam Sample.md", draft=True),
+        _backlink(SOURCE_ID, SOURCE_TITLE, "meetings/planning-sync.md", kind="derived"),
+    ],
+    "outgoing": [],
+    "counts": {"backlinks": 3, "outgoing": 0},
 }
 
 #: How the ``/links`` stub should behave for the test currently running. Reset
@@ -227,10 +249,11 @@ def page(static_origin: str) -> Iterator[Any]:
                                                "message": "the database is unavailable"}}),
                 )
                 return
-            payload = (
-                {**LINKS_PAYLOAD, "backlinks": [], "counts": {"backlinks": 0, "outgoing": 0}}
-                if mode == "empty" else LINKS_PAYLOAD
-            )
+            payload = {
+                "empty": {**LINKS_PAYLOAD, "backlinks": [],
+                          "counts": {"backlinks": 0, "outgoing": 0}},
+                "collide": COLLIDING_LINKS_PAYLOAD,
+            }.get(mode, LINKS_PAYLOAD)
             route.fulfill(status=200, content_type="application/json",
                           body=json.dumps(payload))
             return
@@ -430,23 +453,308 @@ def test_the_toc_marks_which_entry_was_activated(page: Any) -> None:
     )
 
 
-# ----------------------------------------------------------- the breadcrumbs --
+# ------------------------------------------------- U2-13: the rail's TOC card --
 
 
-def test_the_breadcrumbs_name_every_vault_path_segment(page: Any) -> None:
-    """The trail is the note's location, segment by segment.
+def _toc_box(page: Any) -> dict[str, Any]:
+    """Geometry of the TOC: each link's and text's width, each row's left edge,
+    the current entries, and the rail line's left edge."""
+    return cast(dict[str, Any], page.evaluate(
+        """() => {
+            const list = document.querySelector(".marginalia .toc ol");
+            const rows = [...list.querySelectorAll("li")].map((li) => {
+                const a = li.querySelector("a");
+                const range = document.createRange();
+                range.selectNodeContents(a);
+                return {
+                    level: Number(li.dataset.level),
+                    textLeft: range.getBoundingClientRect().left,
+                    linkWidth: a.getBoundingClientRect().width,
+                    textWidth: range.getBoundingClientRect().width,
+                    current: a.getAttribute("aria-current"),
+                    marked: li.hasAttribute("data-current"),
+                };
+            });
+            return { rows, lineLeft: list.getBoundingClientRect().left };
+        }"""
+    ))
 
-    Asserts the SEGMENTS, not that a ``.breadcrumbs`` element exists — an empty
-    container satisfies the latter while telling the reader nothing about where
-    the note lives.
-    """
+
+def _current_titles(page: Any) -> list[str]:
+    return cast(list[str], page.eval_on_selector_all(
+        '.marginalia .toc a[aria-current="location"]', "els => els.map(e => e.textContent)"
+    ))
+
+
+def _dispatch_note(page: Any, note: dict[str, Any]) -> None:
+    """Show ``note`` through the store, with the REAL marginalia module mounted."""
+    page.evaluate(
+        """async (note) => {
+            const marginalia = await import("/static/js/marginalia.js");
+            marginalia.wireMarginalia();
+            const store = await import("/static/js/store.js");
+            store.dispatch({ note, selectedId: note.id, editing: false });
+        }""",
+        note,
+    )
+    page.wait_for_selector(".note-body")
+
+
+def test_the_toc_card_is_headed_and_carries_no_breadcrumbs(page: Any) -> None:
+    """The breadcrumbs moved to the note header (U2-11): the card is the outline
+    under its own "Table of contents" heading, and nothing else."""
     _open_note(page)
-    crumbs = page.eval_on_selector_all(
-        ".marginalia .breadcrumbs li", "els => els.map(e => e.textContent)"
+
+    assert page.locator(".marginalia .breadcrumbs").count() == 0
+    assert page.locator(".marginalia .rail-heading").inner_text().strip().lower() == (
+        "table of contents"
     )
-    assert crumbs == VAULT_PATH.split("/"), (
-        f"breadcrumbs {crumbs} do not spell out {VAULT_PATH}"
+
+
+def test_the_disclosure_collapses_the_outline_and_says_so(page: Any) -> None:
+    _open_note(page)
+    toggle = page.locator(".marginalia .toc-toggle")
+    assert toggle.get_attribute("aria-expanded") == "true"
+    assert page.locator(".marginalia .toc").is_visible()
+
+    toggle.click()
+
+    assert toggle.get_attribute("aria-expanded") == "false"
+    assert not page.locator(".marginalia .toc").is_visible()
+    assert toggle.get_attribute("aria-controls") == page.locator(
+        ".marginalia .toc").get_attribute("id")
+
+    page.locator(".marginalia .toc-toggle").click()
+    assert page.locator(".marginalia .toc").is_visible()
+
+
+def test_the_highlight_is_never_wider_than_its_text(page: Any) -> None:
+    """The old rail painted a full-width bar behind a short heading. The link is
+    as wide as its text (no horizontal padding), so its box is the bound."""
+    _open_note(page)
+    page.locator(".marginalia .toc a").nth(TARGET_INDEX).click()
+
+    rows = _toc_box(page)["rows"]
+    current = [row for row in rows if row["current"]]
+    assert len(current) == 1
+    for row in rows:
+        assert row["linkWidth"] <= row["textWidth"] + 1, row
+
+
+def test_a_click_moves_focus_to_the_heading(page: Any) -> None:
+    _open_note(page)
+    page.locator(".marginalia .toc a").nth(TARGET_INDEX).click()
+
+    assert page.evaluate("() => document.activeElement && document.activeElement.id") == (
+        TARGET_ID
     )
+
+
+def test_the_current_section_follows_the_scroll_one_at_a_time(page: Any) -> None:
+    """The current section is the last heading above 30% of the pane: it moves as
+    the reader scrolls, and exactly one entry is marked at a time."""
+    _open_note(page)
+    seen: list[str] = []
+    for hid, text in HEADINGS:
+        page.evaluate(
+            """(id) => {
+                const pane = document.getElementById("inspector");
+                const h = document.getElementById(id);
+                pane.scrollTop += h.getBoundingClientRect().top
+                    - pane.getBoundingClientRect().top - 10;
+            }""",
+            hid,
+        )
+        page.wait_for_function(
+            """(text) => [...document.querySelectorAll(
+                '.marginalia .toc a[aria-current="location"]')]
+                .map((a) => a.textContent).join("|") === text""",
+            arg=text,
+            timeout=4000,
+        )
+        current = _current_titles(page)
+        assert len(current) == 1
+        seen.append(current[0])
+        rows = _toc_box(page)["rows"]
+        assert [row["marked"] for row in rows].count(True) == 1
+
+    assert seen == [text for _, text in HEADINGS]
+
+
+def _short_sections_note() -> dict[str, Any]:
+    """Five headings; the middle ones have one line each, then a long tail."""
+    headings = [{"level": 2, "text": f"Short {n}", "id": f"short-{n}"} for n in range(5)]
+    html = "".join(f'<h2 id="{h["id"]}">{h["text"]}</h2><p>One line.</p>' for h in headings)
+    return {**NOTE_PAYLOAD, "id": "n-short", "headings": headings,
+            "html": _FILLER + html + _FILLER + _FILLER}
+
+
+def _scroll_heading_to(page: Any, heading_id: str, fraction: float) -> None:
+    """Scroll the pane so ``heading_id``'s top sits at ``fraction`` of its height."""
+    page.evaluate(
+        """([id, f]) => {
+            const pane = document.getElementById("inspector");
+            const box = pane.getBoundingClientRect();
+            const top = document.getElementById(id).getBoundingClientRect().top;
+            pane.scrollTop += top - (box.top + f * box.height);
+        }""",
+        [heading_id, fraction],
+    )
+
+
+def test_a_clicked_short_section_stays_marked_though_the_next_is_above_the_line(
+    page: Any,
+) -> None:
+    _dispatch_note(page, _short_sections_note())
+    page.locator(".marginalia .toc a").nth(1).click()
+    page.wait_for_timeout(100)  # let any observer callback land after the scroll
+
+    assert _current_titles(page) == ["Short 1"]
+    assert page.evaluate("""() => {
+        const pane = document.getElementById("inspector").getBoundingClientRect();
+        const next = document.getElementById("short-2").getBoundingClientRect();
+        return next.top <= pane.top + 0.3 * pane.height;
+    }"""), "precondition: the next heading is above the 30% line too"
+
+
+def test_scrolling_the_clicked_heading_below_the_line_hands_the_mark_back(page: Any) -> None:
+    """The click's hold ends when the reader scrolls: the 30% rule decides
+    again, so scrolling up marks a heading above the clicked one."""
+    _dispatch_note(page, _short_sections_note())
+    page.locator(".marginalia .toc a").nth(3).click()
+    assert _current_titles(page) == ["Short 3"]
+
+    _scroll_heading_to(page, "short-3", 0.6)
+
+    # Whatever the 30% rule now names (the headings are a line apart, so which
+    # one is above the line depends on the pane's height), it is that heading,
+    # above "Short 3", and it alone.
+    page.wait_for_function(
+        """() => {
+            const pane = document.getElementById("inspector").getBoundingClientRect();
+            const line = pane.top + 0.3 * (pane.bottom - pane.top);
+            const above = [...document.querySelectorAll(".note-body h2")]
+                .filter((h) => h.getBoundingClientRect().top <= line);
+            const expected = above.length ? above[above.length - 1].textContent : "";
+            const marked = [...document.querySelectorAll(
+                '.marginalia .toc a[aria-current="location"]')].map((a) => a.textContent);
+            return expected && expected !== "Short 3" && marked.join("|") === expected;
+        }""",
+        timeout=4000,
+    )
+
+
+#: The 30% rule's answer, computed in the page, and the entries marked now.
+_RULE_AND_MARK_JS = """() => {
+    const pane = document.getElementById("inspector").getBoundingClientRect();
+    const line = pane.top + 0.3 * (pane.bottom - pane.top);
+    const above = [...document.querySelectorAll(".note-body h2")]
+        .filter((h) => h.getBoundingClientRect().top <= line);
+    return {
+        rule: above.length ? above[above.length - 1].textContent : null,
+        marked: [...document.querySelectorAll(
+            '.marginalia .toc a[aria-current="location"]')].map((a) => a.textContent),
+    };
+}"""
+
+
+def test_a_clicked_last_heading_that_never_reaches_the_line_lets_go_on_scroll(
+    page: Any,
+) -> None:
+    """The last, short section cannot be scrolled up to the line, so no observer
+    event ever fires for it; the reader's next scroll must still re-decide
+    (code review, 34ed7b45)."""
+    headings = [{"level": 2, "text": f"Tail {n}", "id": f"tail-{n}"} for n in range(3)]
+    html = _FILLER + "".join(f'<h2 id="{h["id"]}">{h["text"]}</h2><p>One line.</p>'
+                             for h in headings)
+    _dispatch_note(page, {**NOTE_PAYLOAD, "id": "n-tail", "headings": headings,
+                          "html": html})
+    page.locator(".marginalia .toc a").nth(2).click()
+    # Two frames: the click's own jump fires scroll events after the click
+    # handler returns; they must not release the pin (code and design review,
+    # 0c2beb2f). Only the reader's scroll below does.
+    page.evaluate(
+        "() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))"
+    )
+    page.wait_for_timeout(100)
+    assert _current_titles(page) == ["Tail 2"]
+
+    page.evaluate("() => { document.getElementById('inspector').scrollTop -= 400; }")
+
+    page.wait_for_function(
+        "() => (" + _RULE_AND_MARK_JS + ")().marked.indexOf('Tail 2') < 0",
+        timeout=4000,
+    )
+    state = page.evaluate(_RULE_AND_MARK_JS)
+    assert state["marked"] == ([state["rule"]] if state["rule"] else []), state
+
+
+def test_the_current_entry_is_scrolled_into_view_inside_a_long_card(page: Any) -> None:
+    """The card scrolls on its own past 40vh: a current entry below its fold is
+    brought into the card's view, without scrolling the page."""
+    headings = [{"level": 2, "text": f"Section {n}", "id": f"sec-{n}"} for n in range(30)]
+    html = "".join(f'<h2 id="{h["id"]}">{h["text"]}</h2>{_FILLER}' for h in headings)
+    _dispatch_note(page, {**NOTE_PAYLOAD, "id": "n-long", "headings": headings, "html": html})
+    assert page.evaluate("""() => {
+        const card = document.querySelector(".marginalia");
+        return card.scrollHeight > card.clientHeight;
+    }"""), "precondition: the outline overflows its card"
+
+    _scroll_heading_to(page, "sec-27", 0.1)
+
+    page.wait_for_function(
+        """() => {
+            const card = document.querySelector(".marginalia");
+            const a = card.querySelector('a[aria-current="location"]');
+            if (!a || a.textContent !== "Section 27") return false;
+            const c = card.getBoundingClientRect(), r = a.getBoundingClientRect();
+            return r.top >= c.top - 1 && r.bottom <= c.bottom + 1;
+        }""",
+        timeout=4000,
+    )
+    assert page.evaluate("() => document.documentElement.scrollTop") == 0
+
+
+@pytest.mark.parametrize(("width", "minimum"), [(1280, 24), (1024, 44)])
+def test_the_disclosure_is_a_real_touch_target(page: Any, width: int, minimum: int) -> None:
+    """U2-22: 24px at desktop widths, 44px at touch widths."""
+    page.set_viewport_size({"width": width, "height": 600})
+    _open_note(page)
+    # Below 1280 the rail is a closed drawer, which has no box to measure, so
+    # the floor the stylesheet sets is read; at 1280 the box itself is.
+    height = page.evaluate(
+        """() => {
+            const toggle = document.querySelector('.marginalia .toc-toggle');
+            const box = toggle.getBoundingClientRect().height;
+            return Math.max(box, parseFloat(getComputedStyle(toggle).minHeight) || 0);
+        }"""
+    )
+    if width >= 1280:
+        assert page.evaluate(
+            "() => document.querySelector('.marginalia .toc-toggle')"
+            ".getBoundingClientRect().height"
+        ) >= minimum - 0.5
+    assert height >= minimum - 0.5, height
+
+
+def test_indentation_is_monotone_in_level_from_the_shallowest(page: Any) -> None:
+    """Depth is level minus the note's shallowest level: an h3-first note is not
+    indented under a missing h2, and a skip (h3 -> h5) is two steps, as written."""
+    levels = [3, 4, 3, 5, 6]
+    headings = [{"level": lv, "text": f"Part {n}", "id": f"part-{n}"}
+                for n, lv in enumerate(levels)]
+    html = "".join(f'<h{h["level"]} id="{h["id"]}">{h["text"]}</h{h["level"]}><p>x</p>'
+                   for h in headings)
+    _dispatch_note(page, {**NOTE_PAYLOAD, "id": "n-levels", "headings": headings,
+                          "html": html})
+
+    box = _toc_box(page)
+    lefts = {row["level"]: round(row["textLeft"] - box["lineLeft"], 1) for row in box["rows"]}
+    assert lefts[3] < lefts[4] < lefts[5] < lefts[6]
+    step = lefts[4] - lefts[3]
+    assert step > 0
+    assert lefts[5] - lefts[3] == pytest.approx(2 * step, abs=1)
+    assert lefts[3] < 16, "the shallowest level sits at the rail line, not indented"
 
 
 # ------------------------------------------------------------- absent cases --
@@ -473,8 +781,8 @@ def test_a_note_with_no_headings_renders_no_toc_chrome(page: Any) -> None:
         }""".replace("__NOTE_JSON__", flat)
     )
     page.wait_for_selector(".note-body")
-    assert page.locator(".marginalia .toc").count() == 0, (
-        "a note with no headings still rendered TOC chrome"
+    assert page.locator(".marginalia").count() == 0, (
+        "a note with no headings still rendered a Table of contents card"
     )
 
 
@@ -661,6 +969,53 @@ def test_a_note_with_no_backlinks_renders_no_rail(page: Any) -> None:
     assert page.locator("#note-aside > .backlinks-rail").count() == 0, (
         "a note with zero backlinks still rendered the rail"
     )
+
+
+# ------------------------------------------- U2-03: one row per document --
+
+_BACKLINK_ROWS_JS = """els => els.map(a => ({
+    id: a.dataset.noteId,
+    title: a.querySelector('.rail-row-title').textContent,
+    folder: (a.querySelector('.rail-row-folder') || {}).textContent || null,
+    draft: !!a.querySelector('.dot-draft[aria-label="Draft"]'),
+    kind: a.dataset.linkKind,
+}))"""
+
+
+def test_same_title_backlinks_show_their_folders_and_others_do_not(page: Any) -> None:
+    _LINKS_MODE["value"] = "collide"
+    _open_note(page)
+    page.wait_for_selector("#note-aside > .backlinks-rail a", timeout=4000)
+
+    rows = page.eval_on_selector_all("#note-aside > .backlinks-rail a", _BACKLINK_ROWS_JS)
+
+    assert rows == [
+        {"id": "n-sam-1", "title": "Sam Sample", "folder": "people", "draft": False,
+         "kind": "wiki"},
+        {"id": "n-sam-2", "title": "Sam Sample", "folder": "archive/2025", "draft": True,
+         "kind": "wiki"},
+        {"id": SOURCE_ID, "title": SOURCE_TITLE, "folder": None, "draft": False,
+         "kind": "derived"},
+    ]
+
+
+def test_backlink_rows_share_the_related_row_style(page: Any) -> None:
+    """No bullets, no underline, the icon-and-title grid of the Related rows."""
+    _open_note(page)
+    page.wait_for_selector("#note-aside > .backlinks-rail a", timeout=4000)
+
+    style = page.evaluate(
+        """() => {
+            const li = document.querySelector("#note-aside > .backlinks-rail li");
+            const a = li.querySelector("a");
+            const cs = getComputedStyle(a);
+            return { bullet: getComputedStyle(li).listStyleType,
+                     display: cs.display, underline: cs.textDecorationLine,
+                     icon: !!a.querySelector("svg.rail-row-icon") };
+        }"""
+    )
+    assert style == {"bullet": "none", "display": "grid", "underline": "none",
+                     "icon": True}
 
 
 # ------------------------------------------------------ T18: email threads --

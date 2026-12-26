@@ -68,7 +68,11 @@ def test_without_a_pick_ingest_is_disabled_and_says_why(harness: Harness) -> Non
     hint = page.get_attribute("#ingest-submit", "aria-describedby")
     assert hint
     assert page.text_content(f"#{hint}") == "Pick a file from the inbox."
+    # A submit that gets past the disabled button (requestSubmit() names no
+    # submitter) still sends nothing, and says why in the error line.
     page.evaluate("() => document.getElementById('ingest-form').requestSubmit()")
+    page.wait_for_selector("#ingest-error:not([hidden])")
+    assert page.text_content("#ingest-error") == "Pick a file from the inbox."
     assert harness.jobs.inbox_posts == []
 
 

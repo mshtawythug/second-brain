@@ -23,6 +23,15 @@ gate dropped had still used up one of the 40 slots. Now:
   return rows slightly out of order and the ``id`` makes the order total;
 - the query runs under :data:`brain.hnsw_scan.RELAXED_SCAN_SETTINGS` (measured
   recall 1.0 over 60 live sources).
+
+**Generated pages are never candidates** (spec U2-05(b)). Both legs carry
+:data:`brain.generated_pages.NOT_GENERATED_PAGE_SQL` inside their ``WHERE``, so
+the daily briefs (:data:`brain.generated_pages.DAILY_BRIEF_SQL`, the one brief
+signal), the People Hub, the home note and the daily index never fill a
+``CANDIDATE_LIMIT`` slot: a digest lists other titles, so it relates to
+everything by construction. The candidates are shared, so MCP ``brain_related``
+and ``brain related`` change with the rail, deliberately. ``brain connect`` has
+its own candidate SQL and is out of scope (spec §4).
 """
 from __future__ import annotations
 
@@ -30,6 +39,7 @@ from typing import Any
 
 import psycopg
 
+from .generated_pages import NOT_GENERATED_PAGE_SQL
 from .hnsw_scan import RELAXED_SCAN_SETTINGS, ScanSettings, scoped_settings
 from .search import CANDIDATE_LIMIT, PER_DOC_CHUNK_CAP
 from .sensitivity import not_confidential_sql
@@ -65,7 +75,7 @@ def fts_candidates(
 
     Mirrors the per-doc-cap CTE in :func:`brain.search.hybrid_search` but
     with the eligibility filters from the related-docs pipeline (non-draft,
-    non-NULL ``vault_path``) and an explicit self-exclusion.
+    non-NULL ``vault_path``, not a generated page) and an explicit self-exclusion.
     """
     if not tsquery:
         return []
@@ -101,6 +111,7 @@ def fts_candidates(
             WHERE c.tsv @@ %s::tsquery
               AND d.draft = FALSE
               AND d.vault_path IS NOT NULL
+              AND {NOT_GENERATED_PAGE_SQL}
               AND d.id <> %s::uuid
               {confidential_clause(exclude_confidential)}
         )
@@ -124,9 +135,10 @@ def vector_candidates_sql(
     """Return ``(sql, params)`` for the vector leg's candidate query.
 
     Rows are ``(chunk_id, document_id, content)``, best first. Every value is
-    bound as a ``%s`` parameter; only the module constant ``CANDIDATE_LIMIT`` and
-    the frozen F6 literal are formatted in. Run it via :func:`vector_candidates`,
-    which applies the scan settings it relies on.
+    bound as a ``%s`` parameter; only the module constant ``CANDIDATE_LIMIT``, the
+    frozen F6 literal and the frozen generated-page fragment are formatted in.
+    Run it via :func:`vector_candidates`, which applies the scan settings it
+    relies on.
     """
     sql = f"""
         WITH nn AS MATERIALIZED (
@@ -136,6 +148,7 @@ def vector_candidates_sql(
             JOIN documents d ON d.id = c.document_id
             WHERE d.draft = FALSE
               AND d.vault_path IS NOT NULL
+              AND {NOT_GENERATED_PAGE_SQL}
               AND d.id <> %s::uuid
               {confidential_clause(exclude_confidential)}
               AND c.embedding IS NOT NULL

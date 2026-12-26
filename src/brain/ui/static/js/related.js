@@ -1,25 +1,26 @@
-/* The related-notes rail: documents similar to the open note, with a snippet.
+/* The "Related" card: documents similar to the open note, with a snippet.
  *
- * SAME SHAPE AS marginalia.js AND graph.js, and every contract in
- * marginalia.js's header applies here verbatim — read it first. In short:
+ * A CARD IN THE NOTE'S RAIL (U2-12), placed by `placeInspectorBlock` (dom.js),
+ * which keeps the cards in their one order whatever order the fetches land in.
+ * Each render removes this card's previous copy first; the fetch is shared and
+ * cached per note (note_fetch.js).
  *
- * ATTACHED AFTER THE NOTE'S OWN CHILDREN of `#inspector`. `.inspector` is
- * `grid-template-rows: auto 1fr`; `.note-head` must keep `auto` and
- * `.note-body`/`.editor` must keep `1fr`, so a block lands only on an implicit
- * `auto` row after them. It goes in through `placeInspectorBlock` (dom.js),
- * which keeps it LAST of the three blocks whatever order the fetches land in.
- *
- * SUBSCRIBER ORDER IS A WIRING CONTRACT. `renderInspector` wipes `#inspector`
- * (`host.textContent = ""`) on every dispatch, so this renderer must be
- * registered AFTER it. main.js calls `wireRelated()` after `wireGraph()`.
+ * COMPACT ROWS (U2-05(c)), the old site's RelatedDocs: the link is a
+ * two-column grid of the source icon and the display title (display_name.js
+ * `displayTitle`) on one line with an ellipsis; the snippet sits under the
+ * title, clamped to two lines. The list scrolls inside the card past 32vh
+ * (aside.css). js/backlinks.js draws its rows with the same `railRow`, so the
+ * two cards read as one list style.
  *
  * NO innerHTML, NO insertAdjacentHTML, NO outerHTML, NO DOMParser. Every node
  * is built with `el()` from dom.js, which sets `textContent`. Titles and
  * snippets are document text, and document text is never markup.
  *
  * THE CONTRACT CONSUMED: `GET /api/notes/{id}/related` answers
- * `{id, related: [{id, title, vault_path, source, score, snippet,
- * snippet_truncated}], count, vector_sim_floor}`. An empty `related` is a
+ * `{id, related: [{id, title, vault_path, source, content_type, score,
+ * snippet, snippet_truncated}], count, vector_sim_floor}`. `snippet` is plain
+ * text from the server (`plain_snippet`), already ending in "…" when it was
+ * cut, so it is shown as it comes. An empty `related` is a
  * normal answer and draws NO rail. A confidential note answers 403
  * `related_withheld` unless the session serves confidential titles AND bodies
  * — so this module does not ask in that case (`relatedRefusedHere`, which
@@ -30,7 +31,9 @@
  * the reader can act on.
  */
 
+import { displayTitle } from "/static/display_name.js";
 import { el, placeInspectorBlock, railCard, railHost } from "/static/js/dom.js";
+import { icon, rowIconName } from "/static/js/icons.js";
 import { perNoteFetch } from "/static/js/note_fetch.js";
 import {
   isConfidentialNote, servesConfidential, state, subscribe,
@@ -80,8 +83,9 @@ export function renderRelated() {
 
   const note = state.note;
   /* Editing: similarity computed from the saved text describes something the
-     user is in the middle of changing. Withheld: nothing about a withheld note is drawn — and, because this check
-     precedes the fetch, nothing about it is even requested. */
+     user is in the middle of changing. Withheld: nothing about a withheld note
+     is drawn, and, because this check precedes the fetch, nothing about it is
+     even requested. */
   if (!note || state.editing || note.withheld) return;
 
   /* A confidential note this server will not rank: say so, and do NOT ask.
@@ -147,32 +151,47 @@ function buildRail(rows) {
 
 function buildRow(row) {
   const item = el("li");
-  const title = String(row.title ?? "").trim() || UNTITLED;
-  /* The same href the backlinks rail and the graph use, so a middle-click or a
-     copied link opens the same note a plain click does. */
-  const link = el("a", null, title);
-  link.setAttribute("href", `?id=${encodeURIComponent(row.id)}`);
-  link.dataset.noteId = row.id;
-  link.addEventListener("click", (event) => {
-    event.preventDefault();
-    openNoteById(row.id);
-  });
-  item.appendChild(link);
-
-  /* No snippet, no element — an empty paragraph is a band of padding that
-     says nothing. A truncated snippet is marked, so a cut sentence does not
-     read as the document's own full stop. */
+  item.appendChild(railRow({
+    id: row.id,
+    title: row.title,
+    vaultPath: row.vault_path,
+    iconName: rowIconName({ source_kind: row.source, content_type: row.content_type }),
+  }));
+  /* Beside the link, not in it: the snippet is context, and inside the link it
+     would become part of the link's accessible name. No snippet, no element:
+     an empty line is a band of padding that says nothing. */
   const snippet = String(row.snippet ?? "").trim();
-  if (snippet) {
-    const shown = row.snippet_truncated === true ? `${snippet}…` : snippet;
-    item.appendChild(el("p", "related-snippet", shown));
-  }
+  if (snippet) item.appendChild(el("p", "rail-row-snippet", snippet));
   return item;
 }
 
+/* One rail row, the link: `[icon] title` on one line and an optional detail
+ * line under the title, inside the link because it names the row (Linked
+ * from's folder). Shared with js/backlinks.js. `extra` nodes (a draft dot)
+ * follow the title on its line. The same href the graph and the tree use,
+ * so a middle-click or a copied link opens the same note a plain click does.
+ */
+export function railRow({ id, title, vaultPath, iconName, detail = null, extra = [] }) {
+  const link = el("a", "rail-row");
+  link.setAttribute("href", `?id=${encodeURIComponent(id)}`);
+  link.dataset.noteId = id;
+  const shown = displayTitle(String(title ?? ""), vaultPath) || UNTITLED;
+  const line = el("span", "rail-row-line");
+  line.append(el("span", "rail-row-title", shown), ...extra);
+  link.append(icon(iconName, { className: "rail-row-icon" }), line);
+  if (detail) link.appendChild(detail);
+  link.addEventListener("click", (event) => {
+    /* A modified click is the browser's (new tab, new window). */
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+    event.preventDefault();
+    openNoteById(id);
+  });
+  return link;
+}
+
 /* Imported lazily, at click time, to keep this module out of the
-   inspector <-> tree import cycle that store.js's header documents — the same
-   pattern, for the same reason, as marginalia.js and graph.js. */
+   inspector <-> tree import cycle that store.js's header documents, the same
+   pattern, for the same reason, as backlinks.js and graph.js. */
 async function openNoteById(id) {
   const inspector = await import("/static/js/inspector.js");
   inspector.openNote(id);

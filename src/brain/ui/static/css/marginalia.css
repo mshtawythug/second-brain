@@ -1,121 +1,112 @@
-/* marginalia.css — the breadcrumb trail and table of contents beside a note.
+/* marginalia.css — the rail's "Table of contents" card (js/marginalia.js, U2-13).
  *
- * LOADED LAST, after components.css, for the same reason palette.css is: this
- * is a feature sheet layered on the shared component tier, not a new tier of
- * its own. `check_every_stylesheet_is_linked_in_order` asserts
- * `links == list(CSS_ORDER)` — an EXACT match, not a superset — so this file,
- * that tuple in tests/test_ui_static_behaviour.py, and index.html's <link>
- * block are one fact stored in three places and must agree. See the task's
- * integration note.
+ * The card's frame and heading style are aside.css's (`.rail-card`, U2-06);
+ * this sheet draws what is inside it: the disclosure button in the heading, and
+ * the outline. Every selector is scoped to `.marginalia`, so nothing here
+ * redeclares a selector another sheet owns.
  *
- * WHAT THIS IS NOT (yet). The plan calls for a marginalia COLUMN. `.shell` is a
- * three-column grid declared in layout.css and index.html, both integrator-
- * owned for phase 2, so promoting this block to a fourth track is their change,
- * not this file's. What ships here is the same content — breadcrumbs, TOC —
- * rendered as a bordered block at the foot of the inspector, styled so that
- * promotion is a change of placement rather than a rewrite: every rule below is
- * scoped to `.marginalia` and none of them assume where it sits.
+ * ONE RAIL LINE. The left border of the `<ol>` is the only vertical line; the
+ * entries are indented inside it by depth (`--toc-depth`, set per row by the
+ * script as level minus the note's shallowest level), so the line never steps
+ * inward per level. The current section is an accent mark ON that line at its
+ * row (`li[data-current]::before`), plus accent text on the link: no fill, so
+ * the highlight can never run wider than its own text.
+ *
+ * Text uses --ink and --ink-muted only, never --ink-faint: entries are text the
+ * reader is expected to read, and --ink-faint is below WCAG AA on these grounds
+ * (`check_ink_faint_used_once`).
  */
 
-.marginalia {
-  /* The block is a quiet aside, not a second column of content: it sits on the
-     raised sheet the inspector already provides, separated by a rule rather
-     than by a fill, so it reads as an annotation to the note above it. */
-  margin-top: var(--s-6);
-  padding-top: var(--s-4);
-  border-top: var(--hair);
-  font-family: var(--font-ui);
-  font-size: var(--t-ui);
-  color: var(--ink-muted);
-}
+/* ----------------------------------------------------------- disclosure --- */
 
-/* ---------------------------------------------------------- breadcrumbs --- */
-
-.marginalia .breadcrumbs ol {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
+/* The heading's whole text is the control, so it inherits the heading's look
+   (aside.css) rather than a button's. */
+.marginalia .toc-toggle {
+  display: inline-flex;
+  align-items: center;
+  /* A 24px target at desktop widths, 44px at touch widths (U2-22, below). */
+  min-block-size: 1.5rem;
   gap: var(--s-1);
   margin: 0;
   padding: 0;
-  list-style: none;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+  cursor: pointer;
 }
 
-/* --ink-muted, NOT --ink-faint, and this is an accessibility fix rather than a
-   preference. A path segment is text the reader is expected to READ, and
-   --ink-faint measures 2.69-3.03:1 in light and 3.34-3.84:1 in dark against the
-   grounds this block sits on — below WCAG AA for text on every one of them.
-   --ink-muted is 5.66-7.27:1 over the same pairings. `check_ink_faint_used_once`
-   enforces exactly this, allowing --ink-faint only on `.search-glyph`, which is
-   decorative. The rule could not see this file until marginalia.css entered
-   CSS_ORDER, which is how the defect shipped in the first place. */
-/* `overflow-wrap: anywhere` (U2-34): a segment is a folder or file name, and one
-   long enough ran past the note column and scrolled the pane sideways. */
-.marginalia .breadcrumbs li {
-  font-family: var(--font-mono);
-  font-size: var(--t-meta);
-  color: var(--ink-muted);
-  overflow-wrap: anywhere;
+.marginalia .toc-toggle:hover { color: var(--ink); }
+
+/* Pressed: the accent, as the outline's current entry is, so a press is felt. */
+.marginalia .toc-toggle:active { color: var(--accent); }
+
+.marginalia .toc-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius);
 }
 
-/* The separator is generated content, so it is never selected when the reader
-   copies the path, and never read aloud as a word by a screen reader. */
-.marginalia .breadcrumbs li + li::before {
-  content: "/";
-  margin-right: var(--s-1);
-  color: var(--rule);
+.marginalia .toc-chevron {
+  width: 0.9rem;
+  height: 0.9rem;
+  flex: 0 0 auto;
 }
 
-/* The leaf is the note itself — the only segment naming this document rather
-   than one of its folders, so it is the one the eye should land on.
+/* Collapsed: no list under the heading, so no gap under it either. Outranks
+   aside.css's `.note-aside > .rail-card > h2` margin. */
+.note-aside > .marginalia > .rail-heading:has(> .toc-toggle[aria-expanded="false"]) {
+  margin-bottom: 0;
+}
 
-   THE DISTINCTION IS WEIGHT, NOT COLOUR, and that is a consequence of the fix
-   above. This rule used to lift the leaf from --ink-faint to --ink-muted; once
-   every segment is correctly --ink-muted, a colour-based rule here would be a
-   no-op duplicate carrying a comment that claims a difference it no longer
-   makes. Reaching for a *fainter* colour on the other segments to restore the
-   contrast is what the WCAG rule forbids, so the hierarchy moves to a channel
-   that costs no contrast at all. */
-.marginalia .breadcrumbs li:last-child {
-  font-weight: 600;
-  color: var(--ink);
+/* Collapsed: the chevron points at the heading text, as a closed disclosure. */
+.marginalia .toc-toggle[aria-expanded="false"] .toc-chevron {
+  transform: rotate(-90deg);
 }
 
 /* ----------------------------------------------------------------- TOC --- */
 
-.marginalia .toc {
-  margin-top: var(--s-4);
-}
+/* Collapsed (the disclosure sets `hidden`): kept explicit, so a later display
+   rule on the list cannot quietly un-hide it. */
+.marginalia .toc[hidden] { display: none; }
 
 .marginalia .toc ol {
   margin: 0;
   padding: 0;
   list-style: none;
+  border-left: 1px solid var(--rule);
+  /* The rows' depth; each row sets its own (js/marginalia.js). */
+  --toc-depth: 0;
 }
 
 .marginalia .toc li {
-  /* Indentation encodes heading depth. Levels are read off `data-level` rather
-     than nested <ol>s because markdown levels may skip (h2 -> h4), and building
-     real nesting from a flat, possibly-skipping sequence invents a hierarchy
-     the author never wrote. `calc` from the level keeps one rule for all six
-     instead of six near-identical ones. */
-  padding-left: calc((var(--level, 2) - 2) * var(--s-3));
+  position: relative;
+  /* Depth below the shallowest heading, 0.75rem a step (U2-13), after the gap
+     every row keeps off the rail line. */
+  padding-left: calc(var(--toc-depth) * 0.75rem + var(--s-2));
 }
 
-.marginalia .toc li[data-level="1"] { --level: 1; }
-.marginalia .toc li[data-level="2"] { --level: 2; }
-.marginalia .toc li[data-level="3"] { --level: 3; }
-.marginalia .toc li[data-level="4"] { --level: 4; }
-.marginalia .toc li[data-level="5"] { --level: 5; }
-.marginalia .toc li[data-level="6"] { --level: 6; }
+/* The mark on the rail line at the current row: a 2px stroke over the 1px
+   line, the row's height. */
+.marginalia .toc li[data-current]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -1px;
+  border-left: 2px solid var(--accent);
+}
 
 .marginalia .toc a {
   display: block;
-  padding: var(--s-1) var(--s-2);
-  /* A hairline the active entry recolours. Reserving the border on EVERY entry
-     means marking one current shifts nothing sideways — a 2px border appearing
-     on click would nudge the whole rail and read as a layout bug. */
-  border-left: 2px solid transparent;
+  /* As wide as its text and no wider, wrapping when the text is longer than
+     the card: a short heading never paints a full-width bar. */
+  width: fit-content;
+  max-width: 100%;
+  padding: var(--s-1) 0;
+  overflow-wrap: anywhere;
   color: var(--ink-muted);
   text-decoration: none;
   line-height: var(--lead-dense);
@@ -123,31 +114,45 @@
 
 .marginalia .toc a:hover {
   color: var(--ink);
-  border-left-color: var(--rule);
+  text-decoration: underline;
+  text-decoration-color: var(--rule);
+  text-underline-offset: 0.2em;
 }
 
-/* Focus is NOT folded into :hover. Keyboard users get the ring; the ring is
-   what tells them where they are, and a hover-only treatment would leave the
-   rail navigable but unreadable by keyboard. */
+/* Focus is NOT folded into :hover: the ring is what tells a keyboard user
+   where they are. */
 .marginalia .toc a:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline-offset: 1px;
+  border-radius: var(--radius);
   color: var(--ink);
 }
 
-/* Keyed off the ARIA attribute rather than a parallel class, so the visual
-   state and the announced state cannot drift apart: there is only one flag. */
+/* Keyed off the ARIA attribute, so the visual state and the announced state
+   cannot drift apart. */
 .marginalia .toc a[aria-current="location"] {
-  color: var(--ink);
-  border-left-color: var(--accent);
-  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
 }
 
-/* Motion is opt-in (U2-32): every transition in this sheet lives here, so reduced
-   motion is no motion by default rather than an override that undoes it. */
+/* TOUCH TARGETS (U2-22, gate 1): 44px at <=1279px or on a coarse pointer,
+   written as gate 1's two halves, as controls.css does. */
+@media (max-width: 1279px) {
+  .marginalia .toc-toggle { min-block-size: 2.75rem; }
+  .marginalia .toc a { min-block-size: 2.75rem; display: flex; align-items: center; }
+}
+@media (pointer: coarse) {
+  .marginalia .toc-toggle { min-block-size: 2.75rem; }
+  .marginalia .toc a { min-block-size: 2.75rem; display: flex; align-items: center; }
+}
+
+/* Motion is opt-in (U2-32): every transition in this sheet lives here, so
+   reduced motion is no motion by default rather than an override that undoes it. */
 @media (prefers-reduced-motion: no-preference) {
+  .marginalia .toc-chevron {
+    transition: transform var(--dur-fast) var(--ease);
+  }
   .marginalia .toc a {
-    transition: color var(--dur-fast) var(--ease),
-                border-color var(--dur-fast) var(--ease);
+    transition: color var(--dur-fast) var(--ease);
   }
 }

@@ -41,14 +41,17 @@ with the same strictness, and the request refused with a 403 that names no
 title and no candidate. The check runs BEFORE ranking, so a refusal costs
 nothing and cannot leak through timing of a ranked result.
 
-THE SNIPPET IS CAPPED, AND A CUT IS FLAGGED (ruling R7). ``snippet`` is trimmed
-to ``ctx.cfg.snippet_max_chars`` — the ``BRAIN_SNIPPET_MAX_CHARS`` knob search
-already honours — and every row carries ``snippet_truncated`` so a cut is never
-silent: refused or trimmed-with-a-flag, per the repo's ceiling rule.
-``compute_related`` already slices to ``brain.related.SNIPPET_LENGTH``, which is
-below the default cap, so under default config this cap does not fire; it is
-the route's contract, not the ranking module's, and it holds whatever either
-value is later set to.
+THE SNIPPET IS PLAIN TEXT, CAPPED, AND A CUT IS FLAGGED (ruling R7, spec
+U2-05(a)). ``snippet`` is :func:`brain.snippet_text.plain_snippet` of the
+matching chunk (``RelatedDoc.snippet_markdown``, its line breaks kept): no
+heading, list, emphasis or quote marker, a wikilink shown as its alias, cut on a
+word boundary ending in "…". The budget is the smaller of
+``brain.related.SNIPPET_LENGTH`` and ``ctx.cfg.snippet_max_chars`` — the
+``BRAIN_SNIPPET_MAX_CHARS`` knob search already honours — and every row carries
+``snippet_truncated``, true exactly when that cut happened, so a cut is never
+silent. ``RelatedDoc.snippet``, the collapsed raw slice MCP sends, is not used:
+once its line breaks are gone, a mid-line ``## `` or ``- `` can no longer be told
+from prose, so it cannot be cleaned.
 
 An empty ``related`` list is a normal 200, not an error: a lone document, or one
 whose legs both drop out (no embedded chunks, no distinctive lexemes), simply
@@ -62,8 +65,9 @@ import psycopg
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from ..related import DEFAULT_RELATED_LIMIT, RelatedDoc, compute_related
+from ..related import DEFAULT_RELATED_LIMIT, SNIPPET_LENGTH, RelatedDoc, compute_related
 from ..sensitivity import is_confidential
+from ..snippet_text import plain_snippet
 from . import notes_service
 from . import queries as ui_queries
 from ._http import context_of, db_guard, ok
@@ -72,16 +76,20 @@ from .errors import UiForbidden
 
 def _related_payload(doc: RelatedDoc, *, snippet_max_chars: int) -> dict[str, Any]:
     """One panel row. ``snippet_truncated`` is present on every row, so a
-    client can tell "short snippet" from "cut snippet" without guessing.
+    client can tell "short snippet" from "cut snippet" without guessing; when
+    true, ``snippet`` already ends in the ellipsis.
     """
-    truncated = len(doc.snippet) > snippet_max_chars
+    snippet, truncated = plain_snippet(
+        doc.snippet_markdown, min(SNIPPET_LENGTH, snippet_max_chars)
+    )
     return {
         "id": doc.id,
         "title": doc.title,
         "vault_path": doc.vault_path,
         "source": doc.source,
+        "content_type": doc.content_type,
         "score": float(doc.score),
-        "snippet": doc.snippet[:snippet_max_chars] if truncated else doc.snippet,
+        "snippet": snippet,
         "snippet_truncated": truncated,
     }
 
