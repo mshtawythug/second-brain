@@ -24,6 +24,7 @@ import {
 } from "/static/js/dom.js";
 import { dispatch, saveExpanded, state } from "/static/js/store.js";
 import { openNote } from "/static/js/inspector.js";
+import { isDrawer } from "/static/js/shell.js";
 import { formatDay, formatMonth } from "/static/js/dates.js";
 import { icon } from "/static/js/icons.js";
 import { displayTitle } from "/static/display_name.js";
@@ -214,8 +215,10 @@ function folderChain(path) {
   return parts.map((_, i) => parts.slice(0, i + 1).join("/"));
 }
 
-/* The path of note `id` in the DRAWN tree, or null when it is not drawn (an
-   ingested note with "Show ingested" off is not revealed by switching it on). */
+/* The path of note `id` in the DRAWN tree, or null when it is not drawn: an
+   ingested note while "Show ingested" is off is not in the drawn tree, so
+   nothing is expanded for it. Switching the toggle on changes the reveal key
+   (`showIngested` is part of it), and the next render reveals the note. */
 function notePathIn(node, id) {
   for (const note of node.notes || []) if (note.id === id) return note.path;
   for (const child of node.children || []) {
@@ -355,9 +358,27 @@ function setFolderOpen(path, open) {
   renderTree();
 }
 
+/* SPACE PREVIEWS, where the tree is a column (>= 1600 px): the file-explorer
+   convention. Space on a note shows it in the note column and focus stays on
+   the tree item, so a keyboard user can walk the notes with the arrows and
+   Space; on a folder it toggles, as Enter does. Enter keeps its meaning: open.
+   In the drawer Space is left alone: picking a note there closes the drawer,
+   so there is nothing to preview beside. Shift/Cmd/Ctrl/Alt+Space belong to
+   the browser or the OS. */
+function isColumnPreview(event) {
+  return event.key === " " && !event.shiftKey && !event.metaKey && !event.ctrlKey
+    && !event.altKey && !isDrawer("tree");
+}
+
 export function onTreeKeydown(event) {
   const index = treeItems.findIndex((item) => item.node === event.target);
   if (index === -1) return;
+  if (isColumnPreview(event)) {
+    /* preventDefault: Space on a focused row would otherwise scroll the rail. */
+    event.preventDefault();
+    treeItems[index].activate();
+    return;
+  }
   const action = treeKeyAction(event.key, index, treeItems, {
     meta: event.metaKey, ctrl: event.ctrlKey, alt: event.altKey,
   });
