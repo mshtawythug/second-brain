@@ -381,6 +381,7 @@ def test_a_click_opens_the_note(page_for: Any) -> None:
 def test_a_filter_that_hides_the_selection_empties_the_inspector(page_for: Any) -> None:
     pg = _open(page_for(), note=HUB)
     _wait_title(pg, "Planning Sync")
+    H.open_filters(pg)
     pg.click('#tab-graph .graph-tiers [data-value="ingested"]')
 
     pg.wait_for_selector("#tab-graph .graph-inspector-empty")

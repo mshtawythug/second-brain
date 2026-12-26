@@ -219,7 +219,10 @@ to `compare/v0.4.0...HEAD`. -->
   28 characters, cut in the middle, and two hubs never share a label. Other labels fade in as you
   zoom instead of all appearing at once, and unrelated hub labels dim while you hover a note. The
   Filters badge counts "All links" and a changed Tags choice. The hover tooltip lists 8 relations,
-  then "+N more". Plain's hub labels are larger.
+  then "+N more". Plain's hub labels are larger. Up to 1599 px wide, the filter groups fold behind
+  the Filters button so the toolbar stays on one row, and the legend says how many links are hidden.
+  Hub labels are measured at the weight they are drawn at, so they no longer overlap or run off a
+  phone's edge.
 
 ### Changed — `brain ui`: the page layout and the note's side panel (U2-06, U2-12, U2-19, U2-21, U2-22, U2-27)
 

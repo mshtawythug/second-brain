@@ -135,6 +135,7 @@ def test_global_draws_every_connected_note_and_hides_the_orphan(page_for: Any) -
     """BT Global: all notes, orphans hidden by default; "Show unconnected" reveals them."""
     page = page_for()
     H.open_tab(page.pg)
+    H.open_filters(page.pg)
 
     drawn = {n["id"] for n in H.debug(page.pg)["nodes"]}
     assert len(drawn) == 6 and H.nid(6) not in drawn
@@ -161,6 +162,7 @@ def test_chips_filter_in_place_without_a_relayout(page_for: Any) -> None:
     """BT row 43: a tier chip filters what is drawn; positions do not move."""
     page = page_for()
     H.open_tab(page.pg)
+    H.open_filters(page.pg)
     before = {n["id"]: (round(n["x"]), round(n["y"])) for n in H.debug(page.pg)["nodes"]}
 
     page.pg.click('#tab-graph .graph-tiers [data-value="vault"]')
@@ -180,6 +182,7 @@ def test_filters_that_match_nothing_offer_a_reset(page_for: Any) -> None:
     """§2.12: "No notes match these filters." with a Reset filters button."""
     page = page_for()
     H.open_tab(page.pg)
+    H.open_filters(page.pg)
 
     page.pg.click('#tab-graph .graph-tiers [data-value="ingested"]')
     page.pg.click('#tab-graph .graph-sources [data-value="manual"]')
@@ -386,6 +389,7 @@ def test_plain_adds_tag_nodes_and_hides_the_chips(page_for: Any) -> None:
     """
     page = page_for()
     H.open_tab(page.pg)
+    H.open_filters(page.pg)
 
     page.pg.click('#tab-graph .graph-modes [data-value="plain"]')
     page.pg.wait_for_function(H.READY)
@@ -579,6 +583,7 @@ def test_global_ships_the_backbone_and_the_switch_refetches_all_links(page_for: 
     GS-00b MINOR-4/6: the count is on the switch ("All links · N hidden"), not the canvas."""
     page = page_for(_clique_api())
     H.open_tab(page.pg)
+    H.open_filters(page.pg)
     backbone = len(H.debug(page.pg)["edges"])
     hidden = H.clique_graph()["hidden_derived"]
     _wait_switch_text(page.pg, f"All links \u00b7 {hidden:,} hidden")
@@ -619,6 +624,7 @@ def test_plain_hides_tags_and_orphans_until_asked(page_for: Any) -> None:
     and "Show unconnected" bring them back from the keyboard, with announced state."""
     page = page_for(_clique_api())
     H.open_tab(page.pg)
+    H.open_filters(page.pg)
     page.pg.click('#tab-graph .graph-modes [data-value="plain"]')
     page.pg.wait_for_function(H.READY, timeout=60_000)
     plain = H.debug(page.pg)["nodes"]
@@ -734,6 +740,7 @@ def test_one_hidden_link_is_announced_in_the_singular(page_for: Any) -> None:
     graph = {**H.small_graph(), "derived_mode": "backbone", "hidden_derived": 1}
     page = page_for(H.Api(graph=graph))
     H.open_tab(page.pg)
+    H.open_filters(page.pg)
 
     _wait_switch_text(page.pg, "All links \u00b7 1 hidden")
 

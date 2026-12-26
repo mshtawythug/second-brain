@@ -118,8 +118,11 @@ def test_at_375_the_filters_fold_behind_a_disclosure(page_for: Any) -> None:
     assert page.pg.is_hidden("#tab-graph .graph-tiers")
 
 
-def test_at_1440_the_filters_stay_in_the_toolbar(page_for: Any) -> None:
-    page = page_for()
+def test_above_1599_the_filters_stay_in_the_toolbar(page_for: Any) -> None:
+    """Wide, nothing folds. At <=1599 px the groups fold behind Filters (GS-00b
+    design MINOR-A, which moved this from 1440: see
+    test_at_1440_the_toolbar_is_one_row_with_the_hidden_count_showing)."""
+    page = page_for(viewport={"width": 1680, "height": 900})
     H.open_tab(page.pg)
 
     assert page.pg.is_hidden("#graph-filters-toggle")
@@ -156,6 +159,7 @@ def test_the_show_unconnected_switch_is_a_44px_target(
     page = page_for(viewport={"width": width, "height": 900}, has_touch=touch)
     page.pg.evaluate("document.querySelector('.tab[data-tab=\"graph\"]').click()")
     page.pg.wait_for_function(H.READY)
+    H.open_filters(page.pg)
     assert page.pg.evaluate("matchMedia('(pointer: coarse)').matches") is touch
 
     height = page.pg.eval_on_selector("#tab-graph .graph-switch",
