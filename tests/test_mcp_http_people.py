@@ -342,6 +342,8 @@ def test_http_mode_watch_check_resolves_a_terminal_watch_publicly(
     local = watch_tools.brain_watch_check(name="alice")
     _state(monkeypatch, tmp_path, hide=True)
     remote = watch_tools.brain_watch_check(name="alice")
+    remote_all = watch_tools.brain_watch_check()
 
     assert local["results"][0]["skipped"] is not None
     assert remote["results"][0]["skipped"] is None
+    assert [r["skipped"] for r in remote_all["results"] if r["watch"] == "alice"] == [None]
