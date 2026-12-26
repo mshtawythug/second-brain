@@ -19,7 +19,9 @@ def emit_weekly_page(vault_root: Path, report: WeeklyReport) -> Path:
 
     Creates the ``reviews/`` directory if absent. Returns the written path.
     Re-running with an equal report overwrites atomically with identical bytes
-    (idempotent), because :func:`render_weekly_md` is deterministic.
+    (idempotent), because :func:`render_weekly_md` is deterministic. The page is
+    synced back in like any vault note; its path keeps it out of the brief, watch
+    hits and the next review (:data:`brain.brief_page.REVIEW_PAGE_VAULT_PATH_RE`).
     """
     target = vault_root / "reviews" / f"{report.week}.md"
     target.parent.mkdir(parents=True, exist_ok=True)

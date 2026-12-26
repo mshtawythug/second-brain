@@ -17,13 +17,14 @@ The arithmetic lives in the pure leaf :mod:`brain.near_dup`; every statement ove
   :func:`brain.connect.iter_suggestions` gates both endpoints. The gated count also drops draft
   ends: it is the brief's published count, and a delivered number cannot have drafts removed
   after the fact (plan R4).
-- **A published daily-brief page is never paired** (BF-02, :mod:`brain.brief_page`). Consecutive
-  pages share most of their text, so once the vault sync ingests them they pair with each other
-  and inflate the brief's "Possible duplicates (N)". A scan keeps a page's signature (so it is
-  not revisited) but finds it no partner and is never offered it as a candidate; every read
-  (:func:`list_pairs`, :func:`count_open`, :func:`check_document`) also hides a pair with a
-  brief page at either end, so rows recorded before this rule are skipped, not purged (an open
-  one is still dropped, as any open pair that no longer verifies, when either end is re-signed).
+- **A published daily-brief or weekly review page is never paired** (BF-02,
+  :mod:`brain.brief_page`). Consecutive pages share most of their text, so once the vault sync
+  ingests them they pair with each other and inflate the brief's "Possible duplicates (N)". A
+  scan keeps a page's signature (so it is not revisited) but finds it no partner and is never
+  offered it as a candidate; every read (:func:`list_pairs`, :func:`count_open`,
+  :func:`check_document`) also hides a pair with a brief or review page at either end, so rows
+  recorded before this rule are skipped, not purged (an open one is still dropped, as any open
+  pair that no longer verifies, when either end is re-signed).
 
 Nothing here refuses, merges or deletes a document (RM-19.D1). Plan:
 ``docs/plans/2026-10-30-rm-19-near-duplicates.md``.
@@ -37,7 +38,7 @@ from typing import Any
 import psycopg
 
 from . import near_dup
-from .brief_page import is_brief_page_sql
+from .brief_page import is_generated_page_sql
 from .errors import BrainError
 from .sensitivity import not_confidential_sql
 
@@ -193,7 +194,7 @@ _CANDIDATES_SQL = f"""
       AND  m.document_id <> %s
       AND  m.content_hash = d.content_hash
       AND  cardinality(m.signature) = %s
-      AND  NOT {is_brief_page_sql("d")}
+      AND  NOT {is_generated_page_sql("d")}
 """
 
 _DROP_OPEN_SQL = """
@@ -216,13 +217,13 @@ def refresh_document(conn: psycopg.Connection[Any], document_id: str) -> Refresh
     The caller owns the transaction (:func:`scan` gives each document its own).
     """
     row = conn.execute(
-        f"SELECT d.content, d.content_hash, d.thread_id, {is_brief_page_sql('d')}"
+        f"SELECT d.content, d.content_hash, d.thread_id, {is_generated_page_sql('d')}"
         " FROM documents d WHERE d.id = %s",
         (document_id,),
     ).fetchone()
     if row is None:
         return None
-    content, content_hash, thread_id, brief_page = str(row[0]), str(row[1]), row[2], row[3]
+    content, content_hash, thread_id, generated_page = str(row[0]), str(row[1]), row[2], row[3]
     minhash = near_dup.compute(content)
     conn.execute(
         "INSERT INTO document_minhash (document_id, content_hash, signature, bands)"
@@ -236,9 +237,9 @@ def refresh_document(conn: psycopg.Connection[Any], document_id: str) -> Refresh
             list(minhash.bands) if minhash else [],
         ),
     )
-    # A brief page verifies no partner (BF-02), so its open pairs are dropped below.
+    # A brief or review page verifies no partner (BF-02), so its open pairs are dropped below.
     verified = (
-        {} if brief_page else _verified_partners(conn, document_id, thread_id, minhash)
+        {} if generated_page else _verified_partners(conn, document_id, thread_id, minhash)
     )
     dropped = conn.execute(
         _DROP_OPEN_SQL, {"doc": document_id, "keep": list(verified)}
@@ -280,7 +281,7 @@ _PARTNERS_SQL = f"""
     JOIN   documents s ON s.id = %(doc)s
     WHERE  (n.doc_a = %(doc)s OR n.doc_b = %(doc)s)
       AND  n.status <> 'dismissed'
-      AND  NOT {is_brief_page_sql("d")} AND NOT {is_brief_page_sql("s")}
+      AND  NOT {is_generated_page_sql("d")} AND NOT {is_generated_page_sql("s")}
     ORDER  BY n.similarity DESC, d.id
     LIMIT  %(limit)s
 """
@@ -320,8 +321,9 @@ def check_document(conn: psycopg.Connection[Any], document_id: str) -> list[Dupl
 
 # Both ends gated, by frozen fragments (never a bound level): see the module docstring.
 _BOTH_ENDS_GATED = f"AND {not_confidential_sql('da')} AND {not_confidential_sql('db')}"
-# In every lens: a pair with a brief page at either end is never listed or counted (BF-02).
-_NO_BRIEF_END = f"AND NOT {is_brief_page_sql('da')} AND NOT {is_brief_page_sql('db')}"
+# In every lens: a pair with a brief or review page at either end is never listed or counted
+# (BF-02).
+_NO_GENERATED_END = f"AND NOT {is_generated_page_sql('da')} AND NOT {is_generated_page_sql('db')}"
 
 _LIST_SQL = """
     SELECT n.doc_a::text, da.title, n.doc_b::text, db.title,
@@ -333,8 +335,8 @@ _LIST_SQL = """
     ORDER  BY n.similarity DESC, n.detected_at DESC, n.doc_a, n.doc_b
     LIMIT  %s
 """
-_LIST_GATED_SQL = _LIST_SQL.format(lens=f"{_NO_BRIEF_END} {_BOTH_ENDS_GATED}")
-_LIST_PERMISSIVE_SQL = _LIST_SQL.format(lens=_NO_BRIEF_END)
+_LIST_GATED_SQL = _LIST_SQL.format(lens=f"{_NO_GENERATED_END} {_BOTH_ENDS_GATED}")
+_LIST_PERMISSIVE_SQL = _LIST_SQL.format(lens=_NO_GENERATED_END)
 
 
 def _check_status(status: str) -> None:
@@ -380,9 +382,9 @@ _COUNT_SQL = """
     WHERE  n.status = 'open' {lens}
 """
 _COUNT_GATED_SQL = _COUNT_SQL.format(
-    lens=f"{_NO_BRIEF_END} {_BOTH_ENDS_GATED} AND da.draft = FALSE AND db.draft = FALSE"
+    lens=f"{_NO_GENERATED_END} {_BOTH_ENDS_GATED} AND da.draft = FALSE AND db.draft = FALSE"
 )
-_COUNT_PERMISSIVE_SQL = _COUNT_SQL.format(lens=_NO_BRIEF_END)
+_COUNT_PERMISSIVE_SQL = _COUNT_SQL.format(lens=_NO_GENERATED_END)
 
 
 def count_open(conn: psycopg.Connection[Any], *, exclude_confidential: bool) -> int:
