@@ -327,7 +327,7 @@ export const EDGE_DIM = 0.2;
    did not stand out of the 9,650 fainter ones (PR #199 design review MAJOR), so it
    is heavier, longer-dashed and near-opaque, and drawn last (`layer`). Never the
    accent: that is the hovered node's. */
-export const STRONG_EDGE = Object.freeze({ width: 1.25, alpha: 0.85, dash: Object.freeze([6, 3]) });
+export const STRONG_EDGE = Object.freeze({ width: 1.5, alpha: 0.9, dash: Object.freeze([6, 3]) });
 export function edgeLook(edge, config, drawnEdges, lit) {
   if (lit === "strong") {
     return { ...edgeStyle(edge, config, null), ...STRONG_EDGE, dash: [...STRONG_EDGE.dash], layer: 1 };

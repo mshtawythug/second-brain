@@ -25,7 +25,7 @@ pytestmark = pytest.mark.browser
 
 BUDGET = 40
 #: What a capped lens's kept derived link is drawn at (graph_model.STRONG_EDGE).
-STRONG = 0.85
+STRONG = 0.9
 #: An uncapped lens's lit derived link.
 FULL = 0.4
 

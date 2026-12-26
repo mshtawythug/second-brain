@@ -1945,8 +1945,8 @@ Ported from `GI:334-385,880-1000,924-961`; `GS:332-490`.
     links first, then weight, then the better-connected pair (the sum of the two ends' links in view),
     then a stable key, so the same links win whatever order they arrive in. The ranking is computed
     once per shown graph and lens; a new selection (hover) only re-picks.
-    - The kept links are drawn in their own style (`STRONG_EDGE`): 1.25 px, a [6, 3] dash, alpha
-      0.85, the derived-link colour (never the accent, which is hover's), stroked over the rest. A
+    - The kept links are drawn in their own style (`STRONG_EDGE`): 1.5 px, a [6, 3] dash, alpha
+      0.9, the derived-link colour (never the accent, which is hover's), stroked over the rest. A
       full-alpha 0.5 px dash did not stand out of the faint ones (PR #199 design review MAJOR).
     - The rest stay lit (not dimmed) at the density alpha. Written links are never capped.
     - The live status line under the rail counts them: "Strongest 40 derived links shown; +N more

@@ -126,7 +126,7 @@ eq([evSmall.strong, evSmall.more, W.lensCapText(evSmall)], [null, 0, ""], "10 li
 const C0 = G.VIEW_CONFIGS.workbench;
 const look = G.edgeLook(strong1[0], C0, 10_000, "strong");
 eq([look.width, look.alpha, look.dash, look.layer, look.token],
-   [1.25, 0.85, [6, 3], 1, "--graph-edge-derived"],
+   [1.5, 0.9, [6, 3], 1, "--graph-edge-derived"],
    "heavier, longer-dashed, near-opaque, drawn last, never the accent");
 ok(G.edgeLook(strong1[0], C0, 10_000, "on").alpha < 0.4, "the rest: density-scaled");
 eq(G.edgeLook(strong1[0], C0, 10_000, "lens").alpha, 0.4, "an uncapped lens keeps 0.4");
