@@ -102,6 +102,14 @@ def test_the_spellings_are_exactly_the_four_words_each() -> None:
     assert frozenset({"0", "false", "no", "off"}) == FALSY
 
 
+def test_on_a_permitted_value_str_strip_removes_exactly_the_six_ascii_whitespace() -> None:
+    """``gws_disabled`` strips with ``str.strip()`` after its guard; that is rule 3 only if so."""
+    stripped_alone = {chr(code) for code in range(0x110000) if chr(code).strip() == ""}
+    permitted = {chr(code) for code in range(0x20, 0x7F)} | set(" \t\n\v\f\r")
+
+    assert stripped_alone & permitted == set(" \t\n\v\f\r")
+
+
 @pytest.mark.parametrize(("value", "expected"), _PARAMS, ids=_IDS)
 def test_python_reader_follows_the_parity_table(value: str | None, expected: bool) -> None:
     env = {} if value is None else {GWS_DISABLED_ENV: value}

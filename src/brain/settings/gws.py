@@ -37,7 +37,8 @@ GWS_DISABLED_ENV = "BRAIN_GWS_DISABLED"
 
 #: The only characters stripped from the ends of the value (rule 3).
 _ASCII_WHITESPACE = " \t\n\v\f\r"
-#: Every character a value may hold: printable ASCII plus the six above (rules 2, 2b).
+#: Every character a value may hold: printable ASCII plus the six above (rules 2, 2b). On a
+#: value made only of these, ``str.strip()`` removes exactly the six.
 _PERMITTED = frozenset(map(chr, range(0x20, 0x7F))) | frozenset(_ASCII_WHITESPACE)
 
 
@@ -46,9 +47,12 @@ def gws_disabled(env: Mapping[str, str]) -> bool:
     value = env.get(GWS_DISABLED_ENV)
     if value is None or value == "":
         return False
+    # Rules 2 and 2b. This guard is what keeps the strip below to the six ASCII whitespace
+    # characters: str.strip() would also remove Unicode whitespace and \x1c-\x1f, so a
+    # "0<NBSP>" would read as "0" (allowed) without it.
     if not _PERMITTED.issuperset(value):
         return True  # non-ASCII, or an ASCII control character other than the six
-    token = value.strip(_ASCII_WHITESPACE).lower()
+    token = value.strip().lower()  # value is printable ASCII plus the six: strips only those
     if token in TRUTHY:
         return True
     # Allowed only for an explicit off spelling; whitespace-only ("") and anything else
