@@ -189,9 +189,15 @@ function orderMonthGrouped(node) {
  * reader closed it. Each reveal is keyed on what it revealed: the note id (or
  * folder path), the tree payload it was found in (a reload after a move can put
  * the note somewhere new) and the ingested toggle (which decides whether it is
- * in the drawn tree at all). Only a change of one of those reveals again. */
-let revealedNote = { key: null, tree: null, showIngested: null };
-let revealedFolder = { key: null, tree: null, showIngested: null };
+ * in the drawn tree at all). Only a change of one of those reveals again.
+ *
+ * AND NOTHING OPEN CLEARS THE MEMO. Going Home (no note) and coming Back to
+ * the same note, or re-following the same folder link after leaving it, is a
+ * new arrival and must reveal again; a memo that outlived the gap would treat
+ * it as the old one and leave the folder shut. */
+const NO_TARGET = Object.freeze({ key: null, tree: null, showIngested: null });
+let revealedNote = NO_TARGET;
+let revealedFolder = NO_TARGET;
 
 function isNewTarget(memo, key) {
   return Boolean(key) && (memo.key !== key || memo.tree !== state.tree
@@ -234,6 +240,8 @@ function expandAll(paths) {
    null. The open note wins over the folder when both change at once: the note
    is what the reader is looking at. */
 function revealTargets(view) {
+  if (!state.folder) revealedFolder = NO_TARGET;
+  if (!state.selectedId) revealedNote = NO_TARGET;
   let scrollTo = null;
   if (isNewTarget(revealedFolder, state.folder)) {
     revealedFolder = remember(state.folder);
