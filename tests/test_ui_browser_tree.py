@@ -138,7 +138,8 @@ def make_page(browser: Any, static_origin: str) -> Iterator[Any]:
                 stub: ApiStub | None = None) -> Any:
         page = boot(browser, static_origin, stub or _stub(), width=width, height=800,
                     query=query, init_script=init_script)
-        page.wait_for_selector("#tree [role=treeitem]")
+        # Attached, not visible: below 1600 px the tree is a closed drawer.
+        page.wait_for_selector("#tree [role=treeitem]", state="attached")
         pages.append(page)
         return page
 
