@@ -135,7 +135,6 @@ def test_global_draws_every_connected_note_and_hides_the_orphan(page_for: Any) -
     """BT Global: all notes, orphans hidden by default; "Show unconnected" reveals them."""
     page = page_for()
     H.open_tab(page.pg)
-    H.open_filters(page.pg)
 
     drawn = {n["id"] for n in H.debug(page.pg)["nodes"]}
     assert len(drawn) == 6 and H.nid(6) not in drawn
@@ -162,7 +161,6 @@ def test_chips_filter_in_place_without_a_relayout(page_for: Any) -> None:
     """BT row 43: a tier chip filters what is drawn; positions do not move."""
     page = page_for()
     H.open_tab(page.pg)
-    H.open_filters(page.pg)
     before = {n["id"]: (round(n["x"]), round(n["y"])) for n in H.debug(page.pg)["nodes"]}
 
     page.pg.click('#tab-graph .graph-tiers [data-value="vault"]')
@@ -182,7 +180,6 @@ def test_filters_that_match_nothing_offer_a_reset(page_for: Any) -> None:
     """§2.12: "No notes match these filters." with a Reset filters button."""
     page = page_for()
     H.open_tab(page.pg)
-    H.open_filters(page.pg)
 
     page.pg.click('#tab-graph .graph-tiers [data-value="ingested"]')
     page.pg.click('#tab-graph .graph-sources [data-value="manual"]')
@@ -389,7 +386,6 @@ def test_plain_adds_tag_nodes_and_hides_the_chips(page_for: Any) -> None:
     """
     page = page_for()
     H.open_tab(page.pg)
-    H.open_filters(page.pg)
 
     page.pg.click('#tab-graph .graph-modes [data-value="plain"]')
     page.pg.wait_for_function(H.READY)
@@ -583,7 +579,6 @@ def test_global_ships_the_backbone_and_the_switch_refetches_all_links(page_for: 
     GS-00b MINOR-4/6: the count is on the switch ("All links · N hidden"), not the canvas."""
     page = page_for(_clique_api())
     H.open_tab(page.pg)
-    H.open_filters(page.pg)
     backbone = len(H.debug(page.pg)["edges"])
     hidden = H.clique_graph()["hidden_derived"]
     _wait_switch_text(page.pg, f"All links \u00b7 {hidden:,} hidden")
@@ -624,7 +619,6 @@ def test_plain_hides_tags_and_orphans_until_asked(page_for: Any) -> None:
     and "Show unconnected" bring them back from the keyboard, with announced state."""
     page = page_for(_clique_api())
     H.open_tab(page.pg)
-    H.open_filters(page.pg)
     page.pg.click('#tab-graph .graph-modes [data-value="plain"]')
     page.pg.wait_for_function(H.READY, timeout=60_000)
     plain = H.debug(page.pg)["nodes"]
@@ -740,7 +734,6 @@ def test_one_hidden_link_is_announced_in_the_singular(page_for: Any) -> None:
     graph = {**H.small_graph(), "derived_mode": "backbone", "hidden_derived": 1}
     page = page_for(H.Api(graph=graph))
     H.open_tab(page.pg)
-    H.open_filters(page.pg)
 
     _wait_switch_text(page.pg, "All links \u00b7 1 hidden")
 
@@ -756,62 +749,97 @@ _TOOLBAR_ROWS = """() => {
   const mid = (e) => { const r = e.getBoundingClientRect(); return (r.top + r.bottom) / 2; };
   const mids = items.map(mid).sort((a, b) => a - b);
   const rows = mids.filter((m, i) => i === 0 || m - mids[i - 1] > 12).length;
-  return { height: bar.getBoundingClientRect().height, rows, barWidth: bar.clientWidth,
-    items: items.map((e) => `${e.className}@${Math.round(mid(e))}:${Math.round(
-      e.getBoundingClientRect().width)}`).join(' | '),
-    parts: [...bar.querySelectorAll('.graph-group-label, .graph-chip, .graph-switch > *')]
-      .filter((e) => e.offsetParent !== null)
-      .map((e) => `${e.textContent.trim().slice(0, 18)}:${
-        Math.round(e.getBoundingClientRect().width)}`)
-      .join(' | ') };
+  const name = (e) => [...e.classList].find((c) => c !== 'graph-group') || e.className;
+  return { rows, items: items.map((e) => [name(e), mid(e)]) };
 }"""
 
 
-@pytest.mark.parametrize("mode", ["global", "plain"])
-def test_at_1440_the_toolbar_is_one_row_with_the_hidden_count_showing(
-    page_for: Any, mode: str
-) -> None:
-    """GS-00b design MINOR-A (MINOR-6): at 1440 the filter groups fold behind
-    Filters, so the toolbar is one row whatever the corpus; opened, the switch
-    still reads "All links · 33,288 hidden" (the longest a large corpus shows)."""
+_SOURCES = ("krisp", "slack", "gmail", "manual", "calendar")
+
+
+def _five_source_api(hidden: int) -> H.Api:
+    """The clique, spread over five sources (the preview corpus has five), with a
+    5-digit hidden count: the widest toolbar a real corpus shows."""
     api = _clique_api()
     graph = H.clique_graph()
-    api.stubs["/api/graph"] = {**graph, "hidden_derived": 33_288}
-    page = page_for(api, viewport={"width": 1440, "height": 900})
+    nodes = [{**n, "source": _SOURCES[i % len(_SOURCES)]} for i, n in enumerate(graph["nodes"])]
+    api.stubs["/api/graph"] = {**graph, "nodes": nodes, "hidden_derived": hidden}
+    return api
+
+
+def _rows_of(pg: Any) -> dict[str, int]:
+    """Each visible toolbar item's row, 0-based, by vertical centre."""
+    rows = pg.evaluate(_TOOLBAR_ROWS)
+    centres = sorted({c for _, c in rows["items"]})
+    starts = [c for i, c in enumerate(centres) if i == 0 or c - centres[i - 1] > 12]
+    return {name: max(i for i, s in enumerate(starts) if c >= s - 0.5)
+            for name, c in rows["items"]}
+
+
+@pytest.mark.parametrize("width", [1280, 1440])
+@pytest.mark.parametrize("mode", ["global", "plain"])
+def test_the_toolbar_keeps_two_deliberate_rows_at_781_to_1599(
+    page_for: Any, mode: str, width: int
+) -> None:
+    """GS-00b design review of MINOR-A (MINOR-6): one row cannot hold every filter
+    group for a real corpus, so at 781-1599 px the fixed-width controls share row
+    one (mode, search, Show unconnected, All links, Colour by, the tools) and the
+    groups that grow with the corpus (Tier, Source) take row two. Plain, with no
+    Tier or Source, stays one row. Nothing folds above 780."""
+    page = page_for(_five_source_api(33_288), viewport={"width": width, "height": 900})
     H.open_tab(page.pg)
     if mode == "plain":
         page.pg.click('#tab-graph .graph-modes [data-value="plain"]')
         page.pg.wait_for_function(H.READY)
     _wait_switch_text(page.pg, "All links \u00b7 33,288 hidden")
 
-    rows = page.pg.evaluate(_TOOLBAR_ROWS)
+    rows = _rows_of(page.pg)
 
-    assert rows["rows"] == 1, rows
-    assert page.pg.is_visible("#graph-filters-toggle")
-    assert page.pg.is_hidden("#graph-derived-all")
-    H.open_filters(page.pg)
-    assert page.pg.is_visible("#tab-graph .graph-switch-text")
+    assert page.pg.is_hidden("#graph-filters-toggle"), "nothing folds above 780"
+    first = {k for k, r in rows.items() if r == 0}
+    if mode == "plain":
+        assert set(rows.values()) == {0}, rows
+        assert {"graph-tags", "graph-switch", "graph-tools"} <= first, rows
+        return
+    assert set(rows.values()) == {0, 1}, rows
+    assert {"graph-modes", "graph-search", "graph-switch", "graph-colour",
+            "graph-tools"} <= first, rows
+    assert rows["graph-tiers"] == 1 and rows["graph-sources"] == 1, rows
 
 
-@pytest.mark.parametrize(("width", "cue"), [(375, True), (1440, True), (1680, False)])
-def test_the_legend_says_links_are_hidden_where_the_switch_is_folded(
-    page_for: Any, width: int, cue: bool
+@pytest.mark.parametrize(("width", "mode", "shown"), [
+    (375, "global", True), (1440, "global", False), (375, "local", False)])
+def test_the_legend_notes_hidden_links_only_where_the_switch_is_folded(
+    page_for: Any, width: int, mode: str, shown: bool
 ) -> None:
-    """GS-00b design NIT-B: with the switch folded behind Filters (<=1599 px), the
-    legend says how many links are hidden; wider, the switch text says it."""
-    page = page_for(_clique_api(), viewport={"width": width, "height": 900})
-    H.open_tab(page.pg)
+    """GS-00b design NIT-B: on a phone the switch folds behind Filters, so the
+    legend notes how many links are hidden (a muted note, no swatch: design NIT-D).
+    Wider, the switch says it. Local has no switch, so it never says it (audit)."""
     hidden = H.clique_graph()["hidden_derived"]
-    _wait_switch_text(page.pg, f"All links \u00b7 {hidden:,} hidden")
-    line = page.pg.locator("#tab-graph .graph-legend-hidden")
+    api = _clique_api()
+    api.local = lambda depth: {**H.local_graph(depth), "derived_mode": "backbone",
+                               "hidden_derived": 9}
+    page = page_for(api, viewport={"width": width, "height": 900})
+    if mode == "local":
+        page.pg.evaluate(f"async () => (await import('/static/js/graph_tab.js'))"
+                         f".openGraph('local', '{H.ROOT_ID}')")
+        page.pg.wait_for_function(H.READY)
+    else:
+        H.open_tab(page.pg)
+        _wait_switch_text(page.pg, f"All links \u00b7 {hidden:,} hidden")
+    note = page.pg.locator("#tab-graph .graph-legend-note")
 
-    assert line.is_visible() is cue
-    assert line.inner_text() == f"{hidden:,} weaker links hidden"
+    assert note.count() == (0 if mode == "local" else 1)
+    if mode == "local":
+        return
+    assert note.is_visible() is shown
+    assert note.inner_text() == f"{hidden:,} weaker links hidden"
+    assert note.locator(".graph-legend-line").count() == 0, "a note, not a line type"
 
-    H.open_filters(page.pg)
-    page.pg.locator("#graph-derived-all").check()
+    page.pg.evaluate("() => { const s = document.querySelector('#graph-derived-all');"
+                     " s.click(); }")
     _wait_switch_text(page.pg, "All links")
-    assert page.pg.locator("#tab-graph .graph-legend-hidden").count() == 0
+    assert page.pg.locator("#tab-graph .graph-legend-note").count() == 0
 
 
 _DRAWN_WIDTHS = """() => import('/static/js/graph_tab.js').then((m) => {

@@ -1859,15 +1859,18 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
   built and the backbone hid some, or it is already on. While it is off it reads "All links · N
   hidden", and its title and accessible description say "N weaker shared-participant links are
   hidden. Turn on to show every derived link." No canvas notice repeats it: the notice covered the
-  canvas's bottom-left on every default view of a large corpus (GS-00b MINOR-4). At ≤1599 px the
-  filter groups (tiers, sources, tags, orphans, this switch, colour by) fold behind the Filters
-  disclosure, so the toolbar is one row (mode, search, Filters, tools) whatever the corpus: every
-  group on one row needs about 1,650 px with one source and each source adds a chip (GS-00b design
-  MINOR-A; this moves the fold up from ≤780, reversing the earlier "filters stay in the toolbar at
-  1440" ruling). Opened at 781–1599 px, the groups take the row below the tools. Folded, the legend
-  reads "N weaker links hidden" while the switch is off (GS-00b design NIT-B). The Filters badge counts
-  the switch when it is on, and a Tags mode other than the default (MINOR-7); at ≤400 px the badge
-  takes the chevron's place, so the toggle stays on the modes row (GS-00b design MINOR-C). A backbone
+  canvas's bottom-left on every default view of a large corpus (GS-00b MINOR-4). At 781–1599 px
+  Global's and the Workbench's toolbar is two deliberate rows: the controls of fixed width (mode,
+  search, Show unconnected, this switch, Colour by, the tools) on the first, and Tier and Source, the
+  groups that grow with the corpus, on the second. One row cannot hold every group for a real corpus
+  (about 1,650 px with one source, and each source adds a chip), and a fold at ≤1599 was tried and
+  rejected by the GS-00b design review: it hid the filter state at the owner's width for 19 px of
+  canvas. Plain, with no Tier or Source, stays one row. The filters still fold behind Filters only
+  at ≤780. There, the legend notes "N weaker links hidden" while the switch is off, in muted text with
+  no swatch, and only in a view that has the switch (GS-00b design NIT-B, NIT-D). The Filters badge
+  counts the switch when it is on, and a Tags mode other than the default (MINOR-7); at ≤400 px a lit
+  badge takes the place of the chevron and the leading icon, so the toggle stays on the modes row
+  (GS-00b design MINOR-C). A backbone
   payload is reused for an all-links view only when it hid nothing and no node or edge was cut by a
   cap. The hover tooltip lists at most 8 relations, then "+N more" (GS-00b NIT-2).
   Placement below the circle (`y + r + 3`), or centred inside a hub that fits it. **Collision culling**
@@ -2303,8 +2306,8 @@ iterations (a G5 change), and the coordinator decides which.
   `?derived=all`, so its diagnostics never count the backbone (§2.3). GS-00b (2026-12-26) applies the
   design review's carried follow-ups in §2.6; MINOR-2 (density by canvas area) stays with GS-12, which
   owns density, and NIT-4 (the fit clipping at 2,200) with GS-04. MINOR-6 (Global's toolbar on one
-  row at 1440) is met by folding the filter groups at ≤1599 px, not by the shorter switch name alone
-  (§2.3). Research:
+  row at 1440) is closed as two deliberate rows at 781–1599 px (§2.3), the honest layout for a real
+  corpus. Research:
   `graph-scale-research.md` rev 2 (owner's plans folder, not in the repo).
 - **G13 GraphRAG entity-graph view: not this round.** Entities come from documents, so an entity node
   can disclose a confidential document's content under the strict lens and needs its own F6 analysis;

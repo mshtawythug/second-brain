@@ -103,7 +103,6 @@ def test_colour_by_source_names_the_notes_with_no_source(page_for: Any) -> None:
     graph["nodes"][2]["source"] = None
     page = page_for(H.Api(graph=graph))
     H.open_tab(page.pg)
-    H.open_filters(page.pg)
 
     page.pg.click('#tab-graph .graph-colour [data-value="source"]')
     legend = page.pg.inner_text("#tab-graph .graph-legend")

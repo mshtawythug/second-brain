@@ -162,10 +162,9 @@ function build() {
     iconButton("list", "Show as a list", toggleList, "graph-list-toggle"),
     iconButton("refresh-cw", "Reload the graph", () => load({ force: true })),
   );
-  /* ≤1599 px: the filter groups fold behind a "Filters" disclosure (APG) so the
-     toolbar is one row (GS-00b design MINOR-A) and never eats a phone's viewport;
-     wider, the button is not shown and the wrapper is display: contents
-     (graph_view.css), so nothing changes. */
+  /* ≤780 px: the four filter groups fold behind a "Filters" disclosure (APG) so
+     the toolbar never eats the phone's viewport; wider, the button is not shown
+     and the wrapper is display: contents (graph_view.css), so nothing changes. */
   const filters = el("div", "graph-filters");
   filters.id = "graph-filters";
   filters.append(tiers, sources, tags, unconnectedLabel, derivedLabel, colour);
@@ -385,18 +384,19 @@ function syncDerivedText(meta) {
     + "Turn on to show every derived link." : "Every derived link is shown.";
   ui.derivedLabel.title = why;
   ui.derivedAll.setAttribute("aria-description", why);
-  session.hiddenLinks = hidden;  /* the legend's cue, drawn by restyle() */
+  /* The legend's note, drawn by restyle(): only a view with the switch has links
+     to show, so Local never says any are hidden (GS-00b audit). */
+  session.hiddenLinks = config().derivedSwitch ? hidden : 0;
 }
 
-/* GS-00b design NIT-B: a legend line for the hidden links, shown only where the
-   switch folds behind Filters (≤1599 px, graph_view.css). */
+/* GS-00b design NIT-B: a note that links are hidden, shown only where the switch
+   folds behind Filters (≤780 px, graph_view.css). No swatch: it is not a line
+   type (design NIT-D). */
 function hiddenCue() {
   const n = session.hiddenLinks || 0;
   if (!n) return null;
-  const row = el("span", "graph-legend-item graph-legend-hidden");
-  row.append(el("span", "graph-legend-line is-dashed"),
-    document.createTextNode(`${n.toLocaleString("en-US")} weaker link${n === 1 ? "" : "s"} hidden`));
-  return row;
+  return el("span", "graph-legend-note",
+    `${n.toLocaleString("en-US")} weaker link${n === 1 ? "" : "s"} hidden`);
 }
 
 function toggle(set, value) {

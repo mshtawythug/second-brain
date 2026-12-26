@@ -98,7 +98,6 @@ def test_show_unconnected_refits_the_camera_without_moving_a_node(page_for: Any)
     page = page_for(H.Api(graph=_with_orphans()), reduced_motion="reduce",
                     viewport={"width": 900, "height": 640})
     H.open_tab(page.pg)
-    H.open_filters(page.pg)
     before = _positions(page.pg)
 
     page.pg.click("#tab-graph .graph-switch")
@@ -112,7 +111,6 @@ def test_show_unconnected_refits_the_camera_without_moving_a_node(page_for: Any)
 def test_a_filter_change_never_overrides_the_readers_own_zoom(page_for: Any) -> None:
     page = page_for(H.Api(graph=_with_orphans()), reduced_motion="reduce")
     H.open_tab(page.pg)
-    H.open_filters(page.pg)
     page.pg.click("#tab-graph .graph-tool >> nth=1")  # zoom in
     cam = H.debug(page.pg)["cam"]
 

@@ -190,8 +190,8 @@ const byWeight = (text, size, weight) => [...text].length * size * (weight >= 60
 const weighed = M.labelPlan({ ...base, measure: byWeight, k: 2 });
 const hubLabel = weighed.find((l) => l.hub);
 const plainLabel = weighed.find((l) => !l.hub);
-eq([hubLabel.weight, plainLabel.weight, M.HUB_WEIGHT, M.LABEL_WEIGHT], [600, 400, 600, 400],
-   "a hub is drawn semibold, a plain label regular");
+eq([hubLabel.weight, plainLabel.weight, M.HUB_WEIGHT, M.LABEL_WEIGHT, M.SUBJECT_WEIGHT],
+   [600, 400, 600, 400, 700], "a hub is drawn semibold, a plain label regular, a subject bold");
 near(hubLabel.x1 - hubLabel.x0, byWeight(hubLabel.text, hubLabel.size, 600),
      "a hub's box is measured at 600");
 near(plainLabel.x1 - plainLabel.x0, byWeight(plainLabel.text, plainLabel.size, 400),

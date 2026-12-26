@@ -231,7 +231,6 @@ def test_search_survives_a_chip_change_and_clears_on_navigation(page_for: Any) -
     a note clears it."""
     page = page_for()
     H.open_tab(page.pg)
-    H.open_filters(page.pg)
     page.pg.fill("#graph-search", "planning")
     page.pg.wait_for_function(
         "() => document.getElementById('graph-count').textContent === '3 matches'")
@@ -256,7 +255,6 @@ def test_chip_selections_survive_leaving_the_tab_and_opening_a_note(page_for: An
     """Row 28: chips are session state: away to Notes, a note opened, and back."""
     page = page_for()
     H.open_tab(page.pg)
-    H.open_filters(page.pg)
     page.pg.click('#tab-graph .graph-tiers [data-value="vault"]')
     page.pg.click('#tab-graph .graph-sources [data-value="manual"]')
     shown = {n["id"] for n in H.debug(page.pg)["nodes"]}
@@ -323,7 +321,6 @@ def test_colour_by_source_ranks_eight_sources_and_the_rest_are_other(page_for: A
     page = page_for(H.Api(graph=_source_graph()))
     _open_note(page.pg, H.ROOT_ID)
     H.open_tab(page.pg)
-    H.open_filters(page.pg)
     assert _fill_of(page.pg, H.nid(1)) == "--tier-vault"
 
     page.pg.click('#tab-graph .graph-colour [data-value="source"]')
