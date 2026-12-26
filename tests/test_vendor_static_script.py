@@ -1,19 +1,23 @@
 """``scripts/vendor_static.py``: the maintainer tool that writes ``static/vendor/`` (spec §2.9).
 
 The script lives outside ``src/brain``, so it is loaded with :mod:`importlib.util`.
-Every test here feeds it synthetic tarballs through an injected ``fetch``; nothing
-touches the network. The shipped output is pinned separately by
-``tests/test_ui_vendor.py``.
+Every test here feeds it synthetic tarballs through an injected ``fetch``, or
+serves ``fetch_url`` from a loopback fake registry; nothing touches the network.
+The shipped output is pinned separately by ``tests/test_ui_vendor.py``.
 """
 from __future__ import annotations
 
+import contextlib
+import http.server
 import importlib.util
 import io
 import sys
 import tarfile
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import ModuleType
+from typing import ClassVar
 
 import pytest
 
@@ -230,6 +234,81 @@ def test_fetch_url_refuses_anything_but_the_npm_registry() -> None:
         vendor.fetch_url("http://registry.npmjs.org/x.tgz")
     with pytest.raises(vendor.VendorError, match="registry"):
         vendor.fetch_url("https://example.org/x.tgz")
+
+
+class _FakeRegistry(http.server.BaseHTTPRequestHandler):
+    """A local stand-in for the registry: ``/ok`` is a direct 200, ``/hop/<code>``
+    redirects with that status to ``/ok`` (or to ``?to=`` when given), and every
+    request path is recorded so a test can see which ones were reached."""
+
+    hits: ClassVar[list[str]]
+
+    def do_GET(self) -> None:  # noqa: N802 -- BaseHTTPRequestHandler's name
+        self.hits.append(self.path)
+        if self.path == "/ok":
+            body = TARBALL_BYTES
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        code, _, target = self.path.removeprefix("/hop/").partition("?to=")
+        self.send_response(int(code))
+        self.send_header("Location", target or "/ok")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        """Silent: the test output stays readable."""
+
+
+TARBALL_BYTES = b"synthetic tarball bytes"
+
+
+@contextlib.contextmanager
+def _fake_registry() -> Iterator[tuple[str, list[str]]]:
+    """Serve :class:`_FakeRegistry` on loopback; yields (base URL, hits)."""
+    hits: list[str] = []
+    handler = type("Handler", (_FakeRegistry,), {"hits": hits})
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}/", hits
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def test_fetch_url_returns_a_direct_200_unchanged() -> None:
+    with _fake_registry() as (base, hits):
+        data = vendor.fetch_url(f"{base}ok", allowed_prefix=base)
+
+    assert data == TARBALL_BYTES
+    assert hits == ["/ok"]
+
+
+@pytest.mark.parametrize("code", [301, 302, 303, 307, 308])
+def test_fetch_url_refuses_a_redirect_and_never_follows_it(code: int) -> None:
+    with _fake_registry() as (base, hits), pytest.raises(
+        vendor.VendorError, match=rf"refusing redirect {code} .* never through a redirect"
+    ):
+        vendor.fetch_url(f"{base}hop/{code}", allowed_prefix=base)
+
+    assert hits == [f"/hop/{code}"], "the redirect's target was requested"
+
+
+def test_a_redirect_to_another_host_is_refused_before_that_host_is_reached() -> None:
+    with (
+        _fake_registry() as (base, hits),
+        _fake_registry() as (elsewhere, elsewhere_hits),
+        pytest.raises(vendor.VendorError, match="refusing redirect 302"),
+    ):
+        vendor.fetch_url(f"{base}hop/302?to={elsewhere}ok", allowed_prefix=base)
+
+    assert elsewhere_hits == []
+    assert len(hits) == 1
 
 
 def test_the_pins_and_the_spec_list_agree() -> None:
