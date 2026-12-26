@@ -94,6 +94,10 @@ export const SUBJECT_LABEL_STEP = 1.15;
 export const SUBJECT_WEIGHT = 700;   /* measured at this weight too: it is drawn bold */
 export const KEEP_OUT_PAD = 6;
 export const LENS_LABEL_PAD = 4;
+/* A hovered node's lit neighbours are count-capped only past this many (NIT-A,
+   #203 design review M1): 3 × the largest hub budget, and fixed, so a resize
+   does not change which names a hover shows. */
+export const HOVER_CAP_FROM = 48;
 /* Clear space on every side of the lens subject's label (lens-cap PR). */
 export const SUBJECT_LABEL_AIR = 8;
 /* A label drawn INSIDE a node has no halo, so its ink must stand on the node's own
@@ -451,10 +455,10 @@ export function budgetHubs(deg, config, width, height) {
 export function labelPlan(input) {
   const scene = labelScene(input);
   const placed = [];
-  let lensNamed = 0;
+  let litNamed = 0;
   for (const { n, r: rk, d } of labelRanked(input, scene)) {
     if (scene.budget && rk === 6) continue;
-    if (rk === 2 && scene.lensLit && lensNamed >= scene.lensCap) continue;
+    if (rk === 2 && litNamed >= scene.litCap) continue;
     const hub = scene.hubOf(n.id, d);
     const alpha = labelAlpha(rk, hub, scene);
     if (alpha <= 0.01) continue;
@@ -466,7 +470,7 @@ export function labelPlan(input) {
     if (!slot) continue;
     placed.push({ id: n.id, text: look.text, alpha, hub, ink: look.ink, subject: look.isSubject,
       size: look.size, inside: look.inside, ...slot });
-    if (rk === 2 && scene.lensLit) lensNamed += 1;
+    if (rk === 2) litNamed += 1;
   }
   return placed;
 }
@@ -496,19 +500,33 @@ function labelScene(input) {
   const budget = config.hubBudget ? budgetHubs(deg, config, input.width, input.height) : null;
   /* Workbench at scale: under a budget a lens names at most hubBudget() of the
      notes it lights, and none of the notes it dims. Its selection (rank 1) and
-     hover/focus (rank 0) are never capped; hover names a lit note past the cap. */
-  const lensCap = budget && lensLit ? hubBudget(input.width, input.height) : Infinity;
+     hover/focus (rank 0) are never capped; hover names a lit note past the cap.
+     The hovered or focused node's lit neighbours are capped the same way, best
+     connected first, but only past HOVER_CAP_FROM: hovering a 151-link hub stacked
+     every neighbour that fitted into one block (NIT-A, GS-00b design review), while
+     a 20-link hub's names never crowded and are what hover is for (#203 design
+     review M1). Past it they also keep the air once more are on screen than k;
+     below it a hover is unchanged, air included (#203 design review m1). */
+  const hubK = budget ? hubBudget(input.width, input.height) : Infinity;
+  const hoverCapped = Boolean(activeId) && lit.size > HOVER_CAP_FROM;
+  const litCap = lensLit || hoverCapped ? hubK : Infinity;
+  /* The canvas hands the lens only what is on screen; a hover's `lit` is every
+     neighbour, so a zoomed-in hover counts only the ones in input.nodes, which is
+     what is on screen (#203 code review M1). The cap's threshold above counts them
+     all, so a pan or zoom does not change which names it shows. */
+  const litShown = lensLit ? lensLit.size
+    : activeId ? input.nodes.filter((n) => lit.has(n.id)).length : 0;
   const keepOut = [lensLit ? subject : null, hoveredId, focusedId]
     .filter((id, i, all) => id && all.indexOf(id) === i && positions.has(id))
     .map((id) => ({ id, ...positions.get(id) }));
   return {
-    config, activeId, deg, lit, lensLit, subject, budget, lensCap, keepOut,
+    config, activeId, deg, lit, lensLit, subject, budget, litCap, keepOut,
     base: labelOpacity(k, config),
     isActive: (id) => id === hoveredId || id === focusedId,
     hubOf: (id, d) => (budget ? budget.has(id) : isHub(d, config)),
-    /* Air only when the lens lights more than it can name: a small lens still
-       names every lit note (PR-T design review M1). */
-    crowded: lensLit !== null && lensLit.size > lensCap,
+    /* Air only when more is lit than can be named: a small lens (or a small
+       neighbourhood) still names every lit note (PR-T design review M1). */
+    crowded: (lensLit !== null || hoverCapped) && litShown > hubK,
     discs: discGrid(input.nodes, positions),
   };
 }
@@ -571,7 +589,7 @@ function labelLook(n, rk, hub, input, scene) {
   const w = measure(text, size, weight);
   const ink = hub && !isSubject && w <= 2 * p.r - 2 && input.inkFor ? input.inkFor(n.id) : null;
   return { text, size, w, ink, inside: ink !== null, isSubject,
-    air: lensLabel && full && scene.crowded ? LENS_LABEL_PAD : 0 };
+    air: scene.crowded && (rk === 2 || (lensLabel && full)) ? LENS_LABEL_PAD : 0 };
 }
 
 /* Where a label goes: below its node (or inside a hub's disc), else above, else
