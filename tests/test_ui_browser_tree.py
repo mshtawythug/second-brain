@@ -487,7 +487,7 @@ def test_the_vault_rail_never_overflows_with_long_names(
     assert title.evaluate("e => e.scrollWidth > e.clientWidth"), "the fixture must truncate"
 
 
-# ------------------------------------------------- Space previews, Enter opens --
+# ------------------------------------------ Space activates, as Enter does --
 
 def _focus_row(page: Any, note_id: str) -> None:
     page.keyboard.press("Shift")  # keyboard modality
@@ -502,7 +502,7 @@ def _focused_href(page: Any) -> str | None:
 EXPAND_DEEP = "localStorage.setItem('brain-ui-expanded', '[\"zeta\", \"zeta/deep\"]');"
 
 
-def test_space_previews_a_note_and_keeps_focus_in_the_column(make_page: Any) -> None:
+def test_space_opens_a_note_and_keeps_focus_in_the_column(make_page: Any) -> None:
     # FIRST sits near the top of a rail with far more below it, so an unprevented
     # Space would scroll the rail down a page.
     page = make_page(init_script=EXPAND_DEEP.replace('"zeta",', f'"{FILLER[0]}", "zeta",'))
@@ -547,10 +547,28 @@ def test_enter_opens_a_note_and_focus_stays_in_the_column(make_page: Any) -> Non
     assert page.evaluate("() => !!document.activeElement?.closest('#tree')")
 
 
-def test_space_is_left_alone_in_the_tree_drawer(make_page: Any) -> None:
+def test_space_opens_a_note_in_the_tree_drawer_as_enter_does(make_page: Any) -> None:
+    # Space activates at every width (APG tree: Enter or Space). In the drawer a
+    # pick closes it, as Enter's does, so Space never scrolls the drawer instead.
     page = make_page(init_script=EXPAND_DEEP, width=1024)
     _open_tree_drawer(page)
     _focus_row(page, DEEP_ID)
+    scroll = page.evaluate("() => document.getElementById('vault-rail').scrollTop")
     page.keyboard.press(" ")
+    page.wait_for_function(
+        "(t) => document.querySelector('#inspector .note-title')?.textContent === t",
+        arg=DEEP_TITLE, timeout=8000)
+    assert page.locator("#vault-rail.is-open").count() == 0
+    assert page.evaluate("() => document.getElementById('vault-rail').scrollTop") == scroll
+
+
+def test_a_held_space_opens_once(make_page: Any) -> None:
+    # Auto-repeat (a held key) must not re-open the note once per repeat.
+    page = make_page(init_script=EXPAND_DEEP)
+    _focus_row(page, DEEP_ID)
+    page.evaluate("""(id) => {
+        const row = document.querySelector(`#tree a[href="?id=${id}"]`);
+        row.dispatchEvent(new KeyboardEvent('keydown',
+            { key: ' ', repeat: true, bubbles: true, cancelable: true }));
+    }""", DEEP_ID)
     assert store_state(page, "state.selectedId") is None
-    assert page.locator("#vault-rail.is-open").count() == 1
