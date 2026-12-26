@@ -24,6 +24,8 @@
 .marginalia .toc-toggle {
   display: inline-flex;
   align-items: center;
+  /* A 24px target at desktop widths, 44px at touch widths (U2-22, below). */
+  min-block-size: 1.5rem;
   gap: var(--s-1);
   margin: 0;
   padding: 0;
@@ -48,6 +50,12 @@
   width: 0.9rem;
   height: 0.9rem;
   flex: 0 0 auto;
+}
+
+/* Collapsed: no list under the heading, so no gap under it either. Outranks
+   aside.css's `.note-aside > .rail-card > h2` margin. */
+.note-aside > .marginalia > .rail-heading:has(> .toc-toggle[aria-expanded="false"]) {
+  margin-bottom: 0;
 }
 
 /* Collapsed: the chevron points at the heading text, as a closed disclosure. */
@@ -122,6 +130,17 @@
 .marginalia .toc a[aria-current="location"] {
   color: var(--accent);
   font-weight: 600;
+}
+
+/* TOUCH TARGETS (U2-22, gate 1): 44px at <=1279px or on a coarse pointer,
+   written as gate 1's two halves, as controls.css does. */
+@media (max-width: 1279px) {
+  .marginalia .toc-toggle { min-block-size: 2.75rem; }
+  .marginalia .toc a { min-block-size: 2.75rem; display: flex; align-items: center; }
+}
+@media (pointer: coarse) {
+  .marginalia .toc-toggle { min-block-size: 2.75rem; }
+  .marginalia .toc a { min-block-size: 2.75rem; display: flex; align-items: center; }
 }
 
 /* Motion is opt-in (U2-32): every transition in this sheet lives here, so

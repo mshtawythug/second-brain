@@ -24,6 +24,22 @@
   list-style: none;
 }
 
+/* A Related entry is one target: the title's link stretches over the whole
+   entry (`::after`), so the snippet under it is clickable too and the hover,
+   active and focus states cover both. The snippet stays outside the link, so
+   it is not part of the link's accessible name. */
+.related-rail li {
+  position: relative;
+  padding-bottom: var(--s-1);
+  border-radius: var(--radius);
+}
+
+.related-rail .rail-row::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
 .related-rail .rail-row,
 .note-aside > .backlinks-rail .rail-row {
   display: grid;
@@ -37,19 +53,20 @@
   line-height: var(--lead-dense);
 }
 
-.related-rail .rail-row:hover,
+.related-rail li:hover,
 .note-aside > .backlinks-rail .rail-row:hover {
   background: var(--paper-sunk);
 }
 
-.related-rail .rail-row:active,
+.related-rail li:active,
 .note-aside > .backlinks-rail .rail-row:active {
   background: var(--accent-soft);
 }
 
 /* Focus is NOT folded into :hover: the ring is what tells a keyboard user
-   where they are. */
-.related-rail .rail-row:focus-visible,
+   where they are. On Related it rings the whole entry. */
+.related-rail .rail-row:focus-visible { outline: none; }
+.related-rail li:has(> .rail-row:focus-visible),
 .note-aside > .backlinks-rail .rail-row:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
@@ -97,10 +114,11 @@
 
 /* Under the title, outside the link: indented by the row's padding, the icon
    column and the gap, so it lines up with the title. Two lines, then the
-   clamp's ellipsis. */
+   clamp's ellipsis. The space below is a MARGIN: padding sits inside the
+   clamped box and would show a sliver of a third line. */
 .related-rail .rail-row-snippet {
-  margin: 0;
-  padding: 0 var(--s-2) var(--s-1) calc(var(--s-2) + 1.25rem + var(--s-2));
+  margin: 0 var(--s-2) 0 calc(var(--s-2) + 1.25rem + var(--s-2));
+  padding: 0;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -116,6 +134,17 @@
   white-space: nowrap;
 }
 
+/* TOUCH TARGETS (U2-22, gate 1): 44px rows at <=1279px or on a coarse
+   pointer, written as gate 1's two halves, as controls.css does. */
+@media (max-width: 1279px) {
+  .related-rail .rail-row,
+  .note-aside > .backlinks-rail .rail-row { min-block-size: 2.75rem; align-content: center; }
+}
+@media (pointer: coarse) {
+  .related-rail .rail-row,
+  .note-aside > .backlinks-rail .rail-row { min-block-size: 2.75rem; align-content: center; }
+}
+
 /* The one-line notice shown in Related's place when the server will not rank
    a confidential note (js/related.js, `relatedRefusedHere`). Muted, meta-sized:
    it explains an absence, it is not content. */
@@ -128,7 +157,7 @@
 /* Motion is opt-in (U2-32): every transition in this sheet lives here, so
    reduced motion is no motion by default rather than an override that undoes it. */
 @media (prefers-reduced-motion: no-preference) {
-  .related-rail .rail-row,
+  .related-rail li,
   .note-aside > .backlinks-rail .rail-row {
     transition: background-color var(--dur-fast) var(--ease);
   }

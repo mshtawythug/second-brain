@@ -581,6 +581,107 @@ def test_the_current_section_follows_the_scroll_one_at_a_time(page: Any) -> None
     assert seen == [text for _, text in HEADINGS]
 
 
+def _short_sections_note() -> dict[str, Any]:
+    """Five headings; the middle ones have one line each, then a long tail."""
+    headings = [{"level": 2, "text": f"Short {n}", "id": f"short-{n}"} for n in range(5)]
+    html = "".join(f'<h2 id="{h["id"]}">{h["text"]}</h2><p>One line.</p>' for h in headings)
+    return {**NOTE_PAYLOAD, "id": "n-short", "headings": headings,
+            "html": _FILLER + html + _FILLER + _FILLER}
+
+
+def _scroll_heading_to(page: Any, heading_id: str, fraction: float) -> None:
+    """Scroll the pane so ``heading_id``'s top sits at ``fraction`` of its height."""
+    page.evaluate(
+        """([id, f]) => {
+            const pane = document.getElementById("inspector");
+            const box = pane.getBoundingClientRect();
+            const top = document.getElementById(id).getBoundingClientRect().top;
+            pane.scrollTop += top - (box.top + f * box.height);
+        }""",
+        [heading_id, fraction],
+    )
+
+
+def test_a_clicked_short_section_stays_marked_though_the_next_is_above_the_line(
+    page: Any,
+) -> None:
+    _dispatch_note(page, _short_sections_note())
+    page.locator(".marginalia .toc a").nth(1).click()
+    page.wait_for_timeout(100)  # let any observer callback land after the scroll
+
+    assert _current_titles(page) == ["Short 1"]
+    assert page.evaluate("""() => {
+        const pane = document.getElementById("inspector").getBoundingClientRect();
+        const next = document.getElementById("short-2").getBoundingClientRect();
+        return next.top <= pane.top + 0.3 * pane.height;
+    }"""), "precondition: the next heading is above the 30% line too"
+
+
+def test_scrolling_the_clicked_heading_below_the_line_hands_the_mark_back(page: Any) -> None:
+    """The click's hold ends when its heading leaves the band above the line: the
+    30% rule decides again, so scrolling up marks the heading above it."""
+    _dispatch_note(page, _short_sections_note())
+    page.locator(".marginalia .toc a").nth(3).click()
+    assert _current_titles(page) == ["Short 3"]
+
+    _scroll_heading_to(page, "short-3", 0.6)
+
+    page.wait_for_function(
+        """() => [...document.querySelectorAll(
+            '.marginalia .toc a[aria-current="location"]')].map((a) => a.textContent)
+            .join("|") === "Short 2" """,
+        timeout=4000,
+    )
+
+
+def test_the_current_entry_is_scrolled_into_view_inside_a_long_card(page: Any) -> None:
+    """The card scrolls on its own past 40vh: a current entry below its fold is
+    brought into the card's view, without scrolling the page."""
+    headings = [{"level": 2, "text": f"Section {n}", "id": f"sec-{n}"} for n in range(30)]
+    html = "".join(f'<h2 id="{h["id"]}">{h["text"]}</h2>{_FILLER}' for h in headings)
+    _dispatch_note(page, {**NOTE_PAYLOAD, "id": "n-long", "headings": headings, "html": html})
+    assert page.evaluate("""() => {
+        const card = document.querySelector(".marginalia");
+        return card.scrollHeight > card.clientHeight;
+    }"""), "precondition: the outline overflows its card"
+
+    _scroll_heading_to(page, "sec-27", 0.1)
+
+    page.wait_for_function(
+        """() => {
+            const card = document.querySelector(".marginalia");
+            const a = card.querySelector('a[aria-current="location"]');
+            if (!a || a.textContent !== "Section 27") return false;
+            const c = card.getBoundingClientRect(), r = a.getBoundingClientRect();
+            return r.top >= c.top - 1 && r.bottom <= c.bottom + 1;
+        }""",
+        timeout=4000,
+    )
+    assert page.evaluate("() => document.documentElement.scrollTop") == 0
+
+
+@pytest.mark.parametrize(("width", "minimum"), [(1280, 24), (1024, 44)])
+def test_the_disclosure_is_a_real_touch_target(page: Any, width: int, minimum: int) -> None:
+    """U2-22: 24px at desktop widths, 44px at touch widths."""
+    page.set_viewport_size({"width": width, "height": 600})
+    _open_note(page)
+    # Below 1280 the rail is a closed drawer, which has no box to measure, so
+    # the floor the stylesheet sets is read; at 1280 the box itself is.
+    height = page.evaluate(
+        """() => {
+            const toggle = document.querySelector('.marginalia .toc-toggle');
+            const box = toggle.getBoundingClientRect().height;
+            return Math.max(box, parseFloat(getComputedStyle(toggle).minHeight) || 0);
+        }"""
+    )
+    if width >= 1280:
+        assert page.evaluate(
+            "() => document.querySelector('.marginalia .toc-toggle')"
+            ".getBoundingClientRect().height"
+        ) >= minimum - 0.5
+    assert height >= minimum - 0.5, height
+
+
 def test_indentation_is_monotone_in_level_from_the_shallowest(page: Any) -> None:
     """Depth is level minus the note's shallowest level: an h3-first note is not
     indented under a missing h2, and a skip (h3 -> h5) is two steps, as written."""

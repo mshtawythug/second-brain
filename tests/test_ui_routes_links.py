@@ -28,6 +28,7 @@ from brain.sensitivity import CONFIDENTIAL
 from brain.ui import routes_links
 from brain.ui.app import create_app
 from brain.ui.context import UiContext
+from brain.vault.graph import BacklinkRow
 
 pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
 
@@ -587,3 +588,24 @@ def test_no_shipped_backlink_has_an_unfilled_draft_or_path(
     assert {row["link_kind"] for row in rows} == {"wiki", "derived"}
     assert all(isinstance(row["draft"], bool) for row in rows), rows
     assert all(isinstance(row["vault_path"], str) and row["vault_path"] for row in rows), rows
+
+
+def test_the_authored_row_wins_even_when_a_derived_row_comes_first() -> None:
+    """``backlinks_for`` happens to list authored rows first; the dedupe must not
+    depend on that order (a pure check of ``_dedupe_backlinks``)."""
+    derived = BacklinkRow(
+        src_document_id=DOC_A, src_title="Planning Sync", src_kind="vault", link_text="",
+        link_kind="derived", rule="shared_thread", weight=0.5,
+        vault_path="notes/planning-sync.md", draft=False,
+    )
+    authored = BacklinkRow(
+        src_document_id=DOC_A, src_title="Planning Sync", src_kind="vault",
+        link_text="[[Vendor Evaluation]]", link_kind="wiki",
+        vault_path="notes/planning-sync.md", draft=False,
+    )
+
+    rows = routes_links._dedupe_backlinks([derived, authored])
+
+    assert len(rows) == 1
+    assert (rows[0]["link_kind"], rows[0]["rule"], rows[0]["weight"]) == ("wiki", None, None)
+    assert rows[0]["link_texts"] == ["[[Vendor Evaluation]]"]

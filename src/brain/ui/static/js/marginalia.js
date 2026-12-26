@@ -121,6 +121,11 @@ function renderDisclosure(nav) {
   return heading;
 }
 
+/* A heading's level, 1 when the payload's is missing or not a number. */
+function levelOf(heading) {
+  return Number(heading.level) || 1;
+}
+
 function renderToc(headings) {
   const nav = el("nav", "toc");
   nav.id = LIST_ID;
@@ -129,12 +134,12 @@ function renderToc(headings) {
   /* Depth below the shallowest heading, never negative: a note that starts at
      h3 is not indented under an h2 it does not have, and a note that jumps
      h2 -> h4 is indented by two steps, as written (no nesting is invented). */
-  const minLevel = Math.min(...headings.map((heading) => Number(heading.level) || 1));
+  const minLevel = Math.min(...headings.map(levelOf));
 
   for (const heading of headings) {
     const item = el("li");
     item.dataset.level = String(heading.level);
-    const depth = Math.max(0, (Number(heading.level) || minLevel) - minLevel);
+    const depth = Math.max(0, levelOf(heading) - minLevel);
     item.style.setProperty("--toc-depth", String(depth));
 
     const link = el("a", null, heading.text);
@@ -169,14 +174,32 @@ function onTocClick(event, nav, headingId) {
   markCurrent(nav, headingId);
 }
 
-/* Mark `headingId`'s entry current, and only it. `null` marks none. */
+/* Mark `headingId`'s entry current, and only it. `null` marks none. When the
+   mark moves, the card (which scrolls on its own past 40vh, aside.css) is
+   scrolled just enough to show it: a mark the reader cannot see marks nothing. */
 function markCurrent(nav, headingId) {
+  let marked = null;
   for (const link of nav.querySelectorAll("a[data-heading-id]")) {
     const current = link.dataset.headingId === headingId;
-    if (current) link.setAttribute("aria-current", "location");
-    else link.removeAttribute("aria-current");
+    if (current) {
+      if (!link.hasAttribute("aria-current")) marked = link;
+      link.setAttribute("aria-current", "location");
+    } else {
+      link.removeAttribute("aria-current");
+    }
     link.parentElement.toggleAttribute("data-current", current);
   }
+  if (marked) revealInCard(nav.closest(".marginalia"), marked);
+}
+
+/* Scroll `card` (only `card`, never the page or the rail) so `link` is inside
+   its visible box. */
+function revealInCard(card, link) {
+  if (!card || card.scrollHeight <= card.clientHeight) return;
+  const box = card.getBoundingClientRect();
+  const row = link.getBoundingClientRect();
+  if (row.top < box.top) card.scrollTop -= box.top - row.top;
+  else if (row.bottom > box.bottom) card.scrollTop += row.bottom - box.bottom;
 }
 
 /* The nearest ancestor that scrolls vertically (the note pane, #inspector), or
@@ -193,15 +216,18 @@ function rootBox(root) {
   return root ? root.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
 }
 
-/* The id of the last heading whose top is above the current-section line, the
-   pinned (clicked) heading while it is still in view, or null for none. */
+/* The id of the last heading whose top is above the current-section line, or
+   null for none. A clicked (pinned) heading wins while its top is still between
+   the top of the pane and the line: a short section's next heading can be above
+   the line too, and the reader asked for this one. Once it leaves that band,
+   either way, the rule above decides again. */
 function currentHeadingId(targets, root) {
   const box = rootBox(root);
   const line = box.top + (box.bottom - box.top) * CURRENT_LINE;
   const pinned = targets.find((target) => target.id === tracker.pinnedId);
   if (pinned) {
     const top = pinned.getBoundingClientRect().top;
-    if (top >= box.top - 2 && top < box.bottom) return pinned.id;
+    if (top >= box.top - 2 && top <= line) return pinned.id;
     tracker = { ...tracker, pinnedId: null };
   }
   let current = null;
@@ -220,10 +246,11 @@ function trackCurrentSection(nav, headings) {
   const update = () => markCurrent(nav, currentHeadingId(targets, root));
   if (typeof IntersectionObserver === "function") {
     const below = `-${Math.round((1 - CURRENT_LINE) * 100)}%`;
-    tracker.observer = new IntersectionObserver(update, {
+    const observer = new IntersectionObserver(update, {
       root, rootMargin: `0px 0px ${below} 0px`, threshold: [0, 1],
     });
-    for (const target of targets) tracker.observer.observe(target);
+    for (const target of targets) observer.observe(target);
+    tracker = { ...tracker, observer };
   }
   update();
 }

@@ -166,6 +166,46 @@ def test_a_row_is_an_icon_a_one_line_title_and_a_two_line_snippet(page: Any) -> 
     assert {row["bullet"] for row in rows} == {"none"}
 
 
+def test_a_clamped_snippet_shows_exactly_two_lines_and_no_sliver(page: Any) -> None:
+    """The clamped box is exactly two line-heights tall: padding inside it would
+    show the top of a third line (design review, 390858e9)."""
+    _RELATED["payload"] = _compact_payload()
+    _open(page)
+    page.wait_for_selector(_RAIL)
+
+    box = page.evaluate(
+        """(rail) => {
+            const s = document.querySelector(rail + " .rail-row-snippet");
+            const cs = getComputedStyle(s);
+            return { height: s.clientHeight, line: parseFloat(cs.lineHeight),
+                     padTop: parseFloat(cs.paddingTop),
+                     padBottom: parseFloat(cs.paddingBottom) };
+        }""",
+        _RAIL,
+    )
+    assert box["padTop"] == box["padBottom"] == 0
+    assert abs(box["height"] - 2 * box["line"]) <= 1, box
+
+
+def test_clicking_the_snippet_opens_the_note_too(page: Any) -> None:
+    """The whole entry is the target, not only the title's line."""
+    _open(page)
+    page.wait_for_selector(_RAIL)
+    snippet = page.locator(f"{_RAIL} li", has=page.locator(
+        f'a[data-note-id="{CHARLIE_ID}"]')).locator(".rail-row-snippet")
+    box = snippet.bounding_box()
+    assert box is not None
+    # A mouse click at the snippet's centre, not locator.click(): the point is
+    # that the link's stretched box, not the snippet, receives it.
+    with page.expect_request(re.compile(rf"/api/notes/{CHARLIE_ID}$")):
+        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.wait_for_function(
+        "(t) => document.querySelector('.note-title')?.textContent === t",
+        arg=RELATED[1][1],
+        timeout=4000,
+    )
+
+
 def test_a_long_token_does_not_widen_the_rail_at_1280(page: Any) -> None:
     page.set_viewport_size({"width": 1280, "height": 900})
     _RELATED["payload"] = _compact_payload()
