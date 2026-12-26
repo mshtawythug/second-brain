@@ -488,6 +488,10 @@
     overflow-y: visible;
   }
   .graph-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  /* Stacked, the status line sits above the canvas: its row is held even when
+     empty, so choosing a capped lens does not push the canvas down (PR #199
+     design review minor). */
+  .graph-lens-status { min-height: 1lh; }
 }
 /* On a phone the hints would double the rail; a screen reader still hears each
    one (the button's aria-description, js/workbench.js). */
