@@ -160,6 +160,9 @@ to `compare/v0.4.0...HEAD`. -->
   With no note open there is no side-panel column and the button is disabled. ⌘B now hides and
   shows the vault at every width, also remembered at wide widths. Both shortcuts act only on the
   Notes tab and never while a dialog is open.
+  Off the Notes tab the two buttons are hidden but keep their place, so the tabs do not shift
+  sideways when you switch tabs. The disabled side-panel button no longer announces itself as
+  "pressed", and if it had focus when it became disabled, focus moves to the search box.
 - The vault and the side panel open as drawers on smaller windows: closed drawers cannot be
   tabbed into, Escape or a click outside closes one and returns focus to its button, choosing a
   note closes it, and on a phone a drawer takes the full width.

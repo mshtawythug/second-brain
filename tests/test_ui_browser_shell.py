@@ -273,16 +273,85 @@ def test_escape_behind_a_dialog_is_the_dialogs(browser: Any, origin: str) -> Non
         page.context.close()
 
 
+def _toggles_inert(page: Any) -> list[bool]:
+    return [bool(page.evaluate(f"() => document.getElementById('{i}').inert"))
+            for i in ("rail-toggle", "aside-toggle")]
+
+
 def test_the_pane_toggles_show_only_on_the_notes_tab(browser: Any, origin: str) -> None:
     page = boot(browser, origin, 1440)
     try:
         assert page.is_visible("#rail-toggle") and page.is_visible("#aside-toggle")
-        for tab in ("ingest", "agent"):
+        assert _toggles_inert(page) == [False, False]
+        for tab in ("graph", "ingest", "agent"):
             page.click(f'.tab[data-tab="{tab}"]')
             assert not page.is_visible("#rail-toggle"), tab
             assert not page.is_visible("#aside-toggle"), tab
+            assert _toggles_inert(page) == [True, True], f"a hidden toggle is live on {tab}"
         page.click('.tab[data-tab="notes"]')
         assert page.is_visible("#rail-toggle") and page.is_visible("#aside-toggle")
+        assert _toggles_inert(page) == [False, False]
+    finally:
+        page.context.close()
+
+
+#: Where the top bar's tabs and right-hand controls sit, to the pixel.
+_TOPBAR_X_JS = """() => ['.brand', '.tabs', '#theme-toggle', '#watcher-status'].map(
+    (s) => { const r = document.querySelector(s).getBoundingClientRect();
+             return [s, Math.round(r.left), Math.round(r.top)]; })"""
+
+
+@pytest.mark.parametrize("width", [375, 768, 1440])
+def test_the_top_bar_does_not_move_when_the_tab_changes(
+    browser: Any, origin: str, width: int,
+) -> None:
+    """The pane toggles hide off Notes but keep their slot: the tabs beside the
+    vault toggle and the controls beside the rail toggle stay put (display:none
+    moved them 56-68px)."""
+    page = boot(browser, origin, width)
+    try:
+        on_notes = page.evaluate(_TOPBAR_X_JS)
+        for tab in ("graph", "ingest", "agent", "notes"):
+            page.click(f'.tab[data-tab="{tab}"]')
+            assert page.evaluate(_TOPBAR_X_JS) == on_notes, f"the top bar moved on {tab}"
+    finally:
+        page.context.close()
+
+
+_CLEAR_NOTE_JS = """async () => {
+    const store = await import('/static/js/store.js');
+    store.dispatch({selectedId: null});
+}"""
+
+
+def test_the_disabled_rail_toggle_is_not_pressed(browser: Any, origin: str) -> None:
+    """With no note the rail toggle is disabled, and a disabled button is not
+    "pressed": aria-pressed is absent, not "true"."""
+    page = boot(browser, origin, 1440)
+    try:
+        settle(page)
+        assert page.is_disabled("#aside-toggle")
+        assert _attr(page, "#aside-toggle", "aria-pressed") is None
+        open_root(page)
+        assert _attr(page, "#aside-toggle", "aria-pressed") == "true"
+        page.evaluate(_CLEAR_NOTE_JS)
+        assert page.is_disabled("#aside-toggle")
+        assert _attr(page, "#aside-toggle", "aria-pressed") is None
+    finally:
+        page.context.close()
+
+
+def test_focus_leaves_the_rail_toggle_for_search_when_it_disables(
+    browser: Any, origin: str,
+) -> None:
+    """A focused button that becomes disabled would drop focus to <body>."""
+    page = boot(browser, origin, 1440)
+    try:
+        open_root(page)
+        page.focus("#aside-toggle")
+        page.evaluate(_CLEAR_NOTE_JS)
+        assert page.is_disabled("#aside-toggle")
+        assert page.evaluate("() => document.activeElement.id") == "q"
     finally:
         page.context.close()
 
