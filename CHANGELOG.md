@@ -90,6 +90,13 @@ to `compare/v0.4.0...HEAD`. -->
   (`Dec 23, 6:41 PM`).
 - On a phone, a tablet or any touch screen, the tabs' text fields and switch labels are at least
   44px tall.
+- A disabled primary button (Ingest, Ask, Create, Move, Save, Apply) no longer looks almost
+  enabled: it drops the accent colour for a sunk ground, a muted label and a dashed edge.
+- When the Agent answered from keyword matches only, because the local embedding model was not
+  running or meaning-based retrieval is off, the answer says so in plain words. The ask result
+  now carries `fallback` and `fallback_code`, as `/api/search` does, and no longer sends the
+  CLI's `fallback_reason`, `fallback_transient` and `fallback_note`, which named exception
+  classes.
 
 ### Added — `brain ui`: a home page, folder and tag links, card lists, and a clearer note header (U2-07, U2-11, U2-26, U2-28)
 

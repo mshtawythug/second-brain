@@ -31,6 +31,7 @@ from tests.ui_ask_harness import (
     AskHarness,
     Frame,
     _ask_harness_fixture,  # noqa: F401 — registers `ask_harness`
+    result,
 )
 from tests.ui_ingest_harness import (
     Harness,
@@ -228,6 +229,62 @@ def test_a_hostile_failure_message_still_raises_the_notice_without_a_command(
     assert "isn't running" in notice.inner_text()
 
 
+# ------------------------------------------- the Agent's text-only notice --
+
+
+@pytest.fixture(name="fallbacks")
+def _fallbacks_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Answers retrieved text-only, in the route's shape (``ui/fallback_payload``)."""
+    for code in ("transient", "permanent"):
+        monkeypatch.setitem(SCRIPTS, f"fb{code}", [Frame(
+            "succeeded", [], result(fallback="fts_only", fallback_code=code),
+            cancellable=False)])
+    # A stale server's shape: the CLI's note, no code. Never rendered.
+    monkeypatch.setitem(SCRIPTS, "fbstale", [Frame(
+        "succeeded", [], {**result(), "fallback_note": "OllamaEmbedError stale note"},
+        cancellable=False)])
+
+
+@pytest.mark.usefixtures("fallbacks")
+@pytest.mark.parametrize(("code", "words"), [
+    ("transient", "the local embedding model isn't running"),
+    ("permanent", "Run brain doctor to see why."),
+])
+def test_a_text_only_answer_says_so_from_the_code(
+    ask_harness: AskHarness, code: str, words: str
+) -> None:
+    ask_harness.open_tab()
+    ask_harness.ask(f"fb{code}")
+    notice = ask_harness.settled().locator(".turn-notice")
+
+    assert notice.count() == 1
+    text = notice.inner_text()
+    assert text.startswith("Answered from keyword matches only")
+    assert words in text
+    assert "`" not in text
+    assert notice.locator("code").all_inner_texts() == (
+        ["brain doctor"] if code == "permanent" else [])
+    if code == "permanent":   # the command never breaks across lines (design review)
+        assert notice.locator("code").evaluate(
+            "(el) => getComputedStyle(el).whiteSpace") == "nowrap"
+
+
+@pytest.mark.usefixtures("fallbacks")
+def test_a_note_without_a_fallback_is_never_shown(ask_harness: AskHarness) -> None:
+    ask_harness.open_tab()
+    ask_harness.ask("fbstale")
+    turn = ask_harness.settled()
+
+    assert turn.locator(".turn-notice").count() == 0
+    assert "OllamaEmbedError" not in turn.inner_text()
+
+
+def test_an_ordinary_answer_carries_no_notice(ask_harness: AskHarness) -> None:
+    ask_harness.open_tab()
+    ask_harness.ask("answer")
+    assert ask_harness.settled().locator(".turn-notice").count() == 0
+
+
 # ------------------------------------------------------ U2-30 Ingest states --
 
 
@@ -387,3 +444,33 @@ def test_both_sheets_are_at_least_24px_with_a_fine_pointer(
         assert small == [], small
     finally:
         page.context.close()
+
+
+def _ingest_modes(harness: Harness) -> list[list[Any]]:
+    """The Ingest pane's controls in each of its three modes (audit LOW-1).
+
+    The sheet-wide tests see paste mode only; file mode (drop zone, Remove, its
+    title) and inbox mode (Refresh, the file labels, its title) are measured here.
+    """
+    page = harness.page
+    harness.open_tab()
+    found: list[list[Any]] = []
+    for mode, ready in (("paste", "#ingest-body"),
+                        ("file", "#ingest-drop"),
+                        ("inbox", "#ingest-inbox-list li")):
+        page.check(f"#ingest-mode-{mode}")
+        page.wait_for_selector(ready)
+        settle(page)
+        measured: list[list[Any]] = page.evaluate(_CONTROLS_JS)
+        assert measured, f"nothing measured in {mode} mode"
+        found += [[mode, *row] for row in measured]
+    assert any("ingest-inbox-file" in row[2] for row in found), "no inbox file label measured"
+    return found
+
+
+@pytest.mark.parametrize(("width", "floor"), [(1024, 43.5), (1280, 23.5)])
+def test_every_ingest_mode_meets_its_target(harness: Harness, width: int, floor: float) -> None:
+    harness.page.set_viewport_size({"width": width, "height": 900})
+    sizes = _ingest_modes(harness)
+    small = [s for s in sizes if s[4] < floor or (floor < 40 and s[3] < floor)]
+    assert small == [], small
