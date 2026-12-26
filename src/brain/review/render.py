@@ -48,10 +48,19 @@ def _render_theme(block: ThemeBlock, vault_paths: dict[str, str]) -> list[str]:
     return lines
 
 
+def _page_title(report: WeeklyReport) -> str:
+    """The page title: the frontmatter ``title`` and the body H1 share it.
+
+    Vault sync rejects a page whose frontmatter lacks ``title``, so the weekly
+    page must carry one; deriving both from here keeps them from drifting.
+    """
+    return f"Weekly review · {report.week}"
+
+
 def _render_body(report: WeeklyReport) -> str:
     """Build the Markdown body (everything after the frontmatter fence)."""
     lines: list[str] = [
-        f"# Weekly review · {report.week}",
+        f"# {_page_title(report)}",
         f"_{report.start_date.isoformat()} → {report.end_date.isoformat()}_",
         "",
         "## Themes this week",
@@ -110,10 +119,12 @@ def render_weekly_md(report: WeeklyReport) -> str:
     Deterministic — two calls on the same report return byte-identical strings.
     Frontmatter fields are emitted in a fixed order (``dump_frontmatter`` keeps
     insertion order) so the page round-trips through
-    :func:`brain.vault.frontmatter.parse_frontmatter`.
+    :func:`brain.vault.frontmatter.parse_frontmatter`. ``title`` is required:
+    vault sync and the watcher reject a page without one.
     """
     fields = {
         "kind": "review",
+        "title": _page_title(report),
         "week": report.week,
         "date": report.generated_date.isoformat(),
         "tags": ["review", "weekly"],
