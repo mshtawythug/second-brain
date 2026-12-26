@@ -1,0 +1,135 @@
+"""``BRAIN_GWS_DISABLED`` reads the same in Python and in ``bin/gws-reauth`` (one parity table).
+
+The switch has two readers: :func:`brain.settings.gws.gws_disabled` and the bash parse in
+``bin/gws-reauth``. They used to disagree on whitespace: Python's ``str.strip()`` removes
+Unicode whitespace and ``\\x1c``-``\\x1f``, while bash's ``[[:space:]]`` depends on the locale.
+So a value of only NBSP read as allowed in Python and blocked in bash. The rule both now
+follow (fail closed):
+
+1. Unset, or exactly ``""``: allowed.
+2. Any character above ``0x7F``: disabled.
+2b. Any ASCII control character other than space, ``\\t \\n \\v \\f \\r`` (``\\x1c``,
+    ``\\x7f``...): disabled.
+3. Only those six ASCII whitespace characters are stripped from the ends. A non-empty value
+   that strips to ``""`` (whitespace only): disabled.
+4. Case-insensitive ``1/true/yes/on``: disabled; ``0/false/no/off``: allowed; anything else:
+   disabled.
+
+Every case runs through both readers, and bash runs under ``LC_ALL=C`` and a UTF-8 locale to
+prove the parse does not depend on the locale. The bash side runs the real script against a
+decoy cache and a fake ``gws`` (``tests/gws_reauth_harness.py``). All values are synthetic.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from brain.settings._env import FALSY, TRUTHY
+from brain.settings.gws import GWS_DISABLED_ENV, gws_disabled
+from tests.gws_reauth_harness import DISABLED_EXIT, DISABLED_MESSAGE, make_reauth, run_reauth
+
+pytestmark = pytest.mark.nodb
+
+ALLOWED = False
+DISABLED = True
+
+#: (id, value or None for unset, expected ``gws_disabled``). Shared by both readers.
+PARITY_CASES: list[tuple[str, str | None, bool]] = [
+    ("unset", None, ALLOWED),
+    ("empty", "", ALLOWED),
+    ("one", "1", DISABLED),
+    ("spaced-true", " true ", DISABLED),
+    ("upper-true", "TRUE", DISABLED),
+    ("on", "on", DISABLED),
+    ("zero", "0", ALLOWED),
+    ("off-tab", " off\t", ALLOWED),
+    ("no", "no", ALLOWED),
+    ("false", "false", ALLOWED),
+    ("mixed-case-off", "Off", ALLOWED),
+    ("all-six-ascii-ws-around-0", "\v\f\r 0\t\n", ALLOWED),
+    ("ascii-spaces-only", "  ", DISABLED),
+    ("tab-newline-only", "\t\n", DISABLED),
+    ("nbsp-only", "\u00a0", DISABLED),
+    ("em-spaces-only", "\u2003\u2003", DISABLED),
+    ("ideographic-space-only", "\u3000", DISABLED),
+    ("space-0-nbsp", " 0\u00a0", DISABLED),
+    ("0-nbsp", "0\u00a0", DISABLED),
+    ("nbsp-1", "\u00a01", DISABLED),
+    ("yes-zwsp", "yes\u200b", DISABLED),
+    ("fs-control-only", "\x1c", DISABLED),
+    ("0-fs-control", "0\x1c", DISABLED),
+    ("del-only", "\x7f", DISABLED),
+    ("maybe", "maybe", DISABLED),
+    ("two", "2", DISABLED),
+]
+_IDS = [case_id for case_id, _value, _expected in PARITY_CASES]
+_PARAMS = [(value, expected) for _case_id, value, expected in PARITY_CASES]
+
+
+def _available_utf8_locale() -> str | None:
+    """A UTF-8 locale this machine has (``en_US.UTF-8`` preferred), or ``None``."""
+    try:
+        listing = subprocess.run(  # noqa: S603 — list-form, no shell
+            ["/usr/bin/locale", "-a"], capture_output=True, text=True, timeout=10, check=False
+        ).stdout.split()
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    normalized = {name.lower().replace("-", ""): name for name in listing}
+    for wanted in ("en_US.UTF-8", "C.UTF-8"):
+        found = normalized.get(wanted.lower().replace("-", ""))
+        if found is not None:
+            return found
+    return None
+
+
+_UTF8_LOCALE = _available_utf8_locale()
+_LOCALES = [
+    pytest.param("C", id="LC_ALL=C"),
+    pytest.param(
+        _UTF8_LOCALE or "en_US.UTF-8",
+        id="LC_ALL=utf8",
+        marks=pytest.mark.skipif(_UTF8_LOCALE is None, reason="no UTF-8 locale installed"),
+    ),
+]
+
+
+def test_the_spellings_are_exactly_the_four_words_each() -> None:
+    """The rule names these spellings; the shared sets must not drift from them."""
+    assert frozenset({"1", "true", "yes", "on"}) == TRUTHY
+    assert frozenset({"0", "false", "no", "off"}) == FALSY
+
+
+@pytest.mark.parametrize(("value", "expected"), _PARAMS, ids=_IDS)
+def test_python_reader_follows_the_parity_table(value: str | None, expected: bool) -> None:
+    env = {} if value is None else {GWS_DISABLED_ENV: value}
+
+    assert gws_disabled(env) is expected
+
+
+@pytest.mark.parametrize("lc_all", _LOCALES)
+@pytest.mark.parametrize(("value", "expected"), _PARAMS, ids=_IDS)
+def test_bash_reader_follows_the_parity_table(
+    tmp_path: Path, value: str | None, expected: bool, lc_all: str
+) -> None:
+    reauth = make_reauth(tmp_path)
+    reauth.env["LC_ALL"] = lc_all
+    if value is not None:
+        reauth.env[GWS_DISABLED_ENV] = value  # encoded to UTF-8 bytes by subprocess
+
+    result = run_reauth(reauth)
+
+    if expected is DISABLED:
+        assert result.returncode == DISABLED_EXIT, (result.returncode, result.stderr)
+        assert DISABLED_MESSAGE in result.stderr
+        assert reauth.cache.exists(), "the switch did not stop the cache deletion"
+        assert not reauth.gws_log.exists(), "the switch did not stop gws"
+        token = (value or "").strip()
+        if token:
+            assert token not in result.stderr.replace(GWS_DISABLED_ENV, ""), "value echoed"
+    else:
+        assert result.returncode == 0, (result.returncode, result.stderr)
+        assert reauth.gws_log.exists(), "gws was not called with the switch off"
+        assert not reauth.cache.exists()

@@ -59,6 +59,15 @@ to `compare/v0.4.0...HEAD`. -->
    corrected AGE image re-runs setup with the stack stopped (*Fixed — the `full` profile pulled
    the old AGE image*).
 
+### Fixed — `BRAIN_GWS_DISABLED` reads the same in `brain` and `bin/gws-reauth`
+
+- The two readers of the switch disagreed on whitespace. `brain` stripped Unicode whitespace and
+  treated a whitespace-only value as unset (allowed), while `bin/gws-reauth`'s stripping depended
+  on the locale, so a value such as a lone no-break space allowed `gws` in one and blocked it in
+  the other. Both now follow one rule and fail closed: unset or exactly empty allows `gws`; a
+  whitespace-only value, or any non-ASCII or control character anywhere in it, disables `gws`;
+  only ASCII whitespace at the ends is ignored. See `docs/configuration.md`.
+
 ### Fixed — a Krisp ingest into a test or demo database no longer reads your Google Calendar and Contacts (GWS-T1)
 
 - After it ingests, `brain ingest-stdin --source krisp` refreshes the Calendar and Contacts

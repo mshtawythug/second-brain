@@ -11,48 +11,21 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
-from typing import NamedTuple
 
 import pytest
 
+from tests.gws_reauth_harness import Reauth, make_reauth, run_reauth
+
 pytestmark = pytest.mark.nodb
-
-SCRIPT = Path(__file__).resolve().parents[1] / "bin" / "gws-reauth"
-
-
-class Reauth(NamedTuple):
-    """The env for one run, the decoy cache it must protect, and the gws call log."""
-
-    env: dict[str, str]
-    cache: Path
-    gws_log: Path
 
 
 @pytest.fixture
 def reauth(tmp_path: Path) -> Reauth:
-    cache = tmp_path / ".config" / "gws" / "token_cache.json"
-    cache.parent.mkdir(parents=True)
-    cache.write_text('{"synthetic": "decoy"}\n')
-    stubs = tmp_path / "stubs"
-    stubs.mkdir()
-    gws_log = stubs / "gws.calls"
-    gws = stubs / "gws"
-    # One argv token per line, so an empty or spaced token stays visible.
-    gws.write_text(f'#!/bin/sh\nfor a in "$@"; do echo "$a"; done > "{gws_log}"\nexit 0\n')
-    gws.chmod(0o755)
-    env = {"PATH": f"{stubs}:/usr/bin:/bin", "HOME": str(tmp_path)}
-    return Reauth(env=env, cache=cache, gws_log=gws_log)
+    return make_reauth(tmp_path)
 
 
 def _run(reauth: Reauth, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(  # noqa: S603 — list-form, no shell
-        [str(SCRIPT), *args],
-        env=reauth.env,
-        capture_output=True,
-        text=True,
-        timeout=15,
-        check=False,
-    )
+    return run_reauth(reauth, *args)
 
 
 @pytest.mark.parametrize("flag", ["-h", "--help"])
