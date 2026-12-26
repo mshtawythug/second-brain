@@ -535,9 +535,14 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
   Dependabot PR (currently #157, #144, #134; #71 closed), BL-57 … BL-98, the GraphRAG docs fix.
 - The owner's hold on prod-side actions (spec §0.6 item 7): merges continue; post-merge steps are owed.
 - BF-03 (spec §0.6 item 8; formerly BF-02, renamed because #167's BF-02 is the dedup fix):
-  `review weekly`'s "New captures" lists brief pages; fix after #161 with the
-  shared brief signal: exclude brief pages via `brief_page.IS_BRIEF_PAGE_SQL` or
-  `recent_captures(..., exclude_briefs=True)`.
+  `review weekly`'s "New captures" lists brief pages; fixed with the shared brief signal.
+  - [x] B1 Tests first (RED, then mutation-checked): `iter_ingested_docs(exclude_briefs=True)`
+        drops only an anchored brief page; `build_weekly_report` never lists one in `ingested`
+        (the flipped `test_the_weekly_review_reader_still_sees_brief_pages`).
+  - [x] B2 `iter_ingested_docs` gains `exclude_briefs` composing `IS_BRIEF_PAGE_SQL`; the weekly
+        report passes `True`.
+  - [ ] B3 Gate: CI 5/5, code review, completion audit, security audit; merge into
+        `feat/ui-round-2`.
 - GWS-T1 (spec §0.6 item 9): a separate PR to master on `fix/gws-kill-switch`, after #161.
   - [ ] G1 Tests first: a recording fake runner proves `BRAIN_GWS_DISABLED=1` stops every spawn
         (`real_gws_runner`, `brief_delivery.run_gws`) with the existing refresh-failure error, and a

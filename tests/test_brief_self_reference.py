@@ -29,6 +29,7 @@ from brain.brief_page import BRIEF_PAGE_VAULT_PATH_RE
 from brain.brief_publish import build_brief
 from brain.config import Config
 from brain.errors import OllamaUnavailable
+from brain.review.weekly import build_weekly_report
 from brain.saved_search import (
     MODE_LEXICAL,
     MODE_SEMANTIC,
@@ -191,16 +192,46 @@ def test_exclude_briefs_composes_with_the_confidential_gate(
     assert {r.id for r in briefs_only} == {sealed, plain}
 
 
-def test_the_weekly_review_reader_still_sees_brief_pages(
+def test_iter_ingested_docs_leaves_brief_pages_out_only_when_asked(
     test_db: psycopg.Connection[Any],
 ) -> None:
-    """``brain review weekly`` reads ``iter_ingested_docs``, which BF-01 leaves unchanged."""
+    """BF-03: the same anchored brief signal as ``recent_captures`` (``IS_BRIEF_PAGE_SQL``):
+    a daily note and a brief-looking path elsewhere stay, and the default includes."""
     prior = _prior_brief(test_db)
+    daily_note = insert_doc(test_db, "daily note body", title="Daily note",
+                            vault_path=f"daily/2026/{PRIOR}.md")
+    elsewhere = insert_doc(test_db, "tagged body", title="Tagged brief note",
+                           vault_path=f"notes/{PRIOR}-brief.md")
+    plain = insert_doc(test_db, "plain body", title="Plain capture")
     now = datetime.now(UTC)
+    window = {"after": now - timedelta(days=1), "before": now, "limit": 20}
 
-    rows = iter_ingested_docs(test_db, after=now - timedelta(days=1), before=now)
+    default = {r.document_id for r in iter_ingested_docs(test_db, **window)}
+    gated = {
+        r.document_id for r in iter_ingested_docs(test_db, exclude_briefs=True, **window)
+    }
 
-    assert [r.document_id for r in rows] == [prior]
+    assert default == {prior, daily_note, elsewhere, plain}
+    assert gated == {daily_note, elsewhere, plain}
+
+
+def test_the_weekly_review_leaves_brief_pages_out_of_new_captures(
+    test_db: psycopg.Connection[Any], tmp_path: Path,
+) -> None:
+    """BF-03: ``brain review weekly``'s "New captures" (``report.ingested``) never lists a
+    published daily brief, so the weekly synthesis is not fed the briefs' own summaries."""
+    prior = _prior_brief(test_db)
+    plain = insert_doc(test_db, "plain body", title="Plain capture")
+    year, week, _ = datetime.now(UTC).isocalendar()
+
+    report = build_weekly_report(
+        test_db, _cfg(tmp_path), week=f"{year}-W{week:02d}",
+        generated_on=datetime.now(UTC).date(), no_graph=True,
+    )
+
+    ingested = [d.document_id for d in report.ingested]
+    assert prior not in ingested, "the weekly review listed a daily brief as a new capture"
+    assert ingested == [plain]
 
 
 # ---------------------------------------------------------------------------

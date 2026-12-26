@@ -359,12 +359,16 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
      `generated_pages.DAILY_BRIEF_SQL` composes it (an alias, not a second pattern), so browse and
      the newest-brief read tighten to the anchored pattern; `activity.recent_captures` and the watch
      reads already compose it; and a parity test pins the uses to one answer. Plan M10b.
-   - **BF-03 (deferred, owner-visible; called BF-02 until 2026-12-26, when master's #167 shipped a
-     different BF-02, `brain dedup` never pairs a brief page).** `brain review weekly`'s "New captures" uses its own query and
-     will list daily brief pages, the same class of bug as BF-01. Fixed after #161 with the shared brief
-     signal: the fix must exclude brief pages, via `brief_page.IS_BRIEF_PAGE_SQL` or by reading through
-     `recent_captures(..., exclude_briefs=True)` (the keyword defaults to `False`). Mentioned to the
-     owner.
+   - **BF-03 (fixed 2026-12-26, owner-visible; called BF-02 until 2026-12-26, when master's #167
+     shipped a different BF-02, `brain dedup` never pairs a brief page).** `brain review weekly`'s
+     "New captures" used its own query and listed daily brief pages, the same class of bug as BF-01.
+     Fixed with the shared brief signal, no new predicate: `activity.iter_ingested_docs` gains
+     `exclude_briefs` (default `False`, composing `brief_page.IS_BRIEF_PAGE_SQL` exactly as
+     `recent_captures` does) and `review.weekly.build_weekly_report` passes `True`, which covers
+     the terminal, `--wiki` and MCP `brain_review_weekly`. The test that pinned the old behaviour
+     (`test_the_weekly_review_reader_still_sees_brief_pages`) is flipped to assert exclusion through
+     `build_weekly_report`. Not in scope: the graph path's window reads (`weekly_active_communities`,
+     `_community_window_docs`) pick theme documents by entity mentions, not "New captures".
 9. **GWS-T1 Google Workspace kill switch (owner-adjacent fix to master, not a UI ticket).** `brain
    ingest-stdin --source krisp` triggers a `gws` calendar and people directory refresh against the
    owner's real Google account even in test and E2E runs (seen in BF-01's fourth scenario; it failed with

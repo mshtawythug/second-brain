@@ -149,6 +149,7 @@ def iter_ingested_docs(
     before: datetime,
     limit: int = 10,
     exclude_confidential: bool = False,
+    exclude_briefs: bool = False,
 ) -> list[IngestedDoc]:
     """Return documents ingested in ``[after, before]``, newest first.
 
@@ -158,10 +159,16 @@ def iter_ingested_docs(
 
     ``exclude_confidential`` (F6) drops confidential documents from the window.
     See :func:`recent_captures` for the rationale and the default's direction.
+
+    ``exclude_briefs`` (BF-03) drops published daily-brief pages, by the same signal as
+    :func:`recent_captures` (``IS_BRIEF_PAGE_SQL``): ``brain review weekly`` passes True, so its
+    "New captures" and its synthesis are not fed the briefs' own summaries. Defaults False.
     """
     where = ["d.ingested_at BETWEEN %s AND %s"]
     if exclude_confidential:
         where.append(not_confidential_sql("d"))
+    if exclude_briefs:
+        where.append(f"NOT {IS_BRIEF_PAGE_SQL}")
     rows = conn.execute(
         f"""
         SELECT d.id::text, d.title, d.ingested_at, d.tags, s.kind

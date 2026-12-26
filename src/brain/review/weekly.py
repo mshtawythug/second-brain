@@ -137,12 +137,14 @@ def build_weekly_report(
         limit=cfg.review_activity_limit,
         exclude_confidential=exclude_confidential,
     )
+    # BF-03: a published daily brief is synced back in as a document; it is not a capture.
     ingested = iter_ingested_docs(
         conn,
         after=after,
         before=before,
         limit=cfg.review_activity_limit,
         exclude_confidential=exclude_confidential,
+        exclude_briefs=True,
     )
     # Open loops are scoped to the TARGET week, not the last 7 days from NOW():
     # ``iter_action_item_docs(since_days=...)`` is NOW()-relative (todo.py), which
