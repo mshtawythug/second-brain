@@ -142,8 +142,11 @@ to `compare/v0.4.0...HEAD`. -->
   plain text (a withheld snippet stays empty).
 - A folder link in a note opens the folder view even while a search is showing: the search is
   cleared first. The empty second line under the result count is gone.
-- Opening a note moves keyboard focus to its title, so a keyboard or screen-reader user lands on
-  the note; someone typing a new search while it loads keeps the caret.
+- Opening a note moves keyboard focus to its title (marked with an accent underline), so a
+  keyboard or screen-reader user lands on the note. Focus is left alone when the page opens a
+  note on load or from a link to it, when you are typing, and when you moved focus elsewhere
+  while the note loaded. With the vault tree shown as a column, Enter on a note keeps focus in
+  the tree and the note's title is announced instead.
 
 ### Added — `brain ui`: a Graph tab with Global, Local and Plain modes (U2-02)
 
