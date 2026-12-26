@@ -154,7 +154,7 @@ to `compare/v0.4.0...HEAD`. -->
 ### Changed — `brain ui`: the side panel's Graph view card (U2-02 §2.8)
 
 - The **Graph view** card at the top of the note's side panel is drawn the same way as the Graph tab,
-  in place of the old ring of circles. It fills the panel's width and is 22rem tall. At rest it names
+  in place of the old ring of circles. It fills the panel's width, and the graph itself is 16rem tall. At rest it names
   every note linked to or from the open note, unless two names would overlap.
 - **Search graph…** above the graph lights matching notes; Enter moves to the first match.
 - Four buttons open the Graph tab: **Local graph** and **Workbench** around this note, **Global graph

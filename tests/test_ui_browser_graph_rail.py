@@ -101,18 +101,20 @@ def _overlap(a: dict[str, Any], b: dict[str, Any]) -> bool:
 
 
 # --------------------------------------------------------------- the card ---
-def test_the_card_is_first_in_the_rail_full_width_and_22rem_tall(page_for: Any) -> None:
-    """§2.11b row 38, §2.8: top of the rail, full rail width, 22rem tall."""
+def test_the_card_is_first_in_the_rail_full_width_with_a_16rem_canvas(page_for: Any) -> None:
+    """§2.11b row 38, §2.8 (as amended in PR-U): top of the rail, full rail width,
+    a 16rem drawing area."""
     page = page_for(RailApi())
     _open(page)
     first = page.pg.eval_on_selector("#note-aside", "a => a.firstElementChild.className")
     rail_w = page.pg.eval_on_selector("#note-aside", "a => a.clientWidth")
     w, h, rem = page.pg.eval_on_selector(
-        CARD, "c => [c.getBoundingClientRect().width, c.getBoundingClientRect().height,"
+        CARD, "c => [c.getBoundingClientRect().width,"
+              " c.querySelector('.graph-canvas').getBoundingClientRect().height,"
               " parseFloat(getComputedStyle(document.documentElement).fontSize)]")
 
     assert "local-graph" in first.split()
-    assert h == pytest.approx(22 * rem, abs=1)
+    assert h == pytest.approx(16 * rem, abs=1)
     assert w >= rail_w - 48  # the rail's inline padding is the only gutter
     assert page.pg.text_content(f"{CARD} > .rail-heading") == "Graph view"
     assert not page.errors, page.errors
@@ -133,7 +135,9 @@ def test_every_depth1_neighbour_is_labelled_at_rest_unless_culled_by_an_overlap(
     assert len(api.graph_requests()) == 1, api.graph_requests()
     assert all(not _overlap(a, b) for i, a in enumerate(info["labels"])
                for b in info["labels"][i + 1:])
-    assert all(lab["y1"] <= info["h"] for lab in info["labels"]), "a name cut by the canvas edge"
+    cut = [lab["text"] for lab in info["labels"]
+           if lab["y0"] < 0 or lab["y1"] > info["h"] or lab["x0"] < 0 or lab["x1"] > info["w"]]
+    assert not cut, f"names cut by the canvas edge: {cut}"
     root = [lab for lab in info["labels"] if lab["id"] == H.ROOT_ID]
     assert root and root[0]["text"] == "Planning Sync"
     assert min(lab["size"] for lab in labelled) >= 10
@@ -272,8 +276,6 @@ def test_hover_shows_a_text_tooltip_and_a_click_opens_the_note(page_for: Any) ->
         timeout=5_000)
     tip = page.pg.inner_text(f"{CARD} .graph-tooltip")
     assert tip == "Planning Sync — Same email thread · 1.00"
-    lit = {e["dst"] for e in _debug(page)["edges"] if e["lit"] == "active"}
-    assert H.nid(101) in lit or not lit
 
     page.pg.evaluate("() => { window.__noReload = 1; }")
     page.pg.mouse.click(x, y)
@@ -282,6 +284,93 @@ def test_hover_shows_a_text_tooltip_and_a_click_opens_the_note(page_for: Any) ->
         timeout=10_000)
     assert f"/api/notes/{H.nid(101)}" in api.requests
     assert page.pg.evaluate("() => window.__noReload") == 1, "the click reloaded the page"
+
+
+def test_a_depth_change_or_a_save_keeps_the_card_and_its_search(page_for: Any) -> None:
+    """The card and its view survive a depth change and a save (a new revision):
+    the same figure re-lays its view out, and the query in "Search graph…" stays."""
+    page = page_for(RailApi())
+    _open(page)
+    page.pg.eval_on_selector(CARD, "c => { c.dataset.probe = 'kept'; }")
+    page.pg.fill(f"{CARD} .rail-graph-search-input", "Neighbour 05")
+    matched = (f"async id => JSON.stringify({RAIL}.debug().searchMatches)"
+               " === JSON.stringify([id])")
+    _until(page, matched, H.nid(105), 5)
+
+    page.pg.click(f'{CARD} .rail-graph-chip[data-value="2"]')
+    _until(page, f"async id => {RAIL}.debug().nodes.some(n => n.id === id)", H.nid(200), 30)
+    assert page.pg.get_attribute(CARD, "data-probe") == "kept"
+    _until(page, matched, H.nid(105), 5)
+
+    page.pg.evaluate("async () => { const s = await import('/static/js/store.js');"
+                     " s.dispatch({ note: { ...s.state.note,"
+                     " revision: (s.state.note.revision || 0) + 1 } }); }")
+    page.pg.wait_for_function(READY, timeout=30_000)
+    assert page.pg.get_attribute(CARD, "data-probe") == "kept"
+    assert page.pg.input_value(f"{CARD} .rail-graph-search-input") == "Neighbour 05"
+    _until(page, matched, H.nid(105), 5)
+
+
+def test_escape_clears_the_search(page_for: Any) -> None:
+    """Escape in "Search graph…" empties it and lifts the highlight."""
+    page = page_for(RailApi())
+    _open(page)
+    box = f"{CARD} .rail-graph-search-input"
+    page.pg.fill(box, "Neighbour 05")
+    _until(page, f"async () => ({RAIL}.debug().searchMatches || []).length === 1", None, 5)
+    page.pg.press(box, "Escape")
+
+    assert page.pg.input_value(box) == ""
+    _until(page, f"async () => {RAIL}.debug().searchMatches === null", None, 5)
+    assert page.pg.inner_text(f"{CARD} .rail-graph-count") == ""
+
+
+def test_the_legend_names_the_tiers_and_link_kinds_drawn(page_for: Any) -> None:
+    """§2.8: the compact legend: the tier dots and the solid and dashed lines, only
+    for what the card draws."""
+    def local(depth: int) -> dict[str, Any]:
+        body = _with_derived(depth)
+        body["nodes"][2] = {**body["nodes"][2], "tier": "ingested"}
+        return body
+
+    page = page_for(RailApi(local=local))
+    _open(page)
+    items = page.pg.eval_on_selector_all(
+        f"{CARD} .rail-graph-legend .graph-legend-item",
+        "rows => rows.map(r => [r.textContent, r.firstElementChild.className])")
+
+    assert items == [["Vault note", "graph-legend-dot"], ["Ingested note", "graph-legend-dot"],
+                     ["Written link", "graph-legend-line is-solid"],
+                     ["Derived link", "graph-legend-line is-dashed"]]
+
+
+def test_laying_out_shows_inline_and_clears_when_drawn(page_for: Any) -> None:
+    """§2.12: "Laying out…" inline while the layout runs; empty once drawn."""
+    page = page_for(RailApi())
+    page.pg.evaluate("""() => { window.__statuses = [];
+      new MutationObserver(() => { const s = document.querySelector(
+        '#note-aside .local-graph .rail-graph-status');
+        if (s && s.textContent) window.__statuses.push(s.textContent); })
+      .observe(document.body, { subtree: true, childList: true, characterData: true }); }""")
+    _open(page)
+
+    assert "Laying out…" in page.pg.evaluate("() => window.__statuses")
+    assert page.pg.inner_text(f"{CARD} .rail-graph-status") == ""
+
+
+def test_an_empty_title_is_called_untitled(page_for: Any) -> None:
+    """The ring named a nameless note "Untitled"; the card does too (its label, and search)."""
+    def local(depth: int) -> dict[str, Any]:
+        body = H.local_graph(depth)
+        body["nodes"][1] = {**body["nodes"][1], "title": ""}
+        return body
+
+    page = page_for(RailApi(local=local))
+    _open(page)
+    assert "Untitled" in [lab["text"] for lab in _debug(page)["labels"]]
+    page.pg.fill(f"{CARD} .rail-graph-search-input", "untitled")
+    _until(page, f"async id => JSON.stringify({RAIL}.debug().searchMatches)"
+           " === JSON.stringify([id])", H.nid(101), 5)
 
 
 def test_hover_lights_only_the_hovered_notes_edges(page_for: Any) -> None:

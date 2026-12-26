@@ -39,8 +39,8 @@ import {
 } from "/static/js/store.js";
 import * as M from "/static/graph_model.js";
 
-export const DEPTH_KEY = "brain-ui-graph-depth";
-export const DEPTHS = Object.freeze([1, 2, 3]);
+const DEPTH_KEY = "brain-ui-graph-depth";
+const DEPTHS = Object.freeze([1, 2, 3]);
 const SEARCH_DEBOUNCE_MS = 100;
 const JUMP_ZOOM = 2;
 const CARD_LABEL = "Graph view";
@@ -48,7 +48,7 @@ const KEY_HELP = "Arrow keys move between notes; ] and [ step through the neighb
   + "Enter opens the note; + and - zoom; 0 fits; ⌘ or Ctrl and the wheel zooms.";
 
 /* §2.8 / §2.12 wording, one place. */
-export const TEXT = Object.freeze({
+const TEXT = Object.freeze({
   refused: "The graph is hidden for confidential notes on this server.",
   draft: "Drafts are not in the graph until published.",
   isolated: "No links to or from this note",
@@ -60,7 +60,7 @@ export const TEXT = Object.freeze({
 });
 
 /* The four buttons (§2.8, old GT:263-351), in order: label, icon, mode, rooted. */
-export const BUTTONS = Object.freeze([
+const BUTTONS = Object.freeze([
   ["Local graph", "maximize-2", "local", true],
   ["Workbench", "scan-search", "workbench", true],
   ["Global graph (plain)", "grid-3x3", "plain", false],
@@ -72,14 +72,18 @@ let card = null;          /* { noteId, key, depth, root, host, view, ... } or nu
 let canvasModule = null;  /* the import() promise for graph_canvas.js */
 
 /* --------------------------------------------------------------- depth --- */
-export function readDepth() {
+/* With storage off the choice still lasts the session, here. */
+let memoryDepth = 1;
+
+function readDepth() {
   try {
     const n = Number(localStorage.getItem(DEPTH_KEY));
     return DEPTHS.includes(n) ? n : 1;
-  } catch (e) { return 1; }
+  } catch (e) { return memoryDepth; }
 }
 function writeDepth(n) {
-  try { localStorage.setItem(DEPTH_KEY, String(n)); } catch (e) { /* storage off: session only */ }
+  memoryDepth = n;
+  try { localStorage.setItem(DEPTH_KEY, String(n)); } catch (e) { /* storage off: memoryDepth */ }
 }
 
 /* A payload graph_model cannot read is a failure: `null`, which draws nothing. */
@@ -104,11 +108,11 @@ export function wireGraph() {
 /* MIRRORS routes_graph.note_graph's gate EXACTLY, and the two change together:
    the route refuses the graph of a confidential root unless the session serves
    confidential TITLES. This is the ONE place the client decides it. */
-export function graphRefusedHere(note) {
+function graphRefusedHere(note) {
   return isConfidentialNote(note) && !servesConfidential("serve_confidential_titles");
 }
 
-export function renderGraph() {
+function renderGraph() {
   const host = railHost();
   if (!host) return;
   const note = state.note;

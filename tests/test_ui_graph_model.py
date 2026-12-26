@@ -135,6 +135,9 @@ const noSource = M.normalise({ ...payload, nodes: [node(A, "No Source"), node(B,
   { source: "slack" })], edges: [] });
 eq(ids(M.visible(noSource, { ...noFilter, sources: new Set(["slack"]) }, C.global)), [A, B],
    "a node missing the field passes the chip");
+/* The ring called a nameless note "Untitled"; so do the tab and the rail (PR-U). */
+eq(M.normalise({ ...payload, nodes: [node(A, "")], edges: [] }).nodes[0].title, "Untitled",
+   "an empty title is Untitled");
 const plainV = M.visible(g, { ...noFilter, tags: "all" }, C.plain);
 ok(plainV.nodes.some((n) => n.id === "tag:planning" && n.title === "#planning"
    && n.tier === "tag"), "Plain builds tag nodes from tags (row 20)");

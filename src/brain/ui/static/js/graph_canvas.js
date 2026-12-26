@@ -218,6 +218,10 @@ export function createGraphView(host, options = {}) {
   /* ------------------------------------------------------------- camera --- */
   const toScreen = (n) => ({ x: n.x * s.cam.k + s.cam.x, y: n.y * s.cam.k + s.cam.y });
   const toWorld = (sx, sy) => ({ x: (sx - s.cam.x) / s.cam.k, y: (sy - s.cam.y) / s.cam.k });
+  /* A disc's on-screen radius. `discZoomMax` (the rail card, PR-U) stops the discs
+     growing past that zoom while the fit zooms on, so spreading a small graph over
+     the card does not swell its discs over their neighbours' names. */
+  const screenR = (sn) => sn.r * Math.min(s.cam.k, s.config.discZoomMax || Infinity);
 
   function setCamera(target, animate) {
     cancelAnimationFrame(s.tween);
@@ -240,10 +244,12 @@ export function createGraphView(host, options = {}) {
   function fit({ animate = true } = {}) {
     const pts = s.drawn.nodes.map((n) => s.simNodes.get(n.id)).filter(Boolean);
     s.autoFit = true;
-    /* `fitLabelRoom` (the rail card, PR-U): screen px kept free under the fitted
-       nodes, so the name drawn below the lowest node is not cut by the canvas edge. */
+    /* `fitLabelRoom` (the rail card, PR-U): screen px kept free above and below the
+       fitted nodes, so a name drawn under the lowest node or over the highest is not
+       cut by the canvas edge. */
     const room = s.config.fitLabelRoom || 0;
-    setCamera(M.fitTransform(pts, s.w, s.h - room, s.config.fitMaxZoom || M.FIT_MAX_ZOOM), animate);
+    const cam = M.fitTransform(pts, s.w, s.h - 2 * room, s.config.fitMaxZoom || M.FIT_MAX_ZOOM);
+    setCamera({ ...cam, y: cam.y + room }, animate);
   }
 
   /* A filter change that brings a drawn node outside the view refits (design
@@ -292,7 +298,7 @@ export function createGraphView(host, options = {}) {
     const w = toWorld(sx, sy);
     const found = s.tree.find(w.x, w.y, 60 / s.cam.k);
     if (!found) return null;
-    const reach = found.r + HIT_SLOP_PX / s.cam.k;
+    const reach = (screenR(found) + HIT_SLOP_PX) / s.cam.k;
     return Math.hypot(found.x - w.x, found.y - w.y) <= reach ? found.id : null;
   }
 
@@ -325,7 +331,7 @@ export function createGraphView(host, options = {}) {
     const sn = id && s.simNodes.get(id);
     if (tooltip.hidden || !sn) return;
     const p = toScreen(sn);
-    const r = sn.r * s.cam.k;
+    const r = screenR(sn);
     const width = tooltip.offsetWidth;
     const height = tooltip.offsetHeight;
     const right = p.x + r + TOOLTIP_OFFSET;
@@ -436,7 +442,7 @@ export function createGraphView(host, options = {}) {
       const sn = s.simNodes.get(n.id);
       if (!sn) continue;
       const p = toScreen(sn);
-      const r = Math.max(1, sn.r * s.cam.k);
+      const r = Math.max(1, screenR(sn));
       const colour = M.nodeColour(n, colourCtx);
       positions.set(n.id, { x: p.x, y: p.y, r, fill: colour.fill });
       if (p.x < -r || p.y < -r || p.x > s.w + r || p.y > s.h + r) continue;
@@ -674,7 +680,7 @@ export function createGraphView(host, options = {}) {
         const p = toScreen(sn);
         const fill = M.nodeColour(n, { rootId: s.rootId, colourBy: s.colourBy,
           sourceColours: s.ranks, visited: s.visited, config: s.config }).fill;
-        nodes.push({ id: n.id, x: p.x, y: p.y, r: sn.r * s.cam.k, pinned: sn.fx != null, fill,
+        nodes.push({ id: n.id, x: p.x, y: p.y, r: screenR(sn), pinned: sn.fx != null, fill,
           alpha: alphaOf(n.id) });
       }
       /* "lens" and "strong" read as "on" (lit; `strong` says which a capped lens

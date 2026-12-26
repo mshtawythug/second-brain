@@ -11,26 +11,21 @@
  *
  * TOKENS ONLY. No hard-coded colour, no url(), nothing external.
  *
- * SIZE (§2.8 ruling): full rail width and 22rem tall, taller than the old
- * sidebar's 250 px because every depth-1 neighbour is now labelled at rest.
+ * SIZE (§2.8 ruling, amended by PR-U's design review): full rail width, and a
+ * DRAWING AREA 16rem tall, taller than the old sidebar's 250 px because every
+ * depth-1 neighbour is now labelled at rest. The card is as tall as that canvas
+ * plus its search, legend and depth rows (about 26rem; more with 44 px targets).
  */
 
 /* One grid: the heading (the card's own `> h2`, like every rail card's) with the
-   four buttons beside it, then full-width rows; the canvas row takes the rest. */
+   four buttons beside it, then full-width rows. */
 .note-aside > .local-graph {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto auto minmax(10rem, 1fr);
   align-items: center;
   gap: var(--s-2);
-  block-size: 22rem;
 }
 .note-aside > .local-graph > :not(.rail-heading, .rail-graph-tools) { grid-column: 1 / -1; }
-/* A sentence-only card (refused, draft) is as tall as its sentence. */
-.note-aside > .local-graph:not(:has(.rail-graph-stage)) {
-  grid-template-rows: auto;
-  block-size: auto;
-}
 
 .local-graph .rail-graph-tools { display: flex; gap: var(--s-1); }
 /* 28 px at >=1280px with a fine pointer (§2.8); components.css lifts every
@@ -75,8 +70,7 @@
 
 .local-graph .rail-graph-stage {
   position: relative;
-  align-self: stretch;
-  min-block-size: 10rem;
+  block-size: 16rem;
   overflow: hidden;
   border-radius: var(--radius);
   background: var(--paper);
@@ -136,11 +130,15 @@
 .local-graph .rail-graph-chip:active { background: var(--paper-sunk); color: var(--ink); transform: translateY(1px); }
 /* 44 px at <=1279px or on a coarse pointer (gate 1's two halves, one feature
    per @media, as controls.css does). */
+/* There the four 44 px buttons (188 px) would squeeze the heading onto two lines,
+   so they take their own row under it (PR-U design review m3). */
 @media (max-width: 1279px) {
   .local-graph .rail-graph-button,
   .local-graph .rail-graph-chip { min-block-size: 2.75rem; min-inline-size: 2.75rem; }
+  .note-aside > .local-graph > .rail-graph-tools { grid-column: 1 / -1; }
 }
 @media (pointer: coarse) {
   .local-graph .rail-graph-button,
   .local-graph .rail-graph-chip { min-block-size: 2.75rem; min-inline-size: 2.75rem; }
+  .note-aside > .local-graph > .rail-graph-tools { grid-column: 1 / -1; }
 }

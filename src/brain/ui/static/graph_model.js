@@ -43,10 +43,10 @@ export const VIEW_CONFIGS = Object.freeze({
        named at rest (§2.6), but at depth 2-3 only the top-k hubs past depth 1 are,
        and derived edges thin by count, so a hub's card stays calm. */
     hubBudget: true, densityAlpha: "derived",
-    /* PR-U: hub names at 1.3x (1.7x spans half the card); v0.3.0's 0.6 font (7.2 px) is
-       unreadable in a 22rem card, and a fit capped at 1.0 left a 13-note graph 120 px
-       across in a 250 px canvas, so the card may fit up to 2x, keeping 14 px under it for the lowest name. */
-    fitMaxZoom: RAIL_FIT_MAX_ZOOM, fitLabelRoom: 14,
+    /* PR-U (§2.5): hub names at 1.3x (1.7x spans half the card); font 0.9, as 0.6 is
+       7.2 px; the fit may zoom to 2x to fill the card, but discs stop growing at 1x,
+       and 14 px stay free over and under the nodes for names. */
+    fitMaxZoom: RAIL_FIT_MAX_ZOOM, fitLabelRoom: 14, discZoomMax: 1,
   }),
   local: view({
     name: "local", depth: 1, scale: 1.1, repel: 3.0, centre: 0.05, linkDistance: 240,
@@ -152,7 +152,7 @@ export function normalise(payload) {
     }
     const node = Object.freeze({
       id: raw.id,
-      title: raw.title,
+      title: raw.title || "Untitled",
       tier: raw.tier === "ingested" ? "ingested" : "vault",
       source: isStr(raw.source) ? raw.source : null,
       contentType: isStr(raw.content_type) ? raw.content_type : null,
