@@ -60,12 +60,13 @@ const degree = new Map(nodes.map((n, i) => [n.id, 80 - i]));
 const measure = (text, size) => [...text].length * size * 0.55;
 const base = { config: W, degree, k: 0.25, hoveredId: null, rootId: null, measure, nodes,
   positions, depth1: new Set(), width: 1440, height: 900, inkFor: () => null };
-const short = (l) => [...l.text].length <= 20;
+/* GS-00b MINOR-5: a budgeted hub rests on 28 graphemes, any other label on 20. */
+const short = (l) => [...l.text].length <= (l.hub ? M.HUB_LABEL_MAX : 20);
 
 const rest = M.labelPlan(base);
 ok(rest.length > 0 && rest.length <= M.hubBudget(1440, 900),
    `at rest: the budget (${rest.length})`);
-ok(rest.every((l) => l.hub && short(l)), "at rest: budgeted hubs only, each cut at 20");
+ok(rest.every((l) => l.hub && short(l)), "at rest: budgeted hubs only, each cut (28 for a hub)");
 
 const rooted = M.labelPlan({ ...base, rootId: id(39) });
 eq(rooted.find((l) => l.id === id(39)).text, `${long} 39`, "no lens: the open note in full");
