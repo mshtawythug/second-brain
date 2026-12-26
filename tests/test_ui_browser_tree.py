@@ -462,7 +462,8 @@ def _open_tree_drawer(page: Any) -> None:
 
 def test_the_open_note_is_revealed_in_the_tree_drawer(make_page: Any) -> None:
     page = make_page(query=f"?id={DEEP_ID}", width=1024)
-    _wait_selected(page, DEEP_ID)
+    page.wait_for_selector(f'#tree .tree-note.is-selected a[href="?id={DEEP_ID}"]',
+                           state="attached", timeout=8000)
     _open_tree_drawer(page)
     assert _folder_state(page, "zeta") == "true"
     assert _folder_state(page, "deep") == "true"
