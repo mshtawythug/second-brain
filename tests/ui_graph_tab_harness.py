@@ -212,6 +212,15 @@ def open_tab(page: Any) -> None:
     page.wait_for_function(READY, timeout=30_000)
 
 
+def open_filters(page: Any) -> None:
+    """Open the Filters disclosure where it folds the filter groups (<=1599 px,
+    GS-00b design MINOR-A); wider it is not shown and this does nothing."""
+    page.evaluate(
+        "() => { const t = document.querySelector('#graph-filters-toggle');"
+        " if (t && t.offsetParent !== null && t.getAttribute('aria-expanded') !== 'true')"
+        " t.click(); }")
+
+
 def debug(page: Any) -> dict[str, Any]:
     result: dict[str, Any] = page.evaluate(DEBUG)
     return result

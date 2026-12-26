@@ -764,8 +764,9 @@ _TOOLBAR_ROWS = """() => {
 def test_at_1440_the_toolbar_is_one_row_with_the_hidden_count_showing(
     page_for: Any, mode: str
 ) -> None:
-    """GS-00b design MINOR-A (MINOR-6): at 1440 the toolbar stays on one row with
-    the longest switch text a large corpus shows ("All links · 33,288 hidden")."""
+    """GS-00b design MINOR-A (MINOR-6): at 1440 the filter groups fold behind
+    Filters, so the toolbar is one row whatever the corpus; opened, the switch
+    still reads "All links · 33,288 hidden" (the longest a large corpus shows)."""
     api = _clique_api()
     graph = H.clique_graph()
     api.stubs["/api/graph"] = {**graph, "hidden_derived": 33_288}
@@ -779,3 +780,28 @@ def test_at_1440_the_toolbar_is_one_row_with_the_hidden_count_showing(
     rows = page.pg.evaluate(_TOOLBAR_ROWS)
 
     assert rows["rows"] == 1, rows
+    assert page.pg.is_visible("#graph-filters-toggle")
+    assert page.pg.is_hidden("#graph-derived-all")
+    H.open_filters(page.pg)
+    assert page.pg.is_visible("#tab-graph .graph-switch-text")
+
+
+@pytest.mark.parametrize(("width", "cue"), [(375, True), (1440, True), (1680, False)])
+def test_the_legend_says_links_are_hidden_where_the_switch_is_folded(
+    page_for: Any, width: int, cue: bool
+) -> None:
+    """GS-00b design NIT-B: with the switch folded behind Filters (<=1599 px), the
+    legend says how many links are hidden; wider, the switch text says it."""
+    page = page_for(_clique_api(), viewport={"width": width, "height": 900})
+    H.open_tab(page.pg)
+    hidden = H.clique_graph()["hidden_derived"]
+    _wait_switch_text(page.pg, f"All links \u00b7 {hidden:,} hidden")
+    line = page.pg.locator("#tab-graph .graph-legend-hidden")
+
+    assert line.is_visible() is cue
+    assert line.inner_text() == f"{hidden:,} weaker links hidden"
+
+    H.open_filters(page.pg)
+    page.pg.locator("#graph-derived-all").check()
+    _wait_switch_text(page.pg, "All links")
+    assert page.pg.locator("#tab-graph .graph-legend-hidden").count() == 0

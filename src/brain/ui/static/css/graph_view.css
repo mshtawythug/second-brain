@@ -77,7 +77,7 @@
 .graph-modes .graph-chip + .graph-chip { margin-left: -1px; }
 .graph-tools { margin-left: auto; }
 
-/* The Filters disclosure: only at ≤780 px (below). Wider, the wrapper is
+/* The Filters disclosure: at ≤1599 px (below). Wider, the wrapper is
    transparent to the toolbar's flex row, so the groups sit exactly as before. */
 .graph-filters { display: contents; }
 .graph-filters-toggle {
@@ -207,6 +207,7 @@
 }
 .graph-legend:empty { display: none; }
 .graph-legend-item { display: flex; align-items: center; gap: var(--s-2); }
+.graph-legend-item.graph-legend-hidden { display: none; }  /* ≤1599 px only (below) */
 .graph-legend-dot {
   flex: none;
   width: 0.625rem; height: 0.625rem;
@@ -510,18 +511,13 @@
   .graph-chip, .graph-link, .graph-relation { min-block-size: 2.75rem; }
   .graph-search, .graph-switch { min-block-size: 2.75rem; }
 }
-/* ≤1599 px: the filter groups (inside the display: contents wrapper) go after
-   the tools, so mode, search and the tools share the first row and the filters
-   wrap below, instead of five icon buttons stranded on a row of their own.
-   ≤780 px the wrapper is a flex box of its own, so the order changes nothing. */
+/* ≤1599 px: the filter groups fold behind the Filters disclosure (GS-00b design
+   MINOR-A). Every group on one row needs about 1,650 px with one source, and
+   each source adds a chip, so no tightening keeps a real corpus on one row at
+   1440. Folded, mode, search, Filters and the tools are one row; opened, the
+   groups take the row below the tools (781–1599 px), or the row under the
+   toggle on a phone, as before. */
 @media (max-width: 1599px) {
-  .graph-filters > * { order: 1; }
-}
-@media (max-width: 780px) {
-  .graph-toolbar { padding: var(--s-2) var(--s-3); gap: var(--s-2); }
-  .graph-tools { margin-left: 0; }
-  .graph-search { flex-basis: 100%; max-width: none; }
-  .graph-legend { top: var(--s-2); left: var(--s-2); }
   .graph-filters-toggle { display: inline-flex; }
   .graph-filters-toggle[hidden] { display: none; }
   .graph-filters {
@@ -532,6 +528,18 @@
     gap: var(--s-2) var(--s-4);
   }
   .graph-toolbar[data-filters="closed"] .graph-filters { display: none; }
+  /* GS-00b design NIT-B: folded, the switch's hidden count is out of sight, so
+     the legend says links are hidden. */
+  .graph-legend-item.graph-legend-hidden { display: flex; }
+}
+@media (min-width: 781px) and (max-width: 1599px) {
+  .graph-filters { order: 1; }
+}
+@media (max-width: 780px) {
+  .graph-toolbar { padding: var(--s-2) var(--s-3); gap: var(--s-2); }
+  .graph-tools { margin-left: 0; }
+  .graph-search { flex-basis: 100%; max-width: none; }
+  .graph-legend { top: var(--s-2); left: var(--s-2); }
   .graph-col-wide { display: none; }
   .graph-list { padding-inline: var(--s-3); }
 }
