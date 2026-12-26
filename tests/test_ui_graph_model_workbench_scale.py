@@ -201,9 +201,15 @@ const boldSubject = boldPlan.find((l) => l.id === id(222));
 near(boldSubject.x1 - boldSubject.x0, boldMeasure(boldSubject.text, boldSubject.size, 700),
      "the subject's box is its bold width");
 ok(boldSubject.x0 >= 0 && boldSubject.x1 <= 375, "and the bold title fits the canvas");
-const wideHover = M.labelPlan({ ...wideBase, hoveredId: id(221) });
-eq(wideHover.find((l) => l.id === id(221)).text, `${long} hovered`,
-   "hover keeps the full title (the tooltip has it too)");
+/* GS-00b (lead, from this PR's code review): a hovered title wider than the canvas
+   is cut to it too, as it would otherwise be cut by the canvas edge; the tooltip
+   keeps the full title, and a title that fits is still shown whole on hover. */
+const wideHover = M.labelPlan({ ...wideBase, hoveredId: id(221) }).find((l) => l.id === id(221));
+ok(wideHover.text.endsWith("\u2026") && wideHover.x0 >= 0 && wideHover.x1 <= 375,
+   "a hovered title wider than the canvas is cut to it");
+const fitHover = M.labelPlan({ ...wideBase, width: 1440, hoveredId: id(221) });
+eq(fitHover.find((l) => l.id === id(221)).text, `${long} hovered`,
+   "a hovered title that fits is shown whole");
 
 /* ---- edges: what a lens lights is never thinned ---- */
 const derived = { kind: "derived" }, wiki = { kind: "wiki" };
