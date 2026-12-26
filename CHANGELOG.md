@@ -119,6 +119,20 @@ to `compare/v0.4.0...HEAD`. -->
 - A folder link in a note opens the folder view even while a search is showing: the search is
   cleared first. The empty second line under the result count is gone.
 
+### Added — `brain ui`: the Graph tab's Workbench mode (U2-02 §2.7)
+
+- A **Workbench** mode joins the Graph tab, between Local and Plain. It brings back v0.3.0's graph
+  workbench: a column of lenses on the left, the graph in the middle and an inspector on the right.
+  Below 900 px wide the three stack, and the inspector scrolls inside a fixed height.
+- The inspector starts on the note you have open. Pointing at a note, moving to it with the
+  keyboard or tapping it shows that note instead; clicking still opens it. It shows the note's tier
+  and source, how many written links point in and out, how many derived relations it has, and its
+  issues: no backlinks, no outgoing links, or a relation that rests only on a shared participant.
+- **Strong relations** lists up to five partners, written links first and then derived relations
+  by strength (v0.3.0 listed the first eight in no order). Each one is a button that shows that note.
+- Six lenses light part of the graph and fade the rest: Overview, Incoming, Outgoing, Missing,
+  Suspicious and Evidence. A derived relation now counts once, not as incoming or outgoing.
+
 ### Added — `brain ui`: a Graph tab with Global, Local and Plain modes (U2-02)
 
 - A **Graph** tab between Notes and Ingest brings back the full-pane graph v0.3.0 had. It has
