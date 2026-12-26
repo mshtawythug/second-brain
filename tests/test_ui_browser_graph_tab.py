@@ -665,22 +665,33 @@ def test_a_backbone_that_hid_nothing_is_reused_by_the_workbench(page_for: Any) -
     assert page.api.requests.count("/api/graph") == 1
 
 
-def test_a_node_capped_backbone_is_refetched_for_the_workbench(page_for: Any) -> None:
-    """Audit @ 8d47221e: under the node cap ``hidden_derived`` 0 does not make the
-    backbone the all-links payload (another node set may ship), so it is refetched."""
-    graph = {**H.small_graph(), "derived_mode": "backbone", "hidden_derived": 0,
-             "truncated_nodes": 3, "total_nodes": 10}
+_CAPPED = [{"truncated_nodes": 3, "total_nodes": 10}, {"truncated_edges": 4}]
+
+
+def _wait_request(page: Any, url: str) -> None:
+    for _ in range(50):
+        if url in page.api.requests:
+            return
+        page.pg.wait_for_timeout(100)
+
+
+@pytest.mark.parametrize("cap", _CAPPED, ids=["node-cap", "edge-cap"])
+@pytest.mark.parametrize("caller", ["workbench", "switch"])
+def test_a_capped_backbone_is_refetched_for_all_links(
+    page_for: Any, cap: dict[str, int], caller: str
+) -> None:
+    """Under a node or edge cap ``hidden_derived`` 0 does not make the backbone the
+    all-links payload, so both callers refetch (GS-00 audit @ 8d47221e; GS-00b)."""
+    graph = {**H.small_graph(), "derived_mode": "backbone", "hidden_derived": 0, **cap}
     page = page_for(H.Api(graph=graph))
     H.open_tab(page.pg)
+    if caller == "workbench":
+        page.pg.click('#tab-graph .graph-modes [data-value="workbench"]')
+    else:
+        page.pg.evaluate("() => { const s = document.getElementById('graph-derived-all');"
+                         " s.closest('label').hidden = false; s.click(); }")
 
-    page.pg.click('#tab-graph .graph-modes [data-value="workbench"]')
-    page.pg.wait_for_function(
-        "() => document.querySelector('#tab-graph .graph-body').dataset.mode === 'workbench'")
-    page.pg.wait_for_function(H.READY)
-    for _ in range(50):
-        if "/api/graph?derived=all" in page.api.requests:
-            break
-        page.pg.wait_for_timeout(100)
+    _wait_request(page, "/api/graph?derived=all")
 
     assert "/api/graph?derived=all" in page.api.requests
 
