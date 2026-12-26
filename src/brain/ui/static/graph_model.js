@@ -45,8 +45,8 @@ export const VIEW_CONFIGS = Object.freeze({
     hubBudget: true, densityAlpha: "derived",
     /* PR-U: hub names at 1.3x (1.7x spans half the card); v0.3.0's 0.6 font (7.2 px) is
        unreadable in a 22rem card, and a fit capped at 1.0 left a 13-note graph 120 px
-       across in a 250 px canvas, so the card may fit up to 2x (labels stay screen-sized). */
-    fitMaxZoom: RAIL_FIT_MAX_ZOOM,
+       across in a 250 px canvas, so the card may fit up to 2x, keeping 14 px under it for the lowest name. */
+    fitMaxZoom: RAIL_FIT_MAX_ZOOM, fitLabelRoom: 14,
   }),
   local: view({
     name: "local", depth: 1, scale: 1.1, repel: 3.0, centre: 0.05, linkDistance: 240,

@@ -53,6 +53,9 @@ eq([M.RAIL_FONT_SIZE, M.RAIL_FIT_MAX_ZOOM, C.rail.fitMaxZoom, C.rail.hubBudget,
     C.rail.densityAlpha], [0.9, 2, 2, true, "derived"], "rail: font, fit, budget, density (PR-U)");
 eq([C.local.fitMaxZoom, C.global.fitMaxZoom, C.workbench.fitMaxZoom, C.plain.fitMaxZoom],
    [undefined, undefined, undefined, undefined], "only the rail fits past 1.0");
+eq([C.rail.fitLabelRoom, C.local.fitLabelRoom, C.global.fitLabelRoom, C.workbench.fitLabelRoom,
+    C.plain.fitLabelRoom], [14, undefined, undefined, undefined, undefined],
+   "only the rail keeps room under its fit for the lowest name (PR-U)");
 eq(pick(C.local), [1, 1.1, 3.0, 0.05, 240, false, true, true, true, true, 2.5, 0.85, 25,
   6, 1.7, 10, 1.0, 6, 0.3], "local");
 /* GS-00 rulings (owner-directed): radiusCeil 30 → 12, hubLabelMult 2.0 → 1.3. */

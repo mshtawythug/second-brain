@@ -133,6 +133,7 @@ def test_every_depth1_neighbour_is_labelled_at_rest_unless_culled_by_an_overlap(
     assert len(api.graph_requests()) == 1, api.graph_requests()
     assert all(not _overlap(a, b) for i, a in enumerate(info["labels"])
                for b in info["labels"][i + 1:])
+    assert all(lab["y1"] <= info["h"] for lab in info["labels"]), "a name cut by the canvas edge"
     root = [lab for lab in info["labels"] if lab["id"] == H.ROOT_ID]
     assert root and root[0]["text"] == "Planning Sync"
     assert min(lab["size"] for lab in labelled) >= 10

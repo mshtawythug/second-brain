@@ -240,7 +240,10 @@ export function createGraphView(host, options = {}) {
   function fit({ animate = true } = {}) {
     const pts = s.drawn.nodes.map((n) => s.simNodes.get(n.id)).filter(Boolean);
     s.autoFit = true;
-    setCamera(M.fitTransform(pts, s.w, s.h, s.config.fitMaxZoom || M.FIT_MAX_ZOOM), animate);
+    /* `fitLabelRoom` (the rail card, PR-U): screen px kept free under the fitted
+       nodes, so the name drawn below the lowest node is not cut by the canvas edge. */
+    const room = s.config.fitLabelRoom || 0;
+    setCamera(M.fitTransform(pts, s.w, s.h - room, s.config.fitMaxZoom || M.FIT_MAX_ZOOM), animate);
   }
 
   /* A filter change that brings a drawn node outside the view refits (design

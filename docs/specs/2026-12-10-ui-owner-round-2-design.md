@@ -1787,7 +1787,8 @@ Workbench's (a 1.7x hub name spanned half the 272 px card on the demo sandbox). 
 depth-1 neighbour is still named at rest (§2.8), so the budget only thins names past depth 1 at depth 2-3.
 v0.3.0's 0.6 font is 7.2 px, which cannot be read in a 22rem card, so the rail draws at 0.9 (10.8 px). Its
 initial fit may zoom up to **2.0** (`RAIL_FIT_MAX_ZOOM`), not 1.0: at 1.0 a 13-note graph was 120 px across
-in a 250 px canvas. Every other view keeps the 1.0 cap.
+in a 250 px canvas. It also keeps 14 px free under the fitted nodes (`fitLabelRoom`) so the name under
+the lowest node is not cut by the canvas edge. Every other view keeps the 1.0 cap and no label room.
 
 Forces: charge `−100·repel` (`forceManyBody`), `forceCenter(centre)`, `forceLink.distance(linkDistance)`,
 `forceCollide(radius)` ×3 iterations, optional `forceRadial` (`GI:1036-1043`). Zoom extent [0.25, 4]
