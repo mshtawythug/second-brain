@@ -20,6 +20,12 @@
  * remembered ids, polled); "Recent jobs" below it is the server's history,
  * `GET /api/jobs`, drawn by ingest_history.js. This module refreshes it when the
  * tab is shown and when a job it tracks settles; it never polls the list.
+ *
+ * NOTHING PICKED, NOTHING TO INGEST (U2-30). In inbox mode the Ingest button is
+ * disabled, not hidden, until a file is picked, and a hint beside it says why
+ * (the button's aria-describedby while it shows). Paste and file mode keep their
+ * own messages on submit: a paste has nothing to pick, and file mode's staging
+ * says what it waits for.
  */
 
 import { $, el, radioInput, toast } from "/static/js/dom.js";
@@ -51,6 +57,8 @@ const UNAVAILABLE = {
 const jobs = new Map();
 let config = null;
 let loading = null;
+/* True while a submit is in flight: the button waits for it. */
+let submitting = false;
 
 function bytes(text) {
   return new TextEncoder().encode(text).length;
@@ -73,6 +81,30 @@ function showError(message) {
   const node = $("ingest-error");
   node.textContent = message || "";
   node.hidden = !message;
+}
+
+/* The hint beside Ingest: built here, beside the button, shown while it is blocked. */
+function submitHint() {
+  let hint = $("ingest-submit-hint");
+  if (!hint) {
+    hint = el("p", "ingest-submit-hint");
+    hint.id = "ingest-submit-hint";
+    hint.hidden = true;
+    $("ingest-submit").before(hint);
+  }
+  return hint;
+}
+
+/* Ingest is enabled unless a submit is in flight or inbox mode has no pick. */
+function syncSubmit() {
+  const blocked = mode() === "inbox" ? inboxProblem() : "";
+  const button = $("ingest-submit");
+  const hint = submitHint();
+  button.disabled = submitting || Boolean(blocked);
+  hint.textContent = blocked;
+  hint.hidden = !blocked;
+  if (blocked) button.setAttribute("aria-describedby", hint.id);
+  else button.removeAttribute("aria-describedby");
 }
 
 function syncEmpty() {
@@ -118,6 +150,7 @@ function onModeChange() {
   $("ingest-file-fields").hidden = current !== "file";
   $("ingest-inbox-fields").hidden = current !== "inbox";
   showError("");
+  syncSubmit();
   if (current === "inbox") {
     showInbox();
   } else if (config) {
@@ -321,8 +354,8 @@ const SUBMIT = { paste: submitPaste, file: submitFile, inbox: submitInbox };
 async function onSubmit(event) {
   event.preventDefault();
   if (!config || !config.enabled) return;
-  const submit = $("ingest-submit");
-  submit.disabled = true;
+  submitting = true;
+  syncSubmit();
   try {
     const snapshot = await SUBMIT[mode()]();
     if (!snapshot) return;
@@ -332,7 +365,8 @@ async function onSubmit(event) {
   } catch (error) {
     showError(error.message);
   } finally {
-    submit.disabled = false;
+    submitting = false;
+    syncSubmit();
   }
 }
 
@@ -383,5 +417,6 @@ export function wireIngest() {
   $("ingest-history").addEventListener("click", onJobsClick);
   $("ingest-mode").addEventListener("change", onModeChange);
   wireFileMode({ config: () => config, showError, announce });
-  wireInboxMode({ showError, announce });
+  wireInboxMode({ showError, announce, changed: syncSubmit });
+  submitHint();
 }

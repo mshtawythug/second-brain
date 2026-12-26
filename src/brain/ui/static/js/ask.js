@@ -41,9 +41,16 @@
  * earlier `created_at` than the ask's own. An ingest queued after the ask runs
  * after it. The list also carries asks, anonymously (A10, UI-03: no id, nothing
  * named), and those are skipped: an earlier ask is not an ingest.
+ *
+ * THE MODEL IS DOWN (U2-30). After a `chat_unavailable` failure a notice above
+ * the form says so, with the start command the server's own sentence carries
+ * (`ask_errors.OLLAMA_UNAVAILABLE`, its backticked span), and stays until an ask
+ * succeeds. No liveness probe and no disabled form: /api/ask/config reports
+ * configuration, not liveness, and retrying is the user's next action.
  */
 
-import { $, toast } from "/static/js/dom.js";
+import { $, el, toast } from "/static/js/dom.js";
+import { firstCode } from "/static/js/inline_code.js";
 import { api } from "/static/js/api.js";
 import { openNote } from "/static/js/inspector.js";
 import {
@@ -64,6 +71,9 @@ const MODE_LABELS = {
   fuse: "Fuse: notes and the entity graph",
   local: "Local: around the people and topics named",
 };
+
+/* The failure code that means the local chat model is not answering. */
+const CHAT_UNAVAILABLE = "chat_unavailable";
 
 const UNAVAILABLE = {
   read_only: "This server is read-only, so it cannot run the agent.",
@@ -90,6 +100,41 @@ function showError(message) {
   const node = $("agent-error");
   node.textContent = message || "";
   node.hidden = !message;
+}
+
+/* The model-down notice: shown after a chat_unavailable failure, until an ask
+   succeeds. Built here, not in index.html, and placed above the form. */
+function modelNotice() {
+  let notice = $("agent-model-notice");
+  if (!notice) {
+    notice = el("p", "agent-model-notice");
+    notice.id = "agent-model-notice";
+    notice.setAttribute("role", "status");
+    notice.hidden = true;
+    $("agent-form").before(notice);
+  }
+  return notice;
+}
+
+function showModelDown(message) {
+  const command = firstCode(message);
+  const notice = modelNotice();
+  notice.replaceChildren("The local model isn't running. ");
+  if (command) {
+    notice.append("Start it with ", el("code", "", command), ", then ask again.");
+  } else {
+    notice.append("Start it, then ask again.");
+  }
+  notice.hidden = false;
+}
+
+function syncModelNotice(record) {
+  if (record.state === "succeeded" && !record.gone) {
+    modelNotice().hidden = true;
+  } else if (record.state === "failed" && record.error
+             && record.error.code === CHAT_UNAVAILABLE) {
+    showModelDown(String(record.error.message || ""));
+  }
 }
 
 function syncEmpty() {
@@ -209,6 +254,7 @@ function apply(id, change) {
   if (isSettled(record)) {
     entry.stop();
     if (!record.gone) markSettled(id, SCOPE);
+    syncModelNotice(record);
   }
   syncSubmit();
   const moved = before.state !== record.state || before.gone !== record.gone;
@@ -419,6 +465,7 @@ function onTabShown() {
 }
 
 export function wireAsk() {
+  modelNotice();
   document.querySelector('.tab[data-tab="agent"]').addEventListener("click", onTabShown);
   $("agent-form").addEventListener("submit", onSubmit);
   $("agent-turns").addEventListener("click", onTurnsClick);

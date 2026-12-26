@@ -26,16 +26,19 @@
 import { $, el, radioInput } from "/static/js/dom.js";
 import { api } from "/static/js/api.js";
 import { submitJob } from "/static/js/jobs.js";
+import { codeNodes } from "/static/js/inline_code.js";
 
+/* Plain sentences (U2-30): they name the config file and the guide, never the
+   TOML keys' internals. A backticked span is drawn as <code> (inline_code.js). */
 const REASONS = {
-  inbox_unconfigured: "No inbox folder is set up. Add one to drop-folders.toml "
-    + "(kind = \"manual\", auto = false); see the drop-folders guide.",
-  inbox_misconfigured: "drop-folders.toml has a mistake. Run brain doctor to see which entry.",
+  inbox_unconfigured: "No inbox folder is set up yet. Add a manual drop folder to "
+    + "`drop-folders.toml` in your brain home — `docs/guides/drop-folders.md` explains it.",
+  inbox_misconfigured: "`drop-folders.toml` has a mistake. Run `brain doctor` to see which entry.",
   inbox_unreadable: "The inbox folder could not be read.",
 };
 
 let listing = null;       // the last GET answer, or null before the first one
-let hooks = null;         // { showError, announce }
+let hooks = null;         // { showError, announce, changed }
 
 function size(n) {
   if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MiB`;
@@ -55,28 +58,33 @@ function radio(file, index) {
   return wrap;
 }
 
+/* What the list's note says, or "" when the files speak for themselves. */
+function emptyText(files) {
+  if (!listing || !listing.available) {
+    return (listing && REASONS[listing.reason]) || "The inbox is not available.";
+  }
+  if (!(listing.extensions || []).length) {
+    /* A `manual` folder with no `extensions` gets the image defaults; files sit
+       there, so "empty" would be wrong (#110 review F2). */
+    return "The inbox takes no file type this tab can ingest. Add `.md`, `.txt`, "
+      + "`.pdf` or `.docx` to its extensions in `drop-folders.toml`.";
+  }
+  if (!files.length) return "The inbox is empty.";
+  return listing.truncated ? "Showing the newest files only." : "";
+}
+
 function render() {
   const list = $("ingest-inbox-list");
   const files = (listing && listing.files) || [];
   list.replaceChildren(...files.map(radio));
   const empty = $("ingest-inbox-empty");
-  if (!listing || !listing.available) {
-    empty.textContent = (listing && REASONS[listing.reason]) || "The inbox is not available.";
-  } else if (!(listing.extensions || []).length) {
-    /* A `manual` folder with no `extensions` gets the image defaults; files sit
-       there, so "empty" would be wrong (#110 review F2). */
-    empty.textContent = "The inbox takes no file type this tab can ingest. Add "
-      + "\".md\", \".txt\", \".pdf\" or \".docx\" to its extensions in drop-folders.toml.";
-  } else if (!files.length) {
-    empty.textContent = "The inbox is empty.";
-  } else {
-    empty.textContent = listing.truncated ? "Showing the newest files only." : "";
-  }
+  empty.replaceChildren(...codeNodes(emptyText(files)));
   empty.hidden = !empty.textContent;
   const takes = (listing && listing.extensions) || [];
   $("ingest-inbox-hint").textContent = takes.length
     ? `Files of type ${takes.join(", ")}. Each is moved into the inbox's imported folder.`
     : "";
+  hooks.changed();
 }
 
 function preselectSensitivity() {
@@ -135,6 +143,8 @@ export async function submitInboxFile(common) {
 
 export function wireInboxMode(given) {
   hooks = given;
+  /* A pick enables Ingest (U2-30): ingest.js re-reads inboxProblem(). */
+  $("ingest-inbox-list").addEventListener("change", () => hooks.changed());
   $("ingest-inbox-refresh").addEventListener("click", () => {
     hooks.showError("");
     refreshInbox().then(() => hooks.announce("Inbox list refreshed."));
