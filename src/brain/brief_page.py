@@ -12,7 +12,8 @@ A weekly review page written to ``<vault>/reviews/<YYYY>-W<ww>.md``
 (:func:`brain.review.emit.emit_weekly_page`) is synced back in the same way, and gets exactly the
 same treatment. It also never counts toward a weekly review: not as activity
 (:func:`brain.activity.iter_activity_docs`) or as a new capture
-(:func:`brain.activity.iter_ingested_docs`). Those two readers still list brief pages, as BF-01
+(:func:`brain.activity.iter_ingested_docs`), nor as a graph theme's weight or document
+(:mod:`brain.review.weekly`). Those readers still list brief pages, as BF-01
 left them (``tests/test_brief_self_reference.py`` pins it), so they use :data:`IS_REVIEW_PAGE_SQL`.
 
 The vault path is the signal because only the writer sets it: a page's ``kind`` frontmatter is a
@@ -30,23 +31,28 @@ REVIEW_PAGE_VAULT_PATH_RE = r"^reviews/[0-9]{4}-W[0-9]{2}\.md$"
 GENERATED_PAGE_VAULT_PATH_RE = f"({BRIEF_PAGE_VAULT_PATH_RE})|({REVIEW_PAGE_VAULT_PATH_RE})"
 
 
-def is_generated_page_sql(alias: str) -> str:
-    """A predicate true for a brief or weekly review page, over the ``documents`` alias ``alias``.
+def _vault_path_matches_sql(alias: str, pattern: str) -> str:
+    """True when ``<alias>.vault_path`` matches ``pattern``; FALSE for a row with no vault path.
 
     A frozen literal, never a bound ``%s``, as :func:`brain.sensitivity.not_confidential_sql` is,
-    so a caller that appends it conditionally cannot shift its positional parameters; the pattern
-    holds no ``%`` or ``'``. NULL-safe: a row with no vault path is never a generated page.
-    ``alias`` is a fixed identifier from the calling module, never user input.
+    so a caller that appends it conditionally cannot shift its positional parameters; the
+    patterns above hold no ``%`` or ``'``. ``alias`` is a fixed identifier from the calling
+    module, never user input.
     """
-    return f"COALESCE({alias}.vault_path ~ '{GENERATED_PAGE_VAULT_PATH_RE}', FALSE)"
+    return f"COALESCE({alias}.vault_path ~ '{pattern}', FALSE)"
+
+
+def is_generated_page_sql(alias: str) -> str:
+    """True for a brief or weekly review page, over the ``documents`` alias ``alias``."""
+    return _vault_path_matches_sql(alias, GENERATED_PAGE_VAULT_PATH_RE)
 
 
 #: :func:`is_generated_page_sql` over the usual alias ``d``.
 IS_GENERATED_PAGE_SQL = is_generated_page_sql("d")
 
-#: A weekly review page only, over the alias ``d``; NULL-safe and frozen, as above. For the two
-#: weekly-review readers, which skip the review's own pages but not brief pages.
-IS_REVIEW_PAGE_SQL = f"COALESCE(d.vault_path ~ '{REVIEW_PAGE_VAULT_PATH_RE}', FALSE)"
+#: A weekly review page only, over the alias ``d``. For the weekly review's own readers, which
+#: skip the review's pages but not brief pages.
+IS_REVIEW_PAGE_SQL = _vault_path_matches_sql("d", REVIEW_PAGE_VAULT_PATH_RE)
 
 __all__ = [
     "BRIEF_PAGE_VAULT_PATH_RE",

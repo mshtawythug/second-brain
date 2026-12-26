@@ -2293,8 +2293,8 @@ brain review snooze  <id-prefix> --days 30   # default is 7
 ```
 
 The weekly page is synced back in like any vault note, so it is searchable. It
-never counts toward a later review (as activity or a new capture), the daily
-brief, a watch hit, "New this week" or a possible-duplicate pair.
+never counts toward a later review (as activity, a new capture or a graph
+theme), the daily brief, a watch hit, "New this week" or a possible-duplicate pair.
 
 **Pick the verb by what actually happened**, because the queue's usefulness
 degrades if everything is dismissed. `dismiss` is for findings that were never

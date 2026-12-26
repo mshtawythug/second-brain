@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import psycopg
 
@@ -51,7 +52,7 @@ def test_weekly_page_frontmatter_title_matches_h1(tmp_path: Path) -> None:
 
 
 def test_emitted_weekly_page_syncs_without_error(
-    test_db: psycopg.Connection, fake_embedder: FakeEmbedder, tmp_path: Path
+    test_db: psycopg.Connection[Any], fake_embedder: FakeEmbedder, tmp_path: Path
 ) -> None:
     # Setup
     vault = tmp_path / "vault"
