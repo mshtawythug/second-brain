@@ -32,6 +32,12 @@
  * confidential bodies, a citation of a non-normal note arrives with no id, title
  * or snippet, and the answer and sub-queries arrive as null because they could
  * paraphrase it. The turn says so and offers no "Open in Notes" link.
+ *
+ * A TEXT-ONLY RETRIEVAL IS NAMED BY ITS CODE. When the query embed failed the
+ * ask still answers, from keyword matches. The result carries `fallback` and a
+ * content-free `fallback_code` (ui/fallback_payload.py, as /api/search does,
+ * U2-24); the turn maps the code to fixed copy and never prints a server
+ * string here. An unknown code reads as the transient case.
  */
 
 import { el } from "/static/js/dom.js";
@@ -59,6 +65,17 @@ const GONE = "This answer is no longer on the server. Asks are kept for ten minu
 
 const WITHHELD = "The answer is withheld on this server: it draws on a confidential "
   + "note. Ask from a terminal with brain ask to read it.";
+
+const FALLBACK_COPY = Object.freeze({
+  transient: "Answered from keyword matches only\u00a0— the local embedding model "
+    + "isn't running, so meaning-based retrieval was off.",
+  permanent: "Answered from keyword matches only\u00a0— meaning-based retrieval is "
+    + "off for this ask. Run `brain doctor` to see why.",
+});
+
+export function fallbackCopy(code) {
+  return Object.hasOwn(FALLBACK_COPY, code) ? FALLBACK_COPY[code] : FALLBACK_COPY.transient;
+}
 
 export function isSettled(record) {
   return record.gone || isTerminal(record.state);
@@ -274,7 +291,11 @@ function detailNodes(record) {
 
 function resultNodes(result) {
   const nodes = [];
-  if (result.fallback_note) nodes.push(el("p", "turn-notice", result.fallback_note));
+  if (result.fallback) {
+    const notice = el("p", "turn-notice");
+    notice.append(...codeNodes(fallbackCopy(result.fallback_code)));
+    nodes.push(notice);
+  }
   if (typeof result.answer === "string") {
     const answer = el("p", "turn-answer");
     answer.append(...answerNodes(result.answer, result.citations));

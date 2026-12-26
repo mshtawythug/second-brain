@@ -28,6 +28,7 @@ import pytest
 
 from brain.queries import sync_chunk_search_metadata
 from brain.related import DEFAULT_RELATED_LIMIT, compute_related
+from brain.related_candidates import fts_candidates, vector_candidates
 from brain.sensitivity import CONFIDENTIAL
 from tests.ordered_ids import next_chunk_id
 
@@ -398,3 +399,112 @@ def test_compute_related_opts_back_in_to_confidential_candidates(
     ]
 
     assert b_id in ids
+
+
+# ---------------------------------------------------------------------------
+# snippet_markdown and content_type (spec U2-05(a))
+# ---------------------------------------------------------------------------
+
+
+def test_compute_related_carries_the_chunk_with_its_line_breaks(
+    test_db: psycopg.Connection[Any],
+) -> None:
+    """``snippet`` stays the collapsed 240-char slice MCP sends; ``snippet_markdown``
+    is the same chunk with its line starts kept, so a caller can strip markup."""
+    a_id, _, _ = _seed_a_b_c(test_db)
+    body = "## ZZQUARK heading\n\n- first **item**\n- second item\n" + "word " * 80
+    neighbour = _insert_doc(
+        test_db,
+        title="ZZQUARK markdown neighbour",
+        vault_path="e-markdown.md",
+        chunk_contents=[body],
+        chunk_vectors=[_vector(0.99, 0.05)],
+    )
+
+    row = next(e for e in compute_related(test_db, a_id, vector_sim_floor=0.0)
+               if e.id == neighbour)
+
+    assert row.snippet_markdown == body.strip()
+    assert "\n- first **item**" in row.snippet_markdown
+    assert "\n" not in row.snippet
+    assert len(row.snippet) == 240
+    assert row.content_type == "note"
+
+
+# ---------------------------------------------------------------------------
+# Generated pages are never candidates (spec U2-05(b))
+# ---------------------------------------------------------------------------
+
+#: Every generated-page shape ``brain.generated_pages`` names.
+GENERATED_PATHS = (
+    "people/Sam Sample.md",
+    "people/index.md",
+    "index.md",
+    "daily/2026/2026-12-09-brief.md",
+    "daily/index.md",
+)
+
+#: Lookalikes that are ordinary notes: the anchored brief pattern and the
+#: root-only ``people/`` and ``index.md`` must not catch them.
+LOOKALIKE_PATHS = (
+    "daily/2026/2026-12-09.md",
+    "notes/people/Sam Sample.md",
+    "projects/index.md",
+    "archive/daily/2026/2026-12-09-brief.md",
+    "daily/2026/2026-12-09-brief.md.bak",
+)
+
+
+def _seed_generated(conn: psycopg.Connection[Any]) -> tuple[str, dict[str, str]]:
+    """A source plus one candidate per path, every one a strong match on both legs."""
+    source = _insert_doc(
+        conn,
+        title="ZZQUARK",
+        vault_path="a-source.md",
+        chunk_contents=["ZZQUARK distinctive content paragraph one."],
+        chunk_vectors=[_vector(1.0, 0.0)],
+    )
+    by_path = {
+        path: _insert_doc(
+            conn,
+            title=f"ZZQUARK page {index}",
+            vault_path=path,
+            chunk_contents=["ZZQUARK mention in body too for dual-leg signal."],
+            chunk_vectors=[_vector(0.99, 0.05)],
+        )
+        for index, path in enumerate(GENERATED_PATHS + LOOKALIKE_PATHS)
+    }
+    return source, by_path
+
+
+@pytest.mark.parametrize("strict", [True, False], ids=["strict", "permissive"])
+def test_neither_candidate_leg_returns_a_generated_page(
+    test_db: psycopg.Connection[Any], strict: bool
+) -> None:
+    """Each leg, on its own: a generated page never takes a ``CANDIDATE_LIMIT``
+    slot, under the strict and the permissive confidential lens alike."""
+    source, by_path = _seed_generated(test_db)
+
+    fts = fts_candidates(
+        test_db, tsquery="zzquark", exclude_doc_id=source, exclude_confidential=strict
+    )
+    vec = vector_candidates(
+        test_db,
+        src_embedding=_vector(1.0, 0.0),
+        exclude_doc_id=source,
+        vector_sim_floor=0.0,
+        exclude_confidential=strict,
+    )
+
+    expected = {by_path[path] for path in LOOKALIKE_PATHS}
+    assert {row[1] for row in fts} == expected
+    assert {row[1] for row in vec} == expected
+
+
+def test_compute_related_lists_no_generated_page(test_db: psycopg.Connection[Any]) -> None:
+    source, by_path = _seed_generated(test_db)
+
+    ids = {e.id for e in compute_related(test_db, source, vector_sim_floor=0.0)}
+
+    assert not ids & {by_path[path] for path in GENERATED_PATHS}
+    assert ids  # the lookalikes are still related: the exclusion is not a blanket one
