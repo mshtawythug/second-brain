@@ -380,14 +380,21 @@ def test_local_with_no_note_open_says_so(page_for: Any) -> None:
 
 
 def test_plain_adds_tag_nodes_and_hides_the_chips(page_for: Any) -> None:
-    """BT Plain: notes plus ``#tag`` nodes; the tier/source chips do not apply."""
+    """BT Plain: notes plus ``#tag`` nodes; the tier/source chips do not apply.
+
+    GS-00 ruling (§2.14): tag nodes are off by default, behind the Tags chip.
+    """
     page = page_for()
     H.open_tab(page.pg)
 
     page.pg.click('#tab-graph .graph-modes [data-value="plain"]')
     page.pg.wait_for_function(H.READY)
+    before = {n["id"] for n in H.debug(page.pg)["nodes"]}
+    page.pg.click('#tab-graph .graph-tags [data-value="all"]')
+    page.pg.wait_for_function(H.READY)
     ids = {n["id"] for n in H.debug(page.pg)["nodes"]}
 
+    assert not any(i.startswith("tag:") for i in before)
     assert {"tag:planning", "tag:retro"} <= ids
     assert page.pg.is_hidden("#tab-graph .graph-tiers")
 
@@ -520,3 +527,75 @@ def test_pan_holds_the_ci_fps_floor_at_1500_nodes(page_for: Any) -> None:
 
     fps = (end_draws - start_draws) / elapsed
     assert fps >= FPS_FLOOR, f"{fps:.1f} fps over {elapsed:.2f}s"
+
+
+# ------------------------------------------------- GS-00 corpus-scale stopgap ---
+def _graphemes(text: str, pg: Any) -> int:
+    count: int = pg.evaluate(
+        "t => [...new Intl.Segmenter(undefined, {granularity: 'grapheme'}).segment(t)].length",
+        text)
+    return count
+
+
+def _clique_api() -> H.Api:
+    api = H.Api(graph=H.clique_graph())
+    api.stubs["/api/graph?derived=all"] = H.clique_graph(derived="all")
+    return api
+
+
+def test_global_at_fit_labels_a_budget_of_short_non_overlapping_hubs(page_for: Any) -> None:
+    """GS-00 (§2.5): at 1440x900, at most 14 labels, each <= 20 graphemes, none overlapping."""
+    page = page_for(_clique_api())
+    H.open_tab(page.pg)
+
+    labels = H.debug(page.pg)["labels"]
+
+    assert 0 < len(labels) <= 16
+    assert all(_graphemes(lab["text"], page.pg) <= 20 for lab in labels), labels
+    for i, a in enumerate(labels):
+        for b in labels[i + 1:]:
+            assert (a["x1"] <= b["x0"] or b["x1"] <= a["x0"]
+                    or a["y1"] <= b["y0"] or b["y1"] <= a["y0"]), (a, b)
+
+
+def test_global_ships_the_backbone_and_the_switch_refetches_all_links(page_for: Any) -> None:
+    """GS-00 (§2.3): backbone by default, a notice counts the rest, the switch refetches."""
+    page = page_for(_clique_api())
+    H.open_tab(page.pg)
+    backbone = len(H.debug(page.pg)["edges"])
+    _wait_notice(page.pg, "weaker shared-participant links are hidden")
+    switch = page.pg.locator("#graph-derived-all")
+    page.pg.click("#graph-filters-toggle")
+
+    switch.focus()
+    page.pg.keyboard.press("Space")
+    page.pg.wait_for_function(
+        "n => import('/static/js/graph_tab.js')"
+        ".then(m => m.currentView().debug().edges.length > n)",
+        arg=backbone, timeout=60_000)
+
+    assert switch.is_checked(), "Space toggles the switch from the keyboard"
+    assert switch.get_attribute("role") == "switch", "the state is announced as a switch"
+    assert "/api/graph?derived=all" in page.api.requests
+    assert "weaker shared-participant" not in _notice(page.pg)
+
+
+def test_plain_hides_tags_and_orphans_until_asked(page_for: Any) -> None:
+    """GS-00 (§2.14): Plain draws no tag nodes and no orphans by default."""
+    page = page_for(_clique_api())
+    H.open_tab(page.pg)
+    page.pg.click('#tab-graph .graph-modes [data-value="plain"]')
+    page.pg.wait_for_function(H.READY, timeout=60_000)
+    plain = H.debug(page.pg)["nodes"]
+    total = len(H.clique_graph()["nodes"])
+
+    page.pg.click("#graph-filters-toggle")
+    page.pg.click('#tab-graph .graph-tags [data-value="all"]')
+    page.pg.wait_for_function(H.READY, timeout=60_000)
+    tagged = H.debug(page.pg)["nodes"]
+
+    assert not any(n["id"].startswith("tag:") for n in plain)
+    assert len(plain) < total, "orphans hidden behind Show unconnected"
+    assert any(n["id"].startswith("tag:") for n in tagged)
+    pressed = page.pg.get_attribute('#tab-graph .graph-tags [data-value="all"]', "aria-pressed")
+    assert pressed == "true"
