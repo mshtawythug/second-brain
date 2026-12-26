@@ -225,6 +225,110 @@ def test_a_title_is_announced_as_text_not_markup(browser: Any, origin: str) -> N
         page.context.close()
 
 
+ANNOUNCED = "() => document.getElementById('note-announce')?.textContent"
+
+
+def test_going_home_clears_the_announcement(browser: Any, origin: str) -> None:
+    """Sec I1: once no note is open, the region no longer names the closed note."""
+    loaded = boot(browser, origin, stubs=STUBS, width=1920)
+    page = loaded.page
+    try:
+        page.wait_for_selector(TREE_ITEM, state="visible")
+        page.focus(TREE_ITEM)
+        page.keyboard.press("Enter")
+        page.wait_for_function(f"{ANNOUNCED} === 'Opened Synthetic result 1'", timeout=5000)
+
+        page.click("a.brand")
+
+        page.wait_for_function("() => !document.querySelector('#inspector .note-title')",
+                               timeout=5000)
+        assert page.evaluate(ANNOUNCED) == ""
+    finally:
+        page.context.close()
+
+
+#: Drives js/note_announce.js in the page (the same module instance the app
+#: uses), then waits on a timer queued after the announcement's own, so the
+#: answer is read once that timer has fired: an ordering, not a sleep.
+DRIVE_ANNOUNCE = """async (steps) => {
+  const { announceOpened } = await import('/static/js/note_announce.js');
+  const { state } = await import('/static/js/store.js');
+  const region = document.getElementById('note-announce');
+  let said = 0;
+  new MutationObserver(() => { if (region.textContent) said += 1; })
+    .observe(region, { childList: true, characterData: true, subtree: true });
+  for (const [selected, id, title] of steps) {
+    state.selectedId = selected;
+    if (id) announceOpened(id, title);
+  }
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+  return [region.textContent, said];
+}"""
+
+
+def test_a_second_open_within_the_delay_is_the_only_one_said(
+        browser: Any, origin: str) -> None:
+    """Sec race: two announcements under 50 ms apart; only the later note is named."""
+    loaded = boot(browser, origin, stubs=STUBS, width=1920)
+    page = loaded.page
+    try:
+        said = page.evaluate(DRIVE_ANNOUNCE, [
+            [NOTE_ID, NOTE_ID, "Synthetic result 1"],
+            [OTHER_ID, OTHER_ID, "Synthetic result 2"],
+        ])
+
+        assert said == ["Opened Synthetic result 2", 1]
+    finally:
+        page.context.close()
+
+
+def test_the_same_note_announced_twice_at_once_is_said_once(
+        browser: Any, origin: str) -> None:
+    """A new announcement cancels the waiting one, rather than both being said."""
+    loaded = boot(browser, origin, stubs=STUBS, width=1920)
+    page = loaded.page
+    try:
+        said = page.evaluate(DRIVE_ANNOUNCE, [
+            [NOTE_ID, NOTE_ID, "Synthetic result 1"],
+            [NOTE_ID, NOTE_ID, "Synthetic result 1"],
+        ])
+
+        assert said == ["Opened Synthetic result 1", 1]
+    finally:
+        page.context.close()
+
+
+def test_a_note_no_longer_selected_is_not_announced(browser: Any, origin: str) -> None:
+    """Sec race: another note is chosen while the sentence waits (its own open has
+    not got that far yet), so the waiting sentence is dropped, not said late."""
+    loaded = boot(browser, origin, stubs=STUBS, width=1920)
+    page = loaded.page
+    try:
+        said = page.evaluate(DRIVE_ANNOUNCE, [
+            [NOTE_ID, NOTE_ID, "Synthetic result 1"],
+            [OTHER_ID, None, None],
+        ])
+
+        assert said == ["", 0]
+    finally:
+        page.context.close()
+
+
+def test_the_announcement_region_is_in_the_page_from_boot(browser: Any, origin: str) -> None:
+    """Code review L-C: the region exists before its first sentence, so the
+    first announcement is not added together with the region it is in."""
+    loaded = boot(browser, origin, stubs=STUBS, width=1920)
+    page = loaded.page
+    try:
+        region = page.locator("#note-announce")
+        assert region.count() == 1
+        assert region.get_attribute("aria-live") == "polite"
+        assert region.text_content() == ""
+    finally:
+        page.context.close()
+
+
 @pytest.mark.parametrize("width", WIDTHS)
 def test_a_key_during_a_slow_deep_link_does_not_pull_focus(
         browser: Any, origin: str, width: int) -> None:

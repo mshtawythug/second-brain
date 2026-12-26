@@ -31,6 +31,7 @@ import { loadFacets, mountFilterRow, syncFilterControls } from "/static/js/filte
 /* The two side panes and their drawers (U2-12, U2-19). Order-free: it owns the
    pane toggles and the scrim, and its subscriber only closes a drawer. */
 import { closeDrawer, showTab, wireShell } from "/static/js/shell.js";
+import { wireNoteAnnounce } from "/static/js/note_announce.js";
 /* What boot shows with no note in the URL (PR-N seam, U2-07 builds on it). */
 import { showLanding } from "/static/js/landing.js";
 import {
@@ -333,6 +334,7 @@ async function boot() {
      the control — is subscribed on the line below like every other renderer. */
   wireTabs(); wireKeys(); wireControls(); wirePalette(); wireIngestedToggle(); wirePager();
   wireShell();
+  wireNoteAnnounce();
   /* wireMarginalia() IS LAST ON THIS LINE AND MAY NOT MOVE LEFT OF
      subscribe(renderInspector). store.js's dispatch() runs listeners in
      REGISTRATION order, and renderInspector opens with `host.textContent = ""`
