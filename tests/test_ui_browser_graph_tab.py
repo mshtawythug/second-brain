@@ -567,7 +567,6 @@ def test_global_ships_the_backbone_and_the_switch_refetches_all_links(page_for: 
     backbone = len(H.debug(page.pg)["edges"])
     _wait_notice(page.pg, "weaker shared-participant links are hidden")
     switch = page.pg.locator("#graph-derived-all")
-    page.pg.click("#graph-filters-toggle")
 
     switch.focus()
     page.pg.keyboard.press("Space")
@@ -591,7 +590,6 @@ def test_plain_hides_tags_and_orphans_until_asked(page_for: Any) -> None:
     plain = H.debug(page.pg)["nodes"]
     total = len(H.clique_graph()["nodes"])
 
-    page.pg.click("#graph-filters-toggle")
     page.pg.click('#tab-graph .graph-tags [data-value="all"]')
     page.pg.wait_for_function(H.READY, timeout=60_000)
     tagged = H.debug(page.pg)["nodes"]
