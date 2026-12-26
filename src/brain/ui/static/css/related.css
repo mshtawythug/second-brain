@@ -58,6 +58,9 @@
   background: var(--paper-sunk);
 }
 
+/* The title answers the hover too: the entry's link is what will open. */
+.related-rail li:hover .rail-row-title { color: var(--accent); }
+
 .related-rail li:active,
 .note-aside > .backlinks-rail .rail-row:active {
   background: var(--accent-soft);
@@ -135,13 +138,14 @@
 }
 
 /* TOUCH TARGETS (U2-22, gate 1): 44px rows at <=1279px or on a coarse
-   pointer, written as gate 1's two halves, as controls.css does. */
+   pointer, written as gate 1's two halves, as controls.css does. A Related
+   entry needs no floor: its stretched link covers title and snippet, already
+   taller than 44px, and a floor on the title line would float it off its
+   snippet. */
 @media (max-width: 1279px) {
-  .related-rail .rail-row,
   .note-aside > .backlinks-rail .rail-row { min-block-size: 2.75rem; align-content: center; }
 }
 @media (pointer: coarse) {
-  .related-rail .rail-row,
   .note-aside > .backlinks-rail .rail-row { min-block-size: 2.75rem; align-content: center; }
 }
 
@@ -160,5 +164,9 @@
   .related-rail li,
   .note-aside > .backlinks-rail .rail-row {
     transition: background-color var(--dur-fast) var(--ease);
+  }
+  .related-rail .rail-row-title,
+  .related-rail .rail-row {
+    transition: color var(--dur-fast) var(--ease);
   }
 }

@@ -44,7 +44,7 @@ let wired = false;
 /* Session-only, so it survives the re-render every dispatch causes. */
 let collapsed = false;
 /* The live observer and the clicked heading it holds the mark on, if any. */
-let tracker = { observer: null, pinnedId: null, noteId: null };
+let tracker = { observer: null, unlisten: null, pinnedId: null, noteId: null };
 
 /* Idempotent by design: main.js's boot() calls this, and the browser harness
  * may call it again from page.evaluate. The second call must be a no-op rather
@@ -252,10 +252,24 @@ function trackCurrentSection(nav, headings) {
     for (const target of targets) observer.observe(target);
     tracker = { ...tracker, observer };
   }
+  /* The observer fires only when a heading crosses the band, and a clicked
+     heading the pane cannot bring up to the line (the last, short section)
+     never does: while a heading is pinned, the reader's own scroll re-decides,
+     at most once a frame. */
+  const scroller = root || window;
+  let queued = false;
+  const onScroll = () => {
+    if (!tracker.pinnedId || queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; update(); });
+  };
+  scroller.addEventListener("scroll", onScroll, { passive: true });
+  tracker = { ...tracker, unlisten: () => scroller.removeEventListener("scroll", onScroll) };
   update();
 }
 
 function stopTracking() {
   if (tracker.observer) tracker.observer.disconnect();
-  tracker = { ...tracker, observer: null };
+  if (tracker.unlisten) tracker.unlisten();
+  tracker = { ...tracker, observer: null, unlisten: null };
 }

@@ -644,6 +644,44 @@ def test_scrolling_the_clicked_heading_below_the_line_hands_the_mark_back(page: 
     )
 
 
+#: The 30% rule's answer, computed in the page, and the entries marked now.
+_RULE_AND_MARK_JS = """() => {
+    const pane = document.getElementById("inspector").getBoundingClientRect();
+    const line = pane.top + 0.3 * (pane.bottom - pane.top);
+    const above = [...document.querySelectorAll(".note-body h2")]
+        .filter((h) => h.getBoundingClientRect().top <= line);
+    return {
+        rule: above.length ? above[above.length - 1].textContent : null,
+        marked: [...document.querySelectorAll(
+            '.marginalia .toc a[aria-current="location"]')].map((a) => a.textContent),
+    };
+}"""
+
+
+def test_a_clicked_last_heading_that_never_reaches_the_line_lets_go_on_scroll(
+    page: Any,
+) -> None:
+    """The last, short section cannot be scrolled up to the line, so no observer
+    event ever fires for it; the reader's next scroll must still re-decide
+    (code review, 34ed7b45)."""
+    headings = [{"level": 2, "text": f"Tail {n}", "id": f"tail-{n}"} for n in range(3)]
+    html = _FILLER + "".join(f'<h2 id="{h["id"]}">{h["text"]}</h2><p>One line.</p>'
+                             for h in headings)
+    _dispatch_note(page, {**NOTE_PAYLOAD, "id": "n-tail", "headings": headings,
+                          "html": html})
+    page.locator(".marginalia .toc a").nth(2).click()
+    assert _current_titles(page) == ["Tail 2"]
+
+    page.evaluate("() => { document.getElementById('inspector').scrollTop -= 400; }")
+
+    page.wait_for_function(
+        "() => (" + _RULE_AND_MARK_JS + ")().marked.indexOf('Tail 2') < 0",
+        timeout=4000,
+    )
+    state = page.evaluate(_RULE_AND_MARK_JS)
+    assert state["marked"] == ([state["rule"]] if state["rule"] else []), state
+
+
 def test_the_current_entry_is_scrolled_into_view_inside_a_long_card(page: Any) -> None:
     """The card scrolls on its own past 40vh: a current entry below its fold is
     brought into the card's view, without scrolling the page."""
