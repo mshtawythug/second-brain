@@ -111,10 +111,12 @@ for (const name of ["overview", "incoming", "outgoing", "missing"]) {
   eq([l.strong, l.more], [null, 0], `${name} is not capped`);
 }
 eq(W.lensCapText(lens("overview", id(0), fan)), "", "an uncapped lens adds nothing to the line");
-/* The ranking is cached per shown graph and lens; a new selection only re-picks. */
-const evFan = lens("evidence", null, fan), evFan7 = lens("evidence", id(7), fan);
-ok(evFan7.strong(fan.edges[6]), "after a cached ranking, the new selection's link is kept");
-eq(strongOf(evFan7, fan).length, 40, "and still 40");
+/* The ranking is cached per shown graph and lens; a new selection only re-picks.
+   Edge 0→55 ranks 55th by key, past the 40, so only the selection keeps it. */
+const evFan = lens("evidence", null, fan), evFan55 = lens("evidence", id(55), fan);
+ok(!evFan.strong(fan.edges[54]), "with no selection the 55th link is past the cap");
+ok(evFan55.strong(fan.edges[54]), "after a cached ranking, the new selection's link is kept");
+eq(strongOf(evFan55, fan).length, 40, "and still 40");
 eq(lens("evidence", null, fan).more, 20, "while Evidence on the same fan is");
 
 /* ---- Under the budget nothing is capped ---- */
