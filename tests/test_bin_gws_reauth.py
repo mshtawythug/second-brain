@@ -100,3 +100,30 @@ def test_arguments_after_double_dash_go_to_gws_auth_login(reauth: Reauth) -> Non
     argv = _gws_argv(reauth)
     assert argv[:3] == ["auth", "login", "--scopes"]
     assert argv[4:] == ["--account", "someone@example.test"], argv
+
+
+@pytest.mark.parametrize("value", ["1", "TRUE", " on ", "maybe"])
+def test_the_kill_switch_refuses_before_deleting_or_running_anything(
+    reauth: Reauth, value: str
+) -> None:
+    """GWS-T1: ``BRAIN_GWS_DISABLED`` on, or not a boolean (fails closed), stops the script."""
+    reauth.env["BRAIN_GWS_DISABLED"] = value
+
+    result = _run(reauth)
+
+    assert result.returncode == 3, (result.stdout, result.stderr)
+    assert "gws is disabled (BRAIN_GWS_DISABLED)" in result.stderr
+    assert value.strip() not in result.stderr.replace("BRAIN_GWS_DISABLED", "")
+    assert reauth.cache.exists(), "the kill switch did not stop the cache deletion"
+    assert not reauth.gws_log.exists(), "the kill switch did not stop gws"
+
+
+@pytest.mark.parametrize("value", ["", "0", " OFF ", "no"])
+def test_the_kill_switch_off_lets_the_login_run(reauth: Reauth, value: str) -> None:
+    reauth.env["BRAIN_GWS_DISABLED"] = value
+
+    result = _run(reauth)
+
+    assert result.returncode == 0, result.stderr
+    assert not reauth.cache.exists()
+    assert _gws_argv(reauth)[:2] == ["auth", "login"]

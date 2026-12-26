@@ -158,6 +158,7 @@ def _gws_path(tmp_path: Path, script: str | None) -> str:
     return str(bindir)
 
 
+@pytest.mark.usefixtures("gws_switch_off")  # drives a stub gws (GWS-T1 switch on by default)
 def test_a_missing_gws_is_logged_with_its_cause(
     test_db: psycopg.Connection[Any],
     tmp_path: Path,
@@ -176,6 +177,7 @@ def test_a_missing_gws_is_logged_with_its_cause(
     assert "gws CLI not found on PATH" in logged, f"the missing gws was not named: {logged!r}"
 
 
+@pytest.mark.usefixtures("gws_switch_off")  # drives a stub gws (GWS-T1 switch on by default)
 def test_a_failing_gws_is_logged_with_its_exit_code_not_its_stderr(
     test_db: psycopg.Connection[Any],
     tmp_path: Path,

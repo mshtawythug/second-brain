@@ -72,6 +72,7 @@ from .cli_ingest_boundary import (
 from .config import Config
 from .embeddings import is_hosted_embedder
 from .errors import EmbedError, SecretGuardError, SensitivityError, describe_failure
+from .gws import krisp_refresh_runner
 from .ingest import Embedder, IngestResult, ingest_document
 from .ingest import gmail as gmail_ingest
 from .ingest.capped_process import sigterm_as_system_exit
@@ -88,7 +89,6 @@ from .queries import (
 )
 from .sensitivity import DEFAULT_SENSITIVITY, normalize_level
 from .source_kinds import InvalidSourceKind, source_kinds_hint, validate_source_kind
-from .vault.derived_links import real_gws_runner
 
 if TYPE_CHECKING:
     from .enrichment import OllamaEnricher
@@ -506,10 +506,10 @@ def ingest_stdin(
     embedder = _build_embedder(cfg)
     enricher = None if no_enrich else _build_enricher(cfg)
     graph_syncer = _build_graph_syncer(cfg)
-    # Krisp ingest triggers Calendar/Contacts directory refresh via the gws
-    # CLI; other sources don't need a runner. Refresh failures are warnings,
+    # Krisp ingest triggers a Calendar/Contacts refresh via gws (not on a scratch
+    # DB, GWS-T1); other sources need no runner. Refresh failures are warnings,
     # not errors — the ingest itself still succeeds.
-    gws_runner = real_gws_runner if source == "krisp" else None
+    gws_runner = krisp_refresh_runner(cfg.database_url) if source == "krisp" else None
     with connect_or_exit(cfg.database_url) as conn, exit_on_refusal(title):
         conn.autocommit = True
         result = ingest_document(

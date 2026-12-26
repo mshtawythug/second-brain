@@ -29,6 +29,7 @@ import json
 import re
 import sys
 import tarfile
+import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Sequence
@@ -140,12 +141,24 @@ def integrity_of(data: bytes) -> str:
     return "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode("ascii")
 
 
+def _redirect_refused(code: int, source: str, target: str | None) -> VendorError:
+    """The one message every refused 3xx carries, followed or not by urllib."""
+    where = repr(target) if target else "no Location"
+    return VendorError(
+        f"refusing redirect {code} from {source!r} to {where}: "
+        "pinned tarballs are fetched directly, never through a redirect"
+    )
+
+
 class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
-    """Fail on any 3xx instead of following it.
+    """Fail on a followable 3xx (301/302/303/307/308) instead of following it.
 
     The registry serves pinned tarballs directly (200). A redirect would move the
     fetch to a host the prefix check never saw, so it stops the run; the sha512
-    integrity check stays the backstop for the bytes themselves.
+    integrity check stays the backstop for the bytes themselves. Every other 3xx
+    (300/304/305/306 and the rest, one with no Location, or one whose target
+    urllib will not open) surfaces as an ``HTTPError``, which :func:`fetch_url`
+    turns into the same refusal.
     """
 
     def redirect_request(
@@ -157,11 +170,9 @@ class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
         headers: Message,
         newurl: str,
     ) -> None:
+        # Raising skips urllib's own close of the response; close it here.
         fp.close()
-        raise VendorError(
-            f"refusing redirect {code} from {req.full_url!r} to {newurl!r}: "
-            "pinned tarballs are fetched directly, never through a redirect"
-        )
+        raise _redirect_refused(code, req.full_url, newurl)
 
 
 def fetch_url(url: str, *, allowed_prefix: str = REGISTRY_PREFIX) -> bytes:
@@ -169,12 +180,22 @@ def fetch_url(url: str, *, allowed_prefix: str = REGISTRY_PREFIX) -> bytes:
     and never through a redirect.
 
     ``allowed_prefix`` exists for the tests, which serve from a local fake server.
+    Proxies are deliberately left as urllib finds them (``*_proxy`` environment
+    variables, or the system settings): a maintainer behind a proxy can still run
+    the tool, and the prefix check, the HTTPS certificate check and the sha512 pins
+    hold whichever way the bytes travel.
     """
     if not url.startswith(allowed_prefix):
         raise VendorError(f"refusing {url!r}: only {allowed_prefix} is fetched")
     opener = urllib.request.build_opener(_RefuseRedirects())
-    with opener.open(url, timeout=FETCH_TIMEOUT_S) as response:
-        data: bytes = response.read()
+    try:
+        with opener.open(url, timeout=FETCH_TIMEOUT_S) as response:
+            data: bytes = response.read()
+    except urllib.error.HTTPError as error:
+        if not 300 <= error.code < 400:
+            raise
+        error.close()
+        raise _redirect_refused(error.code, url, error.headers.get("Location")) from error
     return data
 
 
