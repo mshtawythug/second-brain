@@ -532,6 +532,13 @@
   .graph-list { padding-inline: var(--s-3); }
 }
 
+/* ≤400 px: a lit Filters badge takes the chevron's place and the toggle tightens,
+   so the toggle stays on the modes row (GS-00b design MINOR-C). */
+@media (max-width: 400px) {
+  .graph-filters-toggle { padding: 0 var(--s-2); }
+  .graph-filters-badge:not([hidden]) + .graph-filters-chevron { display: none; }
+}
+
 /* ≤599 px, after the ≤780 rule it overrides: Local's Depth shares the search row
    instead of taking a row of its own (PR-T design review m5); without Depth the
    search still fills its row. */

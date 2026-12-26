@@ -148,8 +148,9 @@ function build() {
   const derivedLabel = el("label", "graph-switch");
   const derivedAll = switchInput();
   derivedAll.id = "graph-derived-all";
-  /* GS-00b MINOR-4/6: the hidden-link count lives on the switch, not on the canvas,
-     and the short name keeps the toolbar to one row at 1440. */
+  /* GS-00b MINOR-4: the hidden-link count lives on the switch, not on the canvas.
+     (MINOR-6, one toolbar row at 1440, is not met by the short name: "Colour by"
+     wraps on its own; see spec G15.) */
   const derivedText = el("span", "graph-switch-text");
   derivedLabel.append(derivedAll, derivedText);
   const tags = group("Tags", "graph-tags");

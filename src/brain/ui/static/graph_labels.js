@@ -64,8 +64,13 @@ function sharedPrefix(a, b) {
   return i;
 }
 
+/* A middle cut's tail shorter than this is noise (a stray "e"), so the end is cut
+   instead (design review MINOR-B). */
+const MIN_TAIL = 4;
+
 /* One step: every hub in the group keeps a head past the longest prefix it shares
-   with a different title next to it in sort order (non-neighbours share less). */
+   with a different title next to it in sort order (non-neighbours share less), to
+   the end of the word that tells them apart ("…note 0427…", not "…042…e"). */
 function separate(group, parts, cut, max) {
   const sorted = [...group].sort((x, y) => {
     const a = parts.get(x).join(""), b = parts.get(y).join("");
@@ -76,6 +81,15 @@ function separate(group, parts, cut, max) {
     const a = parts.get(sorted[i - 1]), b = parts.get(sorted[i]);
     if (a.join("") !== b.join("")) need = Math.max(need, sharedPrefix(a, b) + 1);
   }
-  const head = Math.max(need, Math.ceil((max - 1) * 0.6) + 1);
+  let head = Math.max(need, Math.ceil((max - 1) * 0.6) + 1);
+  let wordEnd = head;
+  for (const id of group) {
+    const p = parts.get(id);
+    let e = head;
+    while (e < p.length && !/\s/u.test(p[e])) e++;
+    wordEnd = Math.max(wordEnd, e);
+  }
+  if (wordEnd <= max - 1 || head > max - 1) head = wordEnd;
+  if (head <= max - 1 && max - 1 - head < MIN_TAIL) head = max - 1;
   for (const id of group) cut.set(id, { max: Math.max(max, head + 1), head });
 }

@@ -1837,9 +1837,10 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
   built and the backbone hid some, or it is already on. While it is off it reads "All links · N
   hidden", and its title and accessible description say "N weaker shared-participant links are
   hidden. Turn on to show every derived link." No canvas notice repeats it: the notice covered the
-  canvas's bottom-left on every default view of a large corpus (GS-00b MINOR-4). The short name keeps
-  Global's toolbar to one row at 1440 (MINOR-6). At ≤780 px, where the switch folds into Filters, the
-  Filters badge counts it when it is on, and a Tags mode other than the default (MINOR-7). A backbone
+  canvas's bottom-left on every default view of a large corpus (GS-00b MINOR-4). At ≤780 px, where the
+  switch folds into Filters, the Filters badge counts it when it is on, and a Tags mode other than the
+  default (MINOR-7); at ≤400 px the badge takes the chevron's place, so the toggle stays on the modes
+  row (GS-00b design MINOR-C). A backbone
   payload is reused for an all-links view only when it hid nothing and no node or edge was cut by a
   cap. The hover tooltip lists at most 8 relations, then "+N more" (GS-00b NIT-2).
   Placement below the circle (`y + r + 3`), or centred inside a hub that fits it. **Collision culling**
@@ -2254,7 +2255,12 @@ iterations (a G5 change), and the coordinator decides which.
   full-strength edges for what a lens lights (§2.7). The Workbench always reads
   `?derived=all`, so its diagnostics never count the backbone (§2.3). GS-00b (2026-12-26) applies the
   design review's carried follow-ups in §2.6; MINOR-2 (density by canvas area) stays with GS-12, which
-  owns density, and NIT-4 (the fit clipping at 2,200) with GS-04. Research:
+  owns density, and NIT-4 (the fit clipping at 2,200) with GS-04. MINOR-6 (Global's toolbar on one
+  row at 1440) is not met: the shorter switch name did not change it, because "Colour by" wraps on
+  its own (the demo wraps with the switch hidden); it stays with a toolbar-layout follow-up. With the
+  canvas notice gone, a phone sees the hidden-link count only inside the folded Filters panel (the
+  badge counts the switch on, not links hidden); the backbone is the intended default, so that is
+  accepted (GS-00b design NIT-B). Research:
   `graph-scale-research.md` rev 2 (owner's plans folder, not in the repo).
 - **G13 GraphRAG entity-graph view: not this round.** Entities come from documents, so an entity node
   can disclose a confidential document's content under the strict lens and needs its own F6 analysis;

@@ -474,9 +474,9 @@ export function labelPlan(input) {
   const budget = config.hubBudget
     ? budgetHubs(deg, config, input.width, input.height) : null;
   /* GS-00b: the budgeted hubs' distinct labels, from the whole drawn graph's titles
-     (`input.titles`), so a hub panned off screen still keeps the others apart
+     (`input.allTitles`), so a hub panned off screen still keeps the others apart
      (code review L1). */
-  const titles = input.titles || new Map(input.nodes.map((n) => [n.id, n.title]));
+  const titles = input.allTitles || new Map(input.nodes.map((n) => [n.id, n.title]));
   const hubText = budget ? hubLabels(titles, [...budget]) : null;
   const hubOf = (id, d) => (budget ? budget.has(id) : isHub(d, config));
   const rank = (n) => {

@@ -145,6 +145,9 @@ const midNumbers = new Map([[id(1), "Synthetic meeting note 0427 of a moderately
 const moved = M.hubLabels(midNumbers, [id(1), id(2)]);
 ok(moved.get(id(1)) !== moved.get(id(2)) && [...moved.get(id(1))].length <= 28,
    `a later cut separates titles that differ mid-way, within 28 (${moved.get(id(1))})`);
+eq([moved.get(id(1)), moved.get(id(2))],
+   ["Synthetic meeting note 0427\u2026", "Synthetic meeting note 0607\u2026"],
+   "design MINOR-B: the cut finishes the word that tells them apart, no stray tail");
 const near27 = (n) => `Synthetic meeting note 042${n} of a moderately long title`;
 const lastPlace = M.hubLabels(new Map([[id(1), near27(7)], [id(2), near27(8)]]), [id(1), id(2)]);
 eq([lastPlace.get(id(1)), lastPlace.get(id(2))],
@@ -167,7 +170,7 @@ ok(M.hubLabels(new Map([...longTitles, [id(200), "Renamed"]]), longIds) !== long
 const pair = new Map([[id(301), near27(7)], [id(302), near27(8)]]);
 const offscreen = M.labelPlan({ ...base, k: 0.15, nodes: [node(301, { title: near27(7) })],
   positions: new Map([[id(301), { x: 400, y: 300, r: 6 }]]),
-  degree: new Map([[id(301), 90], [id(302), 80]]), titles: pair });
+  degree: new Map([[id(301), 90], [id(302), 80]]), allTitles: pair });
 eq(offscreen.map((l) => l.text), ["Synthetic meeting note 0427\u2026"],
    "the separation uses the whole drawn graph's titles");
 const sharedEnds = new Map([[id(1), `Weekly sync ${"x".repeat(30)} north ${"y".repeat(30)} end`],

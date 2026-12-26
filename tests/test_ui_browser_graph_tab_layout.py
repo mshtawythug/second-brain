@@ -228,3 +228,30 @@ def test_nothing_overflows_sideways(page_for: Any, width: int, theme: str) -> No
     on_list = page.pg.evaluate(_OVERFLOW)
 
     assert on_canvas == [] and on_list == []
+
+
+@pytest.mark.parametrize("width", [320, 375])
+def test_the_filters_badge_does_not_push_filters_onto_its_own_row(
+    page_for: Any, width: int
+) -> None:
+    """GS-00b design MINOR-C: in Plain on a phone, a changed Tags choice lights the
+    badge without wrapping the Filters toggle off the modes row."""
+    page = page_for(viewport={"width": width, "height": 812})
+    H.open_tab(page.pg)
+    page.pg.click('#tab-graph .graph-modes [data-value="plain"]')
+    page.pg.wait_for_function(H.READY)
+    toggle = "#graph-filters-toggle"
+    height = ("() => document.querySelector('#tab-graph .graph-toolbar')"
+              ".getBoundingClientRect().height")
+    before = page.pg.evaluate(height)
+
+    page.pg.click(toggle)
+    page.pg.click('#tab-graph .graph-tags [data-value="all"]')
+    page.pg.wait_for_function(H.READY)
+    page.pg.click(toggle)
+    page.pg.wait_for_function(
+        "() => !document.querySelector('#tab-graph .graph-filters-badge').hidden")
+
+    assert page.pg.evaluate(height) == before
+    top = "s => document.querySelector(s).getBoundingClientRect().top"
+    assert page.pg.evaluate(top, toggle) == page.pg.evaluate(top, "#tab-graph .graph-modes")
