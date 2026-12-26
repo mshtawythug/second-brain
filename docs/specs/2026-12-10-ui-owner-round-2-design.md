@@ -318,7 +318,11 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
    - *E2E proof, on the test DB or the `brain demo` sandbox, never prod (four scenarios):* (1) only a
      prior brief since the last run → no page; (2) a real capture plus a prior brief → a page that lists
      only the real capture and has no "review Brain Brief" suggestion; (3) duplicates only → no page;
-     (4) an open todo only → a page.
+     (4) an open todo only → no page. Corrected 2026-12-26: scenario (4) first read "→ a page", but
+     the merged rule (item 8's stricter rule; `brain/brief.py:158`, `is_empty`) counts only a recent
+     capture or a new watch hit as news. An open todo, a pin or a watch note is standing state, and
+     standing state alone publishes no page (`tests/test_brief_self_reference.py`,
+     `test_standing_state_alone_publishes_no_brief`).
    - *CHANGELOG:* `## 0.4.0 - 2026-11-08`, "Fixed".
    - *Gate:* a `.py` change to master, so CI 5/5, code review, completion audit and the **full**
      security audit (§0.5). Plan BF1-BF3.
@@ -346,9 +350,12 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
      the script refuses ports 8765 and 8766 and requires the server to report the demo database (the
      `brain demo` sandbox on 55433, or a demo marker in `/api/health`) before it captures anything. Plan
      N9b.
-   - **PRM-D2 (security, PR-O and PR-P).** PR-M projects `vault_path` and `draft` on `BacklinkRow` and
-     `GraphNode` with no route sending them yet. The PR-O and PR-P security audits confirm the draft and
-     sensitivity gates when those fields first reach a route. Plan O6 and P10.
+   - **PRM-D2 (security, PR-O and PR-S).** PR-M projects `vault_path` and `draft` on `BacklinkRow` and
+     `GraphNode` with no route sending them yet. The security audit of the PR where each field first
+     reaches a route confirms the draft and sensitivity gates. Corrected 2026-12-26: this first named
+     PR-O and PR-P. `BacklinkRow` reaches a route in PR-O (`/links`, confirmed in PR-O's security
+     audit). `GraphNode` reaches one in PR-S (the Graph tab routes, confirmed in PR-S's). PR-P added no
+     route that carries either field. Plan O6 and S10.
    - **One brief signal (PR-M2).** BF-01 (#161) and PR-M's `generated_pages.py` both identify daily
      briefs. Decided 2026-12-25: #161 merges first, with its own anchored pattern (as merged it keeps
      `exclude_briefs`, default `False`; the brief passes `True`). Moved 2026-12-25 (team-lead): PR-M merges without this; a small follow-up PR,

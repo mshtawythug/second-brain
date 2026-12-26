@@ -301,8 +301,8 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       styled like Related rows; route + browser tests, including a route test that no shipped row has
       `draft` `None` (spec U2-03).
 - [ ] O6 Screenshots; CHANGELOG "Fixed"; security audit (incl. PRM-D2: the draft and sensitivity gates
-      on `vault_path`/`draft` from `BacklinkRow` and `GraphNode` where they first reach a route) +
-      four-verdict loop.
+      on `vault_path`/`draft` from `BacklinkRow`, which first reaches a route here, in `/links`) +
+      four-verdict loop. (`GraphNode` first reaches a route in PR-S; see S10.)
 
 ## PR-P — middle column (`feat/ui-middle-column`): U2-16, U2-08, U2-09, U2-14, U2-18, U2-24, U2-31, U2-22 (tag view back button)
 
@@ -361,8 +361,8 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       replaces `snippet` in place before `_redact` (test: confidential hit under titles-shown/bodies-
       withheld keeps an empty snippet). U2-31 tag view heading (browser: `h2` with tag and count; back
       button ≥44 px at 375/1024).
-- [ ] P10 Screenshots; CHANGELOG "Changed"; security audit (incl. PRM-D2, as in O6, for any route PR-P
-      adds that carries those fields) + four-verdict loop.
+- [ ] P10 Screenshots; CHANGELOG "Changed"; security audit + four-verdict loop. (PRM-D2 does not
+      apply: PR-P adds no route that carries `vault_path`/`draft` from `BacklinkRow` or `GraphNode`.)
 
 ## PR-Q — tree (`feat/ui-tree`): U2-10
 
@@ -463,7 +463,8 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       shared participant · 0.70", "3 shared participants · 0.40"), and under titles shown with bodies
       withheld the rule name alone for an edge with a confidential endpoint.
 - [ ] S9 `scripts/measure_graph_view.py`; record the §2.13 numbers in the PR body; CI fps floor test.
-- [ ] S10 Screenshots; CHANGELOG "Added"; security audit + four-verdict loop.
+- [ ] S10 Screenshots; CHANGELOG "Added"; security audit (incl. PRM-D2: the draft and sensitivity gates
+      on `vault_path`/`draft` from `GraphNode`, which first reaches a route here) + four-verdict loop.
 
 ## PR-V — Ingest and Agent (`feat/ui-ingest-agent`): U2-25, U2-30, U2-22 (their sheets)
 
