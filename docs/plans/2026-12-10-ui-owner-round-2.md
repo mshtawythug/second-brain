@@ -547,8 +547,11 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
         report passes `True`. The graph path's `weekly_active_communities` and
         `_community_window_docs` compose it too (code review M1(b)), tested through
         `build_weekly_report` with a fake enricher, RED first and mutation-checked.
-  - [ ] B3 Gate: CI 5/5, code review, completion audit, security audit; merge into
-        `feat/ui-round-2`.
+  - [x] B3 Gate: CI 5/5, code review, completion audit, security audit; merged into
+        `feat/ui-round-2` (#198, `af92dcfc`).
+  - [ ] B4 Security review P1 (follow-up PR): `_community_window_docs` called directly over a
+        confidential x brief x no-vault-path matrix, so its own confidential gate has a test that
+        fails when the gate is removed (it was masked by the community gate).
 - GWS-T1 (spec §0.6 item 9): a separate PR to master on `fix/gws-kill-switch`, after #161.
   - [ ] G1 Tests first: a recording fake runner proves `BRAIN_GWS_DISABLED=1` stops every spawn
         (`real_gws_runner`, `brief_delivery.run_gws`) with the existing refresh-failure error, and a
