@@ -274,6 +274,84 @@ def test_opening_another_note_clears_the_announcement(browser: Any, origin: str)
         page.context.close()
 
 
+def test_a_palette_pick_from_the_tree_focuses_the_title(browser: Any, origin: str) -> None:
+    """#190 design: the palette, opened while a tree item has focus, returns focus
+    to that item when it closes. Its pick is still not a tree open: the title
+    takes focus and nothing is announced. A tree open comes first, so a tree
+    flag left set from it would show here."""
+    loaded = boot(browser, origin, stubs=STUBS, width=1920)
+    page = loaded.page
+    try:
+        page.wait_for_selector(TREE_ITEM, state="visible")
+        page.focus(TREE_ITEM)
+        page.keyboard.press("Enter")
+        page.wait_for_function(f"{ANNOUNCED} === 'Opened Synthetic result 1'", timeout=5000)
+        assert page.evaluate("() => Boolean(document.activeElement?.closest('#tree'))")
+        page.keyboard.press("Control+p")
+        page.wait_for_selector("dialog.palette[open] input", state="visible")
+        page.keyboard.type("result 2")
+        page.keyboard.press("Enter")
+
+        page.wait_for_function(TITLE_HAS_FOCUS, timeout=5000)
+        assert page.text_content("#inspector .note-title") == "Synthetic result 2"
+        assert page.evaluate(ANNOUNCED) == ""
+    finally:
+        page.context.close()
+
+
+def test_a_failed_open_leaves_no_announcement(browser: Any, origin: str) -> None:
+    """Sec (#190): after a tree-column announcement, an open of another note that
+    fails leaves no sentence about the note that was open before."""
+    other_path = f"/api/notes/{OTHER_ID}"
+    loaded = boot(browser, origin, stubs=STUBS, hold=frozenset({other_path}), width=1920)
+    page = loaded.page
+    try:
+        page.wait_for_selector(TREE_ITEM, state="visible")
+        page.focus(TREE_ITEM)
+        page.keyboard.press("Enter")
+        page.wait_for_function(f"{ANNOUNCED} === 'Opened Synthetic result 1'", timeout=5000)
+        page.focus("a.brand")
+        page.keyboard.press("Control+p")
+        page.wait_for_selector("dialog.palette[open] input", state="visible")
+        page.keyboard.type("result 2")
+        with page.expect_request(lambda request: request.url.endswith(other_path)):
+            page.keyboard.press("Enter")
+
+        loaded.wait_held(other_path).fulfill(
+            status=500, body=json.dumps({"detail": "synthetic failure"}),
+            content_type="application/json")
+
+        page.wait_for_function(
+            "() => !document.getElementById('toast').hidden"
+            " && document.getElementById('toast').dataset.kind === 'error'", timeout=5000)
+        assert page.evaluate(ANNOUNCED) == ""
+    finally:
+        page.context.close()
+
+
+@pytest.mark.parametrize("width", WIDTHS + [1920])
+def test_a_note_link_focuses_the_linked_note_title(
+        browser: Any, origin: str, width: int) -> None:
+    """A link in a note's body opens the linked note; focus goes to its title
+    (the route the #190 design sweep could not reach)."""
+    linking = note_payload(NOTE_ID, "Synthetic result 1", "See [the other note](r-002.md).",
+                           vault_path="r-001.md")
+    loaded = boot(browser, origin, stubs={**STUBS, NOTE_PATH: linking}, width=width,
+                  query=f"?id={NOTE_ID}")
+    page = loaded.page
+    try:
+        link = page.locator('#inspector .note-body a[href="r-002.md"]')
+        link.wait_for(state="visible")
+
+        link.click()
+
+        page.wait_for_function(TITLE_HAS_FOCUS, timeout=5000)
+        assert page.text_content("#inspector .note-title") == "Synthetic result 2"
+        assert page.evaluate(ANNOUNCED) == ""
+    finally:
+        page.context.close()
+
+
 #: Drives js/note_announce.js in the page (the same module instance the app
 #: uses), then waits on a timer queued after the announcement's own, so the
 #: answer is read once that timer has fired: an ordering, not a sleep.
