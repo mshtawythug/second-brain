@@ -75,10 +75,12 @@ def real_gws_runner(
 ) -> str:
     """Shell out to the ``gws`` CLI; return stdout, translate failures.
 
-    Translates ``FileNotFoundError`` (gws missing), ``CalledProcessError``
-    (non-zero exit), ``TimeoutExpired`` (timeout, as ``GwsTimeoutError``), and any other
-    ``OSError`` into :class:`DirectoryRefreshError` so the refresh helpers
-    in ``directory.py`` log them as warnings and return 0.
+    Reports a missing ``gws``, a non-zero exit (its command words, exit code and a
+    hint, never its stderr, which is discarded unread), a timeout (as
+    ``GwsTimeoutError``) and any other ``OSError`` as :class:`DirectoryRefreshError`,
+    so the refresh helpers in ``directory.py`` log them as warnings and return 0. A
+    timeout is raised with no ``__cause__`` or ``__context__``: a ``TimeoutExpired``
+    holds the full argv and the output so far (FT-01).
 
     Conforms to the :class:`brain.vault.derived_links.directory.GwsRunner`
     Protocol so it can be passed straight into
@@ -97,27 +99,14 @@ def real_gws_runner(
         )
     if max_stdout_bytes is not None:
         return _run_capped(args, timeout=timeout, max_stdout_bytes=max_stdout_bytes)
-    try:
-        # stderr is discarded unread, as on the capped path (FT-01): it can echo account data.
-        proc = subprocess.run(
-            args,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            check=False,
-            timeout=timeout,
-        )
-    except subprocess.TimeoutExpired:
-        # ``from None``: a TimeoutExpired's text is the full argv (``--params``: a query, an
-        # address), and a chained traceback would print it (FT-01).
+    proc = _run_uncapped(args, timeout=timeout)
+    if proc is None:
+        # Raised outside any ``except``, so the TimeoutExpired (the argv, the output so far)
+        # is neither its cause nor its context (FT-01).
         raise GwsTimeoutError(
             f"{call_label(args)} timed out after {timeout:g}s",
             log_detail=f"timed out after {timeout:g}s",
-        ) from None
-    except OSError as exc:
-        raise DirectoryRefreshError(
-            f"gws command failed: {exc}", log_detail="could not run gws"
-        ) from exc
+        )
     if proc.returncode != 0:
         raise _failed(args, proc.returncode)
     return proc.stdout
@@ -194,6 +183,25 @@ def _run_capped(args: list[str], *, timeout: float, max_stdout_bytes: int) -> st
     if run.returncode != 0:
         raise _failed(args, run.returncode)
     return run.stdout.decode("utf-8", errors="replace")
+
+
+def _run_uncapped(args: list[str], *, timeout: float) -> subprocess.CompletedProcess[str] | None:
+    """Run ``args`` with stderr discarded unread (FT-01); ``None`` when it timed out."""
+    try:
+        return subprocess.run(
+            args,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            check=False,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        return None
+    except OSError as exc:
+        raise DirectoryRefreshError(
+            f"gws command failed: {exc}", log_detail="could not run gws"
+        ) from exc
 
 
 def _failed(args: list[str], returncode: int) -> DirectoryRefreshError:

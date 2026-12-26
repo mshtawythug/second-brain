@@ -252,7 +252,7 @@ def test_run_gws_maps_a_timeout(tmp_path: Path) -> None:
     assert raised.value.log_detail == "timed out after 0.2s"
     assert body not in str(raised.value)
     # FT-01: the TimeoutExpired (whose text is the argv, body included) is not chained.
-    assert raised.value.__cause__ is None
+    assert raised.value.__cause__ is None and raised.value.__context__ is None
     assert body not in "".join(traceback.format_exception(raised.value))
 
 

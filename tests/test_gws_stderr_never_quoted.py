@@ -56,7 +56,7 @@ def test_a_timed_out_gws_error_does_not_chain_the_argv(
 
     shown = "".join(traceback.format_exception(caught.value))
     assert "person-a@" not in shown and "--params" not in shown, shown
-    assert caught.value.__cause__ is None
+    assert caught.value.__cause__ is None and caught.value.__context__ is None
 
 
 def test_the_directory_refresh_cli_never_shows_gws_stderr(

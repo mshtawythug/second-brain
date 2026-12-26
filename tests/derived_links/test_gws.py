@@ -98,7 +98,7 @@ def test_real_gws_runner_translates_timeout(mocker: MockerFixture) -> None:
     assert "timed out" in str(exc.value)
     assert "30s" in str(exc.value)
     # FT-01: not chained; a TimeoutExpired's text is the full argv.
-    assert exc.value.__cause__ is None and exc.value.__suppress_context__
+    assert exc.value.__cause__ is None and exc.value.__context__ is None
 
 
 def test_the_old_import_path_re_exports_the_moved_runner() -> None:
