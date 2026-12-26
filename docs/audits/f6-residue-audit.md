@@ -90,10 +90,13 @@ audit already look.
   gains `public_only`. In HTTP hide mode, a person no non-confidential document names is
   unknown (search, recall and timeline), and `person_keys` is dropped from results.
   `brain_watch_add` joined them on 2026-12-25: `saved_search_check.add_watch` takes
-  `public_only`, used to check the filter and to seed the watch, because its
-  `PersonAmbiguous` text listed confidential-only candidates over HTTP. The watch check that
-  runs later (the daily brief, `brain_watch_check`) still resolves through the whole directory:
-  it maps a failed resolution to a fixed skip reason that quotes no name, and the watch's own
+  `public_only` to validate the filter, because its `PersonAmbiguous` text listed
+  confidential-only candidates over HTTP. In that mode the watch saves the resolved display
+  name, not the typed text. The seed and every later check (the daily brief,
+  `brain_watch_check`) resolve through the whole directory, which is ungated with this reason:
+  an exact display name resolves to the same person under both lenses, so a watch added over
+  HTTP is never skipped for a confidential-only namesake (the skip would be a one-bit oracle).
+  A failed resolution there maps to a fixed skip reason that quotes no name, and a watch's own
   filter is already listed by `brain_watch_list`. `brain ui` search maps an ambiguity to a
   fixed message that quotes no candidate (`ui/routes_search.PERSON_AMBIGUOUS_MESSAGE`).
   `timeline_entities.resolve_entities` (moved out of `timeline.py`) gains a

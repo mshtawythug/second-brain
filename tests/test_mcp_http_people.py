@@ -6,9 +6,9 @@
   In HTTP hide mode, a person with no non-confidential document is unknown,
   candidate lists hold public people only, and ``person_keys`` is dropped from
   every tool result (``brain.mcp_http_tools``).
-- ``brain_watch_add`` validated and seeded its ``person`` through the whole directory,
-  so an ambiguous probe's error named confidential-only people. It resolves publicly in
-  hide mode too.
+- ``brain_watch_add`` validated its ``person`` through the whole directory, so an
+  ambiguous probe's error named confidential-only people. In hide mode it resolves
+  publicly and saves the resolved display name, so later checks resolve the same person.
 - #2-i: ``brain_timeline`` matched entities by SUBSTRING and returned up to 50
   names. In hide mode only entities a non-confidential document mentions match.
 
@@ -32,6 +32,7 @@ from brain.errors import PersonAmbiguous, PersonNotFound
 from brain.mcp_compat import MCPError
 from brain.mcp_tools import saved_search as watch_tools
 from brain.queries import resolve_person_to_keys
+from brain.saved_search_check import build_matcher, check_watch
 from brain.vault.derived_links.directory import DirectoryStore
 from tests.conftest import TEST_DATABASE_URL, FakeEmbedder
 from tests.entity_filter_seed import seed_entity, seed_mention
@@ -207,12 +208,14 @@ def test_http_mode_watch_add_lists_no_confidential_only_candidate(
     _state(monkeypatch, tmp_path, hide=True)
 
     with pytest.raises(MCPError) as probe:
-        watch_tools.brain_watch_add(name="probe", query="call", person="ab")
+        watch_tools.brain_watch_add(name="probe", query="call", person="person-al")
     with pytest.raises(MCPError) as secret:
         watch_tools.brain_watch_add(name="probe", query="call", person="person-abner-secret")
 
     message = str(probe.value).lower()
-    assert "abner" not in message and "abby" not in message
+    assert "matched 2 people" in message
+    assert "alice" in message and "alba" in message
+    assert "alder" not in message
     assert "matched no one" in str(secret.value)
 
 
@@ -223,26 +226,50 @@ def test_stdio_watch_add_keeps_the_whole_directory(
     _state(monkeypatch, tmp_path, hide=False)
 
     with pytest.raises(MCPError) as probe:
-        watch_tools.brain_watch_add(name="probe", query="call", person="ab")
-    added = watch_tools.brain_watch_add(name="secret", query="call", person="person-abner-secret")
+        watch_tools.brain_watch_add(name="probe", query="call", person="person-al")
+    added = watch_tools.brain_watch_add(
+        name="secret", query="call", person="person-abner-secret"
+    )
 
     message = str(probe.value).lower()
-    assert "abner" in message and "abby" in message
+    assert "matched 3 people" in message and "alder" in message
     assert added["watch"]["filters"] == {"person": "person-abner-secret"}
 
 
-@pytest.mark.usefixtures("people")
-def test_http_mode_watch_add_seeds_through_the_public_directory(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, test_db: psycopg.Connection[Any]
-) -> None:
-    # Publicly "person-alice-p" names one person; with the confidential-only namesake it
-    # is ambiguous. A seed that resolved through the whole directory failed the add, so
-    # the refusal itself told a remote caller that such a person exists.
+@pytest.fixture
+def alice_namesake(test_db: psycopg.Connection[Any], people: dict[str, str]) -> None:
+    """A confidential-only person whose name extends a public person's."""
     _person(
         test_db, "person-alice-public-secret", "alicesecret@example.com", sensitivity="confidential"
     )
+
+
+@pytest.mark.usefixtures("alice_namesake")
+def test_http_mode_watch_add_saves_the_resolved_name_so_later_checks_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, test_db: psycopg.Connection[Any]
+) -> None:
+    # Publicly "person-alice-p" names one person; with the confidential-only namesake it is
+    # ambiguous. Saved as typed, every later check (which resolves through the whole
+    # directory) skipped the watch, and the skip told a remote caller the namesake exists.
     _state(monkeypatch, tmp_path, hide=True)
 
     added = watch_tools.brain_watch_add(name="alice", query="call", person="person-alice-p")
+    peeked = watch_tools.brain_watch_check(name="alice")
+    checked = check_watch(test_db, "alice", build_matcher(mcp_server._state.cfg))
 
-    assert added["watch"]["filters"] == {"person": "person-alice-p"}
+    assert added["watch"]["filters"] == {"person": "Person-Alice-Public"}
+    assert peeked["results"][0]["skipped"] is None
+    assert checked.skipped is None
+
+
+@pytest.mark.usefixtures("alice_namesake")
+def test_stdio_watch_add_saves_the_person_as_typed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _state(monkeypatch, tmp_path, hide=False)
+
+    with pytest.raises(MCPError):
+        watch_tools.brain_watch_add(name="alice", query="call", person="person-alice-p")
+    added = watch_tools.brain_watch_add(name="alice", query="call", person="person-alice-public")
+
+    assert added["watch"]["filters"] == {"person": "person-alice-public"}

@@ -64,10 +64,13 @@ to `compare/v0.4.0...HEAD`. -->
 - When a `person` filter matches more than one person, the error lists up to five candidate
   names. MCP `brain_watch_add` read them from the whole people directory, so over
   `brain mcp serve --allow-writes` without `--include-confidential` a short probe could name
-  someone only confidential notes mention. It now resolves `person` the way `brain_search`,
-  `brain_recall` and `brain_timeline` already do in that mode: a person no non-confidential
-  document names is unknown, both when the filter is checked and when the new watch is seeded.
-  The terminal and stdio MCP are unchanged; the people directory is the owner's own.
+  someone only confidential notes mention. It now validates `person` the way `brain_search`,
+  `brain_recall` and `brain_timeline` already resolve it in that mode: a person no
+  non-confidential document names is unknown. The watch then saves the matched person's full
+  display name rather than the text typed, so the daily brief and `brain_watch_check` find the
+  same person instead of skipping a watch whose partial name also fits someone else. The terminal
+  and stdio MCP are unchanged and save the name as typed; the people directory is the owner's
+  own.
 - `brain ui` search answers an ambiguous person with a fixed 400 message that names no one.
   Its filters carry no person today, so this is a guard for a future one.
 
