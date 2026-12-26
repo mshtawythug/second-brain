@@ -7,8 +7,8 @@
  *   setFilters(filters)       chips + "Show unconnected"; applied IN PLACE (no re-layout)
  *   setStyle({colourBy, visited})
  *   setSearch(result)         graph_model.search() output; null clears
- *   setLens(lens)             the Workbench lens: {node(id), edge(e), ring} (or a node
- *                             predicate); inactive nodes, links and labels fade
+ *   setLens(lens)             the Workbench lens: {node(id), edge(e), ring, strong(e)}
+ *                             (or a node predicate); inactive nodes, links and labels fade
  *   focusNode(id, {zoom})     centre (and optionally zoom) on a node, and focus it
  *   fit(), zoomBy(f), pause(), resume(), destroy(), debug()
  *
@@ -382,7 +382,12 @@ export function createGraphView(host, options = {}) {
     if (focus) return e.src === focus || e.dst === focus ? "active" : "dim";
     /* A lens that dims nothing (Overview with no selection) lights nothing out of
        the crowd: its edges are "on", thinned by density like Global's. */
-    if (s.lens && s.lens.dims) return s.lens.edge(e) ? "lens" : "dim";
+    /* A capped lens (§2.7) lights its strongest derived links at full strength and
+       leaves the rest lit at the density alpha ("on"). */
+    if (s.lens && s.lens.dims) {
+      if (!s.lens.edge(e)) return "dim";
+      return s.lens.strong && !s.lens.strong(e) ? "on" : "lens";
+    }
     if (s.lens) return s.lens.edge(e) ? "on" : "dim";
     return "on";
   }
@@ -627,7 +632,8 @@ export function createGraphView(host, options = {}) {
         s.lens = { node: lens, edge: (e) => lens(e.src) && lens(e.dst), ring: null, dims: true };
       } else {
         s.lens = lens ? { node: lens.node, edge: lens.edge, ring: lens.ring || null,
-          dims: lens.dims !== false, order: lens.order || null } : null;
+          dims: lens.dims !== false, order: lens.order || null, strong: lens.strong || null }
+          : null;
       }
       requestDraw();
     },

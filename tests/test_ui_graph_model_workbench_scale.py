@@ -159,6 +159,7 @@ ok(hoverScene.every((l) => l.id === S || !crosses(l, sDisc)),
    "the hovered node's disc is a keep-out too");
 
 /* ---- vertical air between full-title lens labels (design review minor 2) ---- */
+eq(M.LENS_LABEL_PAD, 4, "4 px of air (§2.7)");
 const air = [sub(10, 200, 100, "Lit P"), sub(11, 230, 114, "Lit Q"), sub(12, 900, 600, "Ring")];
 const airBase = { ...base, k: 1, nodes: air.map(([n]) => n),
   positions: new Map(air.map(([n, p]) => [n.id, p])),
@@ -211,8 +212,10 @@ ok(thinned < 0.4, "a dense Workbench thins its derived links");
 near(M.edgeLook(derived, W, drawn, "lens").alpha, 0.4, "a lens-lit derived link: full 0.4");
 near(M.edgeLook(wiki, W, drawn, "lens").alpha, W.wikiAlpha, "a lens-lit written link: full");
 near(M.edgeLook(derived, W, drawn, "on").alpha, thinned, "at rest: density-scaled");
-near(M.edgeLook(derived, W, drawn, "dim").alpha, thinned * 0.2, "dimmed: density x fade");
-near(M.edgeLook(wiki, W, drawn, "dim").alpha, W.wikiAlpha * 0.2, "a dimmed written link: fade");
+eq(M.EDGE_DIM, 0.2, "a dimmed edge keeps 20% (§2.7)");
+near(M.edgeLook(derived, W, drawn, "dim").alpha, thinned * M.EDGE_DIM, "dimmed: density x fade");
+near(M.edgeLook(wiki, W, drawn, "dim").alpha, W.wikiAlpha * M.EDGE_DIM,
+     "a dimmed written link: fade");
 const active = M.edgeLook(derived, W, drawn, "active");
 eq([active.token, active.alpha, active.width], ["--accent", 1, 0.75],
    "the hovered node's links: accent, full, 1.5x width");

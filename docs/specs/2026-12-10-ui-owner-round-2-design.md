@@ -1810,8 +1810,8 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
   (Plain: degree ≥ 1), ties by id. Every resting label, a hub's included, is cut at the view's max
   length (20 graphemes) with "…". The full title shows only for the hovered node, the focused node and
   the root. Under a Workbench lens it shows for the lens's selection and for the notes the lens lights,
-  not for the root. The lens names at most k of the notes it lights, best connected first, and none of
-  the notes it dims (§2.7). A budgeted hub label is 1.3× and fades with zoom like the others, floored at 0.7. A
+  not for the root. The lens names at most k of the notes it lights, in the subject's relation order
+  (`lensOrder`, degree as the tie-break and fallback), and none of the notes it dims (§2.7). A budgeted hub label is 1.3× and fades with zoom like the others, floored at 0.7. A
   resting non-hub label in a budgeted view is drawn only once the zoom opacity reaches 0.45 (Global's
   resting alpha is then at least 0.45, about 3:1 on the paper; Plain keeps its 0.15 dim), so at fit
   only the budgeted hubs are labelled; the hovered node's neighbours are lit
@@ -1910,7 +1910,8 @@ Ported from `GI:334-385,880-1000,924-961`; `GS:332-490`.
   fade, and density-scaled alpha on derived edges.
   - A lens still says what it is about. Its selection (or the open note, with no lens) and the notes it
     lights keep their full titles at full strength, ranked above the budget.
-  - The lens names at most k = clamp(⌊canvas w·h / 90,000⌋, 6, 16) of the notes it lights, by degree.
+  - The lens names at most k = clamp(⌊canvas w·h / 90,000⌋, 6, 16) of the notes it lights, in the subject's
+    relation order (`lensOrder`, degree as the tie-break and fallback; see below).
     Without this cap a hub selected in Overview stacked 21 full titles over the cluster. A lit note past
     the cap is named on hover or focus. The selection and hover/focus are never capped.
   - A note the lens dims gets no label. It was placed faded to about 0.03, which was noise: 61 labels at
@@ -1929,10 +1930,23 @@ Ported from `GI:334-385,880-1000,924-961`; `GS:332-490`.
     (the subject and the lit notes) keep 4 px of vertical air between them. A lens that can name
     every lit note adds no air, so each one is still named (PR-T M1). A full lens or subject title wider than the canvas less 4 px is cut to
     fit with "…". A hovered note keeps its full title (the tooltip has it).
-  - **Recorded, unchanged:** Evidence, and Missing or Suspicious with nothing selected, light most
-    derived edges. Those draw at the full 0.4, unthinned, per the "lens-lit edges full" rule, which on
-    a dense graph brings back the derived hairball. A cap or density for lenses that light most of the
-    graph is a follow-up.
+  - **The lens edge cap (the lens-cap follow-up, team-lead ruling).** Evidence and Suspicious (with
+    or without a selection) and Missing with nothing selected light derived links across the whole
+    graph; drawn at the full 0.4 they brought the derived hairball back. Those three lenses now draw
+    at most `LENS_EDGE_BUDGET` = 40 of the derived links they light at full strength. The 40 are
+    ranked: the selection's own links first, then weight, then the better-connected pair (the sum of
+    the two ends' links in view), then a stable key, so the same links win whatever order they
+    arrive in. The rest stay lit (not dimmed) at the density alpha. Written links are never capped.
+    The live status line under the rail counts them: "Strongest 40 derived links shown; +N more
+    lit." The number is fixed rather than scaled to the canvas, so the count read out does not
+    change when the window does. Missing with a selection lights only the selection's links, and
+    Overview, Incoming and Outgoing are about the selection; none of those is capped. Recorded
+    departures from the ruling: Suspicious is capped with a selection too, since it lights the same
+    graph-wide set either way, and the selection's links rank first. With every clique link at weight
+    0.4, the pair tie-break decides the 40.
+  - **The subject's clear space.** The lens subject's label keeps `SUBJECT_LABEL_AIR` = 8 px clear on
+    every side. A lit name, bold hub names included, that would sit closer is not drawn there (PR
+    #193 design nit: a lit hub's bold name stacked 4 px under the subject's).
   - The edges a dimming lens lights are drawn at their full alpha with no density factor. Dimmed edges
     are density-scaled, then faded to 20%.
   - A lens that dims nothing (Overview with no selection) leaves every edge density-scaled, as in

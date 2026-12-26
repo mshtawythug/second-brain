@@ -1,0 +1,172 @@
+"""U2-02 §2.7, the lens edge cap and the subject's clear space, executed under node.
+
+Evidence, Suspicious, and Missing with nothing selected light derived links across the
+whole graph. ``workbench_model.lensEdgeCap`` keeps at most ``LENS_EDGE_BUDGET`` of them
+at full strength, chosen in this order:
+
+1. the selection's own links;
+2. then by weight;
+3. then the better-connected pair;
+4. then a stable key.
+
+Every other lit link is drawn at the density alpha and counted in the status line
+("+N more lit"). Written links are never capped. ``graph_model.labelPlan`` keeps
+``SUBJECT_LABEL_AIR`` clear around the lens subject's label, so a lit name never
+stacks right under it. Every id and title is synthetic.
+"""
+from __future__ import annotations
+
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from tests.test_ui_graph_workbench_model import GRAPH_MODEL, WORKBENCH_MODEL
+
+pytestmark = pytest.mark.nodb
+
+HARNESS = r"""
+import * as G from "./graph_model.mjs";
+import * as W from "./workbench_model.mjs";
+
+const failures = [];
+function eq(actual, expected, what) {
+  const a = JSON.stringify(actual), b = JSON.stringify(expected);
+  if (a !== b) failures.push(`${what}: expected ${b}, got ${a}`);
+}
+function ok(cond, what) { if (!cond) failures.push(what); }
+
+const id = (n) => `d0000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const node = (i) => ({ id: id(i), title: `Synthetic note ${i}`, tier: "vault", source: null,
+  content_type: "note", folder: "/", tags: [], date: null, distance: null });
+const der = (a, b, weight) => ({ src: id(a), dst: id(b), kind: "derived",
+  rule: weight === 1 ? "shared_thread" : weight === 0.7 ? "same_day_participant"
+    : "shared_participant", weight });
+const wiki = (a, b) => ({ src: id(a), dst: id(b), kind: "wiki" });
+
+/* 100 notes. Derived links: 10 at 1.0 (notes 0-9 to 10-19), 20 at 0.7 (20-39 to
+   40-59), 50 at 0.4 (60-99 in a chain, plus 10 from note 5 to 60-69). Written links:
+   0→1, 1→0 and 2→3 (2 and 3 stay "missing": no incoming, no outgoing). 80 derived
+   links in all. */
+const nodes = Array.from({ length: 100 }, (_, i) => node(i));
+const strong1 = Array.from({ length: 10 }, (_, i) => der(i, 10 + i, 1));
+const mid = Array.from({ length: 20 }, (_, i) => der(20 + i, 40 + i, 0.7));
+const chain = Array.from({ length: 40 }, (_, i) => der(60 + i, i === 39 ? 60 : 61 + i, 0.4));
+const fromFive = Array.from({ length: 10 }, (_, i) => der(5, 60 + i, 0.4));
+const written = [wiki(0, 1), wiki(1, 0), wiki(2, 3)];
+const view = { nodes, edges: [...strong1, ...mid, ...chain, ...fromFive, ...written] };
+const diag = W.diagnostics(view);
+const lens = (name, selectedId = null, v = view) =>
+  W.lensActive(name, { view: v, diagnostics: v === view ? diag : W.diagnostics(v), selectedId });
+const strongOf = (l, v = view) => v.edges.filter((e) => e.kind === "derived" && l.edge(e)
+  && (!l.strong || l.strong(e)));
+const keys = (es) => es.map(W.edgeKey).sort();
+
+eq(W.LENS_EDGE_BUDGET, 40, "the budget is 40 derived links");
+
+/* ---- Evidence, nothing selected: weight first, then the better-connected pair ---- */
+const ev = lens("evidence");
+const evStrong = strongOf(ev);
+eq(evStrong.length, 40, "Evidence lights 40 derived links at full strength");
+eq(ev.more, 40, "and counts the other 40 as more lit");
+ok([...strong1, ...mid].every((e) => ev.strong(e)), "every 1.0 and 0.7 link is among them");
+/* Of the 0.4 links, the ones at note 5 (5 links of its own + the chain's 2) win
+   the pair tie-break over the chain's (2 + 2), and those at 60-69 among the chain. */
+ok(fromFive.every((e) => ev.strong(e)), "the better-connected 0.4 pairs come next");
+ok(chain.filter((e) => ev.strong(e)).length === 0,
+   `no chain-only link fits (${chain.filter((e) => ev.strong(e)).length})`);
+eq(W.lensCapText(ev), "Strongest 40 derived links shown; +40 more lit.", "the status line");
+
+/* Deterministic whatever the edge order. */
+const shuffled = { nodes, edges: [...view.edges].reverse() };
+eq(keys(strongOf(lens("evidence", null, shuffled), shuffled)), keys(evStrong),
+   "the same 40 links whatever order the edges arrive in");
+
+/* ---- Evidence with a selection: the selection's own links rank first ---- */
+const ev70 = lens("evidence", id(70));
+ok(chain.filter((e) => e.src === id(70) || e.dst === id(70)).every((e) => ev70.strong(e)),
+   "the selection's own 0.4 links outrank stronger links elsewhere");
+eq(strongOf(ev70).length, 40, "still 40 in all");
+
+/* ---- Suspicious (any selection) and Missing with nothing selected are capped ---- */
+const sus = lens("suspicious");
+eq([strongOf(sus).length, sus.more], [40, 10], "Suspicious: 40 of the 50 low-confidence links");
+ok(lens("suspicious", id(3)).more === 10, "Suspicious with a selection is capped the same way");
+const miss = lens("missing");
+ok(miss.more > 0 && strongOf(miss).length === 40,
+   `Missing, nothing selected: capped (${miss.more})`);
+ok(miss.edge(written[2]) && miss.strong(written[2]),
+   "a written link Missing lights is never capped");
+const missSel = lens("missing", id(5));
+eq([missSel.strong, missSel.more], [null, 0],
+   "Missing with a selection lights its 11 links only: under the cap");
+
+/* ---- The lenses about the selection are never capped ---- */
+const fan = { nodes, edges: Array.from({ length: 60 }, (_, i) => der(0, 1 + i, 0.4)) };
+for (const name of ["overview", "incoming", "outgoing"]) {
+  const l = lens(name, id(0), fan);
+  eq([l.strong, l.more], [null, 0], `${name} is not capped`);
+}
+eq(W.lensCapText(lens("overview", id(0), fan)), "", "an uncapped lens adds nothing to the line");
+eq(lens("evidence", null, fan).more, 20, "while Evidence on the same fan is");
+
+/* ---- Under the budget nothing is capped ---- */
+const small = { nodes, edges: strong1 };
+const evSmall = lens("evidence", null, small);
+eq([evSmall.strong, evSmall.more, W.lensCapText(evSmall)], [null, 0, ""], "10 links: no cap");
+
+/* ---- labelPlan: the subject's label keeps SUBJECT_LABEL_AIR clear ---- */
+const C = G.VIEW_CONFIGS.workbench;
+const measure = (text, size) => [...text].length * size * 0.55;
+const S = id(500), L = id(501);
+const labelNodes = [{ ...node(500), title: "Sub" }, { ...node(501), title: "A long lit title" }];
+const plan = (litY) => G.labelPlan({ config: C, k: 1, hoveredId: null, rootId: null, measure,
+  nodes: labelNodes, positions: new Map([[S, { x: 500, y: 100, r: 6 }],
+    [L, { x: 530, y: litY, r: 4 }]]),
+  degree: new Map([[S, 1], [L, 1]]), depth1: new Set(), width: 1440, height: 900,
+  lensLit: new Set([S, L]), lensRing: S, inkFor: () => null });
+const subj = plan(400).find((l) => l.id === S);
+ok(subj && subj.subject, "the subject is labelled");
+/* The lit label's box starts `gap` px under the subject's (its disc clear of it). */
+const litAt = (gap) => plan(subj.y1 + gap - 4 - 3).find((l) => l.id === L);
+eq(G.SUBJECT_LABEL_AIR, 8, "8 px of clear space");
+ok(!litAt(5), "a lit name 5 px under the subject's is not drawn there");
+const clear = litAt(9);
+ok(clear && clear.y0 >= subj.y1 + G.SUBJECT_LABEL_AIR, "9 px under it, it is");
+/* Side by side: the clear space holds on the sides too. */
+const far = plan(400).find((l) => l.id === L);
+const litW = far.x1 - far.x0;
+const besideAt = (gap) => G.labelPlan({ config: C, k: 1, hoveredId: null, rootId: null, measure,
+  nodes: labelNodes, positions: new Map([[S, { x: 500, y: 100, r: 6 }],
+    [L, { x: subj.x1 + gap + litW / 2, y: 100, r: 4 }]]),
+  degree: new Map([[S, 1], [L, 1]]), depth1: new Set(), width: 1440, height: 900,
+  lensLit: new Set([S, L]), lensRing: S, inkFor: () => null }).find((l) => l.id === L);
+ok(!besideAt(4), "a lit name 4 px beside the subject's is not drawn there");
+ok(besideAt(10), "10 px beside it, it is");
+
+if (failures.length) { console.log(failures.join("\n")); process.exit(1); }
+console.log("ok");
+"""
+
+
+def test_the_lens_edge_cap_and_subject_air(tmp_path: Path) -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    shutil.copy(GRAPH_MODEL, tmp_path / "graph_model.mjs")
+    # The browser resolves the /static/ specifier; node gets the sibling copy.
+    source = WORKBENCH_MODEL.read_text(encoding="utf-8")
+    specifier = '"/static/graph_model.js"'
+    assert source.count(specifier) == 1
+    (tmp_path / "workbench_model.mjs").write_text(
+        source.replace(specifier, '"./graph_model.mjs"'), encoding="utf-8")
+    (tmp_path / "harness.mjs").write_text(HARNESS, encoding="utf-8")
+
+    result = subprocess.run(
+        [node, str(tmp_path / "harness.mjs")],
+        capture_output=True, text=True, timeout=60, check=False,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.strip() == "ok"
