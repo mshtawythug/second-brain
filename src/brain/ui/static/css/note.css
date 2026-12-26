@@ -10,6 +10,16 @@
 
 
 .note-title { font-size: var(--t-h1); font-family: var(--font-read); line-height: 1.15; }
+/* The title takes focus when a note opens (js/inspector.js focusNoteTitle). It
+   is not operable (tabindex -1), so the global box ring, which reads as a text
+   field around a big serif line, is replaced by an accent underline: "you are
+   here", with no layout shift (design review of PR #178, M2). */
+.note-title:focus-visible {
+  outline: none;
+  text-decoration: underline var(--accent);
+  text-decoration-thickness: 0.06em;
+  text-underline-offset: 0.18em;
+}
 .note-bar {
   display: flex; align-items: center; gap: var(--s-3);
   margin: var(--s-3) 0; padding-bottom: var(--s-3);

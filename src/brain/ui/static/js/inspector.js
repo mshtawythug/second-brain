@@ -109,10 +109,21 @@ function isTextEntry(node) {
 
 /* When a note opens, keyboard focus moves to its title, so a keyboard or
    screen-reader user lands on what opened instead of on <body> (the row or
-   link that opened it is usually redrawn away). Not on the landing open (the
-   page is just loading), and never from a text field: someone typing a new
-   search while the note loads keeps their caret. */
+   link that opened it is usually redrawn away). Never from a text field:
+   someone typing a new search while the note loads keeps their caret. And
+   never before the user has done anything: the Home landing and a deep link or
+   reload of a `?id=` URL open a note at boot, and script focus with no prior
+   input counts as :focus-visible, so it would paint a ring on page load
+   (design review M1). The page's own first pointer or key press is that test
+   (navigator.userActivation is not: automation and some navigations report it
+   already set at load). */
+let userHasActed = false;
+for (const type of ["pointerdown", "keydown"]) {
+  window.addEventListener(type, () => { userHasActed = true; }, { capture: true, once: true });
+}
+
 function focusNoteTitle() {
+  if (!userHasActed) return;
   if (isTextEntry(document.activeElement)) return;
   const title = document.querySelector("#inspector .note-title");
   if (title) title.focus({ preventScroll: true });
@@ -150,7 +161,7 @@ export async function openNote(id, { origin, landing = false } = {}) {
        prompt, and the token notice offers a copy box of nothing.
        tests/test_ui_browser_draft_safety.py pins both. */
     dispatch({ note, draftBody: note.body ?? "" });
-    if (!landing) focusNoteTitle();
+    focusNoteTitle();
   } catch (error) {
     if (state.selectedId !== id) return;
     dispatch({ note: null });

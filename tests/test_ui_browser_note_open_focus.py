@@ -104,3 +104,44 @@ def test_typing_while_a_note_loads_keeps_the_caret(
         assert page.input_value("#q") == "gard"
     finally:
         page.context.close()
+
+
+def test_a_deep_link_to_a_note_does_not_take_focus_on_load(browser: Any, origin: str) -> None:
+    """Design M1: a fresh page on ?id= opens the note but leaves focus alone."""
+    loaded = boot(browser, origin, stubs=STUBS, query=f"?id={NOTE_ID}")
+    page = loaded.page
+    try:
+        page.wait_for_selector("#inspector .note-title", state="visible")
+        page.wait_for_timeout(100)
+        assert page.evaluate("() => document.activeElement === document.body")
+    finally:
+        page.context.close()
+
+
+def test_a_keyboard_open_marks_the_title_with_an_accent_underline_not_a_box(
+        browser: Any, origin: str) -> None:
+    """Design M2: the focused title reads as "you are here", not as a text field."""
+    loaded = boot(browser, origin, stubs=STUBS)
+    page = loaded.page
+    try:
+        page.focus(f'#discovery a.disc-row[href="?id={NOTE_ID}"]')
+        page.keyboard.press("Enter")
+        page.wait_for_function(TITLE_HAS_FOCUS, timeout=5000)
+        style = page.evaluate("""() => {
+            const s = getComputedStyle(document.querySelector('#inspector .note-title'));
+            const probe = document.createElement('span');
+            probe.style.color = 'var(--accent)';
+            document.body.appendChild(probe);
+            const accent = getComputedStyle(probe).color;
+            probe.remove();
+            return { outline: s.outlineStyle, line: s.textDecorationLine,
+                     color: s.textDecorationColor, accent,
+                     visible: document.querySelector('#inspector .note-title')
+                         .matches(':focus-visible') };
+        }""")
+        assert style["visible"], style
+        assert style["outline"] == "none", style
+        assert "underline" in style["line"], style
+        assert style["color"] == style["accent"], style
+    finally:
+        page.context.close()
