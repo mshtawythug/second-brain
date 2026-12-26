@@ -39,12 +39,14 @@ const HEADING = "Table of contents";
 const LIST_ID = "toc-list";
 /* The current-section line, as a fraction of the scroller's height (U2-13). */
 const CURRENT_LINE = 0.3;
+/* Sub-pixel scroll rounding is not the reader scrolling. */
+const PIN_SLACK_PX = 1;
 
 let wired = false;
 /* Session-only, so it survives the re-render every dispatch causes. */
 let collapsed = false;
 /* The live observer and the clicked heading it holds the mark on, if any. */
-let tracker = { observer: null, unlisten: null, pinnedId: null, noteId: null };
+let tracker = { observer: null, unlisten: null, pinnedId: null, pinnedAt: null, noteId: null };
 
 /* Idempotent by design: main.js's boot() calls this, and the browser harness
  * may call it again from page.evaluate. The second call must be a no-op rather
@@ -86,7 +88,9 @@ export function renderMarginalia() {
   if (!note || state.editing || note.withheld) return;
 
   /* A pin belongs to the note it was clicked in. */
-  if (tracker.noteId !== note.id) tracker = { ...tracker, pinnedId: null, noteId: note.id };
+  if (tracker.noteId !== note.id) {
+    tracker = { ...tracker, pinnedId: null, pinnedAt: null, noteId: note.id };
+  }
 
   const headings = tocEntries(note);
   if (!headings.length) return;
@@ -170,7 +174,10 @@ function onTocClick(event, nav, headingId) {
      adding it to the tab order. preventScroll: the line above did the scroll. */
   if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
   target.focus({ preventScroll: true });
-  tracker = { ...tracker, pinnedId: headingId };
+  /* The pin holds until the READER scrolls: the scroll position the click left
+     is recorded, and any later position releases it (the scroll events of the
+     click's own jump land after this line and still read this position). */
+  tracker = { ...tracker, pinnedId: headingId, pinnedAt: scrollTopOf(scrollerOf(target)) };
   markCurrent(nav, headingId);
 }
 
@@ -212,23 +219,26 @@ function scrollerOf(node) {
   return null;
 }
 
+function scrollTopOf(scroller) {
+  return scroller ? scroller.scrollTop : window.scrollY;
+}
+
 function rootBox(root) {
   return root ? root.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
 }
 
 /* The id of the last heading whose top is above the current-section line, or
-   null for none. A clicked (pinned) heading wins while its top is still between
-   the top of the pane and the line: a short section's next heading can be above
-   the line too, and the reader asked for this one. Once it leaves that band,
-   either way, the rule above decides again. */
+   null for none. A clicked (pinned) heading wins until the reader scrolls away
+   from where the click left the pane: a short section's next heading can be
+   above the line too, and a last, short section may never reach it, but the
+   reader asked for this one. Once the reader scrolls, the rule decides again. */
 function currentHeadingId(targets, root) {
   const box = rootBox(root);
   const line = box.top + (box.bottom - box.top) * CURRENT_LINE;
   const pinned = targets.find((target) => target.id === tracker.pinnedId);
   if (pinned) {
-    const top = pinned.getBoundingClientRect().top;
-    if (top >= box.top - 2 && top <= line) return pinned.id;
-    tracker = { ...tracker, pinnedId: null };
+    if (Math.abs(scrollTopOf(root) - tracker.pinnedAt) <= PIN_SLACK_PX) return pinned.id;
+    tracker = { ...tracker, pinnedId: null, pinnedAt: null };
   }
   let current = null;
   for (const target of targets) {
@@ -252,10 +262,11 @@ function trackCurrentSection(nav, headings) {
     for (const target of targets) observer.observe(target);
     tracker = { ...tracker, observer };
   }
-  /* The observer fires only when a heading crosses the band, and a clicked
-     heading the pane cannot bring up to the line (the last, short section)
-     never does: while a heading is pinned, the reader's own scroll re-decides,
-     at most once a frame. */
+  /* The observer fires only when a heading crosses the band, and a reader
+     scrolling near a clicked heading the pane cannot bring up to the line (the
+     last, short section) may cross none: while a heading is pinned, every
+     scroll re-decides, at most once a frame (currentHeadingId keeps the pin
+     until the position moves off the one the click left). */
   const scroller = root || window;
   let queued = false;
   const onScroll = () => {

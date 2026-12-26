@@ -61,6 +61,10 @@
 /* The title answers the hover too: the entry's link is what will open. */
 .related-rail li:hover .rail-row-title { color: var(--accent); }
 
+/* Pressed: ink on --accent-soft, as the tree's pressed rows are (accent on
+   accent-soft is under 4.5:1 in the light theme). */
+.related-rail li:active .rail-row-title { color: var(--ink); }
+
 .related-rail li:active,
 .note-aside > .backlinks-rail .rail-row:active {
   background: var(--accent-soft);
@@ -139,14 +143,16 @@
 
 /* TOUCH TARGETS (U2-22, gate 1): 44px rows at <=1279px or on a coarse
    pointer, written as gate 1's two halves, as controls.css does. A Related
-   entry needs no floor: its stretched link covers title and snippet, already
-   taller than 44px, and a floor on the title line would float it off its
-   snippet. */
+   entry's floor is on the ENTRY (its stretched link covers it), not on the
+   title's line, which a floor would float off its snippet; an entry with no
+   snippet still gets the full 44px. */
 @media (max-width: 1279px) {
   .note-aside > .backlinks-rail .rail-row { min-block-size: 2.75rem; align-content: center; }
+  .related-rail li { min-block-size: 2.75rem; }
 }
 @media (pointer: coarse) {
   .note-aside > .backlinks-rail .rail-row { min-block-size: 2.75rem; align-content: center; }
+  .related-rail li { min-block-size: 2.75rem; }
 }
 
 /* The one-line notice shown in Related's place when the server will not rank

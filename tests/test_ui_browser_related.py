@@ -206,6 +206,25 @@ def test_clicking_the_snippet_opens_the_note_too(page: Any) -> None:
     )
 
 
+def test_a_related_entry_is_a_44px_target_at_touch_widths(page: Any) -> None:
+    """U2-22: the floor is on the entry, so one with no snippet still has it;
+    the title's own line carries none (it would float off its snippet). The
+    rail is a closed drawer at 1024, so the stylesheet's floor is read."""
+    page.set_viewport_size({"width": 1024, "height": 700})
+    _open(page)
+    page.wait_for_selector(_RAIL)
+    floors = page.evaluate(
+        """(rail) => {
+            const li = document.querySelector(rail + " li");
+            return { entry: parseFloat(getComputedStyle(li).minHeight) || 0,
+                     line: parseFloat(getComputedStyle(li.querySelector(".rail-row"))
+                                      .minHeight) || 0 };
+        }""",
+        _RAIL,
+    )
+    assert floors == {"entry": 44, "line": 0}, floors
+
+
 def test_a_long_token_does_not_widen_the_rail_at_1280(page: Any) -> None:
     page.set_viewport_size({"width": 1280, "height": 900})
     _RELATED["payload"] = _compact_payload()

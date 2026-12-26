@@ -670,6 +670,13 @@ def test_a_clicked_last_heading_that_never_reaches_the_line_lets_go_on_scroll(
     _dispatch_note(page, {**NOTE_PAYLOAD, "id": "n-tail", "headings": headings,
                           "html": html})
     page.locator(".marginalia .toc a").nth(2).click()
+    # Two frames: the click's own jump fires scroll events after the click
+    # handler returns; they must not release the pin (code and design review,
+    # 0c2beb2f). Only the reader's scroll below does.
+    page.evaluate(
+        "() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))"
+    )
+    page.wait_for_timeout(100)
     assert _current_titles(page) == ["Tail 2"]
 
     page.evaluate("() => { document.getElementById('inspector').scrollTop -= 400; }")
