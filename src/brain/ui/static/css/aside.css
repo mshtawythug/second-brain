@@ -70,4 +70,4 @@
 /* Related's list scrolls inside its card past 32vh, as the TOC does past 40vh. */
 .note-aside > .related-rail ul { max-height: 32vh; overflow-y: auto; }
 
-/* The Graph view card's own layout (22rem, canvas, buttons) is graph_rail.css's. */
+/* The Graph view card's own layout (16rem canvas, buttons) is graph_rail.css's. */

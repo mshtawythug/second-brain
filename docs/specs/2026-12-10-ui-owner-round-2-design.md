@@ -1789,8 +1789,10 @@ v0.3.0's 0.6 font is 7.2 px, which cannot be read in the card, so the rail draws
 initial fit may zoom up to **2.0** (`RAIL_FIT_MAX_ZOOM`), not 1.0: at 1.0 a 13-note graph was 120 px across
 in a 250 px canvas. Its discs stop growing at zoom 1.0 (`discZoomMax`), so the fit spreads the notes
 without swelling their discs over their neighbours' names. It keeps 14 px free over and under the fitted
-nodes (`fitLabelRoom`), so no name is cut by the canvas's top or bottom edge. Every other view keeps the
-1.0 fit cap, discs that scale with the zoom, and no label room.
+nodes (`fitLabelRoom`), so no name is cut by the canvas's top or bottom edge. **The rail centres on the
+open note** (`anchorRoot`): the root alone feels a `forceX`/`forceY` of 0.5 towards the layout centre, so
+at depth 2-3 its own neighbours keep the inner ring. Every other view keeps the 1.0 fit cap, discs that
+scale with the zoom, no label room and no root anchor.
 
 Forces: charge `−100·repel` (`forceManyBody`), `forceCenter(centre)`, `forceLink.distance(linkDistance)`,
 `forceCollide(radius)` ×3 iterations, optional `forceRadial` (`GI:1036-1043`). Zoom extent [0.25, 4]

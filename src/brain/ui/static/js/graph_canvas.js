@@ -31,7 +31,8 @@
  */
 
 import {
-  forceCenter, forceCollide, forceLink, forceManyBody, forceRadial, forceSimulation,
+  forceCenter, forceCollide, forceLink, forceManyBody, forceRadial, forceSimulation, forceX,
+  forceY,
 } from "/static/vendor/d3-force.js";
 import { quadtree } from "/static/vendor/d3-quadtree.js";
 import * as M from "/static/graph_model.js";
@@ -152,6 +153,7 @@ export function createGraphView(host, options = {}) {
     }));
   }
 
+  const ROOT_ANCHOR = 0.5;
   function makeSimulation(fresh) {
     if (s.sim) s.sim.stop();
     const nodes = [...s.simNodes.values()];
@@ -163,6 +165,13 @@ export function createGraphView(host, options = {}) {
       .force("link", forceLink(links).id((d) => d.id).distance(c.linkDistance))
       .force("collide", forceCollide((d) => d.r).iterations(3));
     if (c.radial) sim.force("radial", forceRadial(0.8 * Math.min(s.w, s.h) / 2, 0, 0).strength(0.2));
+    /* `anchorRoot` (the rail card, PR-U design review): the open note is pulled to the
+       layout's centre, so at depth 2-3 its own neighbours keep the inner ring instead of
+       the centre of mass deciding where it lands. Only the root feels this force. */
+    if (c.anchorRoot && s.rootId) {
+      const pull = (d) => (d.id === s.rootId ? ROOT_ANCHOR : 0);
+      sim.force("rootX", forceX(0).strength(pull)).force("rootY", forceY(0).strength(pull));
+    }
     if (!fresh) sim.alpha(0.3);
     sim.on("tick", () => { s.tree = null; requestDraw(); });
     s.sim = sim;

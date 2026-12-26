@@ -46,7 +46,7 @@ export const VIEW_CONFIGS = Object.freeze({
     /* PR-U (§2.5): hub names at 1.3x (1.7x spans half the card); font 0.9, as 0.6 is
        7.2 px; the fit may zoom to 2x to fill the card, but discs stop growing at 1x,
        and 14 px stay free over and under the nodes for names. */
-    fitMaxZoom: RAIL_FIT_MAX_ZOOM, fitLabelRoom: 14, discZoomMax: 1,
+    fitMaxZoom: RAIL_FIT_MAX_ZOOM, fitLabelRoom: 14, discZoomMax: 1, anchorRoot: true,
   }),
   local: view({
     name: "local", depth: 1, scale: 1.1, repel: 3.0, centre: 0.05, linkDistance: 240,

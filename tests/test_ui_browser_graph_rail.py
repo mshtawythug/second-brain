@@ -289,7 +289,8 @@ def test_hover_shows_a_text_tooltip_and_a_click_opens_the_note(page_for: Any) ->
 def test_a_depth_change_or_a_save_keeps_the_card_and_its_search(page_for: Any) -> None:
     """The card and its view survive a depth change and a save (a new revision):
     the same figure re-lays its view out, and the query in "Search graph…" stays."""
-    page = page_for(RailApi())
+    api = RailApi()
+    page = page_for(api)
     _open(page)
     page.pg.eval_on_selector(CARD, "c => { c.dataset.probe = 'kept'; }")
     page.pg.fill(f"{CARD} .rail-graph-search-input", "Neighbour 05")
@@ -302,13 +303,79 @@ def test_a_depth_change_or_a_save_keeps_the_card_and_its_search(page_for: Any) -
     assert page.pg.get_attribute(CARD, "data-probe") == "kept"
     _until(page, matched, H.nid(105), 5)
 
+    asked = len(api.graph_requests())
     page.pg.evaluate("async () => { const s = await import('/static/js/store.js');"
-                     " s.dispatch({ note: { ...s.state.note,"
-                     " revision: (s.state.note.revision || 0) + 1 } }); }")
+                     " s.bumpNoteRevision(s.state.note.id);"
+                     " s.dispatch({ note: { ...s.state.note } }); }")
+    deadline = time.monotonic() + 15
+    while len(api.graph_requests()) == asked and time.monotonic() < deadline:
+        page.pg.wait_for_timeout(50)
+    assert api.graph_requests()[asked:] == [f"/api/notes/{H.ROOT_ID}/graph?depth=2"]
     page.pg.wait_for_function(READY, timeout=30_000)
     assert page.pg.get_attribute(CARD, "data-probe") == "kept"
     assert page.pg.input_value(f"{CARD} .rail-graph-search-input") == "Neighbour 05"
     _until(page, matched, H.nid(105), 5)
+
+
+def test_at_depth_2_the_open_note_stays_near_the_middle(page_for: Any) -> None:
+    """The rail anchors the open note (PR-U design review): a root with one
+    neighbour that leads to ten more is not pushed to the card's edge."""
+    def lopsided(depth: int) -> dict[str, Any]:
+        nodes = [H.node(H.ROOT_ID, "Planning Sync", distance=0),
+                 H.node(H.nid(101), "Neighbour 01", distance=1)]
+        edges = [{"src": H.ROOT_ID, "dst": H.nid(101), "kind": "wiki"}]
+        for i in range(2, 12):
+            nodes.append(H.node(H.nid(200 + i), f"Far Note {i:02d}", distance=2))
+            edges.append({"src": H.nid(101), "dst": H.nid(200 + i), "kind": "wiki"})
+        return H.payload(nodes, edges, scope="note", root=H.ROOT_ID, depth=2)
+
+    page = page_for(RailApi(local=lopsided))
+    _open(page)
+    info = _debug(page)
+    (root,) = [n for n in info["nodes"] if n["id"] == H.ROOT_ID]
+
+    assert abs(root["x"] / info["w"] - 0.5) <= 0.2, root
+    assert abs(root["y"] / info["h"] - 0.5) <= 0.2, root
+
+
+def test_with_storage_off_the_depth_lasts_the_session(page_for: Any) -> None:
+    """Regression (PR #208 code review): with the depth key unreadable, a chosen
+    depth still carries to the next note's card."""
+    api = RailApi()
+    page = page_for(api)
+    page.pg.add_init_script("""(() => {
+      const off = (fn) => function (k, ...rest) {
+        if (k === 'brain-ui-graph-depth') throw new Error('storage off');
+        return fn.call(this, k, ...rest); };
+      Storage.prototype.getItem = off(Storage.prototype.getItem);
+      Storage.prototype.setItem = off(Storage.prototype.setItem); })()""")
+    page.pg.reload()
+    from tests.ui_boot import wait_for_boot
+    wait_for_boot(page.pg)
+    _open(page)
+    page.pg.click(f'{CARD} .rail-graph-chip[data-value="2"]')
+    _until(page, f"async id => {RAIL}.debug().nodes.some(n => n.id === id)", H.nid(200), 30)
+
+    _open(page, H.nid(101))
+    assert api.graph_requests()[-1] == f"/api/notes/{H.nid(101)}/graph?depth=2"
+    assert _pressed(page, "2")
+
+
+def test_discs_stop_growing_while_the_fit_zooms_on(page_for: Any) -> None:
+    """The rail's discs stay at their world size past zoom 1 (`discZoomMax`), and
+    the fit keeps equal room over and under the nodes (`fitLabelRoom`, both edges)."""
+    page = page_for(RailApi())
+    _open(page)
+    info = _debug(page)
+    (root,) = [n for n in info["nodes"] if n["id"] == H.ROOT_ID]
+    world = page.pg.evaluate("async () => { const M = await import('/static/graph_model.js');"
+                             " return M.radius(12, M.VIEW_CONFIGS.rail, '2026-11-02'); }")
+
+    assert info["cam"]["k"] > 1.2
+    assert root["r"] == pytest.approx(world, abs=0.05)
+    top = min(n["y"] - n["r"] for n in info["nodes"])
+    bottom = info["h"] - max(n["y"] + n["r"] for n in info["nodes"])
+    assert abs(top - bottom) < 2, (top, bottom)
 
 
 def test_escape_clears_the_search(page_for: Any) -> None:
