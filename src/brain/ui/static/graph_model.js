@@ -94,6 +94,8 @@ export const SUBJECT_LABEL_STEP = 1.15;
 export const SUBJECT_WEIGHT = 700;   /* measured at this weight too: it is drawn bold */
 export const KEEP_OUT_PAD = 6;
 export const LENS_LABEL_PAD = 4;
+/* Clear space on every side of the lens subject's label (lens-cap PR). */
+export const SUBJECT_LABEL_AIR = 8;
 /* A label drawn INSIDE a node has no halo, so its ink must stand on the node's own
    fill: WCAG's 4.5:1 for text. When neither ink reaches it, the label goes below. */
 export const INSIDE_LABEL_CONTRAST = 4.5;
@@ -435,16 +437,42 @@ export function budgetHubs(deg, config, width, height) {
    lens's selection) > neighbours of hovered and the notes a lens lights >
    depth-1 neighbours where the view labels them > hubs by degree > the rest >
    the notes a lens dims (placed last, so culled first, and faded); a label that
-   would overlap one already placed is skipped for the frame. */
+   would overlap one already placed is skipped for the frame. The work is split:
+   labelScene (who is what), labelRanked (the order), labelAlpha, labelLook (text
+   and size), labelSlot (where it goes, or nowhere). */
 export function labelPlan(input) {
-  const { config, k, hoveredId, rootId, measure, positions } = input;
+  const scene = labelScene(input);
+  const placed = [];
+  let lensNamed = 0;
+  for (const { n, r: rk, d } of labelRanked(input, scene)) {
+    if (scene.budget && rk === 6) continue;
+    if (rk === 2 && scene.lensLit && lensNamed >= scene.lensCap) continue;
+    const hub = scene.hubOf(n.id, d);
+    const alpha = labelAlpha(rk, hub, scene);
+    if (alpha <= 0.01) continue;
+    /* GS-00 (§2.6): a budgeted view labels only its hubs at fit; another resting
+       label follows the zoom fade once the zoom opacity reaches 0.45. */
+    if (scene.budget && rk === 5 && scene.base < BUDGET_REST_MIN_OPACITY) continue;
+    const look = labelLook(n, rk, hub, input, scene);
+    const slot = labelSlot(n, rk, hub, look, input, scene, placed);
+    if (!slot) continue;
+    placed.push({ id: n.id, text: look.text, alpha, hub, ink: look.ink, subject: look.isSubject,
+      size: look.size, inside: look.inside, ...slot });
+    if (rk === 2 && scene.lensLit) lensNamed += 1;
+  }
+  return placed;
+}
+
+/* Who is what this frame: the active (hovered/focused) node and its neighbours,
+   the lens, its subject, the budget, the keep-out discs. */
+function labelScene(input) {
+  const { config, k, hoveredId, rootId, positions } = input;
   /* The keyboard-focused (or touch-selected) node is treated like the hovered one
      (gate 5: a sighted keyboard user sees where they are): full title, top
      priority, its neighbours lit, everything else faded. */
   const focusedId = input.focusedId || null;
   const activeId = hoveredId || focusedId;
   const deg = input.degree || new Map();
-  const depth1 = input.depth1 || new Set();
   const lit = activeId && input.neighbours ? input.neighbours.get(activeId) || new Set() : new Set();
   /* The Workbench lens (PR-T design review M1): the nodes a lens lights are
      named like the hovered node's neighbours, at full opacity; the ones it dims
@@ -455,116 +483,126 @@ export function labelPlan(input) {
      note: the ring is named in full and the root follows the lens like any other
      note (PR-T design review round 2, m7). */
   const subject = lensLit ? input.lensRing || null : rootId;
-  const base = labelOpacity(k, config);
-  const isActive = (id) => id === hoveredId || id === focusedId;
   /* GS-00: a budgeted view labels only its top-k hubs, truncated at rest, fading
      with zoom to HUB_LABEL_FLOOR; the full title is for hover, focus and root. */
-  const budget = config.hubBudget
-    ? budgetHubs(deg, config, input.width, input.height) : null;
-  const hubOf = (id, d) => (budget ? budget.has(id) : isHub(d, config));
+  const budget = config.hubBudget ? budgetHubs(deg, config, input.width, input.height) : null;
+  /* Workbench at scale: under a budget a lens names at most hubBudget() of the
+     notes it lights, and none of the notes it dims. Its selection (rank 1) and
+     hover/focus (rank 0) are never capped; hover names a lit note past the cap. */
+  const lensCap = budget && lensLit ? hubBudget(input.width, input.height) : Infinity;
+  const keepOut = [lensLit ? subject : null, hoveredId, focusedId]
+    .filter((id, i, all) => id && all.indexOf(id) === i && positions.has(id))
+    .map((id) => ({ id, ...positions.get(id) }));
+  return {
+    config, activeId, deg, lit, lensLit, subject, budget, lensCap, keepOut,
+    base: labelOpacity(k, config),
+    isActive: (id) => id === hoveredId || id === focusedId,
+    hubOf: (id, d) => (budget ? budget.has(id) : isHub(d, config)),
+    /* Air only when the lens lights more than it can name: a small lens still
+       names every lit note (PR-T design review M1). */
+    crowded: lensLit !== null && lensLit.size > lensCap,
+    discs: discGrid(input.nodes, positions),
+  };
+}
+
+/* The nodes on screen in placement order: by rank, then (under a lens, among the
+   notes it lights) the subject's relation order (the inspector's STRONG
+   RELATIONS order, passed in by workbench.js), then degree, then input order. */
+function labelRanked(input, scene) {
+  const { isActive, subject, lit, lensLit, config, deg } = scene;
+  const depth1 = input.depth1 || new Set();
   const rank = (n) => {
     if (isActive(n.id)) return 0;
     if (subject && n.id === subject) return 1;
     if (lit.has(n.id)) return 2;
     if (lensLit) return lensLit.has(n.id) ? 2 : 6;
     if (config.labelNeighbours && depth1.has(n.id)) return 3;
-    if (hubOf(n.id, deg.get(n.id) || 0)) return 4;
+    if (scene.hubOf(n.id, deg.get(n.id) || 0)) return 4;
     return 5;
   };
-  /* Under a lens, the lit notes go in the subject's relation order (the
-     inspector's STRONG RELATIONS order, passed in by workbench.js), then degree. */
   const order = lensLit && input.lensOrder ? input.lensOrder : null;
   const orderOf = (id) => (order.has(id) ? order.get(id) : Infinity);
   const byOrder = (a, b) => (order && a.r === 2 ? orderOf(a.n.id) - orderOf(b.n.id) || 0 : 0);
-  const ordered = input.nodes.filter((n) => positions.has(n.id))
+  return input.nodes.filter((n) => input.positions.has(n.id))
     .map((n, i) => ({ n, i, r: rank(n), d: deg.get(n.id) || 0 }))
     .sort((a, b) => a.r - b.r || byOrder(a, b) || b.d - a.d || a.i - b.i);
-  const placed = [];
-  const discs = discGrid(input.nodes, positions);
-  /* Workbench at scale: under a budget a lens names at most hubBudget() of the
-     notes it lights (rank 2, best connected first: `ordered` is by degree within a
-     rank), and none of the notes it dims. Its selection (rank 1) and hover/focus
-     (rank 0) are never capped; hover names a lit note past the cap. */
-  const lensCap = budget && lensLit ? hubBudget(input.width, input.height) : Infinity;
-  let lensNamed = 0;
-  const crowded = lensLit !== null && lensLit.size > lensCap;
-  const keepOut = [lensLit ? subject : null, hoveredId, focusedId]
-    .filter((id, i, all) => id && all.indexOf(id) === i && positions.has(id))
-    .map((id) => ({ id, ...positions.get(id) }));
-  const keptOut = (b, ownId) => keepOut.some((c) => c.id !== ownId && boxTouchesDisc(b, c, KEEP_OUT_PAD));
-  for (const { n, r: rk, d } of ordered) {
-    if (budget && rk === 6) continue;
-    if (rk === 2 && lensLit && lensNamed >= lensCap) continue;
-    const hub = hubOf(n.id, d);
-    let alpha;
-    /* A Workbench lens dims what it does not light (PR-T). The hovered node's (or
-       the lens's) lit nodes are at 1, a budgeted hub among them too (GS-00 code
-       review L2); a resting budgeted hub fades with zoom to HUB_LABEL_FLOOR. */
-    if (rk === 6) alpha = base * 0.2;
-    else if (rk <= 3) alpha = 1;
-    else if (hub) alpha = budget ? Math.max(base, HUB_LABEL_FLOOR) : 1;
-    else if (activeId) alpha = base * 0.2;
-    /* The floor keeps a resting label at ≥3:1 at the phone's fitted zoom
-       (design review of #179, M2) while the zoom fade still wins far out. */
-    else alpha = Math.max(base * config.restingAlpha, Math.min(base, config.restingFloor));
-    if (alpha <= 0.01) continue;
-    /* GS-00 (§2.6): a budgeted view labels only its hubs at fit; another resting
-       label follows the zoom fade once the zoom opacity reaches 0.45. */
-    if (budget && rk === 5 && base < BUDGET_REST_MIN_OPACITY) continue;
-    /* Under a budget the full title is for hover/focus, the subject (the lens's
-       selection, or the root) and the notes a lens lights (Workbench at scale). */
-    const full = budget
-      ? isActive(n.id) || n.id === subject || (lensLit !== null && lensLit.has(n.id))
-      : hub || isActive(n.id);
-    const lensLabel = lensLit !== null && (rk === 1 || rk === 2);
-    const isSubject = lensLit !== null && rk === 1;
-    const size = LABEL_BASE_PX * config.fontSize * (isSubject
-      ? Math.max(config.hubLabelMult, 1) * SUBJECT_LABEL_STEP : hub ? config.hubLabelMult : 1);
-    let text = full ? n.title : truncate(n.title, config.labelMax);
-    const weight = isSubject ? SUBJECT_WEIGHT : undefined;
-    if (lensLabel && full && input.width) {
-      text = fitTitle(text, size, (s, z) => measure(s, z, weight), input.width - 4);
-    }
-    const p = positions.get(n.id);
-    const w = measure(text, size, weight);
-    const ink = hub && !isSubject && w <= 2 * p.r - 2 && input.inkFor ? input.inkFor(n.id) : null;
-    const inside = ink !== null;
-    /* A label below a node near the canvas edge is slid back inside it (never cut
-       at x = 0); a label inside its node stays centred on it. */
-    const x = inside || !input.width ? p.x : clamp(p.x, w / 2 + 2, Math.max(w / 2 + 2, input.width - w / 2 - 2));
-    const at = (y) => ({ y, x0: x - w / 2, x1: x + w / 2,
-      y0: inside ? y - size / 2 : y, y1: inside ? y + size / 2 : y + size });
-    /* Air only when the lens lights more than it can name: a small lens still
-       names every lit note (PR-T design review M1). */
-    const air = lensLabel && full && crowded ? LENS_LABEL_PAD : 0;
-    const clearOfLabels = (b) => !placed.some((o) =>
-      !(b.x1 <= o.x0 || o.x1 <= b.x0 || b.y1 + air <= o.y0 || o.y1 <= b.y0 - air));
-    const below = at(inside ? p.y : p.y + p.r + LABEL_GAP);
-    /* A label that would overlap one already placed is skipped (§2.6). */
-    if (!clearOfLabels(below)) continue;
-    /* A label written across another node's disc reads as that node's (design
-       review m6), so it moves above its node when that slot is clear (design n3).
-       If it is not, the label is culled, except for the labels the owner asked to
-       always see: the hovered/focused node, the root, the active node's
-       neighbours, the depth-1 neighbours the rail and Local label (§2.6 ruling)
-       and hubs, which keep the below slot. The keep-out discs (the lens subject's
-       ring, the hovered/focused node) exempt no one: a label crossing one moves
-       above, and is culled when that slot crosses one too. */
-    let chosen = below;
-    const blocked = keptOut(below, n.id);
-    if (!inside && (blocked || discs.hits(below, n.id))) {
-      const above = at(p.y - p.r - LABEL_GAP - size);
-      const aboveFree = clearOfLabels(above) && !keptOut(above, n.id);
-      const exempt = rk <= 3 || hub;
-      if (aboveFree && !discs.hits(above, n.id)) chosen = above;
-      else if (blocked) { if (aboveFree && exempt) chosen = above; else continue; }
-      else if (!exempt) continue;
-    } else if (blocked) continue;
-    const { y, ...box } = chosen;
-    placed.push({ id: n.id, text, x, y, size, alpha, hub, inside, ink, subject: isSubject, ...box });
-    if (rk === 2 && lensLit) lensNamed += 1;
+}
+
+/* A Workbench lens dims what it does not light (PR-T). The hovered node's (or
+   the lens's) lit nodes are at 1, a budgeted hub among them too (GS-00 code
+   review L2); a resting budgeted hub fades with zoom to HUB_LABEL_FLOOR. */
+function labelAlpha(rk, hub, { base, budget, activeId, config }) {
+  if (rk === 6) return base * 0.2;
+  if (rk <= 3) return 1;
+  if (hub) return budget ? Math.max(base, HUB_LABEL_FLOOR) : 1;
+  if (activeId) return base * 0.2;
+  /* The floor keeps a resting label at ≥3:1 at the phone's fitted zoom
+     (design review of #179, M2) while the zoom fade still wins far out. */
+  return Math.max(base * config.restingAlpha, Math.min(base, config.restingFloor));
+}
+
+/* The label's text, size and (for a hub drawn inside its disc) ink. */
+function labelLook(n, rk, hub, input, scene) {
+  const { config, budget, isActive, subject, lensLit } = scene;
+  const { measure } = input;
+  /* Under a budget the full title is for hover/focus, the subject (the lens's
+     selection, or the root) and the notes a lens lights (Workbench at scale). */
+  const full = budget
+    ? isActive(n.id) || n.id === subject || (lensLit !== null && lensLit.has(n.id))
+    : hub || isActive(n.id);
+  const lensLabel = lensLit !== null && (rk === 1 || rk === 2);
+  const isSubject = lensLit !== null && rk === 1;
+  const size = LABEL_BASE_PX * config.fontSize * (isSubject
+    ? Math.max(config.hubLabelMult, 1) * SUBJECT_LABEL_STEP : hub ? config.hubLabelMult : 1);
+  let text = full ? n.title : truncate(n.title, config.labelMax);
+  const weight = isSubject ? SUBJECT_WEIGHT : undefined;
+  if (lensLabel && full && input.width) {
+    text = fitTitle(text, size, (s, z) => measure(s, z, weight), input.width - 4);
   }
-  return placed;
+  const p = input.positions.get(n.id);
+  const w = measure(text, size, weight);
+  const ink = hub && !isSubject && w <= 2 * p.r - 2 && input.inkFor ? input.inkFor(n.id) : null;
+  return { text, size, w, ink, inside: ink !== null, isSubject,
+    air: lensLabel && full && scene.crowded ? LENS_LABEL_PAD : 0 };
+}
+
+/* Where a label goes: below its node (or inside a hub's disc), else above, else
+   nowhere (null). Returns the box and the text's y. */
+function labelSlot(n, rk, hub, look, input, scene, placed) {
+  const { size, w, inside, air } = look;
+  const p = input.positions.get(n.id);
+  /* A label below a node near the canvas edge is slid back inside it (never cut
+     at x = 0); a label inside its node stays centred on it. */
+  const x = inside || !input.width ? p.x : clamp(p.x, w / 2 + 2, Math.max(w / 2 + 2, input.width - w / 2 - 2));
+  const at = (y) => ({ x, y, x0: x - w / 2, x1: x + w / 2,
+    y0: inside ? y - size / 2 : y, y1: inside ? y + size / 2 : y + size });
+  /* The lens subject's label keeps SUBJECT_LABEL_AIR clear on every side, so a
+     lit hub's bold name never stacks right under it (PR #193 design nit). */
+  const clearOfLabels = (b) => !placed.some((o) => {
+    const pad = o.subject ? Math.max(air, SUBJECT_LABEL_AIR) : air;
+    const side = o.subject ? pad : 0;
+    return !(b.x1 + side <= o.x0 || o.x1 <= b.x0 - side || b.y1 + pad <= o.y0 || o.y1 <= b.y0 - pad);
+  });
+  const keptOut = (b) => scene.keepOut.some((c) => c.id !== n.id && boxTouchesDisc(b, c, KEEP_OUT_PAD));
+  const below = at(inside ? p.y : p.y + p.r + LABEL_GAP);
+  /* A label that would overlap one already placed is skipped (§2.6). */
+  if (!clearOfLabels(below)) return null;
+  const blocked = keptOut(below);
+  if (inside || !(blocked || scene.discs.hits(below, n.id))) return blocked ? null : below;
+  /* A label written across another node's disc reads as that node's (design
+     review m6), so it moves above its node when that slot is clear (design n3).
+     If it is not, the label is culled, except for the labels the owner asked to
+     always see: the hovered/focused node, the root, the active node's
+     neighbours, the depth-1 neighbours the rail and Local label (§2.6 ruling)
+     and hubs, which keep the below slot. The keep-out discs (the lens subject's
+     ring, the hovered/focused node) exempt no one: a label crossing one moves
+     above, and is culled when that slot crosses one too. */
+  const above = at(p.y - p.r - LABEL_GAP - size);
+  const aboveFree = clearOfLabels(above) && !keptOut(above);
+  const exempt = rk <= 3 || hub;
+  if (aboveFree && !scene.discs.hits(above, n.id)) return above;
+  if (blocked) return aboveFree && exempt ? above : null;
+  return exempt ? below : null;
 }
 
 /* Does a label box cross a disc grown by `pad`? */
