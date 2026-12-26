@@ -8,6 +8,7 @@ ever executed here; all data is synthetic.
 """
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 from pathlib import Path
@@ -65,11 +66,14 @@ def test_with_the_switch_off_a_missed_fake_reaches_only_the_stand_in() -> None:
 
 def test_relink_derived_starts_no_gws_under_the_suite(
     test_db: psycopg.Connection,  # noqa: ARG001 — schema reset
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The regression: an unfaked ``vault relink-derived`` used to start the installed gws."""
     before = _calls()
 
-    result = CliRunner().invoke(app, ["vault", "relink-derived"])
+    with caplog.at_level(logging.WARNING, logger="brain"):
+        result = CliRunner().invoke(app, ["vault", "relink-derived"])
 
     assert result.exception is None or isinstance(result.exception, SystemExit), result.output
+    assert "gws disabled by BRAIN_GWS_DISABLED" in caplog.text  # the switch refused it
     assert _calls() == before

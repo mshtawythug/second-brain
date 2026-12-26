@@ -8,7 +8,13 @@ from __future__ import annotations
 
 import pytest
 
-from brain.db_identity import is_scratch_db, looks_like_prod
+from brain.db_identity import (
+    dsn_params,
+    effective_dbname,
+    effective_ports,
+    is_prod_target,
+    is_scratch_db,
+)
 from tests.conftest import TEST_DATABASE_URL
 
 
@@ -86,8 +92,10 @@ def test_a_service_from_the_environment_is_not_scratch(monkeypatch: pytest.Monke
         ("postgresql://brain:brain@localhost:5434/scratch_test", False),
     ],
 )
-def test_looks_like_prod_is_the_demo_guard_rule(dsn: str, expected: bool) -> None:
-    assert looks_like_prod(dsn) is expected
+def test_is_prod_target_is_the_demo_guard_rule(dsn: str, expected: bool) -> None:
+    params = dsn_params(dsn)
+
+    assert is_prod_target(effective_ports(params), effective_dbname(params)) is expected
 
 
 def test_the_restated_demo_name_matches_the_demo_module() -> None:

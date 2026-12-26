@@ -39,7 +39,8 @@ esac
 # GWS-T1: the kill switch BRAIN_GWS_DISABLED stops this script too, before it deletes the
 # token cache or starts gws. Parsed like brain.settings.gws: 1/true/yes/on (any case, outer
 # whitespace ignored) disables; unset, empty, 0/false/no/off allow; anything else fails
-# closed (disabled). The value is never echoed.
+# closed (disabled). The value is never echoed. Only the process environment is read, not
+# .env (brain's Python side loads .env; this script does not): export the variable to stop it.
 gws_switch="$(printf '%s' "${BRAIN_GWS_DISABLED:-}" | tr '[:upper:]' '[:lower:]' \
   | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
 case "$gws_switch" in

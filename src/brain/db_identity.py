@@ -91,15 +91,6 @@ def is_prod_target(ports: list[int], dbname: str) -> bool:
     return dbname == PROD_DB_NAME or any(port in PROD_PORTS for port in ports)
 
 
-def looks_like_prod(database_url: str) -> bool:
-    """:func:`is_prod_target` for a DSN, resolved as libpq will.
-
-    Raises :class:`BrainError` when the DSN or a port does not parse.
-    """
-    params = dsn_params(database_url)
-    return is_prod_target(effective_ports(params), effective_dbname(params))
-
-
 def is_scratch_db(database_url: str) -> bool:
     """True only for a database that positively reads as scratch and cannot be prod.
 

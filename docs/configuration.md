@@ -665,7 +665,9 @@ so the next brief sends them again. If `gws` is not authorized to send, run
 `vault relink-derived`, the directory refresh after a Krisp ingest, brief
 delivery's `gws gmail +send`, and `bin/gws-reauth`. Set `BRAIN_GWS_DISABLED=1`
 (accepted: `1`, `true`, `yes`, `on`) and none of them starts `gws`
-(`bin/gws-reauth` exits 3 without deleting its token cache). Each refuses before anything is
+(`bin/gws-reauth` exits 3 without deleting its token cache). `bin/gws-reauth` is
+a shell script and reads the switch from the shell's environment only, never from
+`.env`: to stop it, export the variable. Each refuses before anything is
 spawned and reports it the way it already reports a missing `gws`: the Krisp and
 directory refreshes log a warning and carry on, `ingest-gmail` stops with one
 line, and delivery is skipped with one warning. A value that is not a boolean
