@@ -106,17 +106,30 @@ eq([missSel.strong, missSel.more], [null, 0],
 
 /* ---- The lenses about the selection are never capped ---- */
 const fan = { nodes, edges: Array.from({ length: 60 }, (_, i) => der(0, 1 + i, 0.4)) };
-for (const name of ["overview", "incoming", "outgoing"]) {
+for (const name of ["overview", "incoming", "outgoing", "missing"]) {
   const l = lens(name, id(0), fan);
   eq([l.strong, l.more], [null, 0], `${name} is not capped`);
 }
 eq(W.lensCapText(lens("overview", id(0), fan)), "", "an uncapped lens adds nothing to the line");
+/* The ranking is cached per shown graph and lens; a new selection only re-picks. */
+const evFan = lens("evidence", null, fan), evFan7 = lens("evidence", id(7), fan);
+ok(evFan7.strong(fan.edges[6]), "after a cached ranking, the new selection's link is kept");
+eq(strongOf(evFan7, fan).length, 40, "and still 40");
 eq(lens("evidence", null, fan).more, 20, "while Evidence on the same fan is");
 
 /* ---- Under the budget nothing is capped ---- */
 const small = { nodes, edges: strong1 };
 const evSmall = lens("evidence", null, small);
 eq([evSmall.strong, evSmall.more, W.lensCapText(evSmall)], [null, 0, ""], "10 links: no cap");
+
+/* ---- edgeLook: a capped lens's kept links stand out (PR #199 design MAJOR) ---- */
+const C0 = G.VIEW_CONFIGS.workbench;
+const look = G.edgeLook(strong1[0], C0, 10_000, "strong");
+eq([look.width, look.alpha, look.dash, look.layer, look.token],
+   [1.25, 0.85, [6, 3], 1, "--graph-edge-derived"],
+   "heavier, longer-dashed, near-opaque, drawn last, never the accent");
+ok(G.edgeLook(strong1[0], C0, 10_000, "on").alpha < 0.4, "the rest: density-scaled");
+eq(G.edgeLook(strong1[0], C0, 10_000, "lens").alpha, 0.4, "an uncapped lens keeps 0.4");
 
 /* ---- labelPlan: the subject's label keeps SUBJECT_LABEL_AIR clear ---- */
 const C = G.VIEW_CONFIGS.workbench;

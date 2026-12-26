@@ -1932,18 +1932,24 @@ Ported from `GI:334-385,880-1000,924-961`; `GS:332-490`.
     fit with "…". A hovered note keeps its full title (the tooltip has it).
   - **The lens edge cap (the lens-cap follow-up, team-lead ruling).** Evidence and Suspicious (with
     or without a selection) and Missing with nothing selected light derived links across the whole
-    graph; drawn at the full 0.4 they brought the derived hairball back. Those three lenses now draw
-    at most `LENS_EDGE_BUDGET` = 40 of the derived links they light at full strength. The 40 are
-    ranked: the selection's own links first, then weight, then the better-connected pair (the sum of
-    the two ends' links in view), then a stable key, so the same links win whatever order they
-    arrive in. The rest stay lit (not dimmed) at the density alpha. Written links are never capped.
-    The live status line under the rail counts them: "Strongest 40 derived links shown; +N more
-    lit." The number is fixed rather than scaled to the canvas, so the count read out does not
-    change when the window does. Missing with a selection lights only the selection's links, and
-    Overview, Incoming and Outgoing are about the selection; none of those is capped. Recorded
-    departures from the ruling: Suspicious is capped with a selection too, since it lights the same
-    graph-wide set either way, and the selection's links rank first. With every clique link at weight
-    0.4, the pair tie-break decides the 40.
+    graph; drawn at the full 0.4 they brought the derived hairball back. Those lenses now keep at most
+    `LENS_EDGE_BUDGET` = 40 of the derived links they light. The 40 are ranked: the selection's own
+    links first, then weight, then the better-connected pair (the sum of the two ends' links in view),
+    then a stable key, so the same links win whatever order they arrive in. The ranking is computed
+    once per shown graph and lens; a new selection (hover) only re-picks.
+    - The kept links are drawn in their own style (`STRONG_EDGE`): 1.25 px, a [6, 3] dash, alpha
+      0.85, the derived-link colour (never the accent, which is hover's), stroked over the rest. A
+      full-alpha 0.5 px dash did not stand out of the faint ones (PR #199 design review MAJOR).
+    - The rest stay lit (not dimmed) at the density alpha. Written links are never capped.
+    - The live status line under the rail counts them: "Strongest 40 derived links shown; +N more
+      lit." Stacked (below 900 px) its row is held even when empty, so choosing a capped lens does not
+      move the canvas.
+    - Missing with a selection lights only the selection's links and is not capped, nor are Overview,
+      Incoming and Outgoing (all about the selection), as the ruling says.
+    - **Recorded departures from the ruling:** (1) Suspicious is capped with a selection too: it lights
+      the same graph-wide set either way, and the selection's links rank first. (2) The budget is a
+      fixed 40, not scaled to the canvas, so the count read out does not change when the window does.
+    - With every clique link at weight 0.4, the pair tie-break decides the 40.
   - **The subject's clear space.** The lens subject's label keeps `SUBJECT_LABEL_AIR` = 8 px clear on
     every side. A lit name, bold hub names included, that would sit closer is not drawn there (PR
     #193 design nit: a lit hub's bold name stacked 4 px under the subject's).

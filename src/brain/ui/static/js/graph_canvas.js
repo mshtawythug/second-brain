@@ -382,11 +382,12 @@ export function createGraphView(host, options = {}) {
     if (focus) return e.src === focus || e.dst === focus ? "active" : "dim";
     /* A lens that dims nothing (Overview with no selection) lights nothing out of
        the crowd: its edges are "on", thinned by density like Global's. */
-    /* A capped lens (§2.7) lights its strongest derived links at full strength and
-       leaves the rest lit at the density alpha ("on"). */
+    /* A capped lens (§2.7) draws the derived links it keeps "strong" and leaves the
+       rest lit at the density alpha ("on"); its written links stay "lens". */
     if (s.lens && s.lens.dims) {
       if (!s.lens.edge(e)) return "dim";
-      return s.lens.strong && !s.lens.strong(e) ? "on" : "lens";
+      if (!s.lens.strong || e.kind !== "derived") return "lens";
+      return s.lens.strong(e) ? "strong" : "on";
     }
     if (s.lens) return s.lens.edge(e) ? "on" : "dim";
     return "on";
@@ -403,11 +404,13 @@ export function createGraphView(host, options = {}) {
       const style = M.edgeLook(e, s.config, drawnEdges, edgeLit(e));
       const { token, alpha } = style;
       drawnAlpha.set(e, alpha);   /* what was stroked, for debug() (code review M-1) */
-      const key = `${token}|${alpha}|${style.width}|${style.dash ? 1 : 0}`;
+      const key = `${token}|${alpha}|${style.width}|${style.dash ? style.dash.join(",") : ""}`;
       if (!batches.has(key)) batches.set(key, { token, alpha, style, lines: [] });
       batches.get(key).lines.push(a, b);
     }
-    for (const batch of batches.values()) {
+    /* A layered style (a capped lens's strong links) is stroked over the rest. */
+    const layered = [...batches.values()].sort((x, y) => (x.style.layer || 0) - (y.style.layer || 0));
+    for (const batch of layered) {
       ctx.globalAlpha = batch.alpha;
       ctx.strokeStyle = s.colours[batch.token];
       ctx.lineWidth = batch.style.width;
@@ -671,12 +674,14 @@ export function createGraphView(host, options = {}) {
         nodes.push({ id: n.id, x: p.x, y: p.y, r: sn.r * s.cam.k, pinned: sn.fx != null, fill,
           alpha: alphaOf(n.id) });
       }
-      /* "lens" reads as "on" (lit); `alpha` is the alpha the last frame stroked
+      /* "lens" and "strong" read as "on" (lit; `strong` says which a capped lens
+         keeps); `alpha` is the alpha the last frame stroked
          (null for an edge it did not draw). */
       const drawnAlpha = s.edgeAlpha || new Map();
       const edges = s.drawn.edges.map((e) => {
         const lit = edgeLit(e);
-        return { src: e.src, dst: e.dst, kind: e.kind, lit: lit === "lens" ? "on" : lit,
+        return { src: e.src, dst: e.dst, kind: e.kind,
+          lit: lit === "lens" || lit === "strong" ? "on" : lit, strong: lit === "strong",
           alpha: drawnAlpha.has(e) ? drawnAlpha.get(e) : null };
       });
       return { state: s.state, cam: { ...s.cam }, draws: s.draws, nodes, edges, w: s.w, h: s.h,

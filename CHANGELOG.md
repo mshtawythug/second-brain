@@ -170,8 +170,8 @@ to `compare/v0.4.0...HEAD`. -->
   are named in full, and the links it lights are drawn at full strength. The selected note's name is
   bold and in the accent colour, and no other name is drawn across its ring.
 - The Evidence and Suspicious lenses, and Missing with nothing selected, light derived links across
-  the whole graph. They now draw only the 40 strongest of those at full strength, the selected
-  note's own links first, and draw the rest faintly. The line under the lenses counts the faint
+  the whole graph. They now draw only the 40 strongest of those as bolder dashed lines, the
+  selected note's own links first, and draw the rest faintly. The line under the lenses counts the faint
   ones ("+N more lit"). The selected note's name also keeps 8 px of space around it, so a lit
   note's name no longer sits right under it.
 

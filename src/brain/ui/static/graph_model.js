@@ -318,12 +318,20 @@ export function edgeStyle(edge, config, drawnEdges = null) {
   return style;
 }
 
-/* An edge's look in its lit state. "active" (the hovered or focused node's links):
+/* An edge's look in its lit state ("strong": below). "active" (the hovered or focused node's links):
    accent, full strength, 1.5× width. "lens" (a Workbench lens lights it): the
    style's full alpha, never thinned by density, so what the lens is about stands
    out of a dense drawing. "on": density-scaled. "dim": density-scaled × EDGE_DIM. */
 export const EDGE_DIM = 0.2;
+/* "strong": a derived link a capped lens keeps (§2.7). A full-alpha 0.5 px dash
+   did not stand out of the 9,650 fainter ones (PR #199 design review MAJOR), so it
+   is heavier, longer-dashed and near-opaque, and drawn last (`layer`). Never the
+   accent: that is the hovered node's. */
+export const STRONG_EDGE = Object.freeze({ width: 1.25, alpha: 0.85, dash: Object.freeze([6, 3]) });
 export function edgeLook(edge, config, drawnEdges, lit) {
+  if (lit === "strong") {
+    return { ...edgeStyle(edge, config, null), ...STRONG_EDGE, dash: [...STRONG_EDGE.dash], layer: 1 };
+  }
   const style = edgeStyle(edge, config, lit === "lens" ? null : drawnEdges);
   if (lit === "active") return { ...style, token: "--accent", alpha: 1, width: style.width * 1.5 };
   if (lit === "dim") return { ...style, alpha: style.alpha * EDGE_DIM };

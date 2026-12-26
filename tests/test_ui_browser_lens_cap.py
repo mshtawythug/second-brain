@@ -24,6 +24,9 @@ from tests.test_ui_browser_workbench_scale import _HUB, SIZES, _next_frame, _sel
 pytestmark = pytest.mark.browser
 
 BUDGET = 40
+#: What a capped lens's kept derived link is drawn at (graph_model.STRONG_EDGE).
+STRONG = 0.85
+#: An uncapped lens's lit derived link.
 FULL = 0.4
 
 
@@ -54,11 +57,12 @@ def test_a_graph_wide_lens_lights_at_most_40_links_at_full_strength(
     _lens(pg, lens)
 
     lit = _lit_derived(pg)
-    full = [e for e in lit if e["alpha"] == FULL]
-    faint = [e for e in lit if e["alpha"] != FULL]
+    full = [e for e in lit if e["strong"]]
+    faint = [e for e in lit if not e["strong"]]
 
     assert len(lit) > BUDGET, f"{lens} lights {len(lit)}: the fixture must exceed the cap"
     assert len(full) == BUDGET, len(full)
+    assert {e["alpha"] for e in full} == {STRONG}
     assert faint and max(e["alpha"] for e in faint) < FULL
     assert _status(pg) == (f"Strongest {BUDGET} derived links shown;"
                            f" +{len(lit) - BUDGET:,} more lit.")
@@ -74,14 +78,14 @@ def test_under_evidence_the_selection_keeps_its_own_links_first(page_for: Any, w
 
     lit = _lit_derived(pg)
     own = [e for e in lit if _HUB in (e["src"], e["dst"])]
-    full = [e for e in lit if e["alpha"] == FULL]
+    full = [e for e in lit if e["strong"]]
 
     assert own, "the hub has derived links"
     assert len(full) == BUDGET
     if len(own) >= BUDGET:
         assert all(_HUB in (e["src"], e["dst"]) for e in full)
     else:
-        assert all(e["alpha"] == FULL for e in own)
+        assert all(e["strong"] for e in own)
 
 
 @pytest.mark.parametrize(("width", "height"), SIZES[:1])
@@ -94,4 +98,31 @@ def test_overview_is_not_capped_and_says_nothing(page_for: Any, width: int,
     lit = _lit_derived(pg)
 
     assert lit and {e["alpha"] for e in lit} == {FULL}
+    assert not any(e["strong"] for e in lit)
     assert _status(pg) == ""
+
+
+def test_missing_with_a_selection_is_not_capped(page_for: Any) -> None:
+    """Missing with a hub selected lights the hub's links only, all at 0.4 (code
+    review of #199: the hub's 151 links read "+111 more lit")."""
+    pg = _workbench(page_for, *SIZES[0])
+    _lens(pg, "missing")
+    _select(pg, _HUB)
+
+    lit = _lit_derived(pg)
+
+    assert len(lit) > BUDGET
+    assert {e["alpha"] for e in lit} == {FULL}
+    assert _status(pg) == ""
+
+
+def test_at_375_a_capped_lens_does_not_move_the_canvas(page_for: Any) -> None:
+    """Stacked, the status row is held even when empty (design review of #199)."""
+    pg = _workbench(page_for, 375, 800)
+    top = "() => document.querySelector('#tab-graph .graph-canvas').getBoundingClientRect().top"
+    before = pg.evaluate(top)
+
+    _lens(pg, "evidence")
+
+    assert _status(pg).startswith("Strongest")
+    assert pg.evaluate(top) == before

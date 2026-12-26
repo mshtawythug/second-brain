@@ -142,7 +142,7 @@ export function lensActive(name, { view, diagnostics: diag, selectedId }) {
     ({ node, edge, ring: sel, dims: true, matches: count(node, aboutSel), strong: null, more: 0 });
   /* The lenses about a property of the notes light derived links graph-wide;
      those are capped (lensEdgeCap). */
-  const capped = (lens) => ({ ...lens, ...lensEdgeCap(view, lens.edge, sel) });
+  const capped = (lens) => ({ ...lens, ...lensEdgeCap(view, name, lens.edge, sel) });
   const d = (id) => diag.get(id);
   if (name === "overview" || name === "incoming" || name === "outgoing") {
     if (!sel) return all;
@@ -159,7 +159,9 @@ export function lensActive(name, { view, diagnostics: diag, selectedId }) {
   }
   if (name === "missing") {
     const node = (id) => Boolean(d(id)) && (d(id).incoming === 0 || d(id).outgoing === 0);
-    return capped(by(node, (e) => (sel ? touches(e) : node(e.src) && node(e.dst))));
+    /* With a selection Missing lights the selection's links alone: not capped. */
+    if (sel) return by(node, touches);
+    return capped(by(node, (e) => node(e.src) && node(e.dst)));
   }
   if (name === "suspicious") {
     return capped(by((id) => Boolean(d(id)) && d(id).issues.includes(ISSUES.lowConfidence),
@@ -171,10 +173,9 @@ export function lensActive(name, { view, diagnostics: diag, selectedId }) {
   return all;
 }
 
-/* The lens edge cap (§2.7, the WB-scale follow-up). Evidence, Suspicious and
-   Missing light derived links across the whole graph (Missing only with nothing
-   selected: with a selection it lights the selection's links alone); on a dense
-   graph that drew the derived hairball back at full strength. So at most
+/* The lens edge cap (§2.7, the WB-scale follow-up). Evidence and Suspicious, and
+   Missing with nothing selected, light derived links across the whole graph; on a
+   dense graph that drew the derived hairball back at full strength. So at most
    LENS_EDGE_BUDGET of the derived links a lens lights are drawn at full strength:
    the selection's own first, then by weight, then the better-connected pair (the
    sum of the two ends' links in view), then a stable key. The rest stay lit but
@@ -184,22 +185,47 @@ export function lensActive(name, { view, diagnostics: diag, selectedId }) {
 export const LENS_EDGE_BUDGET = 40;
 export const edgeKey = (e) => `${e.src}\u0000${e.dst}\u0000${e.kind}\u0000${e.rule || ""}`;
 
-export function lensEdgeCap(view, edge, sel) {
-  const lit = view.edges.filter((e) => e.kind === "derived" && edge(e));
-  if (lit.length <= LENS_EDGE_BUDGET) return { strong: null, more: 0 };
+/* The derived links a capped lens lights, ranked without the selection (weight,
+   pair, key), sorted once per shown graph and lens: hovering, which moves the
+   selection, only re-picks (PR #199 code review). Keyed by the view object, which
+   every render replaces. A capped lens's lit set does not depend on the selection
+   (Missing with one is not capped), so the lens name is a sound key. */
+const RANKED = new WeakMap();
+function rankedLit(view, name, edge) {
+  let byLens = RANKED.get(view);
+  if (!byLens) { byLens = new Map(); RANKED.set(view, byLens); }
+  if (byLens.has(name)) return byLens.get(name);
   const links = new Map();
   for (const e of view.edges) {
     links.set(e.src, (links.get(e.src) || 0) + 1);
     links.set(e.dst, (links.get(e.dst) || 0) + 1);
   }
-  const own = (e) => Number(Boolean(sel) && (e.src === sel || e.dst === sel));
-  const pair = (e) => (links.get(e.src) || 0) + (links.get(e.dst) || 0);
-  const ranked = lit.map((e) => ({ e, key: edgeKey(e) }))
-    .sort((a, b) => own(b.e) - own(a.e) || weightOf(b.e) - weightOf(a.e)
-      || pair(b.e) - pair(a.e) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-  const keep = new Set(ranked.slice(0, LENS_EDGE_BUDGET).map((x) => x.key));
-  return { strong: (e) => e.kind !== "derived" || keep.has(edgeKey(e)),
-    more: lit.length - LENS_EDGE_BUDGET };
+  const ranked = view.edges.filter((e) => e.kind === "derived" && edge(e))
+    .map((e) => ({ e, w: weightOf(e), pair: links.get(e.src) + links.get(e.dst), key: edgeKey(e) }))
+    .sort((a, b) => b.w - a.w || b.pair - a.pair || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+    .map((x) => x.e);
+  byLens.set(name, ranked);
+  return ranked;
+}
+
+/* The links kept at full strength are held by identity (the canvas draws the same
+   edge objects: graph_model.visible filters, never copies, them), so the per-frame
+   test is a Set lookup with no key to build (PR #199 security review). */
+function lensEdgeCap(view, name, edge, sel) {
+  const ranked = rankedLit(view, name, edge);
+  if (ranked.length <= LENS_EDGE_BUDGET) return { strong: null, more: 0 };
+  const keep = new Set();
+  if (sel) {
+    for (const e of ranked) {
+      if (keep.size >= LENS_EDGE_BUDGET) break;
+      if (e.src === sel || e.dst === sel) keep.add(e);
+    }
+  }
+  for (const e of ranked) {
+    if (keep.size >= LENS_EDGE_BUDGET) break;
+    keep.add(e);
+  }
+  return { strong: (e) => e.kind !== "derived" || keep.has(e), more: ranked.length - LENS_EDGE_BUDGET };
 }
 
 /* What the status line says about a capped lens (empty when nothing is capped). */
