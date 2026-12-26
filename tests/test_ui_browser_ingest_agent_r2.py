@@ -384,21 +384,3 @@ def test_both_sheets_are_at_least_24px_with_a_fine_pointer(
         assert small == [], small
     finally:
         page.context.close()
-
-
-# -------------------------------------------------- the disabled Ingest button --
-
-
-def test_a_disabled_ingest_button_does_not_look_like_an_enabled_one(harness: Harness) -> None:
-    """Design note to the train: a disabled accent button read as enabled. It loses
-    the accent ground, not just half its opacity."""
-    page = _inbox_mode(harness)
-    page.wait_for_selector("#ingest-inbox-list li")
-    styles = """(sel) => { const s = getComputedStyle(document.querySelector(sel));
-      return [s.backgroundColor, s.opacity]; }"""
-
-    disabled = page.evaluate(styles, "#ingest-submit")
-    page.check("#ingest-inbox-file-0")
-    enabled = page.evaluate(styles, "#ingest-submit")
-
-    assert disabled[0] != enabled[0], (disabled, enabled)

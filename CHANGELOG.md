@@ -68,8 +68,7 @@ to `compare/v0.4.0...HEAD`. -->
   and it stays until a question succeeds. The form stays usable, so you can retry at once.
 - The Ingest tab's inbox says plainly what to do when no inbox folder is set up: add a manual drop
   folder to `drop-folders.toml` in your brain home, as `docs/guides/drop-folders.md` explains.
-  Ingest is disabled in inbox mode until you pick a file, and a hint beside it says why. A
-  disabled Ingest or Ask button now looks switched off rather than faded.
+  Ingest is disabled in inbox mode until you pick a file, and a hint beside it says why.
 - Job times show hours and minutes only (`6:41 PM`), with the day in front for any day but today
   (`Dec 23, 6:41 PM`).
 - On a phone, a tablet or any touch screen, the tabs' text fields and switch labels are at least

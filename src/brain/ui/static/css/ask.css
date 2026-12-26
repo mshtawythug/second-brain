@@ -150,14 +150,6 @@
   outline-offset: 2px;
 }
 .agent-pane .agent-busy { margin: 0; font-size: var(--t-meta); color: var(--ink-muted); }
-/* A DISABLED Ask IS VISIBLY OFF, as on the Ingest tab: the sunk ground and a
-   muted label, not a half-faded accent button. */
-.agent-pane .agent-actions .accent-btn:disabled {
-  opacity: 1;
-  background: var(--paper-sunk);
-  border-color: var(--ink-muted);
-  color: var(--ink-muted);
-}
 
 /* RM-18c: the follow-up being set up. No `display` here: ask.js hides it with
    the bare `hidden` attribute. The accent rule ties it to the Follow up button. */
