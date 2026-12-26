@@ -340,12 +340,18 @@ export function labelPlan(input) {
   const deg = input.degree || new Map();
   const depth1 = input.depth1 || new Set();
   const lit = activeId && input.neighbours ? input.neighbours.get(activeId) || new Set() : new Set();
+  /* The Workbench lens (PR-T design review M1): the nodes a lens lights are
+     named like the hovered node's neighbours, at full opacity; the ones it dims
+     are placed last, so they are culled first, and faded. Hover and keyboard
+     focus outrank the lens, as they do for the node colours. */
+  const lensLit = !activeId && input.lensLit ? input.lensLit : null;
   const base = labelOpacity(k, config);
   const isActive = (id) => id === hoveredId || id === focusedId;
   const rank = (n) => {
     if (isActive(n.id)) return 0;
     if (n.id === rootId) return 1;
     if (lit.has(n.id)) return 2;
+    if (lensLit) return lensLit.has(n.id) ? 2 : 6;
     if (config.labelNeighbours && depth1.has(n.id)) return 3;
     if (isHub(deg.get(n.id) || 0, config)) return 4;
     return 5;
@@ -358,7 +364,8 @@ export function labelPlan(input) {
   for (const { n, r: rk, d } of ordered) {
     const hub = isHub(d, config);
     let alpha;
-    if (rk <= 1 || hub || (rk === 3)) alpha = 1;
+    if (rk === 6) alpha = base * 0.2;
+    else if (rk <= 1 || hub || (rk === 3)) alpha = 1;
     else if (rk === 2) alpha = 1;
     else if (activeId) alpha = base * 0.2;
     /* The floor keeps a resting label at ≥3:1 at the phone's fitted zoom
@@ -573,47 +580,80 @@ const isLowConfidence = (e) => e.kind === "derived" && typeof e.weight === "numb
 /* GI:334-385 over the post-filter graph. Written links (wiki, embed) count by
    direction; a derived edge is undirected in storage, so it is counted ONCE for
    each end, never as in- or outgoing (a recorded deviation: v0.3.0 counted it in
-   the fence's direction). Relations are ranked, not v0.3.0's first eight: written
-   partners first (by title), then derived partners by weight, a partner once. */
+   the fence's direction). Relations are ranked, not v0.3.0's first eight (§2.7,
+   PR-T design review M2): written partners first, linked both ways before one
+   way, then the better-connected partner, then by title; then derived partners
+   by weight. A partner appears once; `more` counts the ones past the first five. */
 export function diagnostics(view) {
   const title = new Map(view.nodes.map((n) => [n.id, n.title]));
-  const acc = new Map(view.nodes.map((n) => [n.id,
-    { incoming: 0, outgoing: 0, derived: 0, low: false, written: new Set(), weights: new Map() }]));
+  const links = new Map(view.nodes.map((n) => [n.id, 0]));
+  const acc = new Map(view.nodes.map((n) => [n.id, { incoming: 0, outgoing: 0, derived: 0,
+    low: false, outTo: new Set(), inFrom: new Set(), strongest: new Map() }]));
   for (const e of view.edges) {
     const a = acc.get(e.src); const b = acc.get(e.dst);
     if (!a || !b) continue;
+    links.set(e.src, links.get(e.src) + 1); links.set(e.dst, links.get(e.dst) + 1);
     if (isWritten(e)) {
       a.outgoing += 1; b.incoming += 1;
-      a.written.add(e.dst); b.written.add(e.src);
+      a.outTo.add(e.dst); b.inFrom.add(e.src);
     } else if (e.kind === "derived") {
-      const w = typeof e.weight === "number" ? e.weight : 0;
       for (const [self, other] of [[a, e.dst], [b, e.src]]) {
         self.derived += 1;
-        self.weights.set(other, Math.max(w, self.weights.get(other) ?? -Infinity));
+        const held = self.strongest.get(other);
+        if (!held || weightOf(e) > weightOf(held)) self.strongest.set(other, e);
         if (isLowConfidence(e)) self.low = true;
       }
     }
   }
-  const byTitle = (x, y) => title.get(x).localeCompare(title.get(y)) || (x < y ? -1 : 1);
   const out = new Map();
   for (const [id, d] of acc) {
-    const issues = [];
-    if (d.incoming === 0) issues.push(ISSUES.noBacklinks);
-    if (d.outgoing === 0 && !id.startsWith("tag:")) issues.push(ISSUES.noOutgoing);
-    if (d.low) issues.push(ISSUES.lowConfidence);
-    const written = [...d.written].sort(byTitle)
-      .map((other) => ({ id: other, title: title.get(other), kind: "written", weight: null }));
-    const derived = [...d.weights].filter(([other]) => !d.written.has(other))
-      .sort((x, y) => y[1] - x[1] || byTitle(x[0], y[0]))
-      .map(([other, w]) => ({ id: other, title: title.get(other), kind: "derived", weight: w }));
+    const relations = rankRelations(d, { title, links });
     out.set(id, Object.freeze({
       incoming: d.incoming, outgoing: d.outgoing, derived: d.derived,
-      issues: Object.freeze(issues),
-      relations: Object.freeze([...written, ...derived].slice(0, STRONG_RELATIONS_MAX)),
+      issues: Object.freeze(issuesOf(id, d)),
+      relations: Object.freeze(relations.slice(0, STRONG_RELATIONS_MAX)),
+      more: Math.max(0, relations.length - STRONG_RELATIONS_MAX),
     }));
   }
   return out;
 }
+
+const weightOf = (e) => (typeof e.weight === "number" ? e.weight : -1);
+
+function issuesOf(id, d) {
+  const issues = [];
+  if (d.incoming === 0) issues.push(ISSUES.noBacklinks);
+  if (d.outgoing === 0 && !id.startsWith("tag:")) issues.push(ISSUES.noOutgoing);
+  if (d.low) issues.push(ISSUES.lowConfidence);
+  return issues;
+}
+
+/* Each relation carries its own line: "written link" (or "…, both ways"), or the
+   tooltip's derivedLine for the strongest derived edge, so the inspector says no
+   more than the tooltip does (the rule alone when evidence is withheld). */
+function rankRelations(d, { title, links }) {
+  const byTitle = (x, y) => title.get(x).localeCompare(title.get(y)) || (x < y ? -1 : 1);
+  const partners = new Set([...d.outTo, ...d.inFrom]);
+  const mutual = (id) => d.outTo.has(id) && d.inFrom.has(id);
+  const written = [...partners].sort((x, y) => Number(mutual(y)) - Number(mutual(x))
+    || links.get(y) - links.get(x) || byTitle(x, y))
+    .map((other) => ({ id: other, title: title.get(other), kind: "written",
+      line: mutual(other) ? "written link, both ways" : "written link" }));
+  const derived = [...d.strongest].filter(([other]) => !partners.has(other))
+    .sort((x, y) => weightOf(y[1]) - weightOf(x[1]) || byTitle(x[0], y[0]))
+    .map(([other, e]) => ({ id: other, title: title.get(other), kind: "derived",
+      line: derivedLine(e) }));
+  return [...written, ...derived];
+}
+
+/* What an empty lens says (PR-T design review m2); keyed by lens name. */
+export const LENS_EMPTY = Object.freeze({
+  incoming: "No written links point to this note.",
+  outgoing: "This note links to no other note in view.",
+  missing: "No thin or unlinked notes in view.",
+  suspicious: "No low-confidence relations in view.",
+  evidence: "No derived relations in view.",
+});
 
 /* GI:963-1000: which nodes and links a lens keeps lit; the rest are drawn at the
    hover fade. With nothing selected, the selection lenses light everything (as
@@ -623,8 +663,12 @@ export function diagnostics(view) {
 export function lensActive(name, { view, diagnostics: diag, selectedId }) {
   const sel = selectedId && diag.has(selectedId) ? selectedId : null;
   const touches = (e) => e.src === sel || e.dst === sel;
-  const all = { node: () => true, edge: () => true, ring: sel };
-  const by = (node, edge) => ({ node, edge, ring: sel });
+  /* `dims` says whether the lens dims anything (the labels follow it); `matches`
+     counts the notes it is about, beyond the selection, so an empty lens can say
+     so (PR-T design review m2). */
+  const all = { node: () => true, edge: () => true, ring: sel, dims: false, matches: null };
+  const count = (node) => view.nodes.filter((n) => n.id !== sel && node(n.id)).length;
+  const by = (node, edge) => ({ node, edge, ring: sel, dims: true, matches: count(node) });
   const d = (id) => diag.get(id);
   if (name === "overview" || name === "incoming" || name === "outgoing") {
     if (!sel) return all;

@@ -363,11 +363,11 @@ export function createGraphView(host, options = {}) {
     return 1;
   }
 
-  /* A label the lens leaves inactive fades with its node, unless hover, a search
-     or keyboard focus is already deciding what is lit (they outrank the lens). */
-  function lensFade(id) {
-    if (!s.lens || s.hoveredId || (s.search && s.search.matches) || activeFocus()) return 1;
-    return s.lens.node(id) ? 1 : HOVER_FADE;
+  /* The nodes a dimming lens lights, for the label plan (which names them and
+     fades the rest), unless a search is already deciding what is lit. */
+  function lensLit(nodes) {
+    if (!s.lens || !s.lens.dims || (s.search && s.search.matches)) return null;
+    return new Set(nodes.filter((n) => s.lens.node(n.id)).map((n) => n.id));
   }
 
   function edgeLit(e) {
@@ -459,8 +459,8 @@ export function createGraphView(host, options = {}) {
     s.labels = M.labelPlan({ config: s.config, degree: s.degree, k: s.cam.k, hoveredId: s.hoveredId,
       focusedId: s.search && s.search.matches ? null : activeFocus(), width: s.w,
       rootId: s.rootId, neighbours: s.adj, depth1, measure, nodes: onScreen, positions,
-      inkFor: (id) => inkForFill(positions.get(id).fill) })
-      .map((l) => ({ ...l, alpha: l.alpha * lensFade(l.id), fill: positions.get(l.id).fill }));
+      lensLit: lensLit(onScreen), inkFor: (id) => inkForFill(positions.get(id).fill) })
+      .map((l) => ({ ...l, fill: positions.get(l.id).fill }));
     const family = getComputedStyle(host).fontFamily;
     ctx.lineJoin = "round";
     for (const label of s.labels) {
@@ -610,8 +610,12 @@ export function createGraphView(host, options = {}) {
     },
     setSearch(result) { s.search = result && result.matches ? result : null; requestDraw(); },
     setLens(lens) {
-      if (typeof lens === "function") s.lens = { node: lens, edge: (e) => lens(e.src) && lens(e.dst), ring: null };
-      else s.lens = lens ? { node: lens.node, edge: lens.edge, ring: lens.ring || null } : null;
+      if (typeof lens === "function") {
+        s.lens = { node: lens, edge: (e) => lens(e.src) && lens(e.dst), ring: null, dims: true };
+      } else {
+        s.lens = lens ? { node: lens.node, edge: lens.edge, ring: lens.ring || null,
+          dims: lens.dims !== false } : null;
+      }
       requestDraw();
     },
     focusNode(id, { zoom = null } = {}) {
@@ -658,7 +662,7 @@ export function createGraphView(host, options = {}) {
           x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y1 })),
         hoveredId: s.hoveredId, focusedId: s.focusedId, selectedId: s.selectedId,
         colours: { ...s.colours }, forces: forcesAsWired(), autoFit: s.autoFit,
-        lens: s.lens ? { ring: s.lens.ring } : null };
+        lens: s.lens ? { ring: s.lens.ring, dims: s.lens.dims } : null };
     },
   };
 

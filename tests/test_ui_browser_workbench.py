@@ -119,17 +119,24 @@ def test_wide_layout_is_rail_canvas_inspector(page_for: Any) -> None:
     assert host["w"] > 600
 
 
-def test_below_900_px_it_stacks_with_the_inspector_capped(page_for: Any) -> None:
-    """Row 49 (BW at 768): rail, then canvas, then an inspector of at most 14rem."""
+def test_below_900_px_it_stacks_with_no_scroller_inside(page_for: Any) -> None:
+    """Row 49 (BW at 768): rail, then canvas, then the inspector at its natural
+    height, its four metrics on one row (design review m1; spec §2.7 amended)."""
     pg = _open(page_for(viewport={"width": 768, "height": 900}), note=HUB)
+    _wait_title(pg, "Planning Sync")
     rail = _box(pg, "#tab-graph .graph-lenses")
     host = _box(pg, "#tab-graph .graph-host")
     inspector = _box(pg, "#tab-graph .graph-inspector")
+    tops = pg.eval_on_selector_all("#tab-graph .graph-metric",
+                                   "ms => ms.map(m => Math.round(m.getBoundingClientRect().y))")
+    inner = pg.eval_on_selector("#tab-graph .graph-inspector",
+                                "e => e.scrollHeight - e.clientHeight")
 
     assert rail["y"] + rail["h"] <= host["y"] + 1 <= inspector["y"] + 1
     assert host["y"] + host["h"] <= inspector["y"] + 1
-    assert inspector["h"] <= 14 * _REM + 1
     assert inspector["w"] == pytest.approx(768, abs=24)
+    assert len(set(tops)) == 1 and len(tops) == 4, "one row of four metrics"
+    assert inner <= 1, "the stacked inspector is not a scroller of its own"
 
 
 @pytest.mark.parametrize("width", [375, 1024])
@@ -155,8 +162,12 @@ def test_the_inspector_starts_on_the_open_note(page_for: Any) -> None:
     assert issues == ["low-confidence relation (shared participant only)"]
     relations = pg.eval_on_selector_all("#tab-graph .graph-relation .graph-relation-title",
                                         "ls => ls.map(l => l.textContent)")
-    assert relations == ["Budget Review", "Hiring Plan", "Roadmap Draft",
-                         "Vendor Evaluation", "Retro Notes"], "written, then derived by weight"
+    assert relations == ["Roadmap Draft", "Budget Review", "Hiring Plan",
+                         "Vendor Evaluation", "Retro Notes"], (
+        "written (the better-connected partner first, then title), then derived by weight")
+    lines = pg.eval_on_selector_all("#tab-graph .graph-relation .graph-relation-kind", _TEXTS)
+    assert lines == ["written link", "written link", "written link",
+                     "Same email thread · 1.00", "Same day with a shared participant · 0.70"]
     assert H.debug(pg)["lens"]["ring"] == HUB
 
 
@@ -261,6 +272,89 @@ def test_a_relation_button_selects_it(page_for: Any) -> None:
     _wait_title(pg, "Hiring Plan")
     assert H.debug(pg)["lens"]["ring"] == HIRING
     assert pg.evaluate("document.body.dataset.tab") == "graph", "a relation selects, it never opens"
+
+
+def test_a_relation_button_keeps_the_keyboard_in_the_inspector(page_for: Any) -> None:
+    """Code review M2: the inspector is rebuilt; focus must not fall to <body>."""
+    pg = _open(page_for(), note=HUB)
+    pg.focus(f'#tab-graph .graph-relation[data-id="{HIRING}"]')
+    pg.keyboard.press("Enter")
+    _wait_title(pg, "Hiring Plan")
+
+    where = pg.evaluate("() => { const a = document.activeElement;"
+                        " return a && a.closest('.graph-inspector') ? a.className : a.tagName; }")
+    assert where in ("graph-inspector-title", "graph-relation"), where
+
+
+def test_a_lens_with_nothing_to_show_says_so(page_for: Any) -> None:
+    """Design review m2: an empty lens is explained, not just dark."""
+    pg = _open(page_for(), note=LONELY)
+    _lens(pg, "incoming")
+    pg.wait_for_selector("#tab-graph .graph-lens-status:not([hidden])")
+    status = pg.text_content("#tab-graph .graph-lens-status")
+    assert status == "No written links point to this note."
+
+    _lens(pg, "overview")
+    assert pg.is_hidden("#tab-graph .graph-lens-status")
+
+
+def test_leaving_the_workbench_lifts_a_dimming_lens(page_for: Any) -> None:
+    """Code review M3: a lens that dims (a note open, Incoming) must go with the mode."""
+    pg = _open(page_for(), note=HUB)
+    _wait_title(pg, "Planning Sync")
+    _lens(pg, "incoming")
+    assert _lit(pg) == {HUB, ROADMAP}, "the lens dims before we leave"
+
+    pg.click('#tab-graph .graph-modes [data-value="global"]')
+    pg.wait_for_function(H.READY)
+
+    info = H.debug(pg)
+    assert info["lens"] is None
+    assert all(n["alpha"] == 1 for n in info["nodes"])
+
+
+@pytest.mark.parametrize("width", [1024, 1440])
+def test_the_notes_a_lens_lights_are_named(page_for: Any, width: int) -> None:
+    """Design review M1: every lit note on the canvas has a label at full strength,
+    unless another lit label already holds its place."""
+    pg = _open(page_for(viewport={"width": width, "height": 900}), note=HUB)
+    _wait_title(pg, "Planning Sync")
+    for name in ("outgoing", "overview"):
+        _lens(pg, name)
+        info = H.debug(pg)
+        lit = {n["id"] for n in info["nodes"] if n["alpha"] == 1}
+        named = {label["id"] for label in info["labels"] if label["alpha"] >= 0.9}
+        assert lit <= named, (name, lit - named)
+
+
+@pytest.mark.parametrize("width", [768, 1440])
+def test_the_lens_buttons_are_one_even_set(page_for: Any, width: int) -> None:
+    """Design review m3: equal heights, labels on one line per row."""
+    pg = _open(page_for(viewport={"width": width, "height": 900}))
+    heights = pg.eval_on_selector_all(
+        "#tab-graph .graph-lens", "bs => bs.map(b => Math.round(b.getBoundingClientRect().height))")
+    assert max(heights) - min(heights) <= 1, heights
+
+
+def test_a_relation_reads_as_a_button_at_rest(page_for: Any) -> None:
+    """Design review m4."""
+    pg = _open(page_for(), note=HUB)
+    border = pg.eval_on_selector("#tab-graph .graph-relation",
+                                 "b => getComputedStyle(b).borderTopColor")
+    assert border not in ("transparent", "rgba(0, 0, 0, 0)")
+
+
+def test_on_a_phone_depth_shares_the_search_row(page_for: Any) -> None:
+    """Design review m5: the fourth mode must not push Local's Depth onto a row alone."""
+    page = page_for(viewport={"width": 375, "height": 800})
+    _open_note(page.pg, HUB)
+    H.open_tab(page.pg)
+    page.pg.click('#tab-graph .graph-modes [data-value="local"]')
+    page.pg.wait_for_function(H.READY)
+    depth = _box(page.pg, "#tab-graph .graph-depth")
+    search = _box(page.pg, "#tab-graph .graph-search")
+
+    assert abs((depth["y"] + depth["h"] / 2) - (search["y"] + search["h"] / 2)) < 12
 
 
 def test_a_click_opens_the_note(page_for: Any) -> None:

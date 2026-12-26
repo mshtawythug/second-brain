@@ -24,6 +24,7 @@ const NO_RELATIONS = "No relations in this filtered view.";
 const wb = {
   lens: "overview", selectedId: null, shown: { nodes: [], edges: [] },
   diagnostics: new Map(), titles: new Map(), ctx: null, rail: null, inspector: null,
+  status: null,
 };
 
 function buildPanes(ctx) {
@@ -43,6 +44,12 @@ function buildPanes(ctx) {
     button.addEventListener("click", () => setLens(lens.name));
     rail.append(button);
   }
+  /* What an empty lens says (design review m2), read out when it changes. */
+  const status = el("p", "graph-lens-status");
+  status.setAttribute("role", "status");
+  status.toggleAttribute("hidden", true);
+  rail.append(status);
+  wb.status = status;
   const inspector = el("aside", "graph-inspector");
   inspector.setAttribute("aria-label", "Graph inspector");
   ctx.ui.body.prepend(rail);
@@ -72,11 +79,27 @@ function select(id) {
 
 function apply() {
   const view = wb.ctx && wb.ctx.view;
-  if (view) {
-    view.setLens(M.lensActive(wb.lens, { view: wb.shown, diagnostics: wb.diagnostics,
-      selectedId: wb.selectedId }));
+  const lens = M.lensActive(wb.lens, { view: wb.shown, diagnostics: wb.diagnostics,
+    selectedId: wb.selectedId });
+  if (view) view.setLens(lens);
+  const empty = lens.dims && lens.matches === 0 ? M.LENS_EMPTY[wb.lens] : null;
+  if (wb.status) {
+    wb.status.textContent = empty || "";
+    wb.status.toggleAttribute("hidden", !empty);
   }
   renderInspector();
+}
+
+/* A relation button selects its note, which rebuilds the inspector; the keyboard
+   keeps its place on the same relation in the new list, or on the new title
+   (code review M2: focus used to fall to <body>). */
+function selectFromRelation(id) {
+  select(id);
+  const box = wb.inspector;
+  if (!box) return;
+  const again = [...box.querySelectorAll(".graph-relation")].find((b) => b.dataset.id === id);
+  const target = again || box.querySelector(".graph-inspector-title");
+  if (target) target.focus();
 }
 
 /* ------------------------------------------------------------ inspector --- */
@@ -107,8 +130,11 @@ function renderInspector() {
     relations.append(item);
   }
   if (!d.relations.length) relations.append(el("li", "graph-relations-none", NO_RELATIONS));
+  if (d.more) relations.append(el("li", "graph-relations-more", `+${d.more} more`));
+  const heading = el("h3", "graph-inspector-title", node.title);
+  heading.tabIndex = -1;
   box.replaceChildren(
-    el("h3", "graph-inspector-title", node.title),
+    heading,
     el("p", "graph-inspector-meta", meta),
     metrics,
     el("h4", "graph-inspector-section", "Needs review"), issues,
@@ -120,9 +146,9 @@ function relationButton(r) {
   const button = el("button", "graph-relation");
   button.type = "button";
   button.dataset.id = r.id;
-  const kind = r.kind === "written" ? "written link" : `derived · ${r.weight.toFixed(2)}`;
-  button.append(el("span", "graph-relation-title", r.title), el("span", "graph-relation-kind", kind));
-  button.addEventListener("click", () => select(r.id));
+  button.append(el("span", "graph-relation-title", r.title),
+    el("span", "graph-relation-kind", r.line));
+  button.addEventListener("click", () => selectFromRelation(r.id));
   return button;
 }
 
@@ -134,7 +160,11 @@ export const workbenchMode = Object.freeze({
     wb.rail.toggleAttribute("hidden", false);
     wb.inspector.toggleAttribute("hidden", false);
     ctx.ui.body.dataset.mode = "workbench";
+    /* Nothing from the last visit is trusted before the first render (code
+       review L4): a hover before it must not select from stale diagnostics. */
     wb.selectedId = null;
+    wb.diagnostics = new Map();
+    wb.shown = { nodes: [], edges: [] };
     syncRail();
     renderInspector();
   },

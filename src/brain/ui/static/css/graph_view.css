@@ -357,10 +357,13 @@
 .graph-body[hidden] { display: none; }
 .graph-body > .graph-stage { flex: 1 1 auto; min-width: 0; }
 
+/* A one-column grid whose rows share the tallest button's height, so the six
+   lenses read as one even set (design review m3). */
 .graph-lenses {
-  display: flex;
+  display: grid;
   flex: 0 0 9.5rem;
-  flex-direction: column;
+  grid-auto-rows: 1fr;
+  align-content: start;
   gap: var(--s-2);
   min-width: 0;
   padding: var(--s-3);
@@ -386,7 +389,7 @@
 }
 .graph-lens-label { font-size: 0.8125rem; font-weight: 500; }
 .graph-lens-hint { color: var(--ink-muted); font-size: 0.6875rem; line-height: 1.3; }
-.graph-lens:hover { border-color: var(--rule-strong); }
+.graph-lens:hover { border-color: var(--ink-muted); }
 .graph-lens:active { background: var(--paper-raised); }
 .graph-lens:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .graph-lens[aria-pressed="true"] {
@@ -435,7 +438,10 @@
 .graph-issues, .graph-relations { margin: 0; padding: 0; list-style: none; }
 .graph-issues li { padding: var(--s-1) 0; border-bottom: var(--hair); }
 .graph-relations li + li { margin-top: var(--s-1); }
-.graph-relations-none { color: var(--ink-muted); }
+.graph-relations-none, .graph-relations-more { color: var(--ink-muted); }
+.graph-lens-status { margin: 0; color: var(--ink-muted); font-size: 0.75rem; }
+.graph-lens-status[hidden] { display: none; }
+/* At rest a relation reads as a button, not as text (design review m4). */
 .graph-relation {
   display: flex;
   flex-direction: column;
@@ -443,15 +449,14 @@
   width: 100%;
   padding: var(--s-1) var(--s-2);
   border: var(--hair);
-  border-color: transparent;
   border-radius: var(--radius-chip);
-  background: none;
+  background: var(--paper);
   color: var(--ink);
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
-.graph-relation:hover { border-color: var(--rule-strong); background: var(--paper); }
+.graph-relation:hover { border-color: var(--ink-muted); }
 .graph-relation:active { background: var(--paper-raised); }
 .graph-relation:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .graph-relation-title { overflow-wrap: anywhere; }
@@ -471,12 +476,16 @@
     overflow: visible;
   }
   .graph-lens { justify-content: center; }
+  .graph-lens-status { grid-column: 1 / -1; }
+  /* The stacked inspector takes its natural height and scrolls with the tab, not
+     inside it (design review m1, spec §2.7 amended); its four metrics share a row. */
   .graph-inspector {
     flex: 0 0 auto;
-    max-block-size: 14rem;
     border-left: 0;
     border-top: var(--hair);
+    overflow-y: visible;
   }
+  .graph-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 /* On a phone the hints would double the rail; a screen reader still hears each
    one (the button's aria-description, js/workbench.js). */
@@ -519,4 +528,11 @@
   .graph-toolbar[data-filters="closed"] .graph-filters { display: none; }
   .graph-col-wide { display: none; }
   .graph-list { padding-inline: var(--s-3); }
+}
+
+/* ≤599 px, after the ≤780 rule it overrides: Local's Depth shares the search row
+   instead of taking a row of its own (PR-T design review m5); without Depth the
+   search still fills its row. */
+@media (max-width: 599px) {
+  .graph-search { flex: 1 1 9rem; }
 }

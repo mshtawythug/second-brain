@@ -78,17 +78,42 @@ eq(edgeOnly.get(id(50)).relations, [], "no relations");
 const tagged = M.diagnostics({ nodes: [{ ...node("tag:retro", "#retro") }], edges: [] });
 eq(tagged.get("tag:retro").issues, ["no backlinks"], "a tag node owes no outgoing link");
 
-/* ---- strong relations: written first, then derived by weight, top 5 ---- */
+/* ---- strong relations (§2.7, design review M2): written first — both ways
+   before one way, then the better-connected partner, then title — then derived
+   by weight; top 5 and a count of the rest ---- */
 eq(hub.relations.map((r) => [r.title, r.kind]),
    [["Both Ways", "written"], ["Pointed At", "written"], ["Points In", "written"],
     ["Thread Mate", "derived"], ["Participant Mate", "derived"]],
-   "ranked: written (by title), then derived by weight descending; a partner listed once");
-eq(hub.relations.find((r) => r.title === "Thread Mate").weight, 1.0, "the weight rides along");
+   "written (Both Ways has 2 links, so first; then title), then derived by weight");
+eq(hub.relations.map((r) => r.line), ["written link", "written link", "written link",
+   "Same email thread", "Shared participant"],
+   "each relation's line; derived lines are the tooltip's (no evidence: the rule alone)");
+eq(hub.more, 0, "nothing cut");
+const shown = M.normalise({ nodes: [node(HUB, "Centre"), node(IN1, "Zed Mutual"),
+  node(OUT1, "Alpha One Way"), node(DER1, "Busy One Way"), node(DER2, "Ev Mate"),
+  node(LONE, "Spare")],
+  edges: [
+    { src: HUB, dst: IN1, kind: "wiki" }, { src: IN1, dst: HUB, kind: "wiki" },
+    { src: HUB, dst: OUT1, kind: "wiki" },
+    { src: HUB, dst: DER1, kind: "wiki" }, { src: LONE, dst: DER1, kind: "wiki" },
+    { src: [HUB, DER2].sort()[0], dst: [HUB, DER2].sort()[1], kind: "derived",
+      rule: "shared_participant", weight: 0.4, evidence: { shared_count: 3 } },
+  ] });
+const ranked = M.diagnostics({ nodes: shown.nodes, edges: shown.edges }).get(HUB);
+eq(ranked.relations.map((r) => r.title), ["Zed Mutual", "Busy One Way", "Alpha One Way",
+   "Ev Mate"], "both ways first, then the partner with more links, then title");
+eq(ranked.relations[0].line, "written link, both ways", "a mutual link says so");
+eq(ranked.relations[3].line, "3 shared participants · 0.40",
+   "with evidence, the derived line is the tooltip's, with the weight");
+const odd = M.diagnostics({ nodes: [node(HUB, "A"), node(DER1, "B")], edges: [
+  { src: [HUB, DER1].sort()[0], dst: [HUB, DER1].sort()[1], kind: "derived",
+    rule: "shared_thread", weight: "x", evidence: { shared_count: 1 } }] }).get(HUB);
+eq(odd.relations[0].line, "Same email thread", "a non-number weight is not shown as 0.00");
 const many = M.normalise({ nodes: [node(HUB, "Centre"),
-  ...[8, 9, 10, 11, 12, 13].map((n) => node(id(n), `Spoke ${n}`))],
-  edges: [8, 9, 10, 11, 12, 13].map((n) => ({ src: HUB, dst: id(n), kind: "wiki" })) });
-eq(M.diagnostics({ nodes: many.nodes, edges: many.edges }).get(HUB).relations.length, 5,
-   "at most five relations");
+  ...[8, 9, 10, 11, 12, 13, 14].map((n) => node(id(n), `Spoke ${n}`))],
+  edges: [8, 9, 10, 11, 12, 13, 14].map((n) => ({ src: HUB, dst: id(n), kind: "wiki" })) });
+const cut = M.diagnostics({ nodes: many.nodes, edges: many.edges }).get(HUB);
+eq([cut.relations.length, cut.more], [5, 2], "at most five relations, and the rest counted");
 
 /* ---- row 46: the six lenses ---- */
 eq(M.LENSES.map((l) => [l.name, l.label, l.hint]), [
@@ -129,6 +154,31 @@ eq(active("evidence", HUB).edges, 3, "evidence: every derived link lit");
 eq(active("overview", HUB).lens.ring, HUB, "the selected node is ringed");
 ok(M.lensActive("nope", { view, diagnostics: D, selectedId: null }).node(HUB),
    "an unknown lens lights everything (fails open: it only dims)");
+eq([active("overview", null).lens.dims, active("overview", HUB).lens.dims], [false, true],
+   "a lens that lights everything does not dim (the labels follow dims)");
+eq([active("incoming", HUB).lens.matches, active("incoming", IN1).lens.matches,
+    active("evidence", null).lens.matches], [1, 0, 4],
+   "matches: the notes a lens is about, beyond the selection");
+eq(Object.keys(M.LENS_EMPTY), ["incoming", "outgoing", "missing", "suspicious", "evidence"],
+   "each narrowing lens has an empty-state line (design review m2)");
+
+/* ---- design review M1: the notes a lens lights are named, the rest go last ---- */
+const C = M.VIEW_CONFIGS.workbench;
+const pos = new Map([[HUB, { x: 0, y: 0, r: 4 }], [IN1, { x: 300, y: 0, r: 4 }],
+  [LONE, { x: 302, y: 2, r: 4 }]]);
+const labelNodes = [graph.byId.get(HUB), graph.byId.get(IN1), graph.byId.get(LONE)];
+const plan = (extra) => M.labelPlan({ config: C, degree: new Map(), k: 1, hoveredId: null,
+  rootId: null, measure: (s, size) => s.length * size * 0.6, nodes: labelNodes,
+  positions: pos, ...extra });
+const lensPlan = plan({ lensLit: new Set([HUB, LONE]) });
+const lone = lensPlan.find((l) => l.id === LONE);
+ok(lone && lone.alpha === 1, "a lit note is labelled at full opacity");
+ok(!lensPlan.some((l) => l.id === IN1), "a dimmed note overlapping a lit one gives way");
+const dimPlan = plan({ lensLit: new Set([HUB]) });
+const faded = dimPlan.find((l) => l.id === IN1 || l.id === LONE);
+ok(faded && faded.alpha <= M.labelOpacity(1, C) * 0.2 + 1e-9, "a dimmed note's label is faded");
+ok(plan({ lensLit: new Set([HUB]), hoveredId: LONE }).find((l) => l.id === LONE).alpha === 1,
+   "hover outranks the lens");
 
 if (failures.length) { console.log(failures.join("\n")); process.exit(1); }
 console.log("ok");
