@@ -190,6 +190,11 @@ export function openFolderFromLink(path) {
   state.offset = 0;
   tagView = null;
   folderReturn = null;
+  /* On a phone (≤780px) the note page hides the list. Show the list first, as
+     the note's Back does (inspector.js returnToList), so the folder view lands
+     visible and its back button can take focus; a no-op where both columns
+     show. */
+  document.body.dataset.view = "list";
   dispatch({ folder: path });
   syncUrl();
   runSearch();
@@ -360,6 +365,7 @@ let shownFolder = "";
 export function render() {
   const host = $("discovery");
   if (!host) return;
+  const backHadFocus = Boolean(document.activeElement?.closest?.("#discovery .disc-back"));
   host.textContent = "";
 
   /* The ledger has ONE occupant at a time. Anything other than `idle` means
@@ -369,17 +375,19 @@ export function render() {
 
   if (!state.folder) shownFolder = "";
   if (state.folder) {
-    /* Focus moves to the back button only when the view first opens. */
+    /* Focus moves to the back button when the view first opens, and stays on
+       it across a re-render (every dispatch redraws the column, which would
+       otherwise drop a focused back button to <body>). */
     const opening = shownFolder !== state.folder;
     shownFolder = state.folder;
-    renderFolderView(host, { onClose: closeFolder, focusBack: opening });
+    renderFolderView(host, { onClose: closeFolder, focusBack: opening || backHadFocus });
   } else if (loadError) {
     renderLoadError(host);
   } else if (tagView) {
     /* Focus moves to the back button only when the view first opens. */
     const opening = shownTagView !== tagView;
     shownTagView = tagView;
-    renderTagView(host, opening);
+    renderTagView(host, opening || backHadFocus);
   } else {
     shownTagView = null;
     renderRecent(host);

@@ -164,6 +164,23 @@ def test_a_folder_link_leaves_a_showing_search_for_the_folder_view(
     assert "folder=projects" in page.url
 
 
+def test_a_folder_link_on_a_phone_shows_the_list_and_moves_focus(
+    browser: Any, static_origin: str
+) -> None:
+    """At 375 the note page hides the list: the link must show it (design H1)."""
+    page = boot(browser, static_origin, ApiStub(_notes()), width=375, height=900)
+    _home_shown(page)
+    page.evaluate("() => { document.body.dataset.view = 'note'; }")
+
+    page.focus('.note-body p a[data-brain-link-kind="folder"]')
+    page.keyboard.press("Enter")
+
+    page.wait_for_selector("#discovery .disc-folder-view .view-head", state="visible")
+    assert page.evaluate("document.body.dataset.view") == "list"
+    page.wait_for_function(
+        "() => document.activeElement?.classList.contains('disc-back')", timeout=5000)
+
+
 def test_a_tag_link_sets_the_tag_filter(browser: Any, static_origin: str) -> None:
     page = boot(browser, static_origin, ApiStub(_notes()))
     open_note(page, OTHER_ID, "Other Note")
