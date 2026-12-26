@@ -72,9 +72,9 @@ to `compare/v0.4.0...HEAD`. -->
   `brain_brief`), a watch hit (check, seed, peek and `brain watch hits`; a hit recorded earlier
   is marked notified without being listed), a "New this week" mention, or either end of a
   possible-duplicate pair. In `brain review weekly` it is neither activity, a new capture, nor a
-  graph theme's document or weight, so re-running a week does not list its own page. The weekly review still lists daily-brief pages,
-  as before. The signal is the path `reviews/<YYYY>-W<ww>.md` at the vault root; a note elsewhere
-  with the same name is unaffected.
+  graph theme's document or weight, so re-running a week does not list its own page. The weekly
+  review still lists daily-brief pages, as before. The signal is the path
+  `reviews/<YYYY>-W<ww>.md` at the vault root; a note elsewhere with the same name is unaffected.
 - The other vault-page writers (the daily brief page, People pages and their index, the daily
   notes index, new notes, and the export mirror) already wrote a title; they are unchanged.
 

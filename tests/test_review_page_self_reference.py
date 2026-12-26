@@ -3,9 +3,9 @@
 Once ``reviews/<YYYY>-W<ww>.md`` carries a frontmatter title, the vault sync ingests it like any
 note. It gets exactly the treatment BF-01/BF-02 give a daily-brief page: it is not a recent
 capture, a watch hit, a "New this week" mention or one end of a possible-duplicate pair. It is
-also neither activity nor a new capture in a weekly review, so a re-run for the same week does
-not list its own page. The signal is the vault path (:mod:`brain.brief_page`). All data is
-synthetic.
+also neither activity, a new capture, nor a graph theme's document or weight in a weekly review,
+so a re-run for the same week does not list its own page. The signal is the vault path
+(:mod:`brain.brief_page`). All data is synthetic.
 """
 from __future__ import annotations
 

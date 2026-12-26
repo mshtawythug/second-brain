@@ -208,7 +208,7 @@ def assemble_brief(
         since_hours=since_hours,
         limit=cfg.brief_capture_limit,
         exclude_confidential=exclude_confidential,
-        # BF-01: a prior brief page, synced back in from the vault, is never a capture.
+        # BF-01: a prior brief or weekly review page, synced back in, is never a capture.
         exclude_generated_pages=True,
     )
     open_todos = list(
