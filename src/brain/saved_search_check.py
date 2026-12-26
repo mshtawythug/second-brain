@@ -31,8 +31,8 @@ reranker cannot change.
 ``--include-confidential`` a person that only confidential documents name is unknown, and an
 ambiguity's candidate names (carried in the ``INVALID_PARAMS`` text) are public people only. This
 is the same rule as ``brain_search`` / ``brain_recall`` / ``brain_timeline`` (RM-46, sec-118b).
-A watch added that way saves the resolved person's directory name, not the caller's text: every
-later check (the daily brief, ``brain_watch_check``) resolves through the whole directory, and a
+A watch added that way saves the resolved person's directory name, not the caller's text: the
+seed and every recording check (the daily brief) resolve through the whole directory, and a
 partial name that is unique among public people can be ambiguous there, which would skip the
 watch every time and tell the caller a confidential-only namesake exists. The record's own
 directory key (``PersonMatch.directory_name``, not the title-cased display name, which does not
