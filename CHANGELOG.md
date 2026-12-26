@@ -59,6 +59,21 @@ to `compare/v0.4.0...HEAD`. -->
    corrected AGE image re-runs setup with the stack stopped (*Fixed — the `full` profile pulled
    the old AGE image*).
 
+### Fixed — `brain ui`: the Ingest and Agent tabs' layout, wording and states (U2-22, U2-25, U2-30)
+
+- On a wide screen the Ingest tab is centred and at most 80rem wide, and Recent jobs sits directly
+  under Jobs instead of far below it. The Agent tab is centred at its reading width.
+- An Agent failure shows a command as code and never a raw error code or a stray backtick. When
+  the local model is not running, a notice above the form says so and gives the start command,
+  and it stays until a question succeeds. The form stays usable, so you can retry at once.
+- The Ingest tab's inbox says plainly what to do when no inbox folder is set up: add a manual drop
+  folder to `drop-folders.toml` in your brain home, as `docs/guides/drop-folders.md` explains.
+  Ingest is disabled in inbox mode until you pick a file, and a hint beside it says why.
+- Job times show hours and minutes only (`6:41 PM`), with the day in front for any day but today
+  (`Dec 23, 6:41 PM`).
+- On a phone, a tablet or any touch screen, the tabs' text fields and switch labels are at least
+  44px tall.
+
 ### Added — `brain ui`: a home page, folder and tag links, card lists, and a clearer note header (U2-07, U2-11, U2-26, U2-28)
 
 - The app opens on the vault's `index.md` when there is one, without adding a Back step. With no

@@ -100,7 +100,9 @@ def test_a_hostile_error_message_is_text(ask_harness: AskHarness) -> None:
 
     assert turn.locator(".turn-outcome").inner_text() == "Failed"
     assert HOSTILE_ERROR in turn.inner_text()
-    assert turn.locator(".turn-code").inner_text() == "chat_unavailable"
+    # U2-30: the raw code is never shown.
+    assert turn.locator(".turn-code").count() == 0
+    assert "chat_unavailable" not in ask_harness.page.locator(_PANE).inner_text()
     assert _elements(ask_harness.page, "img") == 0
 
 

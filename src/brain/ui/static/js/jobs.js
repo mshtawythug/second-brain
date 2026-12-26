@@ -29,6 +29,7 @@
  */
 
 import { api } from "/static/js/api.js";
+import { formatDay } from "/static/js/dates.js";
 import { bumpCorpusRevision } from "/static/js/store.js";
 
 export const POLL_FAST_MS = 1000;
@@ -73,10 +74,28 @@ export function isActive(state) {
    listing, and an ask entry there is anonymous (UI-03). */
 export const ASK_KIND = "ask";
 
-/* A job timestamp as a local time of day, or "" when it is missing or unparseable. */
-export function timeLabel(stamp) {
+/* `6:41 PM`: hours and minutes, never seconds, one fixed form (U2-30). */
+function clock(when) {
+  const hours = when.getHours();
+  const minutes = String(when.getMinutes()).padStart(2, "0");
+  return `${hours % 12 || 12}:${minutes} ${hours < 12 ? "AM" : "PM"}`;
+}
+
+/* The local calendar day of `when` as `YYYY-MM-DD`, for dates.js. */
+function localDay(when) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())}`;
+}
+
+/* A job timestamp for its row (U2-30): `6:41 PM` today, `Dec 9, 6:41 PM` on
+   another day (dates.js formatDay, which adds the year outside `now`'s), or ""
+   when it is missing or unparseable. An event time is the one place the app
+   shows a time of day; U2-04's date-only rule is for documents. */
+export function timeLabel(stamp, now = new Date()) {
   const when = new Date(stamp);
-  return stamp && !Number.isNaN(when.getTime()) ? when.toLocaleTimeString() : "";
+  if (!stamp || Number.isNaN(when.getTime())) return "";
+  const day = localDay(when);
+  return day === localDay(now) ? clock(when) : `${formatDay(day, now)}, ${clock(when)}`;
 }
 
 /* The state a row moves to. Sticky like the cancel flag: a poll sent before the

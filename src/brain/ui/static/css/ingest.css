@@ -19,6 +19,8 @@
  * layout.css). Nothing that js/ hides with `.hidden` gets a `display` here
  * either, for the same reason.
  *
+ * LAYOUT (U2-25): capped at 80rem and centred; Recent jobs directly under Jobs.
+ *
  * TOKENS ONLY. No hard-coded colour, no url(). Readable text uses --ink or
  * --ink-muted, never --ink-faint (below WCAG AA on these grounds).
  */
@@ -30,13 +32,22 @@
   color: var(--ink);
 }
 
+/* U2-25: form left; one right-hand column of Jobs, then Recent jobs directly
+   under it. The form spans both right-hand rows, and those rows are `auto 1fr`:
+   an item spanning a flexible track is sized in the flex step, so the form's
+   height goes to the `1fr` row and the Jobs row stays exactly as tall as Jobs
+   (with `auto auto` the form's height was split between them, and Recent jobs
+   sat ~340px below Jobs). The pane is capped at 80rem and centred: a form is
+   not stretched across a 2560px screen. */
 .ingest-pane .ingest-layout {
   display: grid;
   grid-template-columns: minmax(0, 40rem) minmax(16rem, 1fr);
-  /* The form spans both right-hand rows: the job panel, then Recent jobs. */
   grid-template-areas: "head head" "notice notice" "form jobs" "form history";
+  grid-template-rows: auto auto auto 1fr;
   gap: var(--s-5) var(--s-6);
   align-items: start;
+  max-width: 80rem;
+  margin-inline: auto;
   padding: var(--s-6) var(--s-7);
 }
 
@@ -251,7 +262,12 @@
   overflow-y: auto;
 }
 .ingest-pane .ingest-inbox-file label { overflow-wrap: anywhere; }
-.ingest-pane .ingest-inbox .ghost-btn { align-self: flex-start; font-size: var(--t-meta); }
+/* margin-top: the list's note above it gets air (with the choice's gap, --s-2). */
+.ingest-pane .ingest-inbox .ghost-btn {
+  align-self: flex-start;
+  margin-top: var(--s-1);
+  font-size: var(--t-meta);
+}
 .ingest-pane .ingest-inbox .ghost-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
@@ -264,11 +280,22 @@
   color: var(--ink);
   font-size: var(--t-ui);
 }
-.ingest-pane .ingest-actions { display: flex; justify-content: flex-end; }
+.ingest-pane .ingest-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--s-3);
+}
 .ingest-pane .ingest-actions .accent-btn { padding: var(--s-2) var(--s-5); font-weight: 600; }
 .ingest-pane .ingest-actions .accent-btn:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
+}
+/* Why Ingest is disabled (js/ingest.js): the muted voice of a hint. */
+.ingest-pane .ingest-submit-hint {
+  margin: 0;
+  font-size: var(--t-meta);
+  color: var(--ink-muted);
 }
 
 /* ----------------------------------------------------------------- jobs ---- */
@@ -421,11 +448,30 @@
   .ingest-pane .ingest-layout {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "head" "notice" "form" "jobs" "history";
+    grid-template-rows: none;
     padding: var(--s-5) var(--s-4);
   }
 }
 @media (max-width: 780px) {
   .ingest-pane .ingest-fieldset { padding: var(--s-4); }
+}
+
+/* U2-22: the sheet's own fields at gate 1's touch sizes (buttons, pickers and
+   the switch and radio labels are sized by components.css and controls.css).
+   Written as gate 1's two halves, one feature per @media, as controls.css does.
+   2.75rem is 44px. The switch label is a 24px hit area with a fine pointer. */
+.ingest-pane .ingest-check > label {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--target-fine);
+}
+@media (max-width: 1279px) {
+  .ingest-pane .ingest-field input,
+  .ingest-pane .ingest-check > label { min-block-size: 2.75rem; }
+}
+@media (pointer: coarse) {
+  .ingest-pane .ingest-field input,
+  .ingest-pane .ingest-check > label { min-block-size: 2.75rem; }
 }
 
 /* The drop zone's transition is opt-in, below. The user agent's own
