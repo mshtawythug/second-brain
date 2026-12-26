@@ -98,9 +98,40 @@ def test_is_prod_target_is_the_demo_guard_rule(dsn: str, expected: bool) -> None
     assert is_prod_target(effective_ports(params), effective_dbname(params)) is expected
 
 
-def test_the_restated_demo_name_matches_the_demo_module() -> None:
-    """``db_identity`` restates the demo's database name (it cannot import ``brain.demo``)."""
-    from brain.db_identity import _DEMO_DB_NAME
-    from brain.demo import DEMO_DB_NAME
+def test_the_demo_database_name_reads_as_scratch_off_the_prod_ports() -> None:
+    """The sandbox's own name, from the leaf, is scratch off prod's ports, never on them."""
+    from brain import demo_identity
 
-    assert _DEMO_DB_NAME == DEMO_DB_NAME
+    demo = demo_identity.DEMO_DB_NAME
+
+    assert is_scratch_db(f"postgresql://brain:brain@localhost:55433/{demo}") is True
+    assert is_scratch_db(f"postgresql://brain:brain@localhost:55432/{demo}") is False
+
+
+def test_db_identity_reads_the_demo_name_from_the_leaf_not_a_copy() -> None:
+    """``db_identity`` holds no copy of the demo's database name: it uses the leaf's object.
+
+    A restated literal could drift from ``brain.demo_identity`` unnoticed; the source scan
+    catches one even when it happens to be spelled the same today.
+    """
+    import inspect
+
+    from brain import db_identity, demo_identity
+
+    source = inspect.getsource(db_identity)
+
+    assert db_identity.DEMO_DB_NAME is demo_identity.DEMO_DB_NAME
+    assert repr(demo_identity.DEMO_DB_NAME) not in source
+    assert f'"{demo_identity.DEMO_DB_NAME}"' not in source
+
+
+def test_the_demo_identity_leaf_imports_nothing() -> None:
+    """``brain.demo_identity`` stays import-free, so ``db_identity`` importing it cannot cycle."""
+    import ast
+    import inspect
+
+    from brain import demo_identity
+
+    tree = ast.parse(inspect.getsource(demo_identity))
+
+    assert not [n for n in ast.walk(tree) if isinstance(n, ast.Import | ast.ImportFrom)]
