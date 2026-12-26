@@ -257,7 +257,7 @@ def test_http_mode_watch_add_saves_the_resolved_name_so_later_checks_run(
     peeked = watch_tools.brain_watch_check(name="alice")
     checked = check_watch(test_db, "alice", build_matcher(mcp_server._state.cfg))
 
-    assert added["watch"]["filters"] == {"person": "Person-Alice-Public"}
+    assert added["watch"]["filters"] == {"person": "person-alice-public"}
     assert peeked["results"][0]["skipped"] is None
     assert checked.skipped is None
 
@@ -273,3 +273,22 @@ def test_stdio_watch_add_saves_the_person_as_typed(
     added = watch_tools.brain_watch_add(name="alice", query="call", person="person-alice-public")
 
     assert added["watch"]["filters"] == {"person": "person-alice-public"}
+
+
+@pytest.mark.usefixtures("people")
+def test_http_mode_watch_add_saves_a_name_title_case_would_break(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, test_db: psycopg.Connection[Any]
+) -> None:
+    # ``str.title()`` turns a word-initial dotless "ı" (U+0131) into "I", whose casefold is
+    # "i", so a saved title-cased name no longer matched its own record and every later
+    # check skipped the watch. The directory's own key round-trips.
+    _person(test_db, "\u0131lgaz-public-person", "ilgaz@example.com", sensitivity="normal")
+    _state(monkeypatch, tmp_path, hide=True)
+
+    added = watch_tools.brain_watch_add(name="ilgaz", query="call", person="\u0131lgaz")
+    peeked = watch_tools.brain_watch_check(name="ilgaz")
+    checked = check_watch(test_db, "ilgaz", build_matcher(mcp_server._state.cfg))
+
+    assert added["watch"]["filters"] == {"person": "\u0131lgaz-public-person"}
+    assert peeked["results"][0]["skipped"] is None
+    assert checked.skipped is None

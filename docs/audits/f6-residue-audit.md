@@ -91,18 +91,22 @@ audit already look.
   unknown (search, recall and timeline), and `person_keys` is dropped from results.
   `brain_watch_add` joined them on 2026-12-25: `saved_search_check.add_watch` takes
   `public_only` to validate the filter, because its `PersonAmbiguous` text listed
-  confidential-only candidates over HTTP. In that mode the watch saves the resolved display
-  name, not the typed text. The seed and every later check (the daily brief,
-  `brain_watch_check`) resolve through the whole directory, which is ungated with this reason:
-  an exact display name resolves to the same person under both lenses, so a watch added over
+  confidential-only candidates over HTTP. In that mode the watch saves the resolved person's
+  directory key (`PersonMatch.directory_name`), not the typed text and not the title-cased
+  display name (`str.title()` turns a word-initial `ı` into `I`, which no longer matches). The
+  seed and every later check (the daily brief, `brain_watch_check`) resolve through the whole
+  directory, which is ungated with this reason: a record's own directory key resolves to the
+  same person under both lenses, so a watch added over
   HTTP is never skipped for a confidential-only namesake (the skip would be a one-bit oracle).
   A failed resolution there maps to a fixed skip reason that quotes no name, and a watch's own
   filter is already listed by `brain_watch_list`. `brain ui` search maps an ambiguity to a
   fixed message that quotes no candidate (`ui/routes_search.PERSON_AMBIGUOUS_MESSAGE`).
   `timeline_entities.resolve_entities` (moved out of `timeline.py`) gains a
-  public-mention filter on its substring match (`_PUBLIC_MENTION_SQL`). The resolver's own docstring explains why
-  stdio stays permissive: identities come from the directory, which the local owner
-  already holds.
+  public-mention filter on its substring match (`_PUBLIC_MENTION_SQL`). stdio and the CLI
+  stay permissive, and this bullet is where that reason is recorded: identities come from
+  the directory, which the local owner already holds. (Until 2026-12-25 this sentence said
+  the resolver's docstring gave that reason; it gives only D16's "display rules must not
+  gate a query filter".)
 - **RM-46 round 5: the graph family is withheld over HTTP without
   `--include-confidential`.** The entity graph is derived from every document: names,
   co-occurrence edges and weights, themes and communities. sec-118 through sec-118d each

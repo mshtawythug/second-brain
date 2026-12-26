@@ -31,12 +31,13 @@ reranker cannot change.
 ``--include-confidential`` a person that only confidential documents name is unknown, and an
 ambiguity's candidate names (carried in the ``INVALID_PARAMS`` text) are public people only. This
 is the same rule as ``brain_search`` / ``brain_recall`` / ``brain_timeline`` (RM-46, sec-118b).
-A watch added that way saves the resolved person's display name, not the caller's text: every
+A watch added that way saves the resolved person's directory name, not the caller's text: every
 later check (the daily brief, ``brain_watch_check``) resolves through the whole directory, and a
 partial name that is unique among public people can be ambiguous there, which would skip the
-watch every time and tell the caller a confidential-only namesake exists. An exact display name
-resolves to that same person under both lenses. The CLI and stdio stay permissive and save the
-text as given: the directory is the local owner's own.
+watch every time and tell the caller a confidential-only namesake exists. The record's own
+directory key (``PersonMatch.directory_name``, not the title-cased display name, which does not
+round-trip a word starting ``ı``) resolves to that same person under both lenses. The CLI and
+stdio stay permissive and save the text as given: the directory is the local owner's own.
 """
 from __future__ import annotations
 
@@ -358,7 +359,7 @@ def add_watch(
     reports nothing.
 
     ``public_only`` validates the person through the public directory only (the HTTP lens) and
-    saves the resolved display name in its place, so the seed and every later check resolve the
+    saves the resolved directory name in its place, so the seed and every later check resolve the
     same person (see the module docstring).
 
     Raises:
@@ -381,7 +382,7 @@ def add_watch(
         if filters.person is not None:
             match = resolve_person_to_keys(conn, filters.person, public_only=public_only)
             if public_only:
-                filters = replace(filters, person=match.display_name)
+                filters = replace(filters, person=match.directory_name)
         watch = create_watch(conn, name=name, query=query, filters=filters, mode=mode)
         try:
             current = _search(conn, watch, matcher, updated_after=None)

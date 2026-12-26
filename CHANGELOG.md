@@ -66,9 +66,11 @@ to `compare/v0.4.0...HEAD`. -->
   `brain mcp serve --allow-writes` without `--include-confidential` a short probe could name
   someone only confidential notes mention. It now validates `person` the way `brain_search`,
   `brain_recall` and `brain_timeline` already resolve it in that mode: a person no
-  non-confidential document names is unknown. The watch then saves the matched person's full
-  display name rather than the text typed, so the daily brief and `brain_watch_check` find the
-  same person instead of skipping a watch whose partial name also fits someone else. The terminal
+  non-confidential document names is unknown. The watch then saves the matched person's name
+  as the people directory records it, rather than the text typed, so the daily brief and
+  `brain_watch_check` find the same person instead of skipping a watch whose partial name also
+  fits someone else. (The directory's own spelling, not the capitalised one: capitalising a word
+  that starts with the dotless `ı` gives `I`, which no longer matches.) The terminal
   and stdio MCP are unchanged and save the name as typed; the people directory is the owner's
   own.
 - `brain ui` search answers an ambiguous person with a fixed 400 message that names no one.
