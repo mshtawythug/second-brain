@@ -4,7 +4,8 @@
  * configurations ported from v0.3.0, the chip filters and orphan hiding,
  * degree, radius, recency, colour, the label plan with collision culling,
  * search, the G14 derived-relation line, keyboard traversal and the visited
- * list. NO DOM, NO STORAGE, NO NETWORK and no import: it lives directly under
+ * list. NO DOM, NO STORAGE, NO NETWORK; its one import is the pure label text
+ * (graph_labels.js, GS-00b). It lives directly under
  * static/ (opted out of the js/* guards by location) and is EXECUTED by node in
  * tests/test_ui_graph_model.py, which is better coverage than any source
  * assertion. The tab reads and writes localStorage and passes the visited list
@@ -13,6 +14,11 @@
  * Citations (GI = v0.3.0 quartz/components/scripts/graph.inline.ts) are kept so
  * a later reader can check each value against the graph the owner remembered.
  */
+import { graphemes, hubLabels, truncate } from "/static/graph_labels.js";
+
+/* The label text (cuts, the hubs' distinct labels) is graph_labels.js's (GS-00b);
+   these names stay importable from here. */
+export { HUB_LABEL_MAX, graphemes, hubLabels, truncate, truncateMiddle } from "/static/graph_labels.js";
 
 /* §2.5, value by value. `labelNeighbours` is the owner ruling ("only the centre
    is labelled"): the rail card and Local label the root and every depth-1
@@ -70,7 +76,7 @@ export const VIEW_CONFIGS = Object.freeze({
   plain: view({
     name: "plain", depth: null, scale: 0.9, repel: 4.5, centre: 0.05, linkDistance: 280,
     radial: true, hideUnconnected: true, recency: false, search: false, chips: false,
-    radiusMult: 1, radiusExp: 0.5, radiusCeil: 10, hubThreshold: null, hubLabelMult: 1.3,
+    radiusMult: 1, radiusExp: 0.5, radiusCeil: 10, hubThreshold: null, hubLabelMult: 1.5,
     labelMax: 20, fontSize: 0.6, opacityScale: 1, wikiAlpha: 1,
     labelNeighbours: false, restingAlpha: 0.15, restingFloor: 0, plain: true, tagNodes: true,
     hubBudget: true, densityAlpha: "all", derivedSwitch: true, tagsDefault: "off",
@@ -103,11 +109,17 @@ export const HUB_BUDGET_AREA = 90_000;
 export const HUB_BUDGET_MIN = 6;
 export const HUB_BUDGET_MAX = 16;
 export const HUB_LABEL_FLOOR = 0.7;
-/* A budgeted view draws a resting non-hub label only once the ZOOM opacity reaches
-   this (Global's resting alpha is then max(0.6, 0.5) × it ≥ 0.45, about 3:1; design
-   review MINOR-1), so at fit only hubs are labelled. Gating the zoom opacity, not the
-   final alpha, keeps Plain's resting 0.15 (M1 ruling) once zoomed in. */
-export const BUDGET_REST_MIN_OPACITY = 0.45;
+/* A budgeted view fades its resting non-hub labels in across this band of ZOOM
+   opacity: none below 0.40, full from 0.50 (design review MINOR-1, so at fit only
+   hubs are labelled; GS-00b NIT-6, a ramp, not a one-step jump from 7 labels to
+   ~300). Ramping on the zoom opacity, not the final alpha, keeps Plain's resting
+   0.15 (M1 ruling) once zoomed in. */
+export const BUDGET_REST_RAMP = Object.freeze([0.4, 0.5]);
+/* GS-00b NIT-1: while a node is hovered or focused, an unlit budgeted hub's label
+   drops to this share of its resting alpha, so the lit neighbourhood leads. */
+export const HOVER_HUB_DIM = 0.25;
+/* GS-00b NIT-2: the hover tooltip lists at most this many relations, then "+N more". */
+export const TOOLTIP_RELATIONS_MAX = 8;
 /* GS-00 edge density: alpha = base × clamp(√(1,500 / drawn edges), 0.08 / base, 1). */
 export const DENSITY_EDGES = 1500;
 export const MIN_EDGE_ALPHA = 0.08;
@@ -394,25 +406,16 @@ export function tooltipLines(graph, id) {
     .sort((a, b) => (b.e.weight || 0) - (a.e.weight || 0)
       || a.other.title.localeCompare(b.other.title))
     .map((x) => `${x.other.title} — ${derivedLine(x.e)}`);
-  return [node.title, ...lines];
+  if (lines.length <= TOOLTIP_RELATIONS_MAX) return [node.title, ...lines];
+  const more = lines.length - TOOLTIP_RELATIONS_MAX;
+  return [node.title, ...lines.slice(0, TOOLTIP_RELATIONS_MAX),
+    `+${more.toLocaleString("en-US")} more`];
 }
 
-const SEGMENTER = typeof Intl !== "undefined" && Intl.Segmenter
-  ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
-
-/* GI:160 shortLabel, grapheme-safe: never splits an emoji or a combined mark. */
-export function truncate(text, max) {
-  const parts = SEGMENTER ? [...SEGMENTER.segment(text)].map((s) => s.segment) : [...text];
-  return parts.length <= max ? text : `${parts.slice(0, Math.max(1, max - 1)).join("")}…`;
-}
-
-/* GI:1575-1590: max((k·opacityScale − 1)/3.75, 0), capped at 1. */
-export function labelOpacity(k, config) {
-  return clamp((k * config.opacityScale - 1) / 3.75, 0, 1);
-}
-
-export function isHub(deg, config) {
-  return config.hubThreshold !== null && deg >= config.hubThreshold;
+/* GS-00b NIT-6: 0 below the band, 1 above it, linear inside. */
+export function restRamp(base) {
+  const [lo, hi] = BUDGET_REST_RAMP;
+  return clamp((base - lo) / (hi - lo), 0, 1);
 }
 
 /* GS-00: how many hubs a canvas of `width` × `height` CSS px labels. */
@@ -461,6 +464,9 @@ export function labelPlan(input) {
      with zoom to HUB_LABEL_FLOOR; the full title is for hover, focus and root. */
   const budget = config.hubBudget
     ? budgetHubs(deg, config, input.width, input.height) : null;
+  const hubText = budget
+    ? hubLabels(new Map(input.nodes.filter((n) => budget.has(n.id)).map((n) => [n.id, n.title])),
+      [...budget]) : null;
   const hubOf = (id, d) => (budget ? budget.has(id) : isHub(d, config));
   const rank = (n) => {
     if (isActive(n.id)) return 0;
@@ -502,15 +508,17 @@ export function labelPlan(input) {
        review L2); a resting budgeted hub fades with zoom to HUB_LABEL_FLOOR. */
     if (rk === 6) alpha = base * 0.2;
     else if (rk <= 3) alpha = 1;
-    else if (hub) alpha = budget ? Math.max(base, HUB_LABEL_FLOOR) : 1;
+    else if (hub && budget) {
+      alpha = Math.max(base, HUB_LABEL_FLOOR) * (activeId ? HOVER_HUB_DIM : 1);
+    } else if (hub) alpha = 1;
     else if (activeId) alpha = base * 0.2;
     /* The floor keeps a resting label at ≥3:1 at the phone's fitted zoom
        (design review of #179, M2) while the zoom fade still wins far out. */
     else alpha = Math.max(base * config.restingAlpha, Math.min(base, config.restingFloor));
-    if (alpha <= 0.01) continue;
     /* GS-00 (§2.6): a budgeted view labels only its hubs at fit; another resting
-       label follows the zoom fade once the zoom opacity reaches 0.45. */
-    if (budget && rk === 5 && base < BUDGET_REST_MIN_OPACITY) continue;
+       label fades in across BUDGET_REST_RAMP of zoom opacity (GS-00b NIT-6). */
+    if (budget && rk === 5) alpha *= restRamp(base);
+    if (alpha <= 0.01) continue;
     /* Under a budget the full title is for hover/focus, the subject (the lens's
        selection, or the root) and the notes a lens lights (Workbench at scale). */
     const full = budget
@@ -520,7 +528,9 @@ export function labelPlan(input) {
     const isSubject = lensLit !== null && rk === 1;
     const size = LABEL_BASE_PX * config.fontSize * (isSubject
       ? Math.max(config.hubLabelMult, 1) * SUBJECT_LABEL_STEP : hub ? config.hubLabelMult : 1);
-    let text = full ? n.title : truncate(n.title, config.labelMax);
+    /* GS-00b MINOR-5: a budgeted hub rests on its distinct, middle-cut label. */
+    const rest = hubText && hubText.has(n.id) ? hubText.get(n.id) : truncate(n.title, config.labelMax);
+    let text = full ? n.title : rest;
     const weight = isSubject ? SUBJECT_WEIGHT : undefined;
     if (lensLabel && full && input.width) {
       text = fitTitle(text, size, (s, z) => measure(s, z, weight), input.width - 4);
@@ -579,7 +589,7 @@ function boxTouchesDisc(b, c, pad) {
 function fitTitle(title, size, measure, room) {
   if (measure(title, size) <= room) return title;
   let lo = 2;
-  let hi = (SEGMENTER ? [...SEGMENTER.segment(title)] : [...title]).length - 1;
+  let hi = graphemes(title).length - 1;
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2);
     if (measure(truncate(title, mid), size) <= room) lo = mid; else hi = mid - 1;

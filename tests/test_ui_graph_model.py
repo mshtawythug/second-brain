@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 from brain.ui.app import static_dir
+from tests.graph_model_node import stage_graph_modules
 
 pytestmark = pytest.mark.nodb
 
@@ -55,9 +56,9 @@ eq(pick(C.global), [null, 0.9, 4.5, 0.05, 280, true, true, false, true, true, 2,
 /* Workbench at scale (the GS-00 follow-up): Global's 12 (24 px), 1.3x and 20. */
 eq(pick(C.workbench), [null, 0.9, 4.5, 0.05, 280, true, false, false, true, true, 2, 0.85, 12,
   8, 1.3, 20, 1.0, 6, 0.25], "workbench");
-/* GS-00 rulings: Plain hides orphans by default and gets the 1.3× hub budget labels. */
+/* GS-00 rulings: Plain hides orphans by default and gets hub budget labels (1.5×, GS-00b). */
 eq(pick(C.plain), [null, 0.9, 4.5, 0.05, 280, true, true, false, false, false, 1, 0.5, 10,
-  null, 1.3, 20, 0.6, 1, 1], "plain");
+  null, 1.5, 20, 0.6, 1, 1], "plain");  // GS-00b NIT-5: Plain hubs at 1.5x
 eq([C.rail.labelNeighbours, C.local.labelNeighbours, C.global.labelNeighbours,
     C.plain.labelNeighbours, C.workbench.labelNeighbours],
    [true, true, false, false, false], "rail and Local label every depth-1 neighbour (ruling)");
@@ -426,7 +427,7 @@ def test_the_graph_model_behaves(tmp_path: Path) -> None:
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
-    shutil.copy(GRAPH_MODEL, tmp_path / "graph_model.mjs")
+    stage_graph_modules(tmp_path)
     (tmp_path / "harness.mjs").write_text(HARNESS, encoding="utf-8")
 
     result = subprocess.run(

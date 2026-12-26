@@ -148,7 +148,10 @@ function build() {
   const derivedLabel = el("label", "graph-switch");
   const derivedAll = switchInput();
   derivedAll.id = "graph-derived-all";
-  derivedLabel.append(derivedAll, document.createTextNode("All derived links"));
+  /* GS-00b MINOR-4/6: the hidden-link count lives on the switch, not on the canvas,
+     and the short name keeps the toolbar to one row at 1440. */
+  const derivedText = el("span", "graph-switch-text");
+  derivedLabel.append(derivedAll, derivedText);
   const tags = group("Tags", "graph-tags");
   const colour = group("Colour by", "graph-colour");
   const tools = el("div", "graph-group graph-tools");
@@ -208,7 +211,7 @@ function build() {
   root.append(toolbar, body, list);
 
   ui = { root, toolbar, modes, depth, search, count, tiers, sources, unconnected,
-    unconnectedLabel, derivedAll, derivedLabel, tags, colour, filtersToggle, filtersBadge, host, legend, notice, status, announcer, card, stage, list, body,
+    unconnectedLabel, derivedAll, derivedLabel, derivedText, tags, colour, filtersToggle, filtersBadge, host, legend, notice, status, announcer, card, stage, list, body,
     listView: mountGraphList(list, { onOpen: openNote }) };
 
   search.addEventListener("input", () => {
@@ -353,17 +356,34 @@ function syncChips() {
     || Boolean(meta && meta.derivedBuilt && meta.derivedMode === "backbone" && meta.hiddenDerived > 0);
   ui.derivedLabel.toggleAttribute("hidden", !cfg.derivedSwitch || !switchUseful);
   ui.derivedAll.checked = derivedAllOn();
+  syncDerivedText(meta);
   ui.tags.toggleAttribute("hidden", !cfg.tagNodes);
   syncPressed(ui.tags, (v) => v === M.tagModeOf({ tags: session.tags }, cfg));
   ui.colour.toggleAttribute("hidden", cfg.plain);
   searchBox.toggleAttribute("hidden", !cfg.search);
   ui.unconnected.checked = showUnconnected();
   /* The disclosure names how many chip rows narrow the graph. Every mode has a
-     group to fold now (Plain: Tags, Show unconnected, All derived links; GS-00). */
-  const active = (session.tiers.size ? 1 : 0) + (session.sources.size ? 1 : 0);
+     group to fold now (Plain: Tags, Show unconnected, All links; GS-00). */
+  /* GS-00b MINOR-7: and the folded switches a user turned away from the view's
+     default (All links on, a Tags mode other than the default). */
+  const derivedOn = cfg.derivedSwitch && derivedAllOn() ? 1 : 0;
+  const tagsMoved = cfg.tagNodes && M.tagModeOf({ tags: session.tags }, cfg) !== cfg.tagsDefault ? 1 : 0;
+  const active = (session.tiers.size ? 1 : 0) + (session.sources.size ? 1 : 0) + derivedOn + tagsMoved;
   ui.filtersBadge.textContent = active ? String(active) : "";
   ui.filtersBadge.toggleAttribute("hidden", !active);
   ui.filtersToggle.setAttribute("aria-label", active ? `Filters, ${active} active` : "Filters");
+}
+
+/* "All links", or "All links · 8,572 hidden" while the backbone hides some; the
+   full sentence is the switch's title and accessible description. */
+function syncDerivedText(meta) {
+  const hidden = !derivedAllOn() && meta && meta.derivedMode === "backbone" ? meta.hiddenDerived : 0;
+  const n = hidden.toLocaleString("en-US");
+  ui.derivedText.textContent = hidden ? `All links \u00b7 ${n} hidden` : "All links";
+  const why = hidden ? `${n} weaker shared-participant link${hidden === 1 ? " is" : "s are"} hidden. `
+    + "Turn on to show every derived link." : "Every derived link is shown.";
+  ui.derivedLabel.title = why;
+  ui.derivedAll.setAttribute("aria-description", why);
 }
 
 function toggle(set, value) {
@@ -404,12 +424,6 @@ function payloadNotices(graph) {
   } else if (!meta.derivedBuilt && !config().plain) {
     /* Plain draws no derived styling, so the notice would explain nothing there. */
     lines.push(sentence(["Derived links have not been built (", { code: "brain vault relink-derived" }, ")."]));
-  }
-  if (meta.derivedMode === "backbone" && meta.hiddenDerived > 0 && config().derivedSwitch
-    && !derivedAllOn()) {
-    const n = meta.hiddenDerived.toLocaleString("en-US");
-    lines.push(sentence([`${n} weaker shared-participant link${meta.hiddenDerived === 1 ? " is" : "s are"} `
-      + "hidden. Turn on \u201cAll derived links\u201d to show them."]));
   }
   if (meta.truncatedNodes > 0) {
     const shown = graph.nodes.length.toLocaleString("en-US");

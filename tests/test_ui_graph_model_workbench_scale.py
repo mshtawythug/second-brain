@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_ui_graph_model import GRAPH_MODEL
+from tests.graph_model_node import stage_graph_modules
 
 pytestmark = pytest.mark.nodb
 
@@ -227,7 +227,7 @@ def test_the_workbench_scale_model_rules(tmp_path: Path) -> None:
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
-    shutil.copy(GRAPH_MODEL, tmp_path / "graph_model.mjs")
+    stage_graph_modules(tmp_path)
     (tmp_path / "harness.mjs").write_text(HARNESS, encoding="utf-8")
 
     result = subprocess.run(

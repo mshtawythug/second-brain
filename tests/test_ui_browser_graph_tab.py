@@ -537,6 +537,18 @@ def _graphemes(text: str, pg: Any) -> int:
     return count
 
 
+def _wait_switch_text(pg: Any, text: str) -> None:
+    pg.wait_for_function(
+        "t => { const s = document.querySelector('#tab-graph .graph-switch-text');"
+        " return s && s.textContent === t; }", arg=text, timeout=10_000)
+
+
+def _filters_badge(pg: Any) -> str:
+    text: str = pg.eval_on_selector(
+        "#tab-graph .graph-filters-badge", "b => b.hidden ? '' : b.textContent")
+    return text
+
+
 def _clique_api() -> H.Api:
     api = H.Api(graph=H.clique_graph())
     api.stubs["/api/graph?derived=all"] = H.clique_graph(derived="all")
@@ -545,8 +557,8 @@ def _clique_api() -> H.Api:
 
 def test_global_at_fit_labels_a_budget_of_short_non_overlapping_hubs(page_for: Any) -> None:
     """GS-00 (§2.6; research: "Global at fit draws <= 16 labels"): at 1440x900 and fit,
-    only the budgeted hubs (at most 14 for that area) are labelled; each <= 20
-    graphemes; none overlapping."""
+    only the budgeted hubs (at most 14 for that area) are labelled; each <= 28
+    graphemes (GS-00b MINOR-5) and distinct; none overlapping."""
     page = page_for(_clique_api())
     H.open_tab(page.pg)
 
@@ -554,7 +566,8 @@ def test_global_at_fit_labels_a_budget_of_short_non_overlapping_hubs(page_for: A
 
     assert 0 < len(labels) <= 14, labels
     assert all(lab["hub"] for lab in labels), [lab for lab in labels if not lab["hub"]]
-    assert all(_graphemes(lab["text"], page.pg) <= 20 for lab in labels), labels
+    assert all(_graphemes(lab["text"], page.pg) <= 28 for lab in labels), labels
+    assert len({lab["text"] for lab in labels}) == len(labels), labels
     for i, a in enumerate(labels):
         for b in labels[i + 1:]:
             assert (a["x1"] <= b["x0"] or b["x1"] <= a["x0"]
@@ -562,12 +575,18 @@ def test_global_at_fit_labels_a_budget_of_short_non_overlapping_hubs(page_for: A
 
 
 def test_global_ships_the_backbone_and_the_switch_refetches_all_links(page_for: Any) -> None:
-    """GS-00 (§2.3): backbone by default, a notice counts the rest, the switch refetches."""
+    """GS-00 (§2.3): backbone by default, the switch counts the rest and refetches.
+    GS-00b MINOR-4/6: the count is on the switch ("All links · N hidden"), not the canvas."""
     page = page_for(_clique_api())
     H.open_tab(page.pg)
     backbone = len(H.debug(page.pg)["edges"])
-    _wait_notice(page.pg, "weaker shared-participant links are hidden")
+    hidden = H.clique_graph()["hidden_derived"]
+    _wait_switch_text(page.pg, f"All links \u00b7 {hidden:,} hidden")
     switch = page.pg.locator("#graph-derived-all")
+
+    assert "weaker shared-participant" not in _notice(page.pg), "nothing covers the canvas"
+    assert f"{hidden:,} weaker shared-participant links are hidden" in (
+        switch.get_attribute("aria-description") or "")
 
     switch.focus()
     page.pg.keyboard.press("Space")
@@ -580,7 +599,8 @@ def test_global_ships_the_backbone_and_the_switch_refetches_all_links(page_for: 
     assert switch.get_attribute("role") == "switch", "the state is announced as a switch"
     assert switch.is_visible(), "an all-links payload hides nothing, but the switch stays"
     assert "/api/graph?derived=all" in page.api.requests
-    assert "weaker shared-participant" not in _notice(page.pg)
+    _wait_switch_text(page.pg, "All links")
+    assert _filters_badge(page.pg) == "1", "GS-00b MINOR-7: the badge counts the switch"
 
     switch.focus()
     page.pg.keyboard.press("Space")
@@ -588,9 +608,10 @@ def test_global_ships_the_backbone_and_the_switch_refetches_all_links(page_for: 
         "n => import('/static/js/graph_tab.js')"
         ".then(m => m.currentView().debug().edges.length === n)",
         arg=backbone, timeout=60_000)
-    _wait_notice(page.pg, "weaker shared-participant links are hidden")
+    _wait_switch_text(page.pg, f"All links \u00b7 {hidden:,} hidden")
 
     assert not switch.is_checked() and switch.is_visible(), "and it turns back off"
+    assert _filters_badge(page.pg) == ""
 
 
 def test_plain_hides_tags_and_orphans_until_asked(page_for: Any) -> None:
@@ -601,6 +622,7 @@ def test_plain_hides_tags_and_orphans_until_asked(page_for: Any) -> None:
     page.pg.click('#tab-graph .graph-modes [data-value="plain"]')
     page.pg.wait_for_function(H.READY, timeout=60_000)
     plain = H.debug(page.pg)["nodes"]
+    badge_at_default = _filters_badge(page.pg)
     total = len(H.clique_graph()["nodes"])
     all_tags = page.pg.locator('#tab-graph .graph-tags [data-value="all"]')
     unconnected = page.pg.locator("#graph-unconnected")
@@ -609,6 +631,7 @@ def test_plain_hides_tags_and_orphans_until_asked(page_for: Any) -> None:
     page.pg.keyboard.press("Enter")
     page.pg.wait_for_function(H.READY, timeout=60_000)
     tagged = H.debug(page.pg)["nodes"]
+    badge_with_tags = _filters_badge(page.pg)
     unconnected.focus()
     page.pg.keyboard.press("Space")
     page.pg.wait_for_function(H.READY, timeout=60_000)
@@ -618,6 +641,7 @@ def test_plain_hides_tags_and_orphans_until_asked(page_for: Any) -> None:
     assert len(plain) < total, "orphans hidden behind Show unconnected"
     assert any(n["id"].startswith("tag:") for n in tagged)
     assert all_tags.get_attribute("aria-pressed") == "true"
+    assert (badge_at_default, badge_with_tags) == ("", "1"), "GS-00b MINOR-7"
     assert unconnected.is_checked() and unconnected.get_attribute("role") == "switch"
     assert len([n for n in everything if not n["id"].startswith("tag:")]) == total
 
@@ -711,6 +735,8 @@ def test_one_hidden_link_is_announced_in_the_singular(page_for: Any) -> None:
     page = page_for(H.Api(graph=graph))
     H.open_tab(page.pg)
 
-    _wait_notice(page.pg, "1 weaker shared-participant link is hidden.")
+    _wait_switch_text(page.pg, "All links \u00b7 1 hidden")
 
     assert page.pg.is_visible("#graph-derived-all")
+    assert page.pg.get_attribute("#graph-derived-all", "aria-description") == (
+        "1 weaker shared-participant link is hidden. Turn on to show every derived link.")
