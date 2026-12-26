@@ -751,7 +751,12 @@ _TOOLBAR_ROWS = """() => {
   const rows = mids.filter((m, i) => i === 0 || m - mids[i - 1] > 12).length;
   return { height: bar.getBoundingClientRect().height, rows, barWidth: bar.clientWidth,
     items: items.map((e) => `${e.className}@${Math.round(mid(e))}:${Math.round(
-      e.getBoundingClientRect().width)}`).join(' | ') };
+      e.getBoundingClientRect().width)}`).join(' | '),
+    parts: [...bar.querySelectorAll('.graph-group-label, .graph-chip, .graph-switch > *')]
+      .filter((e) => e.offsetParent !== null)
+      .map((e) => `${e.textContent.trim().slice(0, 18)}:${
+        Math.round(e.getBoundingClientRect().width)}`)
+      .join(' | ') };
 }"""
 
 

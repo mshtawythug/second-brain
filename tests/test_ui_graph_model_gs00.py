@@ -148,6 +148,16 @@ ok(moved.get(id(1)) !== moved.get(id(2)) && [...moved.get(id(1))].length <= 28,
 eq([moved.get(id(1)), moved.get(id(2))],
    ["Synthetic meeting note 0427\u2026", "Synthetic meeting note 0607\u2026"],
    "design MINOR-B: the cut finishes the word that tells them apart, no stray tail");
+const pairOf = (a, b) => { const l = M.hubLabels(new Map([[id(401), a], [id(402), b]]),
+  [id(401), id(402)]); return [l.get(id(401)), l.get(id(402))]; };
+eq(pairOf("Synthetic planning 0427 retro of the platform",
+          "Synthetic planning 0607 retro of the platform"),
+   ["Synthetic planning 0427\u2026form", "Synthetic planning 0607\u2026form"],
+   "MINOR-B: the head runs to the end of the differing word, keeping a 4-grapheme tail");
+eq(pairOf("Synthetic planning sync 0427 retro of the platform",
+          "Synthetic planning sync 0607 retro of the platform"),
+   ["Synthetic planning sync 042\u2026", "Synthetic planning sync 060\u2026"],
+   "MINOR-B: a middle-cut tail under 4 graphemes becomes an end cut (no stray 'm')");
 const near27 = (n) => `Synthetic meeting note 042${n} of a moderately long title`;
 const lastPlace = M.hubLabels(new Map([[id(1), near27(7)], [id(2), near27(8)]]), [id(1), id(2)]);
 eq([lastPlace.get(id(1)), lastPlace.get(id(2))],
