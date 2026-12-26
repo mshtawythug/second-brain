@@ -96,6 +96,28 @@ export function backLabel(origin) {
 /* `landing` (U2-07): the home note opened at boot. Its URL is written in place
    (`syncUrl({replace: true})`), so Back leaves the app rather than stopping on
    an empty page, and a narrow screen stays on the list view. */
+/* A text field the user may be typing in: focus is never taken from one. */
+function isTextEntry(node) {
+  if (!node || node === document.body) return false;
+  if (node.isContentEditable) return true;
+  const tag = node.tagName;
+  if (tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (tag !== "INPUT") return false;
+  return !["button", "checkbox", "radio", "submit", "reset", "range", "color", "file"]
+    .includes((node.type || "text").toLowerCase());
+}
+
+/* When a note opens, keyboard focus moves to its title, so a keyboard or
+   screen-reader user lands on what opened instead of on <body> (the row or
+   link that opened it is usually redrawn away). Not on the landing open (the
+   page is just loading), and never from a text field: someone typing a new
+   search while the note loads keeps their caret. */
+function focusNoteTitle() {
+  if (isTextEntry(document.activeElement)) return;
+  const title = document.querySelector("#inspector .note-title");
+  if (title) title.focus({ preventScroll: true });
+}
+
 export async function openNote(id, { origin, landing = false } = {}) {
   const from = origin || clickedOrigin;
   clickedOrigin = null;
@@ -128,6 +150,7 @@ export async function openNote(id, { origin, landing = false } = {}) {
        prompt, and the token notice offers a copy box of nothing.
        tests/test_ui_browser_draft_safety.py pins both. */
     dispatch({ note, draftBody: note.body ?? "" });
+    if (!landing) focusNoteTitle();
   } catch (error) {
     if (state.selectedId !== id) return;
     dispatch({ note: null });
@@ -237,7 +260,10 @@ export function renderInspector() {
      folder view (an in-app `?folder=` link, answered by links.js). */
   const crumbs = breadcrumb(note.vault_path);
   if (crumbs) head.appendChild(crumbs);
-  head.appendChild(el("h1", "note-title", note.title));
+  const title = el("h1", "note-title", note.title);
+  /* Focusable by script only (focusNoteTitle), never a Tab stop. */
+  title.tabIndex = -1;
+  head.appendChild(title);
 
   const bar = el("div", "note-bar");
   const readOnly = state.health && state.health.read_only;
