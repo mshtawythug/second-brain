@@ -247,6 +247,33 @@ def test_going_home_clears_the_announcement(browser: Any, origin: str) -> None:
         page.context.close()
 
 
+def test_opening_another_note_clears_the_announcement(browser: Any, origin: str) -> None:
+    """Audit LOW-1: a note opened another way (here the palette, from outside the
+    tree, whose open moves focus to the title, so it is not announced) leaves no
+    sentence about the previous note. Focus leaves the tree first: closing the
+    palette returns focus to where it was, and a tree item there would make
+    this a tree open, which is announced."""
+    loaded = boot(browser, origin, stubs=STUBS, width=1920)
+    page = loaded.page
+    try:
+        page.wait_for_selector(TREE_ITEM, state="visible")
+        page.focus(TREE_ITEM)
+        page.keyboard.press("Enter")
+        page.wait_for_function(f"{ANNOUNCED} === 'Opened Synthetic result 1'", timeout=5000)
+
+        page.focus("a.brand")
+        page.keyboard.press("Control+p")
+        page.wait_for_selector("dialog.palette[open] input", state="visible")
+        page.keyboard.type("result 2")
+        page.keyboard.press("Enter")
+
+        page.wait_for_function(TITLE_HAS_FOCUS, timeout=5000)
+        assert page.text_content("#inspector .note-title") == "Synthetic result 2"
+        assert page.evaluate(ANNOUNCED) == ""
+    finally:
+        page.context.close()
+
+
 #: Drives js/note_announce.js in the page (the same module instance the app
 #: uses), then waits on a timer queued after the announcement's own, so the
 #: answer is read once that timer has fired: an ordering, not a sleep.
