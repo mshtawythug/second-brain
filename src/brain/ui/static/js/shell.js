@@ -62,6 +62,9 @@ function apply() {
   body.dataset.note = state.selectedId ? "open" : "none";
   body.dataset.tree = shown.tree ? "shown" : "hidden";
   body.dataset.aside = shown.aside ? "shown" : "hidden";
+  /* Off the Notes tab the toggles keep their slot (components.css hides them
+     with visibility, so the tabs beside them do not move) and are inert. */
+  const onNotes = body.dataset.tab === "notes";
   if (drawer) body.dataset.drawer = drawer;
   else delete body.dataset.drawer;
   for (const name of Object.keys(PANES)) {
@@ -74,15 +77,25 @@ function apply() {
     }
     if (toggle) {
       const on = String(isShowing(name));
+      toggle.inert = !onNotes;
       toggle.setAttribute("aria-expanded", on);
-      if (name === "aside") {
-        toggle.setAttribute("aria-pressed", on);
-        toggle.disabled = !state.selectedId;
-      }
+      if (name === "aside") applyAsideToggle(toggle, on);
     }
   }
   const scrim = $("scrim");
   if (scrim) scrim.hidden = drawer === null;
+}
+
+/* The rail's toggle without a note is disabled, and a disabled button is not
+   "pressed": aria-pressed comes off rather than announcing a state it cannot
+   change. If it held focus, focus moves to the search box first; a button
+   disabled under the caret would drop it to <body>. */
+function applyAsideToggle(toggle, on) {
+  const disabled = !state.selectedId;
+  if (disabled && document.activeElement === toggle) $("q")?.focus();
+  toggle.disabled = disabled;
+  if (disabled) toggle.removeAttribute("aria-pressed");
+  else toggle.setAttribute("aria-pressed", on);
 }
 
 /* Focus goes to the drawer itself, not its first control: Tab then starts at
@@ -167,6 +180,12 @@ function trackTopbar() {
   const write = () => root.style.setProperty("--topbar-h", `${bar.offsetHeight}px`);
   new ResizeObserver(write).observe(bar);
   write();
+}
+
+/* A tab change (js/main.js): close any drawer, and re-apply so the toggles'
+   inert state follows the tab. */
+export function showTab() {
+  if (!closeDrawer({ returnFocus: false })) apply();
 }
 
 export function wireShell() {
