@@ -30,10 +30,14 @@ RECENT = [{"id": NOTE_ID, "title": "Synthetic result 1", "vault_path": "notes/r-
 # At the vault root, so its tree item is visible without expanding a folder.
 NOTE = note_payload(NOTE_ID, "Synthetic result 1", "A synthetic body.",
                     vault_path="r-001.md")
+OTHER_ID = "r-002"
+OTHER = note_payload(OTHER_ID, "Synthetic result 2", "Another synthetic body.",
+                     vault_path="r-002.md")
 STUBS = {
     "/api/recent": {"documents": RECENT, "count": len(RECENT), "brief": None},
-    "/api/tree": tree_for([NOTE]),
+    "/api/tree": tree_for([NOTE, OTHER]),
     NOTE_PATH: NOTE,
+    f"/api/notes/{OTHER_ID}": OTHER,
 }
 TREE_ITEM = f'#tree a.tree-label[href="?id={NOTE_ID}"]'
 WIDTHS = [375, 1440]
@@ -163,9 +167,11 @@ def test_enter_in_the_tree_column_keeps_focus_in_the_tree(browser: Any, origin: 
         page.context.close()
 
 
-def test_enter_in_the_tree_drawer_lands_on_the_note_title(browser: Any, origin: str) -> None:
+@pytest.mark.parametrize("width", [1024, 1440])
+def test_enter_in_the_tree_drawer_lands_on_the_note_title(
+        browser: Any, origin: str, width: int) -> None:
     """Below 1600 the tree is a drawer that closes on a pick; focus goes to the note."""
-    loaded = boot(browser, origin, stubs=STUBS, width=1440)
+    loaded = boot(browser, origin, stubs=STUBS, width=width)
     page = loaded.page
     try:
         page.click("#rail-toggle")
@@ -174,5 +180,110 @@ def test_enter_in_the_tree_drawer_lands_on_the_note_title(browser: Any, origin: 
         page.keyboard.press("Enter")
 
         page.wait_for_function(TITLE_HAS_FOCUS, timeout=5000)
+    finally:
+        page.context.close()
+
+
+def test_the_tree_column_announces_the_opened_note(browser: Any, origin: str) -> None:
+    """Focus stays in the tree at >=1600, so the open is said in a polite live region."""
+    loaded = boot(browser, origin, stubs=STUBS, width=1920)
+    page = loaded.page
+    try:
+        page.wait_for_selector(TREE_ITEM, state="visible")
+        page.focus(TREE_ITEM)
+        page.keyboard.press("Enter")
+
+        page.wait_for_function(
+            "() => document.getElementById('note-announce')?.textContent"
+            " === 'Opened Synthetic result 1'", timeout=5000)
+        region = page.locator("#note-announce")
+        assert region.get_attribute("aria-live") == "polite"
+        assert region.get_attribute("role") == "status"
+        assert page.evaluate("() => Boolean(document.activeElement?.closest('#tree'))")
+    finally:
+        page.context.close()
+
+
+def test_a_title_is_announced_as_text_not_markup(browser: Any, origin: str) -> None:
+    """The title goes in with textContent: markup in a title is read, not parsed."""
+    tricky = {**NOTE, "title": "<b>Bold</b> & co"}
+    loaded = boot(browser, origin, stubs={**STUBS, NOTE_PATH: tricky}, width=1920)
+    page = loaded.page
+    try:
+        page.wait_for_selector(TREE_ITEM, state="visible")
+        page.focus(TREE_ITEM)
+        page.keyboard.press("Enter")
+
+        page.wait_for_function(
+            "() => document.getElementById('note-announce')?.textContent"
+            " === 'Opened <b>Bold</b> & co'", timeout=5000)
+        assert page.locator("#note-announce b").count() == 0
+    finally:
+        page.context.close()
+
+
+@pytest.mark.parametrize("width", WIDTHS)
+def test_moving_focus_while_a_note_loads_keeps_it_there(
+        browser: Any, origin: str, width: int) -> None:
+    """Design LOW: Tab away during a slow fetch and focus is not pulled back."""
+    loaded = boot(browser, origin, stubs=STUBS, hold=frozenset({NOTE_PATH}), width=width)
+    page = loaded.page
+    try:
+        with page.expect_request(lambda request: request.url.endswith(NOTE_PATH)):
+            page.click(f'#discovery a.disc-row[href="?id={NOTE_ID}"]')
+        page.keyboard.press("Tab")
+        page.keyboard.press("Tab")
+        page.evaluate("() => { window.__movedTo = document.activeElement; }")
+        assert not page.evaluate("() => window.__movedTo === document.body")
+
+        loaded.held.pop().fulfill(status=200, body=json.dumps(NOTE),
+                                  content_type="application/json")
+
+        page.wait_for_selector("#inspector .note-title", state="attached")
+        assert page.evaluate("() => document.activeElement === window.__movedTo")
+        assert not page.evaluate(TITLE_HAS_FOCUS)
+    finally:
+        page.context.close()
+
+
+@pytest.mark.parametrize("width", WIDTHS)
+def test_a_palette_pick_focuses_the_note_title(
+        browser: Any, origin: str, width: int) -> None:
+    loaded = boot(browser, origin, stubs=STUBS, width=width)
+    page = loaded.page
+    try:
+        page.wait_for_selector(TREE_ITEM, state="attached")
+        page.keyboard.press("Control+p")
+        page.wait_for_selector("dialog.palette[open] input", state="visible")
+        page.keyboard.type("result 2")
+        page.keyboard.press("Enter")
+
+        page.wait_for_function(TITLE_HAS_FOCUS, timeout=5000)
+        assert page.text_content("#inspector .note-title") == "Synthetic result 2"
+    finally:
+        page.context.close()
+
+
+@pytest.mark.parametrize("width", WIDTHS)
+def test_back_to_a_note_focuses_its_title(browser: Any, origin: str, width: int) -> None:
+    """Browser Back after use is a navigation the user made: focus follows it."""
+    loaded = boot(browser, origin, stubs=STUBS, width=width)
+    page = loaded.page
+    try:
+        page.click(f'#discovery a.disc-row[href="?id={NOTE_ID}"]')
+        page.wait_for_function(TITLE_HAS_FOCUS, timeout=5000)
+        page.keyboard.press("Control+p")
+        page.wait_for_selector("dialog.palette[open] input", state="visible")
+        page.keyboard.type("result 2")
+        page.keyboard.press("Enter")
+        page.wait_for_function(
+            "() => document.querySelector('#inspector .note-title')?.textContent"
+            " === 'Synthetic result 2'", timeout=5000)
+
+        page.go_back()
+
+        page.wait_for_function(
+            "() => document.activeElement?.matches('#inspector .note-title')"
+            " && document.activeElement.textContent === 'Synthetic result 1'", timeout=5000)
     finally:
         page.context.close()
