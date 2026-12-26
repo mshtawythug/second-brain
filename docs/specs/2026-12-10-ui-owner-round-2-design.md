@@ -351,11 +351,12 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
      `brain demo` sandbox on 55433, or a demo marker in `/api/health`) before it captures anything. Plan
      N9b.
    - **PRM-D2 (security, PR-O and PR-S).** PR-M projects `vault_path` and `draft` on `BacklinkRow` and
-     `GraphNode` with no route sending them yet. The security audit of the PR where each field first
-     reaches a route confirms the draft and sensitivity gates. Corrected 2026-12-26: this first named
-     PR-O and PR-P. `BacklinkRow` reaches a route in PR-O (`/links`, confirmed in PR-O's security
-     audit). `GraphNode` reaches one in PR-S (the Graph tab routes, confirmed in PR-S's). PR-P added no
-     route that carries either field. Plan O6 and S10.
+     `GraphNode` with no route sending them yet. The security audit of the PR where each type's fields
+     first reach a route confirms the draft and sensitivity gates. Corrected 2026-12-26: this first
+     named PR-O and PR-P. `BacklinkRow`'s fields reach a route in PR-O (`/links`, confirmed in PR-O's
+     security audit). `GraphNode`'s reach one in PR-S (the Graph tab routes, as the derived `folder`
+     key and the draft exclusion; confirmed in PR-S's). PR-P added no route that carries either.
+     Plan O6 and S10.
    - **One brief signal (PR-M2).** BF-01 (#161) and PR-M's `generated_pages.py` both identify daily
      briefs. Decided 2026-12-25: #161 merges first, with its own anchored pattern (as merged it keeps
      `exclude_briefs`, default `False`; the brief passes `True`). Moved 2026-12-25 (team-lead): PR-M merges without this; a small follow-up PR,
