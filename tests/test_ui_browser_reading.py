@@ -626,10 +626,20 @@ def test_scrolling_the_clicked_heading_below_the_line_hands_the_mark_back(page: 
 
     _scroll_heading_to(page, "short-3", 0.6)
 
+    # Whatever the 30% rule now names (the headings are a line apart, so which
+    # one is above the line depends on the pane's height), it is that heading,
+    # above "Short 3", and it alone.
     page.wait_for_function(
-        """() => [...document.querySelectorAll(
-            '.marginalia .toc a[aria-current="location"]')].map((a) => a.textContent)
-            .join("|") === "Short 2" """,
+        """() => {
+            const pane = document.getElementById("inspector").getBoundingClientRect();
+            const line = pane.top + 0.3 * (pane.bottom - pane.top);
+            const above = [...document.querySelectorAll(".note-body h2")]
+                .filter((h) => h.getBoundingClientRect().top <= line);
+            const expected = above.length ? above[above.length - 1].textContent : "";
+            const marked = [...document.querySelectorAll(
+                '.marginalia .toc a[aria-current="location"]')].map((a) => a.textContent);
+            return expected && expected !== "Short 3" && marked.join("|") === expected;
+        }""",
         timeout=4000,
     )
 
