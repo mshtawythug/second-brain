@@ -14,6 +14,7 @@ import importlib.util
 import inspect
 import io
 import re
+import socket
 import sys
 import tarfile
 import threading
@@ -22,7 +23,7 @@ import urllib.request
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import ModuleType
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import pytest
 
@@ -80,7 +81,9 @@ def _tarball(files: dict[str, bytes]) -> bytes:
 
 def _fixture(
     *, force: str = FORCE, bodies: dict[str, str] | None = None
-) -> tuple[tuple[object, ...], Callable[[str], bytes]]:
+) -> tuple[tuple[Any, ...], Callable[[str], bytes]]:
+    # Any, not object: ``vendor`` is loaded at run time, so its ``Pin`` has no
+    # static type here, and ``object`` hid every attribute from mypy.
     """Synthetic pins plus a ``fetch`` that serves their tarballs by URL."""
     bodies = BODIES if bodies is None else bodies
     tarballs: dict[str, bytes] = {}
@@ -261,7 +264,9 @@ class _FakeRegistry(http.server.BaseHTTPRequestHandler):
     """A local stand-in for the registry, recording every request path it answers.
 
     ``/ok`` is a direct 200. ``/hop/<code>`` answers that status with a Location of
-    ``/ok`` (or of ``?to=`` when given); ``/bare/<code>`` answers it with no Location.
+    ``/ok`` (or of ``?to=`` when given); ``/uri/<code>`` with only a ``URI`` header
+    of ``/ok``; ``/bare/<code>`` with neither. ``/short`` promises more bytes than
+    it sends, then hangs up.
     """
 
     hits: ClassVar[list[str]]
@@ -275,11 +280,20 @@ class _FakeRegistry(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if self.path == "/short":
+            self.send_response(200)
+            self.send_header("Content-Length", "100")
+            self.end_headers()
+            self.wfile.write(b"cut")
+            self.close_connection = True
+            return
         kind, _, rest = self.path.lstrip("/").partition("/")
         code, _, target = rest.partition("?to=")
         self.send_response(int(code))
         if kind == "hop":
             self.send_header("Location", target or "/ok")
+        elif kind == "uri":
+            self.send_header("URI", "/ok")
         self.send_header("Content-Length", "0")
         self.end_headers()
 
@@ -351,8 +365,9 @@ def test_fetch_url_refuses_a_redirect_and_never_follows_it(code: int) -> None:
         ("hop/300", 300, "'/ok'"),
         ("hop/304", 304, "'/ok'"),
         ("hop/305", 305, "'/ok'"),
-        ("bare/301", 301, "no Location"),
-        ("bare/302", 302, "no Location"),
+        ("uri/300", 300, "'/ok' (URI header)"),
+        ("bare/301", 301, "no Location/URI"),
+        ("bare/302", 302, "no Location/URI"),
     ],
 )
 def test_a_3xx_urllib_does_not_follow_gets_the_same_clean_refusal(
@@ -372,12 +387,82 @@ def test_a_3xx_urllib_does_not_follow_gets_the_same_clean_refusal(
     assert caught.value.__cause__.fp.closed
 
 
-def test_a_non_redirect_http_error_is_not_called_a_redirect() -> None:
-    with _fake_registry() as (base, _hits), pytest.raises(urllib.error.HTTPError) as caught:
-        vendor.fetch_url(f"{base}hop/404", allowed_prefix=base)
+@pytest.mark.parametrize("code", [404, 500])
+def test_an_http_error_status_is_a_clean_fetch_failure_not_a_redirect(code: int) -> None:
+    with _fake_registry() as (base, _hits), pytest.raises(
+        vendor.VendorError, match=rf"^fetch of '{re.escape(base)}hop/{code}' failed: HTTP {code} "
+    ) as caught:
+        vendor.fetch_url(f"{base}hop/{code}", allowed_prefix=base)
 
-    caught.value.close()  # the error owns the response's socket
-    assert caught.value.code == 404
+    assert "redirect" not in str(caught.value)
+    assert caught.value.__cause__.fp.closed  # the HTTPError owned the response
+
+
+def _dead_base() -> str:
+    """A loopback base URL nothing listens on: bound, then closed."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    return f"http://127.0.0.1:{port}/"
+
+
+def test_a_refused_connection_is_a_clean_fetch_failure() -> None:
+    base = _dead_base()
+    # The URL error's own reason, not urllib's "<urlopen error ...>" wrapping.
+    with pytest.raises(
+        vendor.VendorError,
+        match=rf"^fetch of '{re.escape(base)}ok' failed: \[Errno \d+\] Connection refused$",
+    ):
+        vendor.fetch_url(f"{base}ok", allowed_prefix=base)
+
+
+def test_a_response_cut_short_is_a_clean_fetch_failure() -> None:
+    with _fake_registry() as (base, _hits), pytest.raises(
+        vendor.VendorError, match=r"^fetch of .*/short' failed: IncompleteRead"
+    ):
+        vendor.fetch_url(f"{base}short", allowed_prefix=base)
+
+
+def test_main_reports_a_failed_fetch_in_one_line_and_writes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base = _dead_base()
+    pins, _fetch = _fixture()
+    (tmp_path / "kept.js").write_bytes(b"kept\n")
+
+    status = vendor.main(
+        [], fetch=lambda _url: vendor.fetch_url(f"{base}ok", allowed_prefix=base),
+        dest=tmp_path, pins=pins, icons=ICONS,
+    )
+
+    err = capsys.readouterr().err
+    assert status == 1
+    assert err.startswith("vendor_static: fetch of ") and err.count("\n") == 1, err
+    assert "Traceback" not in err
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["kept.js"]
+
+
+def test_no_proxy_star_keeps_a_system_proxy_out_of_the_tests(
+    mocker: Any,
+) -> None:
+    """With no proxy variable set, macOS urllib falls back to the system proxy
+    settings (Windows to the registry); ``no_proxy=*`` is what stops that. That
+    fallback is reproduced here on every platform, pointed at a second fake
+    server, and that server must see nothing."""
+    with _fake_registry() as (base, hits), _fake_registry() as (proxy, proxy_hits):
+        system = {"http": proxy, "https": proxy}
+        # macOS's getproxies, on every platform: the environment if it names any
+        # proxy variable, else the (faked) system settings.
+        mocker.patch.object(
+            urllib.request, "getproxies",
+            lambda: urllib.request.getproxies_environment() or dict(system),
+        )
+
+        data = vendor.fetch_url(f"{base}ok", allowed_prefix=base)
+
+    assert data == TARBALL_BYTES
+    assert hits == ["/ok"]
+    assert proxy_hits == []
 
 
 def test_the_refusing_handler_closes_the_response_it_drops() -> None:
