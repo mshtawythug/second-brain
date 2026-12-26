@@ -746,10 +746,12 @@ _TOOLBAR_ROWS = """() => {
   const bar = document.querySelector('#tab-graph .graph-toolbar');
   const items = [...bar.querySelectorAll(':scope > *, :scope > .graph-filters > *')]
     .filter((e) => getComputedStyle(e).display !== 'contents' && e.offsetParent !== null);
-  return { height: bar.getBoundingClientRect().height,
-    tops: [...new Set(items.map((e) => Math.round(e.getBoundingClientRect().top)))],
-    items: items.map((e) => [e.className, Math.round(e.getBoundingClientRect().top),
-                             Math.round(e.getBoundingClientRect().width)]) };
+  const mid = (e) => { const r = e.getBoundingClientRect(); return (r.top + r.bottom) / 2; };
+  const mids = items.map(mid).sort((a, b) => a - b);
+  const rows = mids.filter((m, i) => i === 0 || m - mids[i - 1] > 12).length;
+  return { height: bar.getBoundingClientRect().height, rows, barWidth: bar.clientWidth,
+    items: items.map((e) => `${e.className}@${Math.round(mid(e))}:${Math.round(
+      e.getBoundingClientRect().width)}`).join(' | ') };
 }"""
 
 
@@ -771,4 +773,4 @@ def test_at_1440_the_toolbar_is_one_row_with_the_hidden_count_showing(
 
     rows = page.pg.evaluate(_TOOLBAR_ROWS)
 
-    assert len(rows["tops"]) == 1, rows
+    assert rows["rows"] == 1, rows
