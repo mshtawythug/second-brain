@@ -281,14 +281,18 @@ function buildColour() {
 /* GS-00: Plain's Tags chip. Changing it changes the layout universe (tag nodes
    are laid out), so it re-lays out, keeping the positions of every survivor. */
 const TAG_LABELS = Object.freeze({ off: "Off", small: "Small", all: "All" });
+const TAG_TITLES = Object.freeze({ off: "No tag nodes",
+  small: `Tags used by ${M.TAG_SMALL_MIN}–${M.TAG_SMALL_MAX} notes`, all: "Every tag" });
 function buildTags() {
   ui.tags.replaceChildren(el("span", "graph-group-label", "Tags"));
   for (const mode of M.TAG_MODES) {
-    ui.tags.append(chip(TAG_LABELS[mode], mode, () => {
+    const button = chip(TAG_LABELS[mode], mode, () => {
       session.tags = mode;
       syncChips();
       if (session.graph && session.graph.nodes.length) draw({ keepPositions: true });
-    }));
+    });
+    button.title = TAG_TITLES[mode];
+    ui.tags.append(button);
   }
 }
 
@@ -327,7 +331,12 @@ function syncChips() {
   const noSources = ui.sources.dataset.count === "0";
   ui.sources.toggleAttribute("hidden", !cfg.chips || noSources);
   ui.unconnectedLabel.toggleAttribute("hidden", !cfg.chips && !cfg.plain);
-  ui.derivedLabel.toggleAttribute("hidden", !cfg.derivedSwitch);
+  /* Shown only where it can change something: derived links are built and the
+     backbone hid some, or it is already on (design review MINOR-3). */
+  const meta = session.graph ? session.graph.meta : null;
+  const switchUseful = derivedAllOn()
+    || Boolean(meta && meta.derivedBuilt && meta.derivedMode === "backbone" && meta.hiddenDerived > 0);
+  ui.derivedLabel.toggleAttribute("hidden", !cfg.derivedSwitch || !switchUseful);
   ui.derivedAll.checked = derivedAllOn();
   ui.tags.toggleAttribute("hidden", !cfg.tagNodes);
   syncPressed(ui.tags, (v) => v === M.tagModeOf({ tags: session.tags }, cfg));
@@ -381,7 +390,8 @@ function payloadNotices(graph) {
     /* Plain draws no derived styling, so the notice would explain nothing there. */
     lines.push(sentence(["Derived links have not been built (", { code: "brain vault relink-derived" }, ")."]));
   }
-  if (meta.hiddenDerived > 0 && config().derivedSwitch && !derivedAllOn()) {
+  if (meta.derivedMode === "backbone" && meta.hiddenDerived > 0 && config().derivedSwitch
+    && !derivedAllOn()) {
     const n = meta.hiddenDerived.toLocaleString("en-US");
     lines.push(sentence([`${n} weaker shared-participant link${meta.hiddenDerived === 1 ? " is" : "s are"} `
       + "hidden. Turn on \u201cAll derived links\u201d to show them."]));

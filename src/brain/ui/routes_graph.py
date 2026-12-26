@@ -92,10 +92,14 @@ def _payload(
 
 
 def _derived_of(request: Request) -> graph_payload.DerivedMode:
-    """``?derived=``: absent is the backbone; else an exact allowlisted value or a typed 400."""
-    raw = request.query_params.get("derived")
-    if raw is None:
+    """``?derived=``: absent is the backbone; else one exact allowlisted value or a typed 400.
+
+    A repeated ``derived`` is a 400 too, rather than Starlette's last-value-wins.
+    """
+    values = request.query_params.getlist("derived")
+    if not values:
         return graph_payload.DEFAULT_DERIVED
+    raw = values[0] if len(values) == 1 else None
     for mode in graph_payload.DERIVED_MODES:
         if raw == mode:
             return mode

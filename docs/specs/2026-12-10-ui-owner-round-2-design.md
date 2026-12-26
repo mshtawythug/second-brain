@@ -1652,7 +1652,10 @@ GET /api/notes/{id}/graph?depth=1..3 ─┴ graph_payload.build_payload ─▶  
   the root (a star). Ranking uses the wire-visible `shared_count` (0 when G14 withholds the evidence), so
   the backbone cannot leak a withheld count. R1 and R3 are not thinned. `derived="all"` ships every
   derived edge. `hidden_derived` counts the derived edges the backbone dropped, after every gate, among
-  shipped nodes. The edge cap drops the lowest-weight derived edge first, then the lowest `shared_count`,
+  shipped nodes (after the node cap). In a rooted payload at depth 2-3 the backbone runs before the BFS,
+  so a note reachable only through a thinned edge falls outside `depth` and is not shipped (the
+  research's "star plus backbone"). Local has no "All derived links" switch this round; GS-06's
+  expand-in-place is the way back to it. The edge cap drops the lowest-weight derived edge first, then the lowest `shared_count`,
   never by UUID. Derived `evidence` is reduced to an allowlisted summary (G14): `shared_count` and `day_delta`
   only, and dropped entirely from an edge with a confidential endpoint unless `serve_confidential_bodies`
   is also on. `sensitivity` is read server-side only: a route test walks both responses at every depth,
@@ -1663,7 +1666,8 @@ GET /api/notes/{id}/graph?depth=1..3 ─┴ graph_payload.build_payload ─▶  
   client chip); never 403. `GET /api/notes/{id}/graph?depth=N` → `graph_data(root=…, depth=N,
   exclude_drafts=True, exclude_confidential=strict)`: `depth` ∈ 1..3 (else 400 `invalid_depth`).
   **GS-00:** both routes take `?derived=backbone|all` (default `backbone`). The value is matched exactly
-  against that allowlist, so anything else is 400 `invalid_derived` on both shapes. The legacy ring
+  against that allowlist, so anything else, including a repeated `derived`, is 400 `invalid_derived`
+  on both shapes. The legacy ring
   shape validates it and then ignores it.
   **Between PR-S and PR-U the route serves both shapes:** with `depth` present it returns the new wire
   shape; without it, the ring's current `x/y/r` payload (`routes_graph.py:55-68,126`) for `js/graph.js`,
@@ -1793,10 +1797,15 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
   at rest, k = clamp(⌊canvas w·h / 90,000⌋, 6, 16), from those at or above the view's hub threshold
   (Plain: degree ≥ 1), ties by id. Every resting label, a hub's included, is cut at the view's max
   length (20 graphemes) with "…". The full title shows only for the hovered node, the focused node and
-  the root. A budgeted hub label is 1.3× and fades with zoom like the others, floored at 0.7.
+  the root. A budgeted hub label is 1.3× and fades with zoom like the others, floored at 0.7. A
+  resting non-hub label in a budgeted view is drawn only once zoom lifts its alpha to 0.45 (about 3:1
+  on the paper), so at fit only the budgeted hubs are labelled; the hovered node's neighbours are lit
+  at 1 whether or not they are hubs.
   **Density-scaled edge alpha:** an edge's alpha is base × clamp(√(1,500 / drawn edges), 0.08 / base, 1).
   In Global this applies to derived edges only; in Plain, to every edge.
   **"All derived links"** (a switch in the Global and Plain toolbars) re-fetches with `?derived=all`.
+  It is shown only where it can change something: derived links are built and the backbone hid some,
+  or it is already on.
   While it is off and `hidden_derived` > 0, the notice says "N weaker shared-participant links are
   hidden. Turn on “All derived links” to show them."
   Placement below the circle (`y + r + 3`), or centred inside a hub that fits it. **Collision culling**
@@ -1824,7 +1833,7 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
   off; radius `2 + √degree` clamped [2, 10]. **GS-00 (owner-directed):** orphan hiding is **on** behind
   "Show unconnected" (default off), and tag nodes (`tag:<name>`, label `#tag`, `--paper` fill with an
   `--ink-muted` ring) are **off** by default, behind a **Tags** chip: Off · Small (tags used by 2-20
-  notes) · All. Tags change the layout universe, so a change re-lays out with kept positions.
+  notes; the chip's tooltip says so) · All. Tags change the layout universe, so a change re-lays out with kept positions.
 - **Accessibility** (gate 5): the canvas host is one tab stop (`tabindex="0"`,
   `aria-roledescription="graph"`, an `aria-label` with node and link counts, `aria-describedby` the key
   help). Arrows move to the neighbour nearest that direction (else the nearest node in that half-plane);

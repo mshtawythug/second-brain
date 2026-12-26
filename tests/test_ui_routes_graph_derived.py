@@ -61,6 +61,21 @@ def test_an_invalid_derived_is_a_typed_400(
     assert "Planning Sync" not in response.text
 
 
+@pytest.mark.parametrize(
+    "url", ["/api/graph", f"/api/notes/{DOC_A}/graph?depth=1", f"/api/notes/{DOC_A}/graph"]
+)
+def test_a_repeated_derived_is_a_typed_400(
+    client: TestClient, test_db: psycopg.Connection, url: str
+) -> None:
+    """Security LOW-1: not Starlette's last-value-wins, even when every value is allowed."""
+    _make_doc(test_db, doc_id=DOC_A, title="Planning Sync")
+
+    response = client.get(url, params=[("derived", "backbone"), ("derived", "all")])
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_derived"
+
+
 def test_the_global_graph_defaults_to_the_backbone(
     client: TestClient, test_db: psycopg.Connection
 ) -> None:

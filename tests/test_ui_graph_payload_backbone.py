@@ -215,6 +215,44 @@ def test_a_withheld_shared_count_ranks_as_zero(bodies: bool, kept: set[tuple[str
     assert _pairs(payload) == {frozenset(p) for p in kept}
 
 
+@pytest.mark.parametrize("bodies", [True, False])
+def test_the_backbone_ranks_on_the_wire_visible_count(bodies: bool) -> None:
+    """Code review M1: the BACKBONE (not only the cap) must rank on the count that ships.
+
+    X links B1-B3 (count 2 each) and the confidential S (count 9); S also links P1-P3
+    (count 1), so X is S's highest-degree partner. Bodies served: 9 ranks first at both
+    ends and X-S ships. Bodies withheld: every S edge counts 0 on the wire, so X keeps
+    B1-B3 and S keeps its lower-degree partners P1-P3; X-S shipping there would
+    disclose the hidden 9.
+    """
+    x, s_, bs, ps = _n(10), S, [_n(11), _n(12), _n(13)], [_n(21), _n(22), _n(23)]
+    graph = GraphData(
+        nodes=[_node(i) for i in (x, s_, *bs, *ps)],
+        edges=[*(_r2(x, b, 2) for b in bs), _r2(x, s_, 9), *(_r2(s_, p, 1) for p in ps)],
+    )
+    attrs = {**_attrs(x, *bs, *ps), **_attrs(s_, sensitivity=CONFIDENTIAL)}
+
+    payload = _build(graph, attrs, bodies=bodies)
+
+    assert (frozenset((x, s_)) in _pairs(payload)) is bodies
+    assert payload["hidden_derived"] == (0 if bodies else 1)
+
+
+def test_hidden_derived_counts_only_edges_between_shipped_nodes() -> None:
+    """Audit gap 2 / code review L1: a node the cap drops takes its hidden edges with it.
+
+    After the K6 backbone, nodes 4-6 have degree 5 and 1-3 degree 3, so a node cap of 3
+    ships 4, 5, 6. The three thinned edges (1-2, 1-3, 2-3) all join nodes that did not
+    ship, so none of them is counted.
+    """
+    graph = _k6_by_sum()
+
+    payload = _build(graph, _attrs(*(_n(i) for i in range(1, 7))), node_cap=3)
+
+    assert {n["id"] for n in payload["nodes"]} == {_n(4), _n(5), _n(6)}
+    assert payload["hidden_derived"] == 0
+
+
 def test_an_unknown_derived_mode_is_a_value_error() -> None:
     graph = GraphData(nodes=[_node(A)], edges=[])
 

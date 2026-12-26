@@ -86,6 +86,9 @@ export const HUB_BUDGET_AREA = 90_000;
 export const HUB_BUDGET_MIN = 6;
 export const HUB_BUDGET_MAX = 16;
 export const HUB_LABEL_FLOOR = 0.7;
+/* A budgeted view's resting non-hub label is drawn only from this alpha (about 3:1
+   on the paper in light, design review MINOR-1), so at fit only hubs are labelled. */
+export const BUDGET_RESTING_MIN_ALPHA = 0.45;
 /* GS-00 edge density: alpha = base × clamp(√(1,500 / drawn edges), 0.08 / base, 1). */
 export const DENSITY_EDGES = 1500;
 export const MIN_EDGE_ALPHA = 0.08;
@@ -208,7 +211,7 @@ export function tagModeOf(filters, config) {
   if (!config.tagNodes) return "off";
   const asked = filters && filters.tags;
   if (TAG_MODES.includes(asked)) return asked;
-  return TAG_MODES.includes(config.tagsDefault) ? config.tagsDefault : "all";
+  return config.tagsDefault;
 }
 
 /* Incident links per node over the VISIBLE graph (post-filter, as v0.3.0). */
@@ -431,14 +434,18 @@ export function labelPlan(input) {
   for (const { n, r: rk, d } of ordered) {
     const hub = hubOf(n.id, d);
     let alpha;
-    if (rk <= 1 || (rk === 3)) alpha = 1;
+    /* The hovered node's neighbours are lit at 1, a budgeted hub among them too
+       (code review L2). */
+    if (rk <= 3) alpha = 1;
     else if (hub) alpha = budget ? Math.max(base, HUB_LABEL_FLOOR) : 1;
-    else if (rk === 2) alpha = 1;
     else if (activeId) alpha = base * 0.2;
     /* The floor keeps a resting label at ≥3:1 at the phone's fitted zoom
        (design review of #179, M2) while the zoom fade still wins far out. */
     else alpha = Math.max(base * config.restingAlpha, Math.min(base, config.restingFloor));
     if (alpha <= 0.01) continue;
+    /* GS-00 (§2.6): a budgeted view labels only its hubs at rest; another resting
+       label appears once zoom lifts it to a readable alpha (about 3:1). */
+    if (budget && rk === 5 && alpha < BUDGET_RESTING_MIN_ALPHA) continue;
     const full = budget ? isActive(n.id) || n.id === rootId : hub || isActive(n.id);
     const text = full ? n.title : truncate(n.title, config.labelMax);
     const size = LABEL_BASE_PX * config.fontSize * (hub ? config.hubLabelMult : 1);

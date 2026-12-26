@@ -80,9 +80,21 @@ ok(rest.every((l) => l.hub && [...l.text].length <= 20),
    "every resting label is a hub, <= 20 graphemes");
 ok(rest.every((l) => l.alpha === 0.7), "zoomed out, hub labels sit at the 0.7 floor");
 near(rest[0].size, 12 * 1.3, "hub labels at 1.3x");
+/* Audit gap 1 / design MINOR-1: at a fit-like zoom M1's resting floor would draw the
+   other 16 labels at ~0.21; the budget keeps them off until they read (alpha 0.45). */
+const fitLike = M.labelPlan({ ...base, k: 0.3 });
+ok(fitLike.length > 0 && fitLike.every((l) => l.hub),
+   `at k 0.3 only hubs are labelled (${fitLike.filter((l) => !l.hub).length} others)`);
+eq(M.BUDGET_RESTING_MIN_ALPHA, 0.45, "the readable-alpha threshold");
 const close = M.labelPlan({ ...base, k: 4 });
 ok(close.filter((l) => l.hub).every((l) => l.alpha === 1),
    "zoomed in, hubs follow the fade up to 1");
+ok(close.some((l) => !l.hub && l.alpha >= 0.45), "zoomed in, the other labels come back");
+/* Code review L2: a budgeted hub that neighbours the hovered node is lit like the rest. */
+const litHub = M.labelPlan({ ...base, hoveredId: id(29),
+  neighbours: new Map([[id(29), new Set([id(0), id(28)])]]) });
+eq([litHub.find((l) => l.id === id(0)).alpha, litHub.find((l) => l.id === id(28)).alpha],
+   [1, 1], "the hovered node's neighbours, hub or not, at 1");
 const hovered = M.labelPlan({ ...base, hoveredId: id(29) });
 eq(hovered.find((l) => l.id === id(29)).text, `${long} 29`,
    "the hovered node shows its full title");
@@ -93,7 +105,7 @@ eq(focused.find((l) => l.id === id(27)).text, `${long} 27`,
    "the focused node shows its full title");
 const plain = M.labelPlan({ ...base, config: C.plain, k: 1 });
 ok(plain.length > 0 && plain.length <= 14, `Plain labels its hubs at fit (${plain.length})`);
-for (const plan of [rest, close, plain]) {
+for (const plan of [rest, fitLike, close, plain]) {
   for (let i = 0; i < plan.length; i++) for (let j = i + 1; j < plan.length; j++) {
     const a = plan[i], b = plan[j];
     ok(a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0, "no two labels overlap");

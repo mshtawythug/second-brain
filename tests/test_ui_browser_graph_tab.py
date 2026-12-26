@@ -544,15 +544,16 @@ def _clique_api() -> H.Api:
 
 
 def test_global_at_fit_labels_a_budget_of_short_non_overlapping_hubs(page_for: Any) -> None:
-    """GS-00 (§2.6): at 1440x900 and fit, at most 14 hub labels (the budget for that area);
-    every label, hub or fading non-hub, <= 20 graphemes; none overlapping."""
+    """GS-00 (§2.6; research: "Global at fit draws <= 16 labels"): at 1440x900 and fit,
+    only the budgeted hubs (at most 14 for that area) are labelled; each <= 20
+    graphemes; none overlapping."""
     page = page_for(_clique_api())
     H.open_tab(page.pg)
 
     labels = H.debug(page.pg)["labels"]
-    hubs = [lab for lab in labels if lab["hub"]]
 
-    assert 0 < len(hubs) <= 14, hubs
+    assert 0 < len(labels) <= 14, labels
+    assert all(lab["hub"] for lab in labels), [lab for lab in labels if not lab["hub"]]
     assert all(_graphemes(lab["text"], page.pg) <= 20 for lab in labels), labels
     for i, a in enumerate(labels):
         for b in labels[i + 1:]:
@@ -582,20 +583,37 @@ def test_global_ships_the_backbone_and_the_switch_refetches_all_links(page_for: 
 
 
 def test_plain_hides_tags_and_orphans_until_asked(page_for: Any) -> None:
-    """GS-00 (§2.14): Plain draws no tag nodes and no orphans by default."""
+    """GS-00 (§2.14): Plain draws no tag nodes and no orphans by default; the Tags chip
+    and "Show unconnected" bring them back from the keyboard, with announced state."""
     page = page_for(_clique_api())
     H.open_tab(page.pg)
     page.pg.click('#tab-graph .graph-modes [data-value="plain"]')
     page.pg.wait_for_function(H.READY, timeout=60_000)
     plain = H.debug(page.pg)["nodes"]
     total = len(H.clique_graph()["nodes"])
+    all_tags = page.pg.locator('#tab-graph .graph-tags [data-value="all"]')
+    unconnected = page.pg.locator("#graph-unconnected")
 
-    page.pg.click('#tab-graph .graph-tags [data-value="all"]')
+    all_tags.focus()
+    page.pg.keyboard.press("Enter")
     page.pg.wait_for_function(H.READY, timeout=60_000)
     tagged = H.debug(page.pg)["nodes"]
+    unconnected.focus()
+    page.pg.keyboard.press("Space")
+    page.pg.wait_for_function(H.READY, timeout=60_000)
+    everything = H.debug(page.pg)["nodes"]
 
     assert not any(n["id"].startswith("tag:") for n in plain)
     assert len(plain) < total, "orphans hidden behind Show unconnected"
     assert any(n["id"].startswith("tag:") for n in tagged)
-    pressed = page.pg.get_attribute('#tab-graph .graph-tags [data-value="all"]', "aria-pressed")
-    assert pressed == "true"
+    assert all_tags.get_attribute("aria-pressed") == "true"
+    assert unconnected.is_checked() and unconnected.get_attribute("role") == "switch"
+    assert len([n for n in everything if not n["id"].startswith("tag:")]) == total
+
+
+def test_the_derived_switch_hides_when_nothing_is_hidden(page_for: Any) -> None:
+    """Design MINOR-3: no hidden links (or none built) means the switch changes nothing."""
+    page = page_for()
+    H.open_tab(page.pg)
+
+    assert page.pg.is_hidden("#graph-derived-all")

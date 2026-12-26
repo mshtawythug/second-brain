@@ -320,12 +320,6 @@ def build_payload(
         nodes = {k: v for k, v in nodes.items() if k in distance}
         edges = [e for e in edges if e.src_document_id in nodes and e.dst_document_id in nodes]
 
-    kept_keys = {_edge_key(e) for e in edges}
-    hidden_derived = sum(
-        1 for e in gated
-        if _edge_key(e) not in kept_keys
-        and e.src_document_id in nodes and e.dst_document_id in nodes
-    )
     adjacency = _adjacency(edges)
 
     def order(doc_id: str) -> tuple[Any, ...]:
@@ -337,6 +331,14 @@ def build_payload(
     kept = ordered[:node_cap]
     kept_set = set(kept)
     among = [e for e in edges if e.src_document_id in kept_set and e.dst_document_id in kept_set]
+    # The backbone's thinned edges between SHIPPED nodes only: a node the cap dropped
+    # takes its hidden edges with it (code review and audit, GS-00 L1 / gap 2).
+    kept_keys = {_edge_key(e) for e in edges}
+    hidden_derived = sum(
+        1 for e in gated
+        if _edge_key(e) not in kept_keys
+        and e.src_document_id in kept_set and e.dst_document_id in kept_set
+    )
     shipped = sorted(sorted(among, key=_edge_priority(shared_count))[:edge_cap], key=_edge_key)
 
     return {
