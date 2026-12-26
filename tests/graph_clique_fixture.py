@@ -97,7 +97,7 @@ def clique_corpus(
         for a, b in combinations(sorted(docs), 2):
             shared[(a, b)] = shared.get((a, b), 0) + 1
     r2 = tuple(sorted(
-        (*sorted((ids[a], ids[b])), count) for (a, b), count in shared.items()
+        (min(ids[a], ids[b]), max(ids[a], ids[b]), count) for (a, b), count in shared.items()
     ))
     wiki: set[tuple[str, str]] = set()
     for _ in range(int(0.6 * len(connected))):

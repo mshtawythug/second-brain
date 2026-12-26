@@ -1645,7 +1645,15 @@ GET /api/notes/{id}/graph?depth=1..3 ─┴ graph_payload.build_payload ─▶  
   lowest-weight derived first; counts reported. After dropping nodes with no attribute row, a rooted
   payload **recomputes reachability and `distance` from the root over the surviving edges** (within
   `depth`) and drops anything no longer reachable, so a node reached only through a withheld bridge never
-  ships. Derived `evidence` is reduced to an allowlisted summary (G14): `shared_count` and `day_delta`
+  ships. **R2 backbone (GS-00, owner-directed):** R2 `shared_participant` is pairwise, so one participant
+  in many documents makes a clique. With `derived="backbone"` (the default) an R2 edge ships only when it
+  is in the top 3 of **either** endpoint's R2 edges, ranked by `shared_count` (descending), then the
+  other end's degree (ascending), then the edge key. A rooted payload keeps **every** edge incident to
+  the root (a star). Ranking uses the wire-visible `shared_count` (0 when G14 withholds the evidence), so
+  the backbone cannot leak a withheld count. R1 and R3 are not thinned. `derived="all"` ships every
+  derived edge. `hidden_derived` counts the derived edges the backbone dropped, after every gate, among
+  shipped nodes. The edge cap drops the lowest-weight derived edge first, then the lowest `shared_count`,
+  never by UUID. Derived `evidence` is reduced to an allowlisted summary (G14): `shared_count` and `day_delta`
   only, and dropped entirely from an edge with a confidential endpoint unless `serve_confidential_bodies`
   is also on. `sensitivity` is read server-side only: a route test walks both responses at every depth,
   under both lenses, and finds no `sensitivity` key and no sensitivity value.
@@ -1654,6 +1662,9 @@ GET /api/notes/{id}/graph?depth=1..3 ─┴ graph_payload.build_payload ─▶  
   orphans of both tiers: the old index included every non-draft document, and "Show unconnected" is a
   client chip); never 403. `GET /api/notes/{id}/graph?depth=N` → `graph_data(root=…, depth=N,
   exclude_drafts=True, exclude_confidential=strict)`: `depth` ∈ 1..3 (else 400 `invalid_depth`).
+  **GS-00:** both routes take `?derived=backbone|all` (default `backbone`). The value is matched exactly
+  against that allowlist, so anything else is 400 `invalid_derived` on both shapes. The legacy ring
+  shape validates it and then ignores it.
   **Between PR-S and PR-U the route serves both shapes:** with `depth` present it returns the new wire
   shape; without it, the ring's current `x/y/r` payload (`routes_graph.py:55-68,126`) for `js/graph.js`,
   which stays in the rail until PR-U. **Both shapes** call `graph_data(..., exclude_drafts=True)` and
@@ -1673,7 +1684,8 @@ GET /api/notes/{id}/graph?depth=1..3 ─┴ graph_payload.build_payload ─▶  
            {"src": "…", "dst": "…", "kind": "derived", "rule": "shared_participant", "weight": 0.4,
             "evidence": {"shared_count": 3}}],
  "total_nodes": 1284, "truncated_nodes": 0, "truncated_edges": 0,
- "corpus_linked": true, "derived_built": true}
+ "corpus_linked": true, "derived_built": true,
+ "derived_mode": "backbone", "hidden_derived": 8572}
 ```
 
 - **Confidentiality and drafts.** Both routes: `strict = not ctx.serve_confidential_titles`, passed to
@@ -1722,15 +1734,18 @@ GET /api/notes/{id}/graph?depth=1..3 ─┴ graph_payload.build_payload ─▶  
 | Scale | 1.1 | 1.1 | 0.9 | 0.9 | 0.9 |
 | Repel / centre / link distance | 0.5 / 0.3 / 30 | 3.0 / 0.05 / 240 | 4.5 / 0.05 / 280 | 4.5 / 0.05 / 280 | 4.5 / 0.05 / 280 |
 | Radial force | no | no | yes (`0.8·min(w,h)/2`, 0.2) | yes | yes |
-| Hide unconnected (default) | no | yes | yes | no | no |
+| Hide unconnected (default) | no | yes | yes | no | **yes** (GS-00) |
 | Recency sizing | yes | yes | no | no | no |
 | Search / chips | search | search + chips | search + chips | search + chips | none |
-| Radius multiplier / exponent / ceiling | 1 / 0.5 / 10 | 2.5 / 0.85 / 25 | 2 / 0.85 / 30 | 2 / 0.85 / 30 | 1 / 0.5 / 10 |
+| Radius multiplier / exponent / ceiling | 1 / 0.5 / 10 | 2.5 / 0.85 / 25 | 2 / 0.85 / **12** (GS-00) | 2 / 0.85 / 30 | 1 / 0.5 / 10 |
 | Hub threshold (incident links) | 6 | 6 | 12 | 8 | — |
-| Hub label multiplier | 1.7 | 1.7 | 2.0 | 1.8 | — |
+| Hub label multiplier | 1.7 | 1.7 | **1.3** (GS-00) | 1.8 | **1.3** (GS-00) |
 | Label max length | 30 | 10 | 20 | 24 | 20 |
 | Font size / opacity scale | 0.6 / 1 | 1.0 / 6 | 1.0 / 6 | 1.0 / 6 | 0.6 / 1 |
 | Wiki edge alpha | 1 | 0.3 | 0.25 | 0.25 | 1 |
+| Hub label budget (GS-00) | no | no | yes | no (PR-T) | yes |
+| Density-scaled edge alpha (GS-00) | no | no | derived edges | no (PR-T) | every edge |
+| Tag nodes (GS-00) | — | — | — | — | Off by default (chip: Off · Small · All) |
 
 Forces: charge `−100·repel` (`forceManyBody`), `forceCenter(centre)`, `forceLink.distance(linkDistance)`,
 `forceCollide(radius)` ×3 iterations, optional `forceRadial` (`GI:1036-1043`). Zoom extent [0.25, 4]
@@ -1768,6 +1783,16 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
   the full title. **Ruling (the owner's "only the centre is labelled"):** in the rail card and in Local
   mode every depth-1 neighbour's label is shown at rest at full opacity, subject only to collision
   culling — a deliberate departure from v0.3.0's resting dim for these two views.
+  **GS-00 label budget (Global and Plain, owner-directed):** only the top-k hubs by degree are labelled
+  at rest, k = clamp(⌊canvas w·h / 90,000⌋, 6, 16), from those at or above the view's hub threshold
+  (Plain: degree ≥ 1), ties by id. Every resting label, a hub's included, is cut at the view's max
+  length (20 graphemes) with "…". The full title shows only for the hovered node, the focused node and
+  the root. A budgeted hub label is 1.3× and fades with zoom like the others, floored at 0.7.
+  **Density-scaled edge alpha:** an edge's alpha is base × clamp(√(1,500 / drawn edges), 0.08 / base, 1).
+  In Global this applies to derived edges only; in Plain, to every edge.
+  **"All derived links"** (a switch in the Global and Plain toolbars) re-fetches with `?derived=all`.
+  While it is off and `hidden_derived` > 0, the notice says "N weaker shared-participant links are
+  hidden. Turn on “All derived links” to show them."
   Placement below the circle (`y + r + 3`), or centred inside a hub that fits it. **Collision culling**
   (new): labels are placed in priority order (hovered > root > neighbours of hovered > hubs by degree >
   the rest) and a label overlapping a placed one is skipped for that frame.
@@ -1786,9 +1811,11 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
   jump targets); the count is announced ("4 matches"); cleared on note navigation.
 - **Visited** (old, `GI:137-146,2085`): opened note ids in `localStorage` `brain-ui-graph-visited`
   (newest 500 ids, no titles), used by Plain mode's colouring.
-- **Plain mode**: every brain extension off (`GI:518-543`): tier colours, dashes, recency, chips and
-  orphan hiding off; tag nodes **on** (`tag:<name>`, label `#tag`, `--paper` fill with an `--ink-muted`
-  ring); radius `2 + √degree` clamped [2, 10].
+- **Plain mode**: every brain extension off (`GI:518-543`): tier colours, dashes, recency and chips
+  off; radius `2 + √degree` clamped [2, 10]. **GS-00 (owner-directed):** orphan hiding is **on** behind
+  "Show unconnected" (default off), and tag nodes (`tag:<name>`, label `#tag`, `--paper` fill with an
+  `--ink-muted` ring) are **off** by default, behind a **Tags** chip: Off · Small (tags used by 2-20
+  notes) · All. Tags change the layout universe, so a change re-lays out with kept positions.
 - **Accessibility** (gate 5): the canvas host is one tab stop (`tabindex="0"`,
   `aria-roledescription="graph"`, an `aria-label` with node and link counts, `aria-describedby` the key
   help). Arrows move to the neighbour nearest that direction (else the nearest node in that half-plane);
@@ -2115,6 +2142,14 @@ iterations (a G5 change), and the coordinator decides which.
   type-checked (`shared_count` a non-negative int, `day_delta` an int in 0..1; booleans and strings
   dropped). A denylist cannot pass it, and it is mutation-checked (dropping the allowlist must fail it).
 - **G12 ⌘G kept** from v0.3.0 (shadows find-next, as it did).
+- **G15 GS-00 graph stopgap (owner-directed, 2026-12-25; overrides G5 for the values named).** On the
+  real corpus the owner found Global and Plain unusable: R2 cliques (90%+ of edges), labels everywhere,
+  60 px hub discs, and Plain swamped by tag nodes. Recorded changes: the R2 backbone by default with
+  `?derived=all` behind an "All derived links" switch (§2.3); the cap ranked by `shared_count`, not
+  UUID; the hub label budget, truncation and 1.3× fading hub labels; density-scaled edge alpha; Global's
+  radius ceiling 30 → 12 (24 px); Plain's tag nodes off by default with a Tags chip, and orphans hidden
+  by default (§2.5, §2.6). The Workbench is unchanged here (PR-T). Research:
+  `graph-scale-research.md` rev 2 (owner's plans folder, not in the repo).
 - **G13 GraphRAG entity-graph view: not this round.** Entities come from documents, so an entity node
   can disclose a confidential document's content under the strict lens and needs its own F6 analysis;
   it has its own availability (`BRAIN_GRAPH_ENABLED`, the AGE image) and degraded states; the Agent
