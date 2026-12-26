@@ -1,0 +1,115 @@
+"""Which database a DSN names, resolved as libpq will, and whether it is prod or scratch.
+
+Moved out of :mod:`brain.demo` (GWS-T1) so the demo's prod guard and the krisp
+directory-refresh skip (:func:`brain.gws.krisp_refresh_runner`) share one prod
+detector. The helpers below are the demo's, moved unchanged; their messages name
+``--database-url`` because the demo guard is the caller that surfaces them.
+:func:`is_scratch_db` never surfaces them: any doubt reads as "not scratch".
+
+``tests/conftest.py`` keeps its own copy of the prod values on purpose: the test
+suite's guard must not depend on the code under test.
+"""
+from __future__ import annotations
+
+import getpass
+import os
+
+import psycopg
+
+from brain.errors import BrainError
+
+# Prod-safety guard values. ``tests/conftest.py`` keeps its own copy on purpose:
+# the test suite's guard must not depend on the code under test.
+_PROD_PORTS = frozenset({5433, 55432})
+_PROD_DB_NAME = "second_brain"
+#: libpq's port when neither the DSN nor ``PGPORT`` names one.
+_LIBPQ_DEFAULT_PORT = 5432
+
+
+def _dsn_params(database_url: str) -> dict[str, str]:
+    """Parse ``database_url`` exactly as libpq will, or raise :class:`BrainError`.
+
+    The message never quotes the DSN, which can carry a password.
+    """
+    try:
+        params = psycopg.conninfo.conninfo_to_dict(database_url)
+    except psycopg.ProgrammingError as exc:
+        raise BrainError(
+            "--database-url is not a valid PostgreSQL connection string "
+            "(URL or key=value form)."
+        ) from exc
+    return {key: str(value) for key, value in params.items() if value is not None}
+
+
+def _effective_ports(params: dict[str, str]) -> list[int]:
+    """Every port libpq may connect to: one per entry of a multi-host list.
+
+    An absent or empty entry falls back to ``PGPORT``, then libpq's 5432.
+    """
+    fallback = os.environ.get("PGPORT") or str(_LIBPQ_DEFAULT_PORT)
+    entries = params.get("port", "").split(",")
+    ports: list[int] = []
+    for entry in entries:
+        text = entry.strip() or fallback
+        try:
+            ports.append(int(text))
+        except ValueError as exc:
+            raise BrainError(
+                "--database-url (or PGPORT) names a port that is not a number."
+            ) from exc
+    return ports
+
+
+def _effective_dbname(params: dict[str, str]) -> str:
+    """The database libpq will open: dbname, then PGDATABASE, then the user name."""
+    explicit = params.get("dbname") or os.environ.get("PGDATABASE")
+    if explicit:
+        return explicit
+    user = params.get("user") or os.environ.get("PGUSER")
+    if user:
+        return user
+    try:
+        return getpass.getuser()
+    except (OSError, KeyError):  # no login name resolvable: libpq would fail too
+        return ""
+
+
+#: The names a scratch database carries: the test instances' ``*_test`` and the
+#: ``brain demo`` sandbox's database (``brain.demo.DEMO_DB_NAME``, restated here
+#: because ``brain.demo`` imports this module).
+_SCRATCH_DB_SUFFIX = "_test"
+_DEMO_DB_NAME = "second_brain_demo"
+
+
+def looks_like_prod(database_url: str) -> bool:
+    """True when ANY port libpq may use is a prod port, on any host, or the db is prod's.
+
+    The rule the demo guard enforces. Raises :class:`BrainError` when the DSN or a
+    port does not parse.
+    """
+    params = _dsn_params(database_url)
+    ports = _effective_ports(params)
+    return _effective_dbname(params) == _PROD_DB_NAME or any(
+        port in _PROD_PORTS for port in ports
+    )
+
+
+def is_scratch_db(database_url: str) -> bool:
+    """True only for a database that positively reads as scratch and cannot be prod.
+
+    Every condition must hold: the DSN parses; no ``service`` (in the DSN or
+    ``PGSERVICE``) can fill in fields this check cannot see; :func:`looks_like_prod`
+    is False; and the effective database name ends in ``_test`` or is the demo's.
+    Any doubt returns False, so a caller that skips work for scratch databases can
+    only ever skip it for one.
+    """
+    try:
+        params = _dsn_params(database_url)
+        if params.get("service") or os.environ.get("PGSERVICE"):
+            return False
+        if looks_like_prod(database_url):
+            return False
+        dbname = _effective_dbname(params)
+    except BrainError:
+        return False
+    return dbname.endswith(_SCRATCH_DB_SUFFIX) or dbname == _DEMO_DB_NAME

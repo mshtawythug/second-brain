@@ -658,6 +658,26 @@ A failed send is one warning too, and the watch hits it carried stay unnotified,
 so the next brief sends them again. If `gws` is not authorized to send, run
 `bin/gws-reauth`.
 
+### `BRAIN_GWS_DISABLED` — start no `gws` process at all
+
+`brain` reaches your Google account through the `gws` CLI: `ingest-gmail`,
+`ingest-calendar`, Gmail receipt attachments, `vault directory refresh`,
+`vault relink-derived`, the directory refresh after a Krisp ingest, and brief
+delivery's `gws gmail +send`. Set `BRAIN_GWS_DISABLED=1` (accepted: `1`, `true`,
+`yes`, `on`) and none of them starts `gws`. Each refuses before anything is
+spawned and reports it the way it already reports a missing `gws`: the Krisp and
+directory refreshes log a warning and carry on, `ingest-gmail` stops with one
+line, and delivery is skipped with one warning. A value that is not a boolean
+also disables `gws`, and is never quoted. Use it in test, demo and agent shells.
+
+Separately, a Krisp ingest into a **scratch database** never runs its implicit
+directory refresh, switch or not. Scratch means the database's name ends in
+`_test` or is the `brain demo` database (`second_brain_demo`), it is not named
+`second_brain`, and no port it may connect to is a production port (55432, or
+5433). Anything doubtful (an unparseable URL, a `service=` or `PGSERVICE`) is not
+scratch, so production is never mistaken for one. The explicit commands above are
+not affected: you asked for them.
+
 ## Search and retrieval trust boundaries
 
 Two of the variables above decide what leaves this machine, and one design

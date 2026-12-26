@@ -1,0 +1,90 @@
+"""``brain.db_identity``: prod is never read as scratch (GWS-T1).
+
+:func:`is_scratch_db` decides whether a krisp ingest skips its Google directory refresh. A
+wrong True on prod would only skip a refresh, but the rule is still that prod can never read
+as scratch: every prod spelling below is False, and every doubt is False. Synthetic DSNs only.
+"""
+from __future__ import annotations
+
+import pytest
+
+from brain.db_identity import is_scratch_db, looks_like_prod
+from tests.conftest import TEST_DATABASE_URL
+
+
+@pytest.fixture(autouse=True)
+def _no_libpq_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("PGPORT", "PGDATABASE", "PGUSER", "PGSERVICE"):
+        monkeypatch.delenv(name, raising=False)
+
+
+NOT_SCRATCH = [
+    # Prod, every way libpq can be told about it.
+    "postgresql://brain:brain@localhost:55432/second_brain",
+    "postgresql://brain:brain@127.1:55432/second_brain",
+    "host=host.docker.internal port=55432 dbname=second_brain user=brain",
+    "host=localhost port=55432 dbname=second_brain user=brain",
+    "postgresql://brain:brain@localhost/second_brain?port=55432",
+    "postgresql://brain:brain@localhost:5433/second_brain",
+    # The prod NAME on a test port, and a test NAME on a prod port: prod wins both ways.
+    "postgresql://brain:brain@localhost:5434/second_brain",
+    "host=localhost port=55432 dbname=second_brain_test user=brain",
+    "postgresql://brain:brain@localhost:55432/second_brain_demo",
+    # A multi-host list with one prod port.
+    "postgresql://brain:brain@h1:5434,h2:55432/scratch_test",
+    # A port alone is not a scratch signal: the name must say so.
+    "postgresql://brain:brain@localhost:5434/notes",
+    "postgresql://brain:brain@localhost:55433/notes",
+    # A service may fill in fields this check cannot see.
+    "service=synthetic dbname=scratch_test port=5434",
+    # Unparseable, and a port that is not a number.
+    "not a dsn ===",
+    "postgresql://brain:brain@localhost:notaport/scratch_test",
+]
+
+SCRATCH = [
+    TEST_DATABASE_URL,  # whatever the suite's own test database resolves to
+    "postgresql://brain:brain@localhost:5434/feature_branch_test",
+    "host=localhost port=5434 dbname=feature_branch_test user=brain",
+    "postgresql://brain:brain@localhost:55433/second_brain_demo",
+]
+
+
+@pytest.mark.parametrize("dsn", NOT_SCRATCH)
+def test_prod_and_every_doubt_are_not_scratch(dsn: str) -> None:
+    assert is_scratch_db(dsn) is False
+
+
+@pytest.mark.parametrize("dsn", SCRATCH)
+def test_a_named_scratch_database_off_the_prod_ports_is_scratch(dsn: str) -> None:
+    assert is_scratch_db(dsn) is True
+
+
+def test_a_prod_port_from_pgport_is_prod(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PGPORT", "55432")
+
+    assert is_scratch_db("postgresql://brain:brain@localhost/scratch_test") is False
+
+
+def test_the_prod_name_from_pgdatabase_is_prod(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PGDATABASE", "second_brain")
+
+    assert is_scratch_db("postgresql://brain:brain@localhost:5434") is False
+
+
+def test_a_service_from_the_environment_is_not_scratch(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PGSERVICE", "synthetic")
+
+    assert is_scratch_db("postgresql://brain:brain@localhost:5434/scratch_test") is False
+
+
+@pytest.mark.parametrize(
+    ("dsn", "expected"),
+    [
+        ("postgresql://brain:brain@localhost:55432/anything", True),
+        ("postgresql://brain:brain@localhost:5434/second_brain", True),
+        ("postgresql://brain:brain@localhost:5434/scratch_test", False),
+    ],
+)
+def test_looks_like_prod_is_the_demo_guard_rule(dsn: str, expected: bool) -> None:
+    assert looks_like_prod(dsn) is expected
