@@ -45,10 +45,10 @@ ok(Object.isFrozen(C) && Object.isFrozen(C.global), "configs are frozen");
 const pick = (c) => [c.depth, c.scale, c.repel, c.centre, c.linkDistance, c.radial,
   c.hideUnconnected, c.recency, c.search, c.chips, c.radiusMult, c.radiusExp, c.radiusCeil,
   c.hubThreshold, c.hubLabelMult, c.labelMax, c.fontSize, c.opacityScale, c.wikiAlpha];
-/* PR-U (§2.5 ruling): the rail card's labels at 0.9 (10.8 px; v0.3.0's 0.6 was 7.2 px),
-   a fit up to 2x, and the GS-00 hub budget and derived density at owner scale. */
+/* PR-U (§2.5 ruling): the rail card's hub names at 1.3x, its labels at 0.9 (10.8 px;
+   v0.3.0's 0.6 was 7.2 px), a fit up to 2x, and the GS-00 hub budget and derived density. */
 eq(pick(C.rail), [1, 1.1, 0.5, 0.3, 30, false, false, true, true, false, 1, 0.5, 10,
-  6, 1.7, 30, 0.9, 1, 1], "rail");
+  6, 1.3, 30, 0.9, 1, 1], "rail");
 eq([M.RAIL_FONT_SIZE, M.RAIL_FIT_MAX_ZOOM, C.rail.fitMaxZoom, C.rail.hubBudget,
     C.rail.densityAlpha], [0.9, 2, 2, true, "derived"], "rail: font, fit, budget, density (PR-U)");
 eq([C.local.fitMaxZoom, C.global.fitMaxZoom, C.workbench.fitMaxZoom, C.plain.fitMaxZoom],

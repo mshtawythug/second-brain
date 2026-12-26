@@ -36,16 +36,16 @@ export const VIEW_CONFIGS = Object.freeze({
   rail: view({
     name: "rail", depth: 1, scale: 1.1, repel: 0.5, centre: 0.3, linkDistance: 30,
     radial: false, hideUnconnected: false, recency: true, search: true, chips: false,
-    radiusMult: 1, radiusExp: 0.5, radiusCeil: 10, hubThreshold: 6, hubLabelMult: 1.7,
+    radiusMult: 1, radiusExp: 0.5, radiusCeil: 10, hubThreshold: 6, hubLabelMult: 1.3,
     labelMax: 30, fontSize: RAIL_FONT_SIZE, opacityScale: 1, wikiAlpha: 1,
     labelNeighbours: true, restingAlpha: 1, restingFloor: 0, plain: false, tagNodes: false,
     /* PR-U (owner scale, coordinator ruling): every depth-1 neighbour is still
        named at rest (§2.6), but at depth 2-3 only the top-k hubs past depth 1 are,
        and derived edges thin by count, so a hub's card stays calm. */
     hubBudget: true, densityAlpha: "derived",
-    /* PR-U: v0.3.0's 0.6 (7.2 px) is unreadable in a 22rem card, and its fit
-       never zoomed past 1.0, which left a 13-note graph 120 px across in a
-       250 px canvas; the card may fit up to 2× (labels stay screen-sized). */
+    /* PR-U: hub names at 1.3x (1.7x spans half the card); v0.3.0's 0.6 font (7.2 px) is
+       unreadable in a 22rem card, and a fit capped at 1.0 left a 13-note graph 120 px
+       across in a 250 px canvas, so the card may fit up to 2x (labels stay screen-sized). */
     fitMaxZoom: RAIL_FIT_MAX_ZOOM,
   }),
   local: view({

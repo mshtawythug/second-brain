@@ -1769,7 +1769,7 @@ GET /api/notes/{id}/graph?depth=1..3 ─┴ graph_payload.build_payload ─▶  
 | Search / chips | search | search + chips | search + chips | search + chips | none |
 | Radius multiplier / exponent / ceiling | 1 / 0.5 / 10 | 2.5 / 0.85 / 25 | 2 / 0.85 / **12** (GS-00) | 2 / 0.85 / **12** (WB-scale) | 1 / 0.5 / 10 |
 | Hub threshold (incident links) | 6 | 6 | 12 | 8 | — |
-| Hub label multiplier | 1.7 | 1.7 | **1.3** (GS-00) | **1.3** (WB-scale) | **1.3** (GS-00) |
+| Hub label multiplier | **1.3** (PR-U) | 1.7 | **1.3** (GS-00) | **1.3** (WB-scale) | **1.3** (GS-00) |
 | Label max length | 30 | 10 | 20 | **20** (WB-scale) | 20 |
 | Font size / opacity scale | **0.9** (PR-U) / 1 | 1.0 / 6 | 1.0 / 6 | 1.0 / 6 | 0.6 / 1 |
 | Wiki edge alpha | 1 | 0.3 | 0.25 | 0.25 | 1 |
@@ -1782,7 +1782,8 @@ values. Its density alpha is on derived edges only. On the clique fixture the wr
 10,017, and they are the links the owner wrote.
 
 **PR-U** marks the rail card's owner-scale ruling (the coordinator's "apply the GS-00 budget rules so the
-rail card stays calm at owner scale"). The hub budget and derived density are the Workbench's. Every
+rail card stays calm at owner scale"). The hub budget, derived density and 1.3x hub names are the
+Workbench's (a 1.7x hub name spanned half the 272 px card on the demo sandbox). Every
 depth-1 neighbour is still named at rest (§2.8), so the budget only thins names past depth 1 at depth 2-3.
 v0.3.0's 0.6 font is 7.2 px, which cannot be read in a 22rem card, so the rail draws at 0.9 (10.8 px). Its
 initial fit may zoom up to **2.0** (`RAIL_FIT_MAX_ZOOM`), not 1.0: at 1.0 a 13-note graph was 120 px across
