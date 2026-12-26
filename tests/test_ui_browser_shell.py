@@ -368,7 +368,7 @@ def test_the_narrow_top_bar_is_two_rows(browser: Any, origin: str, width: int) -
 #: match — not the first of each — in the list view (tree drawer open) and in
 #: the note view (its bar, and Back at <=780).
 _LIST_CHROME = (".icon-btn", ".tab", "#new-note", ".tree-label", ".search-box",
-                ".filters .picker-trigger", ".filters input")
+                ".filters .picker-trigger", ".date-trigger")
 _NOTE_CHROME = (".note-head .ghost-btn",)
 
 _SIZES_JS = """(sels) => sels.flatMap((s) => [...document.querySelectorAll(s)]
@@ -450,9 +450,11 @@ def test_the_new_note_dialog_needs_a_title(browser: Any, origin: str) -> None:
 def test_the_filter_row_reseeds_from_state(browser: Any, origin: str) -> None:
     page = boot(browser, origin, 1440)
     try:
+        # Three picker selects and the Date button (PR-P, U2-09: no date input).
         assert page.evaluate(
             "() => document.getElementById('filter-row').querySelectorAll("
-            "'select[data-upgrade=picker], input[type=date]').length") == 5
+            "'select[data-upgrade=picker], #f-date').length") == 4
+        assert page.locator("input[type=date]").count() == 0
         page.evaluate("""async () => {
           const store = await import('/static/js/store.js');
           store.dispatch({filters: {...store.state.filters, tag: 'synthetic'}});

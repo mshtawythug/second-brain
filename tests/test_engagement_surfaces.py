@@ -42,6 +42,7 @@ from brain.ui.context import UiContext
 from brain.vault import init_vault
 from tests.doc_leg_corpus import OTHERS, QUERY, reconcile, seed
 from tests.saved_search_fakes import WordEmbedder
+from tests.ui_search_payload import timing_keys_in
 
 pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
 
@@ -224,7 +225,7 @@ def test_mcp_brain_explain_lifts(
     _lifted(plain, [r["id"] for r in rows], corpus["fit"])
 
 
-def test_ui_search_lifts_and_shows_the_stage_time(
+def test_ui_search_lifts_and_ships_no_timing(
     stage: Stage,
     corpus: dict[str, str],
     test_db: psycopg.Connection[Any],
@@ -245,8 +246,9 @@ def test_ui_search_lifts_and_shows_the_stage_time(
         [r["id"] for r in payload["results"]],
         corpus["fit"],
     )
-    assert isinstance(payload["timing_ms"]["engagement"], float)
-    assert "engagement" not in plain_payload["timing_ms"]
+    # U2-24: the ranking still moves, and no phase timing ships, stage on or off.
+    assert timing_keys_in(payload) == set()
+    assert timing_keys_in(plain_payload) == set()
 
 
 def test_recall_lifts(

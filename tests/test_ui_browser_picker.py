@@ -69,7 +69,10 @@ def _active_text(page: Any, select_id: str) -> str:
            const field = root.querySelector('.picker-filter');
            const owner = field.hidden ? root.querySelector('[role=listbox]') : field;
            const at = owner.getAttribute('aria-activedescendant');
-           return at ? document.getElementById(at).textContent : null; }""",
+           const node = at ? document.getElementById(at) : null;
+           // The label only: a count sits beside it in .picker-count (PR-P, U2-08).
+           return node ? (node.querySelector('.picker-option-label') || node).textContent
+             : null; }""",
         select_id)
 
 
@@ -102,7 +105,10 @@ def test_every_select_is_upgraded_hidden_and_named(loaded: Loaded) -> None:
 def test_facets_loaded_after_the_upgrade_are_listed(loaded: Loaded) -> None:
     page = loaded.page
     page.click("#f-source-picker")
-    assert _options(page, "f-source") == ["Source", "manual (3)", "krisp (2)", "slack (1)"]
+    assert _options(page, "f-source") == ["Source", "manual", "krisp", "slack"]
+    # PR-P (U2-08): each count is right-aligned beside its label, not in it.
+    assert _picker(page, "f-source").locator(".picker-count").all_inner_texts() == [
+        "3", "2", "1"]
     assert page.locator("#f-source-picker").get_attribute("aria-expanded") == "true"
     page.click("#f-source-picker")
     assert page.locator("#f-source + .picker .picker-popover").is_hidden()
@@ -125,9 +131,9 @@ def test_the_keyboard_path_chooses_writes_the_select_and_searches(loaded: Loaded
     assert _active_text(page, "f-source") == "Source", "opens on the chosen option"
     page.keyboard.press("ArrowDown")
     page.keyboard.press("ArrowDown")
-    assert _active_text(page, "f-source") == "krisp (2)"
+    assert _active_text(page, "f-source") == "krisp"
     page.keyboard.press("End")
-    assert _active_text(page, "f-source") == "slack (1)"
+    assert _active_text(page, "f-source") == "slack"
     page.keyboard.press("Home")
     assert _active_text(page, "f-source") == "Source"
     page.keyboard.press("ArrowDown")
@@ -137,7 +143,7 @@ def test_the_keyboard_path_chooses_writes_the_select_and_searches(loaded: Loaded
     assert page.evaluate("() => window.__changes") == 1
     assert page.evaluate(_ACTIVE_ID) == "f-source-picker", "focus returns to the trigger"
     assert page.locator("#f-source + .picker .picker-popover").is_hidden()
-    assert page.locator("#f-source-picker").inner_text().strip() == "manual (3)"
+    assert page.locator("#f-source-picker").inner_text().strip() == "manual"
     page.wait_for_function("() => new URLSearchParams(location.search).get('source')"
                            " === 'manual'")
     assert loaded.searches()[-1].get("source") == ["manual"]
@@ -177,8 +183,8 @@ def test_typing_opens_the_tag_filter_and_narrows_it(loaded: Loaded) -> None:
     assert field.get_attribute("role") == "combobox"
     assert field.get_attribute("aria-expanded") == "true"
     page.keyboard.type("ote")
-    assert _options(page, "f-tag") == ["Tag", "synthetic-hotel (8)"]
-    assert _active_text(page, "f-tag") == "synthetic-hotel (8)", (
+    assert _options(page, "f-tag") == ["Tag", "synthetic-hotel"]
+    assert _active_text(page, "f-tag") == "synthetic-hotel", (
         "the first match, not the reset row")
     page.keyboard.press("ArrowDown")
     page.keyboard.press("Enter")
@@ -217,16 +223,16 @@ def test_the_listbox_type_ahead_without_a_filter(loaded: Loaded) -> None:
 
 def test_back_restores_the_filter_into_the_picker(loaded: Loaded) -> None:
     page = loaded.page
-    for select_id, label in (("f-source", "krisp (2)"), ("f-type", "note (4)")):
+    for select_id, label in (("f-source", "krisp"), ("f-type", "note")):
         page.click(f"#{select_id}-picker")
         _picker(page, select_id).locator('[role="option"]', has_text=label).click()
-    assert page.locator("#f-type-picker").inner_text().strip() == "note (4)"
+    assert page.locator("#f-type-picker").inner_text().strip() == "note"
     page.go_back()
     page.wait_for_function("() => !new URLSearchParams(location.search).has('type')")
     assert page.input_value("#f-type") == ""
     assert page.locator("#f-type-picker").inner_text().strip() == "Type", (
         "seedControls() set select.value on Back and the picker did not redraw")
-    assert page.locator("#f-source-picker").inner_text().strip() == "krisp (2)"
+    assert page.locator("#f-source-picker").inner_text().strip() == "krisp"
 
 
 def test_options_and_disabled_follow_the_select(loaded: Loaded) -> None:
@@ -301,8 +307,13 @@ def test_sections_counts_the_fold_and_the_footer(loaded: Loaded) -> None:
     page.keyboard.press("Enter")
     assert root.locator(".picker-more").count() == 0
     assert _options(page, "sample") == ["Any", "alpha", "bravo", "charlie", "delta"]
-    # The option's text is its label then its count, "charlie" and "1".
-    assert _active_text(page, "sample") == "charlie1", "the first revealed option is active"
+    # The active option's label is "charlie"; its count, "1", sits beside it.
+    assert _active_text(page, "sample") == "charlie", "the first revealed option is active"
+    assert page.evaluate("""() => { const root = document.querySelector('#sample + .picker');
+        const at = root.querySelector('[role=listbox]').getAttribute('aria-activedescendant')
+          || root.querySelector('.picker-filter').getAttribute('aria-activedescendant');
+        return document.getElementById(at).querySelector('.picker-count').textContent; }""") \
+        == "1", "the count beside the revealed option"
     assert root.locator(".picker-popover").is_visible(), "expanding does not close"
     page.keyboard.press("Enter")
     assert page.input_value("#sample") == "c"
