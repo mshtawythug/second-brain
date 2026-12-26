@@ -1,4 +1,4 @@
-"""Real-browser tests: every surface names a folder and a note as the tree does.
+"""Real-browser tests: the folder view, breadcrumb and note title name things as the tree does.
 
 PR-Q design review, out of scope there: (1) the folder view's heading read
 ``_ingested/gmail`` where the tree's row reads "ingested"; (2) the note header's
@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from tests.ui_note_page_harness import ApiStub, boot, note_payload, open_note, store_state
+from tests.ui_note_page_harness import ApiStub, boot, note_payload, store_state
 from tests.ui_static_server import serve_static_tree
 
 pytestmark = pytest.mark.browser
@@ -87,7 +87,17 @@ def test_the_note_title_drops_the_source_file_extension(
     # Regression: the header showed "Synthetic Kickoff (1).docx".
     page = boot(browser, static_origin, ApiStub(notes=_notes()))
     try:
-        open_note(page, DOC_ID, "Synthetic Kickoff (1)")
+        page.evaluate(
+            """async (id) => (await import("/static/js/inspector.js")).openNote(id)""", DOC_ID,
+        )
+        # Wait on the open note's breadcrumb, not the title, so the assertion below
+        # is what fails if the title is wrong.
+        page.wait_for_function(
+            "() => [...document.querySelectorAll('#inspector .crumb-link')]"
+            ".some((a) => a.getAttribute('href') === '?folder=_ingested%2Ffiles')",
+            timeout=8000,
+        )
+        assert page.text_content("#inspector .note-title") == "Synthetic Kickoff (1)"
         assert store_state(page, "state.note.title") == "Synthetic Kickoff (1).docx"
         crumbs = page.locator("#inspector .crumb-link")
         assert crumbs.all_inner_texts() == ["ingested", "files"]

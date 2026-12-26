@@ -245,6 +245,9 @@ to `compare/v0.4.0...HEAD`. -->
 - Opening a note inside a closed folder opens the folders above it, scrolls the note into view
   (clear of the tree's header) and makes it the tree's keyboard stop; you can still close that
   folder again. Following a folder link opens and shows that folder in the tree.
+- The folder view's heading, the note's folder breadcrumb and the note's title now name things the
+  way the tree does: a folder link to `_ingested/gmail` is headed "ingested / gmail", and a note
+  titled `Kickoff.docx` reads "Kickoff". Links and stored titles keep their real names.
 
 ### Fixed — `brain ui`: the logo and favicon, and the note fills the window (U2-01, U2-34)
 
