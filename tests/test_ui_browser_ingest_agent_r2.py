@@ -273,10 +273,13 @@ def test_a_text_only_answer_says_so_from_the_code(
             "(el) => getComputedStyle(el).whiteSpace") == "nowrap"
 
 
-#: How many elements in a turn carry a ruled callout (a visible left border).
+#: Every callout in a turn: an element ruled on its LEFT edge only (a badge or a
+#: button, boxed on all four sides, is not one).
 _CALLOUTS_JS = """(turn) => [...turn.querySelectorAll('*')].filter((el) => {
   const s = getComputedStyle(el);
-  return s.borderLeftStyle !== 'none' && parseFloat(s.borderLeftWidth) > 0;
+  const ruled = (side) => s[`border${side}Style`] !== 'none'
+    && parseFloat(s[`border${side}Width`]) > 0;
+  return ruled('Left') && !ruled('Top') && !ruled('Right') && !ruled('Bottom');
 }).map((el) => el.className)"""
 
 

@@ -34,7 +34,7 @@
  * paraphrase it. The turn says so and offers no "Open in Notes" link.
  *
  * A TEXT-ONLY RETRIEVAL IS NAMED BY ITS CODE. When the query embed failed the
- * ask still answers, from keyword matches. The result carries `fallback` and a
+ * ask still answers, from full-text matching alone. The result carries `fallback` and a
  * content-free `fallback_code` (ui/fallback_payload.py, as /api/search does,
  * U2-24); the turn maps the code to fixed copy (fallback_copy.js, shared with
  * the Notes ledger) and never prints a server string here. An unknown code reads as the transient case.
