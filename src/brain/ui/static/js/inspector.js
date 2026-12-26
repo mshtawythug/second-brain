@@ -12,6 +12,7 @@ import {
 } from "/static/js/store.js";
 import { loadTree } from "/static/js/tree.js";
 import { withIcon } from "/static/js/icons.js";
+import { isDrawer } from "/static/js/shell.js";
 import { applyTag, decorateLinks, wireLinks } from "/static/js/links.js";
 import { homeNoteId, welcomePanel } from "/static/js/landing.js";
 import { openMoveDialog } from "/static/js/move_dialog.js";
@@ -168,10 +169,11 @@ function focusNoteTitle(start) {
 }
 
 export async function openNote(id, { origin, landing = false } = {}) {
-  /* Before any await: the confirm below and the tree's rebuild move focus, and
-     the rebuild DETACHES the opener, so "in the tree" is read now. */
+  /* Before any await: the rebuild detaches the opener. Only the tree COLUMN
+     keeps focus; a drawer pick goes to the title (a phone hides #inspector). */
   const opener = document.activeElement;
-  const start = { opener, acted: userHasActed, inTree: Boolean(opener?.closest?.("#tree")) };
+  const inTree = Boolean(opener?.closest?.("#tree")) && !isDrawer("tree");
+  const start = { opener, acted: userHasActed, inTree };
   if (start.acted) noteAnnouncer();
   const from = origin || clickedOrigin;
   clickedOrigin = null;

@@ -167,7 +167,7 @@ def test_enter_in_the_tree_column_keeps_focus_in_the_tree(browser: Any, origin: 
         page.context.close()
 
 
-@pytest.mark.parametrize("width", [1024, 1440])
+@pytest.mark.parametrize("width", [375, 1024, 1440])
 def test_enter_in_the_tree_drawer_lands_on_the_note_title(
         browser: Any, origin: str, width: int) -> None:
     """Below 1600 the tree is a drawer that closes on a pick; focus goes to the note."""
