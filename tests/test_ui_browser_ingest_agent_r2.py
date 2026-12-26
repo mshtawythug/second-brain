@@ -239,6 +239,10 @@ def _fallbacks_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setitem(SCRIPTS, f"fb{code}", [Frame(
             "succeeded", [], result(fallback="fts_only", fallback_code=code),
             cancellable=False)])
+    # Text-only AND nothing cited: the two used to stack as twin amber callouts.
+    monkeypatch.setitem(SCRIPTS, "fbuncited", [Frame(
+        "succeeded", [], result(fallback="fts_only", fallback_code="transient", citations=[]),
+        cancellable=False)])
     # A stale server's shape: the CLI's note, no code. Never rendered.
     monkeypatch.setitem(SCRIPTS, "fbstale", [Frame(
         "succeeded", [], {**result(), "fallback_note": "OllamaEmbedError stale note"},
@@ -267,6 +271,31 @@ def test_a_text_only_answer_says_so_from_the_code(
     if code == "permanent":   # the command never breaks across lines (design review)
         assert notice.locator("code").evaluate(
             "(el) => getComputedStyle(el).whiteSpace") == "nowrap"
+
+
+#: How many elements in a turn carry a ruled callout (a visible left border).
+_CALLOUTS_JS = """(turn) => [...turn.querySelectorAll('*')].filter((el) => {
+  const s = getComputedStyle(el);
+  return s.borderLeftStyle !== 'none' && parseFloat(s.borderLeftWidth) > 0;
+}).map((el) => el.className)"""
+
+
+@pytest.mark.usefixtures("fallbacks")
+def test_a_text_only_uncited_answer_shows_one_callout(ask_harness: AskHarness) -> None:
+    """Design review: the notice is the turn's one amber callout; "No note was cited."
+    is a plain muted line, so the caveat is shown once."""
+    ask_harness.open_tab()
+    ask_harness.ask("fbuncited")
+    turn = ask_harness.settled()
+
+    uncited = turn.locator(".turn-uncited")
+    assert uncited.inner_text() == "No note was cited."
+    assert turn.evaluate(_CALLOUTS_JS) == ["turn-notice"]
+    assert uncited.evaluate(
+        "(el) => { const probe = document.createElement('span');"
+        " probe.style.color = 'var(--ink-muted)'; el.after(probe);"
+        " const want = getComputedStyle(probe).color; probe.remove();"
+        " return getComputedStyle(el).color === want; }")
 
 
 @pytest.mark.usefixtures("fallbacks")

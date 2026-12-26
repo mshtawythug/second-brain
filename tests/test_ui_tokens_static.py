@@ -47,6 +47,8 @@ CONTROL_BORDERS = frozenset({
     ("note.css", ".editor"),
     ("components.css", ".ghost-btn"),
     ("components.css", ".accent-btn"),
+    # PR-V polish: the disabled primary button's dashed edge, a step quieter.
+    ("components.css", ".accent-btn:disabled"),
     ("components.css", ".danger-btn"),
     ("components.css", ".field input"),
     ("components.css", ".token-notice-draft"),
