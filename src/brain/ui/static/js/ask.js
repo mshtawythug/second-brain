@@ -109,8 +109,8 @@ function buildModelNotice() {
   const notice = el("p", "agent-model-notice");
   notice.id = "agent-model-notice";
   notice.role = "status";
-  notice.hidden = true;
   $("agent-form").before(notice);
+  $("agent-model-notice").hidden = true;
 }
 
 function showModelDown(message) {

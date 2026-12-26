@@ -88,8 +88,8 @@ function showError(message) {
 function buildSubmitHint() {
   const hint = el("p", "ingest-submit-hint");
   hint.id = "ingest-submit-hint";
-  hint.hidden = true;
   $("ingest-submit").before(hint);
+  $("ingest-submit-hint").hidden = true;
 }
 
 /* Ingest is enabled unless a submit is in flight or inbox mode has no pick. */
