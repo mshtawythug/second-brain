@@ -540,3 +540,114 @@ export function fitTransform(points, width, height) {
     height * usable / Math.max(y1 - y0, 1), FIT_MAX_ZOOM));
   return { k, x: width / 2 - ((x0 + x1) / 2) * k, y: height / 2 - ((y0 + y1) / 2) * k };
 }
+
+/* -------------------------------------------------- the Workbench (§2.7) --- */
+
+/* A derived edge under this weight is low confidence (GI:356-366, dead in v0.3.0
+   because no weight reached the client; live now). The rule weights are fixed
+   (vault/derived_links/rules.py: thread 1.0, same-day participant 0.7, shared
+   participant 0.4), so only "shared participant" falls under it, and the issue
+   says so. */
+export const LOW_CONFIDENCE_WEIGHT = 0.5;
+export const ISSUES = Object.freeze({
+  noBacklinks: "no backlinks",
+  noOutgoing: "no outgoing links",
+  lowConfidence: "low-confidence relation (shared participant only)",
+});
+export const STRONG_RELATIONS_MAX = 5;
+
+/* The lens rail, in v0.3.0's order and words (GI:886-893). */
+export const LENSES = Object.freeze([
+  ["overview", "Overview", "All useful relations"],
+  ["incoming", "Incoming", "Who points here"],
+  ["outgoing", "Outgoing", "What this references"],
+  ["missing", "Missing", "Thin or unlinked nodes"],
+  ["suspicious", "Suspicious", "Low-confidence edges"],
+  ["evidence", "Evidence", "Derived relations"],
+].map(([name, label, hint]) => Object.freeze({ name, label, hint })));
+
+const isWritten = (e) => e.kind === "wiki" || e.kind === "embed";
+const isLowConfidence = (e) => e.kind === "derived" && typeof e.weight === "number"
+  && e.weight < LOW_CONFIDENCE_WEIGHT;
+
+/* GI:334-385 over the post-filter graph. Written links (wiki, embed) count by
+   direction; a derived edge is undirected in storage, so it is counted ONCE for
+   each end, never as in- or outgoing (a recorded deviation: v0.3.0 counted it in
+   the fence's direction). Relations are ranked, not v0.3.0's first eight: written
+   partners first (by title), then derived partners by weight, a partner once. */
+export function diagnostics(view) {
+  const title = new Map(view.nodes.map((n) => [n.id, n.title]));
+  const acc = new Map(view.nodes.map((n) => [n.id,
+    { incoming: 0, outgoing: 0, derived: 0, low: false, written: new Set(), weights: new Map() }]));
+  for (const e of view.edges) {
+    const a = acc.get(e.src); const b = acc.get(e.dst);
+    if (!a || !b) continue;
+    if (isWritten(e)) {
+      a.outgoing += 1; b.incoming += 1;
+      a.written.add(e.dst); b.written.add(e.src);
+    } else if (e.kind === "derived") {
+      const w = typeof e.weight === "number" ? e.weight : 0;
+      for (const [self, other] of [[a, e.dst], [b, e.src]]) {
+        self.derived += 1;
+        self.weights.set(other, Math.max(w, self.weights.get(other) ?? -Infinity));
+        if (isLowConfidence(e)) self.low = true;
+      }
+    }
+  }
+  const byTitle = (x, y) => title.get(x).localeCompare(title.get(y)) || (x < y ? -1 : 1);
+  const out = new Map();
+  for (const [id, d] of acc) {
+    const issues = [];
+    if (d.incoming === 0) issues.push(ISSUES.noBacklinks);
+    if (d.outgoing === 0 && !id.startsWith("tag:")) issues.push(ISSUES.noOutgoing);
+    if (d.low) issues.push(ISSUES.lowConfidence);
+    const written = [...d.written].sort(byTitle)
+      .map((other) => ({ id: other, title: title.get(other), kind: "written", weight: null }));
+    const derived = [...d.weights].filter(([other]) => !d.written.has(other))
+      .sort((x, y) => y[1] - x[1] || byTitle(x[0], y[0]))
+      .map(([other, w]) => ({ id: other, title: title.get(other), kind: "derived", weight: w }));
+    out.set(id, Object.freeze({
+      incoming: d.incoming, outgoing: d.outgoing, derived: d.derived,
+      issues: Object.freeze(issues),
+      relations: Object.freeze([...written, ...derived].slice(0, STRONG_RELATIONS_MAX)),
+    }));
+  }
+  return out;
+}
+
+/* GI:963-1000: which nodes and links a lens keeps lit; the rest are drawn at the
+   hover fade. With nothing selected, the selection lenses light everything (as
+   v0.3.0). The selected node stays lit in Incoming and Outgoing (it is what they
+   are about), and Suspicious lights only the low-confidence links (v0.3.0 lit the
+   selection's links there). An unknown lens lights everything: a lens only dims. */
+export function lensActive(name, { view, diagnostics: diag, selectedId }) {
+  const sel = selectedId && diag.has(selectedId) ? selectedId : null;
+  const touches = (e) => e.src === sel || e.dst === sel;
+  const all = { node: () => true, edge: () => true, ring: sel };
+  const by = (node, edge) => ({ node, edge, ring: sel });
+  const d = (id) => diag.get(id);
+  if (name === "overview" || name === "incoming" || name === "outgoing") {
+    if (!sel) return all;
+    if (name === "overview") {
+      const near = new Set([sel]);
+      for (const e of view.edges) if (touches(e)) { near.add(e.src); near.add(e.dst); }
+      return by((id) => near.has(id), touches);
+    }
+    const into = name === "incoming";
+    const edge = (e) => isWritten(e) && (into ? e.dst === sel : e.src === sel);
+    const lit = new Set([sel]);
+    for (const e of view.edges) if (edge(e)) lit.add(into ? e.src : e.dst);
+    return by((id) => lit.has(id), edge);
+  }
+  if (name === "missing") {
+    const node = (id) => Boolean(d(id)) && (d(id).incoming === 0 || d(id).outgoing === 0);
+    return by(node, (e) => (sel ? touches(e) : node(e.src) && node(e.dst)));
+  }
+  if (name === "suspicious") {
+    return by((id) => Boolean(d(id)) && d(id).issues.includes(ISSUES.lowConfidence), isLowConfidence);
+  }
+  if (name === "evidence") {
+    return by((id) => Boolean(d(id)) && d(id).derived > 0, (e) => e.kind === "derived");
+  }
+  return all;
+}
