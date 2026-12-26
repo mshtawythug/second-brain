@@ -49,12 +49,14 @@ eq(pick(C.rail), [1, 1.1, 0.5, 0.3, 30, false, false, true, true, false, 1, 0.5,
   6, 1.7, 30, 0.6, 1, 1], "rail");
 eq(pick(C.local), [1, 1.1, 3.0, 0.05, 240, false, true, true, true, true, 2.5, 0.85, 25,
   6, 1.7, 10, 1.0, 6, 0.3], "local");
-eq(pick(C.global), [null, 0.9, 4.5, 0.05, 280, true, true, false, true, true, 2, 0.85, 30,
-  12, 2.0, 20, 1.0, 6, 0.25], "global");
+/* GS-00 rulings (owner-directed): radiusCeil 30 → 12, hubLabelMult 2.0 → 1.3. */
+eq(pick(C.global), [null, 0.9, 4.5, 0.05, 280, true, true, false, true, true, 2, 0.85, 12,
+  12, 1.3, 20, 1.0, 6, 0.25], "global");
 eq(pick(C.workbench), [null, 0.9, 4.5, 0.05, 280, true, false, false, true, true, 2, 0.85, 30,
   8, 1.8, 24, 1.0, 6, 0.25], "workbench");
-eq(pick(C.plain), [null, 0.9, 4.5, 0.05, 280, true, false, false, false, false, 1, 0.5, 10,
-  null, null, 20, 0.6, 1, 1], "plain");
+/* GS-00 rulings: Plain hides orphans by default and gets the 1.3× hub budget labels. */
+eq(pick(C.plain), [null, 0.9, 4.5, 0.05, 280, true, true, false, false, false, 1, 0.5, 10,
+  null, 1.3, 20, 0.6, 1, 1], "plain");
 eq([C.rail.labelNeighbours, C.local.labelNeighbours, C.global.labelNeighbours,
     C.plain.labelNeighbours, C.workbench.labelNeighbours],
    [true, true, false, false, false], "rail and Local label every depth-1 neighbour (ruling)");
@@ -121,7 +123,7 @@ const noSource = M.normalise({ ...payload, nodes: [node(A, "No Source"), node(B,
   { source: "slack" })], edges: [] });
 eq(ids(M.visible(noSource, { ...noFilter, sources: new Set(["slack"]) }, C.global)), [A, B],
    "a node missing the field passes the chip");
-const plainV = M.visible(g, noFilter, C.plain);
+const plainV = M.visible(g, { ...noFilter, tags: "all" }, C.plain);
 ok(plainV.nodes.some((n) => n.id === "tag:planning" && n.title === "#planning"
    && n.tier === "tag"), "Plain builds tag nodes from tags (row 20)");
 eq(plainV.edges.filter((e) => e.kind === "tag").length, 3, "one tag edge per (note, tag)");
@@ -260,9 +262,10 @@ const base = { config: C.global, degree: new Map([[A, 12], [B, 1], [Cc, 1], [D, 
   positions: pts, titles: g.byId, depth1: new Set(), inkFor: () => "--paper" };
 const plan = M.labelPlan({ ...base, k: 0.15 });
 const byId = new Map(plan.map((l) => [l.id, l]));
+/* GS-00: Global budgets its hub labels: ≤ labelMax, fading with zoom to a 0.7 floor. */
 ok(byId.has(A) && byId.get(A).hub && byId.get(A).text === "Planning Sync"
-   && byId.get(A).alpha === 1, "a hub shows its full title at full opacity");
-near(byId.get(A).size, 12 * 1.0 * 2.0, "hub label is larger (hub multiplier)");
+   && byId.get(A).alpha === 0.7, "a budgeted hub shows its (short) title at the 0.7 floor");
+near(byId.get(A).size, 12 * 1.0 * 1.3, "hub label is larger (hub multiplier 1.3)");
 ok(!byId.has(B) && !byId.has(Cc), "non-hub labels zoomed out at rest are invisible in Global");
 const planZoom = M.labelPlan({ ...base, k: 4 });
 const zB = planZoom.find((l) => l.id === B), zC = planZoom.find((l) => l.id === Cc);

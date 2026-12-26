@@ -22,7 +22,9 @@
  *
  * The layout universe is every node the mode can show (chips off, orphans on);
  * filters only change what is DRAWN, so a chip click moves nothing (§2.11b
- * row 43). Colours are CSS custom properties read from the host and re-read on
+ * row 43). The one exception is Plain's tag policy (GS-00): tag nodes and their
+ * edges are part of the layout, so the universe takes `filters.tags`, and the
+ * tab re-lays out (keeping positions) when it changes. Colours are CSS custom properties read from the host and re-read on
  * a theme change. Titles reach the canvas through fillText and the tooltip
  * through textContent: no HTML string exists anywhere in the graph.
  */
@@ -135,7 +137,8 @@ export function createGraphView(host, options = {}) {
   }
 
   function buildUniverse(keepPositions) {
-    const all = { tiers: new Set(), sources: new Set(), showUnconnected: true };
+    const all = { tiers: new Set(), sources: new Set(), showUnconnected: true,
+      tags: s.filters ? s.filters.tags : undefined };
     s.universe = M.visible(s.graph, all, s.config);
     const deg = M.degree(s.universe);
     const now = Date.now();
@@ -375,10 +378,11 @@ export function createGraphView(host, options = {}) {
 
   function drawEdges() {
     const batches = new Map();
+    const drawnEdges = s.drawn.edges.length;
     for (const e of s.drawn.edges) {
       const a = s.simNodes.get(e.src); const b = s.simNodes.get(e.dst);
       if (!a || !b) continue;
-      const style = M.edgeStyle(e, s.config);
+      const style = M.edgeStyle(e, s.config, drawnEdges);
       const lit = edgeLit(e);
       const token = lit === "active" ? "--accent" : style.token;
       const alpha = lit === "active" ? 1 : lit === "dim" ? style.alpha * 0.2 : style.alpha;
@@ -449,7 +453,7 @@ export function createGraphView(host, options = {}) {
       return p && p.x > -200 && p.x < s.w + 200 && p.y > -50 && p.y < s.h + 50;
     });
     s.labels = M.labelPlan({ config: s.config, degree: s.degree, k: s.cam.k, hoveredId: s.hoveredId,
-      focusedId: s.search && s.search.matches ? null : activeFocus(), width: s.w,
+      focusedId: s.search && s.search.matches ? null : activeFocus(), width: s.w, height: s.h,
       rootId: s.rootId, neighbours: s.adj, depth1, measure, nodes: onScreen, positions,
       inkFor: (id) => inkForFill(positions.get(id).fill) })
       .map((l) => ({ ...l, fill: positions.get(l.id).fill }));

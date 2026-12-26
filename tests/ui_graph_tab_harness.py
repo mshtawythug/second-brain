@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 import random
-from typing import Any
+from typing import Any, Literal
 
 ROOT_ID = "a0000000-0000-4000-8000-000000000001"
 VAULT_PATH = "projects/planning-sync.md"
@@ -114,6 +114,40 @@ def big_graph(n_nodes: int, n_edges: int, seed: int = 7) -> dict[str, Any]:
     return payload(nodes, edges)
 
 
+def clique_graph(
+    n_docs: int = 1100, *, derived: Literal["backbone", "all"] = "backbone", seed: int = 7
+) -> dict[str, Any]:
+    """The GS-00 clique+tag corpus as the server would ship it (``graph_payload``).
+
+    Built by the real, pure :func:`brain.ui.graph_payload.build_payload` from
+    :mod:`tests.graph_clique_fixture`, so the browser tests see exactly the
+    backbone (or ``derived="all"``) payload ``GET /api/graph`` would send.
+    """
+    from datetime import UTC, datetime
+
+    from brain.ui.graph_payload import NodeAttributes, build_payload
+    from brain.vault.graph import GraphData, GraphEdge, GraphNode
+    from tests.graph_clique_fixture import clique_corpus
+
+    corpus = clique_corpus(n_docs=n_docs, seed=seed)
+    when = datetime(2026, 11, 2, tzinfo=UTC)
+    attrs = {
+        doc_id: NodeAttributes(vault_path=f"meetings/{doc_id}.md", source="manual", tags=tags,
+                               date=when, content_type="note", sensitivity="normal")
+        for doc_id, tags in zip(corpus.ids, corpus.tags, strict=True)
+    }
+    graph = GraphData(
+        nodes=[GraphNode(document_id=i, title=t, kind="vault")
+               for i, t in zip(corpus.ids, corpus.titles, strict=True)],
+        edges=[GraphEdge(a, b, "wiki", "[[x]]", None) for a, b in corpus.wiki]
+        + [GraphEdge(a, b, "derived", "", None, "shared_participant", 0.4, {"shared_count": c})
+           for a, b, c in corpus.r2],
+    )
+    return build_payload(graph, attrs, root=None, depth=None, corpus_linked=True,
+                         derived_built=True, serve_confidential_bodies=True,
+                         derived=derived)
+
+
 NOTE_PAYLOAD: dict[str, Any] = {
     "id": ROOT_ID, "title": "Planning Sync", "tier": "vault", "content_type": "note",
     "draft": False, "tags": [], "source_kind": "manual", "vault_path": VAULT_PATH,
@@ -160,7 +194,9 @@ class Api:
         elif path.startswith("/api/notes/") and path.count("/") == 3:
             status, body = 200, NOTE_PAYLOAD
         elif path in self.stubs:
-            found = self.stubs[path]
+            # GS-00: "/api/graph?derived=all" may have its own stub.
+            variant = f"{path}?derived=all" if "derived=all" in query.split("&") else path
+            found = self.stubs.get(variant, self.stubs[path])
             status, body = found if isinstance(found, tuple) else (200, found)
         route.fulfill(status=status, body=json.dumps(body) if not isinstance(body, str) else body,
                       content_type="application/json")
