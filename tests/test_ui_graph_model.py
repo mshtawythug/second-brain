@@ -99,7 +99,8 @@ const g = M.normalise(payload);
 eq(g.nodes.map((n) => n.id), [A, B, Cc, D, E], "nodes keep the server order");
 eq(g.edges.length, 3, "an edge to a node not in the payload is dropped");
 eq(g.meta, { scope: "all", root: null, depth: null, totalNodes: 5, truncatedNodes: 0,
-  truncatedEdges: 0, corpusLinked: true, derivedBuilt: true }, "meta");
+  truncatedEdges: 0, corpusLinked: true, derivedBuilt: true, derivedMode: "backbone",
+  hiddenDerived: 0 }, "meta (GS-00 adds derivedMode and hiddenDerived)");
 for (const bad of [null, {}, { nodes: [], edges: {} }, { nodes: [{ id: 3 }], edges: [] },
                    { nodes: [{ id: A, title: 7 }], edges: [] }]) {
   let threw = false;
@@ -162,7 +163,7 @@ eq([M.recency(null, NOW), M.recency("not a date", NOW), M.recency("2027-03-01", 
 /* ---- radius (row 8) ---- */
 near(M.radius(0, C.global), 4, "floor 2*mult");
 near(M.radius(4, C.global), 2 + Math.pow(4, 0.85), "2 + degree^exp");
-near(M.radius(10000, C.global), 60, "ceiling*mult");
+near(M.radius(10000, C.global), 24, "ceiling*mult (GS-00: 12 x 2 = 24 px)");
 near(M.radius(9, C.plain), 5, "Plain: 2 + sqrt(degree)");
 near(M.radius(400, C.plain), 10, "Plain clamps at 10");
 near(M.radius(4, C.local, "2026-12-01", NOW), 2 * (2 + Math.pow(4, 0.85)),
