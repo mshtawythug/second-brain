@@ -270,7 +270,8 @@
 .agent-pane .turn-outcome { font-weight: 600; color: var(--ink); }
 .agent-pane .turn-message { color: var(--ink); }
 /* A backticked span in a failure (U2-30): the machine face. */
-.agent-pane .turn-message code { font-family: var(--font-mono); font-size: 0.9em; }
+.agent-pane .turn-message code,
+.agent-pane .turn-notice code { font-family: var(--font-mono); font-size: 0.9em; }
 /* The text-only notice's command (`brain doctor`) stays on one line to scan and copy. */
 .agent-pane .turn-notice code { white-space: nowrap; }
 .agent-pane .turn-note,
@@ -281,6 +282,9 @@
   color: var(--ink);
 }
 .agent-pane .turn-hint { color: var(--ink-muted); font-style: italic; }
+/* "No note was cited.": muted and unruled, so it never stacks a second amber
+   callout under the text-only notice. */
+.agent-pane .turn-uncited { color: var(--ink-muted); }
 .agent-pane .turn-context {
   margin: var(--s-1) 0 0;
   font-size: var(--t-meta);

@@ -34,13 +34,15 @@
  * paraphrase it. The turn says so and offers no "Open in Notes" link.
  *
  * A TEXT-ONLY RETRIEVAL IS NAMED BY ITS CODE. When the query embed failed the
- * ask still answers, from keyword matches. The result carries `fallback` and a
- * content-free `fallback_code` (ui/fallback_payload.py, as /api/search does,
- * U2-24); the turn maps the code to fixed copy and never prints a server
+ * ask still answers, from full-text matching alone. The result carries
+ * `fallback` and a content-free `fallback_code` (ui/fallback_payload.py, as
+ * /api/search does, U2-24); the turn maps the code to fixed copy
+ * (fallback_copy.js, shared with the Notes ledger) and never prints a server
  * string here. An unknown code reads as the transient case.
  */
 
 import { el } from "/static/js/dom.js";
+import { ASK_FALLBACK, fallbackCopy } from "/static/js/fallback_copy.js";
 import { codeNodes } from "/static/js/inline_code.js";
 import { CANCELLING, isActive, isTerminal, timeLabel } from "/static/js/jobs.js";
 
@@ -65,17 +67,6 @@ const GONE = "This answer is no longer on the server. Asks are kept for ten minu
 
 const WITHHELD = "The answer is withheld on this server: it draws on a confidential "
   + "note. Ask from a terminal with brain ask to read it.";
-
-const FALLBACK_COPY = Object.freeze({
-  transient: "Answered from keyword matches only\u00a0— the local embedding model "
-    + "isn't running, so meaning-based retrieval was off.",
-  permanent: "Answered from keyword matches only\u00a0— meaning-based retrieval is "
-    + "off for this ask. Run `brain doctor` to see why.",
-});
-
-export function fallbackCopy(code) {
-  return Object.hasOwn(FALLBACK_COPY, code) ? FALLBACK_COPY[code] : FALLBACK_COPY.transient;
-}
 
 export function isSettled(record) {
   return record.gone || isTerminal(record.state);
@@ -293,7 +284,7 @@ function resultNodes(result) {
   const nodes = [];
   if (result.fallback) {
     const notice = el("p", "turn-notice");
-    notice.append(...codeNodes(fallbackCopy(result.fallback_code)));
+    notice.append(...codeNodes(fallbackCopy(ASK_FALLBACK, result.fallback_code)));
     nodes.push(notice);
   }
   if (typeof result.answer === "string") {
@@ -305,7 +296,9 @@ function resultNodes(result) {
   }
   const citations = result.citations || [];
   if (citations.length) nodes.push(citationList(citations));
-  else nodes.push(el("p", "turn-note", "No note was cited."));
+  // A fact about the answer, not a warning: plain, so the amber rule stays
+  // the turn's one caveat (the text-only notice) when both apply.
+  else nodes.push(el("p", "turn-uncited", "No note was cited."));
   if (Array.isArray(result.sub_queries) && result.sub_queries.length) {
     nodes.push(subQueryList(result.sub_queries));
   }

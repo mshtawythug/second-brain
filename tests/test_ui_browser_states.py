@@ -9,7 +9,8 @@
   their own) are drawn disabled, and the button takes no hover.
 * PR-V follow-up: a disabled ``.accent-btn`` is not the enabled button at half
   strength. It drops the accent fill for the sunk ground, a muted label and a
-  dashed muted border, at full opacity, in both themes.
+  dashed edge at full opacity, in both themes. The edge clears 3:1 on both its
+  grounds yet stays quieter than the enabled Cancel beside it.
 * U2-32: with reduced motion emulated, a Related row and a discovery row change
   colour on hover with no transition (computed ``transition-duration`` 0s); with
   no preference they do transition, so the check is not vacuous.
@@ -196,6 +197,27 @@ _DISABLED_LOOK = (
     " return [id, s.opacity, s.cursor, s.backgroundColor]; })"
 )
 
+#: WCAG contrast of the disabled Create's edge and Cancel's edge against the
+#: grounds they sit on, each colour resolved to sRGB through a canvas so a
+#: color-mix() value is measured as painted.
+_EDGE_CONTRAST = """() => {
+  const ctx = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
+  const rgb = (css) => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = '#000';
+    ctx.fillStyle = css; ctx.fillRect(0, 0, 1, 1); return [...ctx.getImageData(0, 0, 1, 1).data]; };
+  const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  const ratio = (a, b) => { const [x, y] = [lum(rgb(a)), lum(rgb(b))];
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const css = (id) => getComputedStyle(document.getElementById(id));
+  const create = css('new-create'), cancel = css('new-cancel');
+  const dialog = css('new-dialog').backgroundColor;
+  return {
+    disabled_on_own: ratio(create.borderTopColor, create.backgroundColor),
+    disabled_on_dialog: ratio(create.borderTopColor, dialog),
+    cancel_on_dialog: ratio(cancel.borderTopColor, dialog),
+  };
+}"""
+
 #: A disabled accent button's paint, and the two tokens it must resolve to, read
 #: off a probe so the test never hardcodes a colour.
 _ACCENT_PAINT = (
@@ -290,7 +312,14 @@ def test_a_disabled_accent_button_drops_the_fill_rather_than_fading(
         assert paint["ground"] == paint["sunk"], paint
         assert paint["label"] == paint["muted"], paint
         assert paint["border"] == "dashed", paint
-        assert paint["borderColor"] == paint["muted"], paint
+        edges = page.evaluate(_EDGE_CONTRAST)
+        # Non-text contrast (WCAG 1.4.11): the edge clears 3:1 on both grounds it
+        # touches, the button's own and the dialog's.
+        assert edges["disabled_on_own"] >= 3.0, edges
+        assert edges["disabled_on_dialog"] >= 3.0, edges
+        # ...and stays quieter than Cancel's, the enabled neighbour (design review):
+        # in dark the old --ink-muted edge was the brightest in the row.
+        assert edges["disabled_on_dialog"] < edges["cancel_on_dialog"], edges
 
         page.fill("#new-title", "A synthetic title")
         enabled = page.evaluate(_ACCENT_PAINT, "new-create")

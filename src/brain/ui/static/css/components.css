@@ -131,12 +131,18 @@
 button:disabled { cursor: not-allowed; opacity: 0.5; }
 /* A disabled primary button drops the accent rather than fading it: at half
    opacity the accent fill read as enabled (owner review, UI round 2). The sunk
-   ground, the muted label and a dashed muted edge say "not yet" in both themes,
-   at full opacity so the label stays legible. Every .accent-btn takes it: Ingest,
-   Ask, Create, Move, Save, Apply. */
+   ground, the muted label and a dashed edge say "not yet" in both themes, at
+   full opacity so the label stays legible. Every .accent-btn takes it: Ingest,
+   Ask, Create, Move, Save, Apply.
+   The edge is the control border a step toward the sunk ground: quieter than an
+   enabled neighbour's --rule-strong (an --ink-muted edge was the brightest in
+   its row in dark), yet still 3:1 on --paper, --paper-sunk and --paper-raised in
+   both themes (about 62% / 55% lightness against 60% / 58% for --rule-strong).
+   tests/test_ui_browser_states.py measures both. */
 .accent-btn:disabled {
-  opacity: 1; background: var(--paper-sunk);
-  border-style: dashed; border-color: var(--ink-muted); color: var(--ink-muted);
+  opacity: 1; background: var(--paper-sunk); color: var(--ink-muted);
+  border-style: dashed;
+  border-color: color-mix(in oklch, var(--rule-strong) 94%, var(--paper-sunk));
 }
 
 /* Designed interaction states (U2-29), one set per button family, from tokens:
