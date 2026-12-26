@@ -29,13 +29,24 @@
    The Workbench-at-scale follow-up gives the Workbench the same scale settings;
    a lens still names its selection and the notes it lights in full. */
 const view = (values) => Object.freeze(values);
+/* The rail card (PR-U, §2.5 ruling): readable labels and a fit that fills the card. */
+export const RAIL_FONT_SIZE = 0.9;
+export const RAIL_FIT_MAX_ZOOM = 2;
 export const VIEW_CONFIGS = Object.freeze({
   rail: view({
     name: "rail", depth: 1, scale: 1.1, repel: 0.5, centre: 0.3, linkDistance: 30,
     radial: false, hideUnconnected: false, recency: true, search: true, chips: false,
     radiusMult: 1, radiusExp: 0.5, radiusCeil: 10, hubThreshold: 6, hubLabelMult: 1.7,
-    labelMax: 30, fontSize: 0.6, opacityScale: 1, wikiAlpha: 1,
+    labelMax: 30, fontSize: RAIL_FONT_SIZE, opacityScale: 1, wikiAlpha: 1,
     labelNeighbours: true, restingAlpha: 1, restingFloor: 0, plain: false, tagNodes: false,
+    /* PR-U (owner scale, coordinator ruling): every depth-1 neighbour is still
+       named at rest (§2.6), but at depth 2-3 only the top-k hubs past depth 1 are,
+       and derived edges thin by count, so a hub's card stays calm. */
+    hubBudget: true, densityAlpha: "derived",
+    /* PR-U: v0.3.0's 0.6 (7.2 px) is unreadable in a 22rem card, and its fit
+       never zoomed past 1.0, which left a 13-note graph 120 px across in a
+       250 px canvas; the card may fit up to 2× (labels stay screen-sized). */
+    fitMaxZoom: RAIL_FIT_MAX_ZOOM,
   }),
   local: view({
     name: "local", depth: 1, scale: 1.1, repel: 3.0, centre: 0.05, linkDistance: 240,
@@ -774,7 +785,7 @@ export function clampZoom(k) {
 }
 
 /* GI:1904-1933: fit the points with 12% padding, never zoomed past 1.0. */
-export function fitTransform(points, width, height) {
+export function fitTransform(points, width, height, maxZoom = FIT_MAX_ZOOM) {
   if (!points.length) return { k: 1, x: width / 2, y: height / 2 };
   let x0 = Infinity; let x1 = -Infinity; let y0 = Infinity; let y1 = -Infinity;
   for (const p of points) {
@@ -783,6 +794,6 @@ export function fitTransform(points, width, height) {
   }
   const usable = 1 - 2 * FIT_PADDING;
   const k = clampZoom(Math.min(width * usable / Math.max(x1 - x0, 1),
-    height * usable / Math.max(y1 - y0, 1), FIT_MAX_ZOOM));
+    height * usable / Math.max(y1 - y0, 1), maxZoom));
   return { k, x: width / 2 - ((x0 + x1) / 2) * k, y: height / 2 - ((y0 + y1) / 2) * k };
 }

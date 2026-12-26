@@ -240,7 +240,7 @@ export function createGraphView(host, options = {}) {
   function fit({ animate = true } = {}) {
     const pts = s.drawn.nodes.map((n) => s.simNodes.get(n.id)).filter(Boolean);
     s.autoFit = true;
-    setCamera(M.fitTransform(pts, s.w, s.h), animate);
+    setCamera(M.fitTransform(pts, s.w, s.h, s.config.fitMaxZoom || M.FIT_MAX_ZOOM), animate);
   }
 
   /* A filter change that brings a drawn node outside the view refits (design

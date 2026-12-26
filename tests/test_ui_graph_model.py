@@ -45,8 +45,14 @@ ok(Object.isFrozen(C) && Object.isFrozen(C.global), "configs are frozen");
 const pick = (c) => [c.depth, c.scale, c.repel, c.centre, c.linkDistance, c.radial,
   c.hideUnconnected, c.recency, c.search, c.chips, c.radiusMult, c.radiusExp, c.radiusCeil,
   c.hubThreshold, c.hubLabelMult, c.labelMax, c.fontSize, c.opacityScale, c.wikiAlpha];
+/* PR-U (§2.5 ruling): the rail card's labels at 0.9 (10.8 px; v0.3.0's 0.6 was 7.2 px),
+   a fit up to 2x, and the GS-00 hub budget and derived density at owner scale. */
 eq(pick(C.rail), [1, 1.1, 0.5, 0.3, 30, false, false, true, true, false, 1, 0.5, 10,
-  6, 1.7, 30, 0.6, 1, 1], "rail");
+  6, 1.7, 30, 0.9, 1, 1], "rail");
+eq([M.RAIL_FONT_SIZE, M.RAIL_FIT_MAX_ZOOM, C.rail.fitMaxZoom, C.rail.hubBudget,
+    C.rail.densityAlpha], [0.9, 2, 2, true, "derived"], "rail: font, fit, budget, density (PR-U)");
+eq([C.local.fitMaxZoom, C.global.fitMaxZoom, C.workbench.fitMaxZoom, C.plain.fitMaxZoom],
+   [undefined, undefined, undefined, undefined], "only the rail fits past 1.0");
 eq(pick(C.local), [1, 1.1, 3.0, 0.05, 240, false, true, true, true, true, 2.5, 0.85, 25,
   6, 1.7, 10, 1.0, 6, 0.3], "local");
 /* GS-00 rulings (owner-directed): radiusCeil 30 → 12, hubLabelMult 2.0 → 1.3. */
@@ -410,6 +416,8 @@ eq(M.visited([1, "a", null], "b"), ["b", "a"], "non-strings dropped");
 /* ---- fit (row 4) ---- */
 const fit = M.fitTransform([{ x: -100, y: -50 }, { x: 100, y: 50 }], 1000, 500);
 near(fit.k, 1, "never zoomed past 1.0");
+near(M.fitTransform([{ x: -100, y: -50 }, { x: 100, y: 50 }], 1000, 500, 2).k, 2,
+   "the rail's cap: up to 2.0 (PR-U)");
 near(fit.x, 500, "centred x"); near(fit.y, 250, "centred y");
 const fitBig = M.fitTransform([{ x: -1000, y: 0 }, { x: 1000, y: 0 }], 1000, 500);
 near(fitBig.k, 1000 * (1 - 2 * 0.12) / 2000, "12% padding");
