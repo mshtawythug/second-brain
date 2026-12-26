@@ -8,7 +8,8 @@ Executed, not inspected, for the reason ``tests/test_ui_static_behaviour.py``
 states at length: this repository has shipped roughly a dozen source-shaped
 guards that could not fail. ``results.js`` itself cannot be run here (it touches
 ``document`` immediately), which is precisely why the decision was extracted
-into a module with no DOM and no imports — the same split, for the same reason,
+into a module with no DOM and one pure import (``fallback_copy.js``, copied
+beside it) — the same split, for the same reason,
 as ``tree_nav.js`` out of ``tree.js``.
 
 Node is used the same way ``tests/test_ui_tree_nav.py`` uses it: the source is
@@ -33,12 +34,16 @@ from brain.ui.app import static_dir
 pytestmark = pytest.mark.nodb
 
 LEDGER_STATUS = Path(str(static_dir())) / "js" / "ledger_status.js"
+#: Its one import, the shared fallback wording, copied beside it the same way.
+FALLBACK_COPY = Path(str(static_dir())) / "js" / "fallback_copy.js"
+FALLBACK_SPECIFIER = '"/static/js/fallback_copy.js"'
 
 HARNESS = """\
 import {
-  emptyLedgerMessage, ceilingNote, CEILING, UNKNOWN, FALLBACK_COPY, fallbackNotice, resultCount,
+  emptyLedgerMessage, ceilingNote, CEILING, UNKNOWN, fallbackNotice, resultCount,
   searchErrorText,
 } from "./ledger_status.mjs";
+import { SEARCH_FALLBACK as FALLBACK_COPY } from "./fallback_copy.mjs";
 
 const failures = [];
 function has(actual, needle, what) {
@@ -191,6 +196,10 @@ def _node() -> str:
 
 
 def _run(tmp_path: Path, source: str) -> subprocess.CompletedProcess[str]:
+    assert FALLBACK_SPECIFIER in source, "ledger_status.js no longer imports fallback_copy.js"
+    (tmp_path / "fallback_copy.mjs").write_text(
+        FALLBACK_COPY.read_text(encoding="utf-8"), encoding="utf-8")
+    source = source.replace(FALLBACK_SPECIFIER, '"./fallback_copy.mjs"')
     (tmp_path / "ledger_status.mjs").write_text(source, encoding="utf-8")
     harness = tmp_path / "harness.mjs"
     harness.write_text(HARNESS, encoding="utf-8")

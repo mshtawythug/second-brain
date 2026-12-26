@@ -28,7 +28,7 @@ from tests.ui_static_server import serve_static_tree
 
 pytestmark = pytest.mark.browser
 
-#: The plain notice for a transient fallback (ledger_status.FALLBACK_COPY).
+#: The plain notice for a transient fallback (fallback_copy.SEARCH_FALLBACK).
 PLAIN = ("Showing keyword matches — the local embedding model isn't running, "
          "so meaning-based ranking is off.")
 

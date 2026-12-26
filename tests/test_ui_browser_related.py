@@ -17,8 +17,8 @@ missing from that list. Run it by path:
     pytest tests/test_ui_browser_related.py -m browser --no-cov
 
 The ``/related`` payload follows the contract the server route implements:
-``{id, related: [{id, title, vault_path, source, score, snippet,
-snippet_truncated}], count, vector_sim_floor}``. Every id, title and snippet
+``{id, related: [{id, title, vault_path, source, content_type, score,
+snippet, snippet_truncated}], count, vector_sim_floor}``. Every id, title and snippet
 here is synthetic.
 """
 from __future__ import annotations

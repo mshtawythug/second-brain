@@ -1,7 +1,8 @@
 /* What the ledger says about WHY a page of results ended (#27).
  *
- * PURE, AND THAT IS WHY IT IS ITS OWN FILE. No DOM, no imports, no state: it
- * maps a `/api/search` payload to the sentence the reader sees. `results.js`
+ * PURE, AND THAT IS WHY IT IS ITS OWN FILE. No DOM, no state, and no import but
+ * the equally pure fallback_copy.js: it maps a `/api/search` payload to the
+ * sentence the reader sees. `results.js`
  * cannot be executed outside a browser — it reaches for `document` on the first
  * line of its renderer — so a decision left inside it can only ever be grepped.
  * `tree_nav.js` was split out of `tree.js` for exactly this reason and
@@ -21,6 +22,8 @@
  * second implementation of that rule in JavaScript is a second thing to keep
  * true.
  */
+
+import { SEARCH_FALLBACK, fallbackCopy } from "/static/js/fallback_copy.js";
 
 /* Mirrors `brain.ui.schemas.RANKING_*`. Duplicated across the language boundary
    — which is a real cost — rather than injected, because the alternative is a
@@ -81,16 +84,10 @@ export function searchErrorText(error) {
 }
 
 /* The text-only notice for a `fallback_code` (U2-24): plain words, no exception
-   or class name (the server no longer sends any). */
-export const FALLBACK_COPY = Object.freeze({
-  transient: "Showing keyword matches — the local embedding model isn't running, "
-    + "so meaning-based ranking is off.",
-  permanent: "Showing keyword matches — meaning-based ranking is off for this search. "
-    + "Run brain doctor to see why.",
-});
-
+   or class name (the server no longer sends any). The words live in
+   fallback_copy.js, shared with the Agent turn. */
 export function fallbackNotice(code) {
-  return Object.hasOwn(FALLBACK_COPY, code) ? FALLBACK_COPY[code] : FALLBACK_COPY.transient;
+  return fallbackCopy(SEARCH_FALLBACK, code);
 }
 
 /* A trailing note for a NON-EMPTY page that is nonetheless the end of what the

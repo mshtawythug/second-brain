@@ -214,8 +214,10 @@ function folderChain(path) {
   return parts.map((_, i) => parts.slice(0, i + 1).join("/"));
 }
 
-/* The path of note `id` in the DRAWN tree, or null when it is not drawn (an
-   ingested note with "Show ingested" off is not revealed by switching it on). */
+/* The path of note `id` in the DRAWN tree, or null when it is not drawn: an
+   ingested note while "Show ingested" is off is not in the drawn tree, so
+   nothing is expanded for it. Switching the toggle on changes the reveal key
+   (`showIngested` is part of it), and the next render reveals the note. */
 function notePathIn(node, id) {
   for (const note of node.notes || []) if (note.id === id) return note.path;
   for (const child of node.children || []) {
@@ -348,9 +350,29 @@ function setFolderOpen(path, open) {
   renderTree();
 }
 
+/* SPACE ACTIVATES, as Enter does (the APG tree pattern: "Enter or Space"):
+   it opens the focused note or toggles the focused folder, at every width.
+   Where the tree is a column, focus stays on the tree item (renderTree restores
+   it; inspector.js leaves it there), so a keyboard user steps through notes with
+   the arrows and Space. In the drawer, a pick closes the drawer, as Enter's
+   does. Handled here rather than in tree_nav.js's key map, which is shared
+   with the node-run nav tests and stays Enter-only.
+   Shift/Cmd/Ctrl/Alt+Space belong to the browser or the OS. */
+function isSpaceActivation(event) {
+  return event.key === " " && !event.shiftKey && !event.metaKey && !event.ctrlKey
+    && !event.altKey;
+}
+
 export function onTreeKeydown(event) {
   const index = treeItems.findIndex((item) => item.node === event.target);
   if (index === -1) return;
+  if (isSpaceActivation(event)) {
+    /* preventDefault: Space on a focused row would otherwise scroll the rail.
+       A held key auto-repeats: open once, not once per repeat. */
+    event.preventDefault();
+    if (!event.repeat) treeItems[index].activate();
+    return;
+  }
   const action = treeKeyAction(event.key, index, treeItems, {
     meta: event.metaKey, ctrl: event.ctrlKey, alt: event.altKey,
   });
