@@ -16,7 +16,6 @@ teardown primitives it calls.
 """
 from __future__ import annotations
 
-import getpass
 import importlib.resources
 import json
 import os
@@ -28,9 +27,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-import psycopg
-
 from brain.db import connect, ensure_relational_embedding_columns, run_migrations
+from brain.db_identity import (
+    dsn_params,
+    effective_dbname,
+    effective_ports,
+    is_prod_target,
+)
 from brain.errors import BrainError, DemoError
 from brain.ingest import ExtractedDoc, ingest_document
 from brain.queries import finalize_embedding_index
@@ -57,12 +60,10 @@ DEFAULT_DEMO_PORT = 55433
 DEMO_HOME = Path.home() / ".brain-demo"
 COMPOSE_FILENAME = "docker-compose.yml"
 
-# Prod-safety guard values. ``tests/conftest.py`` keeps its own copy on purpose:
-# the test suite's guard must not depend on the code under test.
-_PROD_PORTS = frozenset({5433, 55432})
-_PROD_DB_NAME = "second_brain"
-#: libpq's port when neither the DSN nor ``PGPORT`` names one.
-_LIBPQ_DEFAULT_PORT = 5432
+# The prod rule and the libpq-faithful DSN resolution live in :mod:`brain.db_identity`
+# (GWS-T1), shared with the krisp directory-refresh skip so there is one prod detector.
+# ``tests/conftest.py`` keeps its own copy of the prod values on purpose: the test
+# suite's guard must not depend on the code under test.
 
 # How long to wait for the freshly-provisioned container to accept connections.
 _PROVISION_READY_TIMEOUT_S = 30.0
@@ -117,54 +118,6 @@ def demo_database_url(port: int) -> str:
     )
 
 
-def _dsn_params(database_url: str) -> dict[str, str]:
-    """Parse ``database_url`` exactly as libpq will, or raise :class:`BrainError`.
-
-    The message never quotes the DSN, which can carry a password.
-    """
-    try:
-        params = psycopg.conninfo.conninfo_to_dict(database_url)
-    except psycopg.ProgrammingError as exc:
-        raise BrainError(
-            "--database-url is not a valid PostgreSQL connection string "
-            "(URL or key=value form)."
-        ) from exc
-    return {key: str(value) for key, value in params.items() if value is not None}
-
-
-def _effective_ports(params: dict[str, str]) -> list[int]:
-    """Every port libpq may connect to: one per entry of a multi-host list.
-
-    An absent or empty entry falls back to ``PGPORT``, then libpq's 5432.
-    """
-    fallback = os.environ.get("PGPORT") or str(_LIBPQ_DEFAULT_PORT)
-    entries = params.get("port", "").split(",")
-    ports: list[int] = []
-    for entry in entries:
-        text = entry.strip() or fallback
-        try:
-            ports.append(int(text))
-        except ValueError as exc:
-            raise BrainError(
-                "--database-url (or PGPORT) names a port that is not a number."
-            ) from exc
-    return ports
-
-
-def _effective_dbname(params: dict[str, str]) -> str:
-    """The database libpq will open: dbname, then PGDATABASE, then the user name."""
-    explicit = params.get("dbname") or os.environ.get("PGDATABASE")
-    if explicit:
-        return explicit
-    user = params.get("user") or os.environ.get("PGUSER")
-    if user:
-        return user
-    try:
-        return getpass.getuser()
-    except (OSError, KeyError):  # no login name resolvable: libpq would fail too
-        return ""
-
-
 def _assert_service_leaves_nothing_hidden(params: dict[str, str]) -> None:
     """Refuse a service unless the DSN gives every port and the dbname explicitly."""
     ports = params.get("port", "").split(",")
@@ -197,12 +150,12 @@ def _assert_not_demo_prod_db(database_url: str) -> None:
     calls this first, so a mis-pointed ``--database-url`` can never seed /
     query / drop prod data.
     """
-    params = _dsn_params(database_url)
+    params = dsn_params(database_url)
     if params.get("service") or os.environ.get("PGSERVICE"):
         _assert_service_leaves_nothing_hidden(params)
-    ports = _effective_ports(params)
-    dbname = _effective_dbname(params)
-    if dbname == _PROD_DB_NAME or any(port in _PROD_PORTS for port in ports):
+    ports = effective_ports(params)
+    dbname = effective_dbname(params)
+    if is_prod_target(ports, dbname):
         raise BrainError(
             "REFUSING to run `brain demo` against what looks like the PROD "
             f"database (port(s) {ports} db={dbname!r}). The demo must only ever "

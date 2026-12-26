@@ -321,6 +321,7 @@ def test_relink_derived_idempotent(
     assert len(second_edges) == first_count
 
 
+@pytest.mark.usefixtures("gws_switch_off")  # tests the missing-gws path, not the switch
 def test_relink_derived_continues_when_gws_missing(
     test_db: psycopg.Connection,
     fake_embedder: Any,
