@@ -19,11 +19,14 @@ import {
   flattenVisible, restoreIndex, rovingIndex, treeKeyAction,
 } from "/static/tree_nav.js";
 import { api } from "/static/js/api.js";
-import { $, el, switchInput, toast } from "/static/js/dom.js";
+import {
+  $, el, switchInput, syncTruncationTitles, toast, watchTruncation,
+} from "/static/js/dom.js";
 import { dispatch, saveExpanded, state } from "/static/js/store.js";
 import { openNote } from "/static/js/inspector.js";
 import { formatDay, formatMonth } from "/static/js/dates.js";
 import { icon } from "/static/js/icons.js";
+import { displayTitle } from "/static/display_name.js";
 
 /* The visible items, in document order. The DESCRIPTORS come from
    tree_nav.flattenVisible — a pure function — and this file only attaches the
@@ -170,6 +173,117 @@ function orderMonthGrouped(node) {
   return { ...node, children, notes };
 }
 
+/* ------------------------------------------------------------- the reveal --
+ *
+ * U2-10: open a note inside a collapsed folder and the rail used to keep the
+ * folder shut, so the note was invisible and the roving tab stop fell on the
+ * folder. Following a folder link (U2-07, `state.folder`) had the same gap.
+ *
+ * A reveal expands every ancestor folder (persisted like any expansion the
+ * reader makes), and the render that did it scrolls the row into view. The
+ * roving tab stop then lands on the open note by itself: `rovingIndex` already
+ * prefers the selected note, it just could not find it in a closed folder.
+ *
+ * ONCE PER TARGET, NOT ON EVERY RENDER. renderTree runs on every dispatch, so a
+ * reveal keyed on "a note is selected" would re-open a folder the moment the
+ * reader closed it. Each reveal is keyed on what it revealed: the note id (or
+ * folder path), the tree payload it was found in (a reload after a move can put
+ * the note somewhere new) and the ingested toggle (which decides whether it is
+ * in the drawn tree at all). Only a change of one of those reveals again.
+ *
+ * AND NOTHING OPEN CLEARS THE MEMO. Going Home (no note) and coming Back to
+ * the same note, or re-following the same folder link after leaving it, is a
+ * new arrival and must reveal again; a memo that outlived the gap would treat
+ * it as the old one and leave the folder shut. */
+const NO_TARGET = Object.freeze({ key: null, tree: null, showIngested: null });
+let revealedNote = NO_TARGET;
+let revealedFolder = NO_TARGET;
+
+function isNewTarget(memo, key) {
+  return Boolean(key) && (memo.key !== key || memo.tree !== state.tree
+    || memo.showIngested !== showIngested);
+}
+
+function remember(key) {
+  return { key, tree: state.tree, showIngested };
+}
+
+/* `a/b/c` → ["a", "a/b", "a/b/c"]; "" → []. */
+function folderChain(path) {
+  const parts = path.split("/").filter(Boolean);
+  return parts.map((_, i) => parts.slice(0, i + 1).join("/"));
+}
+
+/* The path of note `id` in the DRAWN tree, or null when it is not drawn (an
+   ingested note with "Show ingested" off is not revealed by switching it on). */
+function notePathIn(node, id) {
+  for (const note of node.notes || []) if (note.id === id) return note.path;
+  for (const child of node.children || []) {
+    const found = notePathIn(child, id);
+    if (found !== null) return found;
+  }
+  return null;
+}
+
+function hasFolder(node, path) {
+  return (node.children || []).some((child) => child.path === path
+    || (path.startsWith(`${child.path}/`) && hasFolder(child, path)));
+}
+
+function expandAll(paths) {
+  const missing = paths.filter((path) => !state.expanded.has(path));
+  missing.forEach((path) => state.expanded.add(path));
+  if (missing.length) saveExpanded();
+}
+
+/* Expands what this render must reveal; returns the item key to scroll to, or
+   null. The open note wins over the folder when both change at once: the note
+   is what the reader is looking at. */
+function revealTargets(view) {
+  if (!state.folder) revealedFolder = NO_TARGET;
+  if (!state.selectedId) revealedNote = NO_TARGET;
+  let scrollTo = null;
+  if (isNewTarget(revealedFolder, state.folder)) {
+    revealedFolder = remember(state.folder);
+    if (hasFolder(view, state.folder)) {
+      expandAll(folderChain(state.folder));
+      scrollTo = `folder:${state.folder}`;
+    }
+  }
+  if (isNewTarget(revealedNote, state.selectedId)) {
+    revealedNote = remember(state.selectedId);
+    const path = notePathIn(view, state.selectedId);
+    if (path !== null) {
+      expandAll(folderChain(path.slice(0, Math.max(0, path.lastIndexOf("/")))));
+      scrollTo = state.selectedId;
+    }
+  }
+  return scrollTo;
+}
+
+/* Scrolls a revealed row into the rail's visible band: below the sticky
+   .rail-head, which a plain `scrollIntoView` ignores (scrolling up, `nearest`
+   parks the row underneath it). A row already in that band does not move, so
+   opening a note the reader can see never jumps the rail; otherwise the row is
+   centred. */
+function scrollIntoRail(node) {
+  const rail = node ? node.closest(".rail") : null;
+  if (!rail) return;
+  const head = rail.querySelector(".rail-head");
+  const band = rail.getBoundingClientRect();
+  const top = head ? head.getBoundingClientRect().bottom : band.top;
+  const box = node.getBoundingClientRect();
+  if (box.top >= top && box.bottom <= band.bottom) return;
+  node.scrollIntoView({ block: "center" });
+}
+
+/* A folder's label: the stored name, minus ONE leading "_" (`_ingested` →
+   "ingested"), with no other change of case or spelling (U2-10 ruling). The
+   path, and so every key and link, is unchanged. */
+export function folderLabel(name) {
+  return name.length > 1 && name.startsWith("_") ? name.slice(1) : name;
+}
+
 export function renderTree() {
   const host = $("tree");
 
@@ -196,6 +310,7 @@ export function renderTree() {
   /* ONE prepared tree, handed to BOTH readers. See prepareTree. */
   const view = prepareTree(state.tree);
 
+  const scrollTo = revealTargets(view);
   const nodes = new Map();
   host.appendChild(buildBranch(view, 1, nodes));
   /* Descriptors from the pure module; nodes from the build above. */
@@ -204,6 +319,11 @@ export function renderTree() {
     ...nodes.get(descriptor.id),
   }));
   applyRovingTabindex();
+  if (scrollTo !== null) scrollIntoRail(nodes.get(scrollTo)?.node);
+  /* U2-17's rule, on the tree: a row's tooltip is its full label, and only while
+     the one-line label is cut. Re-measured when the rail changes width. */
+  syncTruncationTitles(host, ".tree-label", ".tree-title");
+  watchTruncation(host, ".tree-label", ".tree-title");
 
   /* Restore ONLY if the rail held focus. Restoring unconditionally would steal
      it from the search box or the editor on every dispatch — a worse bug than
@@ -285,7 +405,7 @@ function buildBranch(node, level, nodes) {
        reader announced no selection state at all anywhere in the rail. */
     label.setAttribute("aria-selected", "false");
     label.appendChild(icon(open ? "chevron-down" : "chevron-right", { className: "twisty" }));
-    label.appendChild(el("span", null, child.name));
+    label.appendChild(el("span", "tree-title", folderLabel(child.name)));
     /* The count of the PREPARED node, so it reports what the rail is actually
        showing. `.folder-count` matches the overlay's class name. Recursive over
        the whole subtree, because the rail renders folders collapsed and the
@@ -369,7 +489,9 @@ function buildBranch(node, level, nodes) {
       const day = formatDay(note.date);
       if (day) link.appendChild(el("span", "note-day", `${day} · `));
     }
-    link.appendChild(el("span", null, note.title));
+    /* One line, ellipsis (css/tree.css): no ?query, no extension (U2-05's
+       displayTitle); the full label returns as the tooltip when it is cut. */
+    link.appendChild(el("span", "tree-title", displayTitle(note.title, note.path)));
     link.addEventListener("click", (event) => {
       if (event.metaKey || event.ctrlKey || event.button !== 0) return;
       event.preventDefault();

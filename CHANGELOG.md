@@ -208,6 +208,18 @@ to `compare/v0.4.0...HEAD`. -->
   them, and MCP `brain_brief` still returns them.
 - Nothing is deleted. Brief pages already in the vault stay there and stay searchable.
 
+### Fixed — `brain ui`: the vault tree reads cleanly and shows what is open (U2-10)
+
+- Every tree row is one line. A long title ends in an ellipsis instead of wrapping onto ragged
+  extra lines, and hovering a cut-off row shows its full title. Titles read like the rest of the
+  app: no leftover `?size=…` query and no `.pdf`-style extension. Folders whose name starts with
+  `_` show without it (`_ingested` reads "ingested"); nothing else about a folder's name changes.
+- The tree never scrolls sideways, and the selected row's highlight and focus ring are no longer
+  cut off at the tree's edge.
+- Opening a note inside a closed folder opens the folders above it, scrolls the note into view
+  (clear of the tree's header) and makes it the tree's keyboard stop; you can still close that
+  folder again. Following a folder link opens and shows that folder in the tree.
+
 ### Fixed — `brain ui`: the logo and favicon, and the note fills the window (U2-01, U2-34)
 
 - The top bar shows the logo (a light and a dark version, one per theme) and the "Second Brain"
