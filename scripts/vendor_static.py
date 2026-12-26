@@ -33,9 +33,12 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from email.message import Message
 from pathlib import Path
+from typing import IO
 
 REGISTRY_HOST = "registry.npmjs.org"
+REGISTRY_PREFIX = f"https://{REGISTRY_HOST}/"
 FETCH_TIMEOUT_S = 60
 VENDOR_DIR = Path(__file__).resolve().parent.parent / "src" / "brain" / "ui" / "static" / "vendor"
 
@@ -137,11 +140,40 @@ def integrity_of(data: bytes) -> str:
     return "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode("ascii")
 
 
-def fetch_url(url: str) -> bytes:
-    """Download ``url``; only HTTPS from the npm registry is allowed."""
-    if not url.startswith(f"https://{REGISTRY_HOST}/"):
-        raise VendorError(f"refusing {url!r}: only https://{REGISTRY_HOST}/ is fetched")
-    with urllib.request.urlopen(url, timeout=FETCH_TIMEOUT_S) as response:  # noqa: S310
+class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    """Fail on any 3xx instead of following it.
+
+    The registry serves pinned tarballs directly (200). A redirect would move the
+    fetch to a host the prefix check never saw, so it stops the run; the sha512
+    integrity check stays the backstop for the bytes themselves.
+    """
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: Message,
+        newurl: str,
+    ) -> None:
+        fp.close()
+        raise VendorError(
+            f"refusing redirect {code} from {req.full_url!r} to {newurl!r}: "
+            "pinned tarballs are fetched directly, never through a redirect"
+        )
+
+
+def fetch_url(url: str, *, allowed_prefix: str = REGISTRY_PREFIX) -> bytes:
+    """Download ``url``: only from ``allowed_prefix`` (the npm registry over HTTPS),
+    and never through a redirect.
+
+    ``allowed_prefix`` exists for the tests, which serve from a local fake server.
+    """
+    if not url.startswith(allowed_prefix):
+        raise VendorError(f"refusing {url!r}: only {allowed_prefix} is fetched")
+    opener = urllib.request.build_opener(_RefuseRedirects())
+    with opener.open(url, timeout=FETCH_TIMEOUT_S) as response:
         data: bytes = response.read()
     return data
 
