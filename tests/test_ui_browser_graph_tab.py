@@ -114,8 +114,8 @@ def test_nothing_graph_related_loads_until_the_tab_is_shown(page_for: Any) -> No
     assert page.errors == []
 
 
-def test_the_tab_sits_between_notes_and_ingest_and_shows_three_modes(page_for: Any) -> None:
-    """§2.6: Global / Local / Plain now; Workbench is registered later by PR-T."""
+def test_the_tab_sits_between_notes_and_ingest_and_shows_four_modes(page_for: Any) -> None:
+    """§2.6, §2.7: Global / Local / Workbench / Plain (PR-T registers the Workbench)."""
     page = page_for()
     H.open_tab(page.pg)
 
@@ -124,7 +124,7 @@ def test_the_tab_sits_between_notes_and_ingest_and_shows_three_modes(page_for: A
                                          "bs => bs.map(b => b.textContent)")
 
     assert tabs[:3] == ["notes", "graph", "ingest"]
-    assert modes == ["Global", "Local", "Plain"]
+    assert modes == ["Global", "Local", "Workbench", "Plain"]
     assert page.pg.get_attribute('#tab-graph .graph-modes [data-value="global"]',
                                  "aria-pressed") == "true"
     assert page.pg.is_hidden("#tab-notes")

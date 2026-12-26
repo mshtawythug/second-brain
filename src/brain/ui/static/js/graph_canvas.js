@@ -7,7 +7,8 @@
  *   setFilters(filters)       chips + "Show unconnected"; applied IN PLACE (no re-layout)
  *   setStyle({colourBy, visited})
  *   setSearch(result)         graph_model.search() output; null clears
- *   setLens(fn)               PR-T's Workbench lens hook (node id → active?)
+ *   setLens(lens)             the Workbench lens: {node(id), edge(e), ring} (or a node
+ *                             predicate); inactive nodes, links and labels fade
  *   focusNode(id, {zoom})     centre (and optionally zoom) on a node, and focus it
  *   fit(), zoomBy(f), pause(), resume(), destroy(), debug()
  *
@@ -358,8 +359,15 @@ export function createGraphView(host, options = {}) {
     if (s.search && s.search.matches) return s.search.matches.has(id) ? 1 : HOVER_FADE;
     const focus = activeFocus();
     if (focus) return inNeighbourhood(focus, id) ? 1 : HOVER_FADE;
-    if (s.lens) return s.lens(id) ? 1 : HOVER_FADE;
+    if (s.lens) return s.lens.node(id) ? 1 : HOVER_FADE;
     return 1;
+  }
+
+  /* A label the lens leaves inactive fades with its node, unless hover, a search
+     or keyboard focus is already deciding what is lit (they outrank the lens). */
+  function lensFade(id) {
+    if (!s.lens || s.hoveredId || (s.search && s.search.matches) || activeFocus()) return 1;
+    return s.lens.node(id) ? 1 : HOVER_FADE;
   }
 
   function edgeLit(e) {
@@ -369,7 +377,7 @@ export function createGraphView(host, options = {}) {
     }
     const focus = activeFocus();
     if (focus) return e.src === focus || e.dst === focus ? "active" : "dim";
-    if (s.lens) return s.lens(e.src) && s.lens(e.dst) ? "on" : "dim";
+    if (s.lens) return s.lens.edge(e) ? "on" : "dim";
     return "on";
   }
 
@@ -430,7 +438,7 @@ export function createGraphView(host, options = {}) {
         ctx.stroke();
       }
     }
-    for (const id of [s.selectedId, s.focusedId]) {
+    for (const id of [s.selectedId, s.focusedId, s.lens && s.lens.ring]) {
       const p = id && positions.get(id);
       if (!p) continue;
       ctx.globalAlpha = 1;
@@ -452,7 +460,7 @@ export function createGraphView(host, options = {}) {
       focusedId: s.search && s.search.matches ? null : activeFocus(), width: s.w,
       rootId: s.rootId, neighbours: s.adj, depth1, measure, nodes: onScreen, positions,
       inkFor: (id) => inkForFill(positions.get(id).fill) })
-      .map((l) => ({ ...l, fill: positions.get(l.id).fill }));
+      .map((l) => ({ ...l, alpha: l.alpha * lensFade(l.id), fill: positions.get(l.id).fill }));
     const family = getComputedStyle(host).fontFamily;
     ctx.lineJoin = "round";
     for (const label of s.labels) {
@@ -601,7 +609,11 @@ export function createGraphView(host, options = {}) {
       s.colourBy = colourBy; s.visited = visited; requestDraw();
     },
     setSearch(result) { s.search = result && result.matches ? result : null; requestDraw(); },
-    setLens(fn) { s.lens = fn || null; requestDraw(); },
+    setLens(lens) {
+      if (typeof lens === "function") s.lens = { node: lens, edge: (e) => lens(e.src) && lens(e.dst), ring: null };
+      else s.lens = lens ? { node: lens.node, edge: lens.edge, ring: lens.ring || null } : null;
+      requestDraw();
+    },
     focusNode(id, { zoom = null } = {}) {
       if (!s.simNodes.has(id)) return;
       s.focusedId = id;
@@ -645,7 +657,8 @@ export function createGraphView(host, options = {}) {
           fill: l.fill || null,
           x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y1 })),
         hoveredId: s.hoveredId, focusedId: s.focusedId, selectedId: s.selectedId,
-        colours: { ...s.colours }, forces: forcesAsWired(), autoFit: s.autoFit };
+        colours: { ...s.colours }, forces: forcesAsWired(), autoFit: s.autoFit,
+        lens: s.lens ? { ring: s.lens.ring } : null };
     },
   };
 

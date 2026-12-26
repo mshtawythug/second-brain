@@ -1,0 +1,292 @@
+"""The Graph tab's Workbench mode in a real browser (U2-02 §2.7; §2.11b rows 44-49, BW).
+
+The lens rail, the canvas and the inspector; the six lenses; the inspector's
+metrics, NEEDS REVIEW and ranked STRONG RELATIONS; hover, keyboard focus and a
+relation button each select; a click opens; the layout stacks below 900 px. Runs
+the real ``index.html``, ``css/`` and ``js/`` against stubbed APIs
+(``tests/ui_graph_tab_harness.py``); every id and title is synthetic.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from tests import ui_graph_tab_harness as H
+from tests.test_ui_browser_graph_tab import (  # noqa: F401  (fixtures)
+    _browser_fixture,
+    _origin_fixture,
+    _page_for,
+)
+from tests.test_ui_browser_graph_tab_layout import _OVERFLOW
+
+pytestmark = pytest.mark.browser
+
+#: The small corpus's ids (``H.small_graph``): the hub and its partners.
+HUB, VENDOR, BUDGET, RETRO, HIRING, ROADMAP, LONELY = [H.ROOT_ID] + [H.nid(i) for i in range(1, 7)]
+_HOVER_FADE = 0.2
+_REM = 16
+_TEXTS = "ls => ls.map(l => l.textContent)"
+
+_BIND = ("async () => { window.__graphView ="
+         " (await import('/static/js/graph_tab.js')).currentView(); }")
+
+
+def _open_note(pg: Any, note_id: str) -> None:
+    pg.evaluate("async (id) => { window.__store = await import('/static/js/store.js');"
+                " (await import('/static/js/inspector.js')).openNote(id); }", note_id)
+    pg.wait_for_function("(id) => window.__store.state.selectedId === id", arg=note_id)
+
+
+def _workbench(pg: Any) -> None:
+    pg.click('#tab-graph .graph-modes [data-value="workbench"]')
+    pg.wait_for_function(H.READY)
+    pg.wait_for_function("() => document.querySelector('#tab-graph .graph-body')"
+                         ".dataset.mode === 'workbench'")
+
+
+def _open(page: Any, note: str | None = None) -> Any:
+    if note:
+        _open_note(page.pg, note)
+    H.open_tab(page.pg)
+    _workbench(page.pg)
+    page.pg.mouse.move(1, 1)
+    return page.pg
+
+
+def _title(pg: Any) -> str:
+    text: str = pg.text_content("#tab-graph .graph-inspector-title") or ""
+    return text
+
+
+def _wait_title(pg: Any, title: str) -> None:
+    pg.wait_for_function(
+        "(t) => { const h = document.querySelector('#tab-graph .graph-inspector-title');"
+        " return h && h.textContent === t; }", arg=title, timeout=10_000)
+
+
+def _lit(pg: Any) -> set[str]:
+    return {n["id"] for n in H.debug(pg)["nodes"] if n["alpha"] == 1}
+
+
+def _lens(pg: Any, name: str) -> None:
+    pg.click(f'#tab-graph .graph-lens[data-lens="{name}"]')
+    pg.wait_for_function(
+        "(n) => document.querySelector(`#tab-graph .graph-lens[data-lens='${n}']`)"
+        ".getAttribute('aria-pressed') === 'true'", arg=name)
+    pg.evaluate(_BIND)
+    pg.wait_for_function("() => window.__graphView.debug().draws > 0")
+
+
+def _box(pg: Any, selector: str) -> dict[str, float]:
+    box: dict[str, float] = pg.eval_on_selector(
+        selector, "e => { const r = e.getBoundingClientRect();"
+                  " return {x: r.x, y: r.y, w: r.width, h: r.height}; }")
+    return box
+
+
+# ------------------------------------------------- row 44: the shell ---
+def test_workbench_sits_between_local_and_plain_and_leaves_cleanly(page_for: Any) -> None:
+    page = page_for()
+    pg = _open(page)
+
+    modes = pg.eval_on_selector_all("#tab-graph .graph-modes .graph-chip",
+                                    "bs => bs.map(b => b.textContent)")
+    assert modes == ["Global", "Local", "Workbench", "Plain"]
+    assert pg.is_visible("#tab-graph .graph-lenses")
+    assert pg.is_visible("#tab-graph .graph-inspector")
+
+    pg.click('#tab-graph .graph-modes [data-value="global"]')
+    pg.wait_for_function(H.READY)
+
+    assert not pg.is_visible("#tab-graph .graph-lenses")
+    assert not pg.is_visible("#tab-graph .graph-inspector")
+    assert all(n["alpha"] == 1 for n in H.debug(pg)["nodes"]), "the lens is gone with the mode"
+    assert page.errors == []
+
+
+def test_wide_layout_is_rail_canvas_inspector(page_for: Any) -> None:
+    pg = _open(page_for())
+    rail = _box(pg, "#tab-graph .graph-lenses")
+    host = _box(pg, "#tab-graph .graph-host")
+    inspector = _box(pg, "#tab-graph .graph-inspector")
+
+    assert rail["w"] == pytest.approx(9.5 * _REM, abs=1)
+    assert inspector["w"] == pytest.approx(18 * _REM, abs=1)
+    assert rail["x"] + rail["w"] <= host["x"] + 1
+    assert host["x"] + host["w"] <= inspector["x"] + 1
+    assert host["w"] > 600
+
+
+def test_below_900_px_it_stacks_with_the_inspector_capped(page_for: Any) -> None:
+    """Row 49 (BW at 768): rail, then canvas, then an inspector of at most 14rem."""
+    pg = _open(page_for(viewport={"width": 768, "height": 900}), note=HUB)
+    rail = _box(pg, "#tab-graph .graph-lenses")
+    host = _box(pg, "#tab-graph .graph-host")
+    inspector = _box(pg, "#tab-graph .graph-inspector")
+
+    assert rail["y"] + rail["h"] <= host["y"] + 1 <= inspector["y"] + 1
+    assert host["y"] + host["h"] <= inspector["y"] + 1
+    assert inspector["h"] <= 14 * _REM + 1
+    assert inspector["w"] == pytest.approx(768, abs=24)
+
+
+@pytest.mark.parametrize("width", [375, 1024])
+def test_lens_buttons_are_touch_targets(page_for: Any, width: int) -> None:
+    pg = _open(page_for(viewport={"width": width, "height": 900}))
+    heights = pg.eval_on_selector_all("#tab-graph .graph-lens",
+                                      "bs => bs.map(b => b.getBoundingClientRect().height)")
+    assert len(heights) == 6 and min(heights) >= 44
+
+
+# ------------------------------------------- row 47: the inspector ---
+def test_the_inspector_starts_on_the_open_note(page_for: Any) -> None:
+    pg = _open(page_for(), note=HUB)
+    _wait_title(pg, "Planning Sync")
+
+    assert pg.text_content("#tab-graph .graph-inspector-meta") == "vault / manual"
+    metrics = pg.eval_on_selector_all(
+        "#tab-graph .graph-metric",
+        "ms => ms.map(m => [m.querySelector('span').textContent,"
+        " m.querySelector('strong').textContent])")
+    assert metrics == [["incoming", "1"], ["outgoing", "2"], ["derived", "3"], ["issues", "1"]]
+    issues = pg.eval_on_selector_all("#tab-graph .graph-issues li", _TEXTS)
+    assert issues == ["low-confidence relation (shared participant only)"]
+    relations = pg.eval_on_selector_all("#tab-graph .graph-relation .graph-relation-title",
+                                        "ls => ls.map(l => l.textContent)")
+    assert relations == ["Budget Review", "Hiring Plan", "Roadmap Draft",
+                         "Vendor Evaluation", "Retro Notes"], "written, then derived by weight"
+    assert H.debug(pg)["lens"]["ring"] == HUB
+
+
+def test_with_nothing_open_the_inspector_says_how_to_start(page_for: Any) -> None:
+    pg = _open(page_for())
+
+    empty = pg.text_content("#tab-graph .graph-inspector-empty")
+    assert empty == "Select a node to inspect relations."
+    assert _lit(pg) == {HUB, VENDOR, BUDGET, RETRO, HIRING, ROADMAP, LONELY}
+
+
+def test_a_note_with_no_issue_says_so(page_for: Any) -> None:
+    graph = H.small_graph()
+    graph["edges"].append({"src": BUDGET, "dst": HUB, "kind": "wiki"})
+    page = page_for(H.Api(graph=graph))
+    pg2 = _open(page, note=BUDGET)
+    _wait_title(pg2, "Budget Review")
+
+    issues = pg2.eval_on_selector_all("#tab-graph .graph-issues li", _TEXTS)
+    assert issues == ["No obvious graph issues from available data."]
+
+
+# -------------------------------------------------- row 46: lenses ---
+def test_each_lens_lights_its_own_set(page_for: Any) -> None:
+    pg = _open(page_for(), note=HUB)
+    _wait_title(pg, "Planning Sync")
+
+    expected = {
+        "overview": {HUB, VENDOR, BUDGET, RETRO, HIRING, ROADMAP},
+        "incoming": {HUB, ROADMAP},
+        "outgoing": {HUB, BUDGET, HIRING},
+        "missing": {VENDOR, BUDGET, RETRO, HIRING, ROADMAP, LONELY},
+        "suspicious": {HUB, ROADMAP},
+        "evidence": {HUB, VENDOR, RETRO, ROADMAP},
+    }
+    for name, lit in expected.items():
+        _lens(pg, name)
+        nodes = H.debug(pg)["nodes"]
+        assert _lit(pg) == lit, name
+        assert {n["alpha"] for n in nodes if n["id"] not in lit} <= {_HOVER_FADE}, name
+
+
+def test_the_evidence_lens_lights_derived_links_only(page_for: Any) -> None:
+    pg = _open(page_for(), note=HUB)
+    _lens(pg, "evidence")
+
+    lit = {e["kind"] for e in H.debug(pg)["edges"] if e["lit"] != "dim"}
+    dim = {e["kind"] for e in H.debug(pg)["edges"] if e["lit"] == "dim"}
+    assert lit == {"derived"} and dim == {"wiki", "embed"}
+
+
+def test_an_inactive_label_is_faded(page_for: Any) -> None:
+    pg = _open(page_for(), note=HUB)
+    _lens(pg, "incoming")
+    labels = {label["id"]: label["alpha"] for label in H.debug(pg)["labels"]}
+
+    assert labels.get(HUB) == 1
+    faded = [a for i, a in labels.items() if i not in (HUB, ROADMAP)]
+    assert faded and max(faded) <= _HOVER_FADE
+
+
+def test_lens_buttons_carry_the_old_hints_and_one_is_pressed(page_for: Any) -> None:
+    pg = _open(page_for())
+    rows = pg.eval_on_selector_all(
+        "#tab-graph .graph-lens",
+        "bs => bs.map(b => [b.dataset.lens, b.querySelector('.graph-lens-label').textContent,"
+        " b.querySelector('.graph-lens-hint').textContent, b.getAttribute('aria-pressed')])")
+    assert rows[0] == ["overview", "Overview", "All useful relations", "true"]
+    assert [r[3] for r in rows[1:]] == ["false"] * 5
+    assert rows[4][1:3] == ["Suspicious", "Low-confidence edges"]
+
+
+# ---------------------------------------------- row 48: selection ---
+def test_hover_selects_and_the_selection_stays(page_for: Any) -> None:
+    pg = _open(page_for(), note=HUB)
+    x, y = H.node_at(pg, BUDGET)
+
+    pg.mouse.move(x, y)
+    _wait_title(pg, "Budget Review")
+    pg.mouse.move(1, 1)
+
+    assert _title(pg) == "Budget Review"
+    assert H.debug(pg)["lens"]["ring"] == BUDGET
+
+
+def test_keyboard_focus_selects(page_for: Any) -> None:
+    pg = _open(page_for(), note=HUB)
+    pg.focus("#tab-graph .graph-host")
+    pg.keyboard.press("]")
+    pg.wait_for_function(
+        "async () => (await import('/static/js/graph_tab.js')).currentView().debug().focusedId")
+    focused = H.debug(pg)["focusedId"]
+    title = {n["id"]: n["title"] for n in H.small_graph()["nodes"]}[focused]
+
+    _wait_title(pg, title)
+
+
+def test_a_relation_button_selects_it(page_for: Any) -> None:
+    pg = _open(page_for(), note=HUB)
+    pg.click(f'#tab-graph .graph-relation[data-id="{HIRING}"]')
+
+    _wait_title(pg, "Hiring Plan")
+    assert H.debug(pg)["lens"]["ring"] == HIRING
+    assert pg.evaluate("document.body.dataset.tab") == "graph", "a relation selects, it never opens"
+
+
+def test_a_click_opens_the_note(page_for: Any) -> None:
+    pg = _open(page_for())
+    x, y = H.node_at(pg, BUDGET)
+    pg.mouse.click(x, y)
+
+    pg.wait_for_function("() => document.body.dataset.tab === 'notes'")
+
+
+def test_a_filter_that_hides_the_selection_empties_the_inspector(page_for: Any) -> None:
+    pg = _open(page_for(), note=HUB)
+    _wait_title(pg, "Planning Sync")
+    pg.click('#tab-graph .graph-tiers [data-value="ingested"]')
+
+    pg.wait_for_selector("#tab-graph .graph-inspector-empty")
+    assert H.debug(pg)["lens"]["ring"] is None
+
+
+# ---------------------------------------------------- gate 1: overflow ---
+@pytest.mark.parametrize("theme", ["light", "dark"])
+@pytest.mark.parametrize("width", [320, 375, 768, 1024, 1280, 1440, 1920, 2560])
+def test_nothing_overflows_sideways(page_for: Any, width: int, theme: str) -> None:
+    page = page_for(viewport={"width": width, "height": 900}, color_scheme=theme)
+    page.pg.evaluate(f"document.documentElement.dataset.theme = '{theme}'")
+    pg = _open(page, note=HUB)
+
+    assert pg.evaluate(_OVERFLOW) == []
+    assert page.errors == []
