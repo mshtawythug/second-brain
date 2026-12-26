@@ -65,8 +65,13 @@ def test_a_hostile_answer_renders_as_text_and_builds_no_element(
     assert answer.inner_text() == HOSTILE_ANSWER
     text = turn.inner_text()
     for hostile in (HOSTILE_SUBQUERY, "<script>alert(11)</script>", HOSTILE_TITLE,
-                    HOSTILE_SNIPPET, HOSTILE_NOTE, "<i>manual</i>"):
+                    HOSTILE_SNIPPET, "<i>manual</i>"):
         assert hostile in text, hostile
+    # The fallback code is mapped to fixed copy, never printed: an unknown one
+    # reads as the transient case, as on the search page.
+    assert HOSTILE_NOTE not in text
+    assert turn.locator(".turn-notice").inner_text().startswith(
+        "Answered from keyword matches only")
     # No element came out of any of it.
     assert _elements(page, "img") == 0
     assert _elements(page, "script") == 0

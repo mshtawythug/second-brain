@@ -271,6 +271,8 @@
 .agent-pane .turn-message { color: var(--ink); }
 /* A backticked span in a failure (U2-30): the machine face. */
 .agent-pane .turn-message code { font-family: var(--font-mono); font-size: 0.9em; }
+/* The text-only notice's command (`brain doctor`) stays on one line to scan and copy. */
+.agent-pane .turn-notice code { white-space: nowrap; }
 .agent-pane .turn-note,
 .agent-pane .turn-notice,
 .agent-pane .turn-withheld {

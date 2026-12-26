@@ -60,6 +60,7 @@ from ..errors import (
 )
 from ..ingest import Embedder
 from .errors import UiBadRequest, UiForbidden, UiUnavailable
+from .fallback_payload import CLI_ONLY_FALLBACK_KEYS, ui_fallback
 from .ingest_service import IngestRuntime
 from .jobs import JobError, JobHandle, JobRegistry, JobSnapshot
 from .telemetry import record_ui_open
@@ -371,8 +372,14 @@ def _record_opens(ctx: UiContext, conn: psycopg.Connection[Any], result: AskResu
 def _payload(
     ctx: UiContext, result: AskResult, levels: Mapping[str, str], elapsed_ms: int
 ) -> dict[str, Any]:
-    """``AskResult.to_dict()``, each snippet cut and each level read back."""
-    payload = result.to_dict()
+    """``AskResult.to_dict()``, each snippet cut, each level read back, and the
+    fallback as the route's mode and code (:func:`~brain.ui.fallback_payload.ui_fallback`).
+    """
+    payload = {
+        key: value for key, value in result.to_dict().items()
+        if key not in CLI_ONLY_FALLBACK_KEYS
+    }
+    payload.update(ui_fallback(result.retrieval_fallback))
     cap = ctx.cfg.snippet_max_chars
     payload["citations"] = [
         {
