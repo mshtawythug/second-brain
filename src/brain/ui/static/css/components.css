@@ -129,6 +129,15 @@
 .danger-btn { background: var(--flag-danger); border-color: var(--flag-danger); color: var(--paper); }
 .danger-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 button:disabled { cursor: not-allowed; opacity: 0.5; }
+/* A disabled primary button drops the accent rather than fading it: at half
+   opacity the accent fill read as enabled (owner review, UI round 2). The sunk
+   ground, the muted label and a dashed muted edge say "not yet" in both themes,
+   at full opacity so the label stays legible. Every .accent-btn takes it: Ingest,
+   Ask, Create, Move, Save, Apply. */
+.accent-btn:disabled {
+  opacity: 1; background: var(--paper-sunk);
+  border-style: dashed; border-color: var(--ink-muted); color: var(--ink-muted);
+}
 
 /* Designed interaction states (U2-29), one set per button family, from tokens:
    hover lifts the ground, :active presses it in (a deeper ground and a 1px inset

@@ -26,7 +26,8 @@ here too. The response carries no ``stages`` key and, since U2-24, no
 only the count. Nor does it carry ``fallback_reason`` or ``fallback_note``,
 which name exception classes: the route ships ``fallback`` and a
 ``fallback_code`` (``"transient"`` or ``"permanent"``) through
-:func:`_ui_fallback`, and the browser maps the code to plain copy.
+:func:`brain.ui.fallback_payload.ui_fallback` (shared with the Agent tab's ask
+result), and the browser maps the code to plain copy.
 
 **Snippets are plain text** (U2-05(a), Q16): each hit's snippet goes through
 :func:`brain.snippet_text.plain_snippet` before :func:`_redact` runs, so a
@@ -57,7 +58,6 @@ from ..errors import PersonAmbiguous, PersonNotFound
 from ..facets import compute_facets
 from ..format_search import search_meta_json
 from ..search import SearchDiagnostics, build_tsquery
-from ..search_fallback import FALLBACK_MODE, SearchFallback
 from ..search_pipeline import run_search
 from ..search_predicate import build_predicate
 from ..sensitivity import DEFAULT_SENSITIVITY
@@ -65,6 +65,7 @@ from ..snippet_text import plain_snippet
 from . import telemetry
 from ._http import context_of, db_guard, ok
 from .errors import UiBadRequest
+from .fallback_payload import ui_fallback
 from .schemas import parse_search_params, ranking_payload, search_result_payload
 
 logger = logging.getLogger(__name__)
@@ -206,7 +207,7 @@ async def search(request: Request) -> JSONResponse:
             **meta,
             # Always present, ``null`` unless the query embed failed and the
             # search ran text-only. Two keys, not the CLI's four (U2-24).
-            **_ui_fallback(searched.fallback),
+            **ui_fallback(searched.fallback),
             "results": [
                 _redact(
                     _plain(search_result_payload(r), ctx.cfg.snippet_max_chars),
@@ -218,31 +219,9 @@ async def search(request: Request) -> JSONResponse:
     )
 
 
-#: The ``fallback_code`` values (U2-24): from ``SearchFallback.transient``.
-FALLBACK_TRANSIENT = "transient"
-FALLBACK_PERMANENT = "permanent"
-
-
 def _ui_meta(meta: dict[str, Any]) -> dict[str, Any]:
     """``meta`` without ``timing_ms`` (U2-24): no phase timing reaches the browser."""
     return {key: value for key, value in meta.items() if key != "timing_ms"}
-
-
-def _ui_fallback(fallback: SearchFallback | None) -> dict[str, Any]:
-    """The route's two fallback keys: the mode and a content-free code (U2-24).
-
-    The CLI and MCP keep :func:`brain.search_fallback.fallback_json`'s four keys.
-    This projection drops ``fallback_reason`` (an exception class name, such as
-    "OllamaEmbedError from ConnectError") and ``fallback_note`` (which quotes
-    it), so no exception name reaches the browser; ``static/js/results.js``
-    words the code.
-    """
-    if fallback is None:
-        return {"fallback": None, "fallback_code": None}
-    return {
-        "fallback": FALLBACK_MODE,
-        "fallback_code": FALLBACK_TRANSIENT if fallback.transient else FALLBACK_PERMANENT,
-    }
 
 
 def _plain(payload: dict[str, Any], max_chars: int) -> dict[str, Any]:
