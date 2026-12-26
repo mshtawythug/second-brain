@@ -15,6 +15,7 @@
      fires (some paths, main.js goHome, set state.selectedId before they
      dispatch). openNote selects the new note before it fetches, so a second
      open within the delay silences the first. */
+import { el } from "/static/js/dom.js";
 import { state, subscribe } from "/static/js/store.js";
 
 /* Cleared, then filled after this delay (a timeout, not a frame a redraw can
@@ -26,8 +27,7 @@ let pending = 0;
 let announcedId = null;
 
 export function wireNoteAnnounce() {
-  region = document.createElement("p");
-  region.className = "note-announce";
+  region = el("p", "note-announce");
   region.id = "note-announce";
   region.setAttribute("role", "status");
   region.setAttribute("aria-live", "polite");

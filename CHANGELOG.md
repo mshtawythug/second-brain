@@ -148,6 +148,8 @@ to `compare/v0.4.0...HEAD`. -->
   while the note loaded. With the vault tree shown as a column, Enter on a note keeps focus in
   the tree and the note's title is announced instead. The announcement is cleared once that note
   is no longer open, and a quick second open only announces the note that was opened last.
+  Only a click, Enter or Space on the tree itself counts as opening from the tree: a palette pick
+  made while the tree has focus moves focus to the note's title like any other open.
 
 ### Added — `brain ui`: the Graph tab's Workbench mode (U2-02 §2.7)
 

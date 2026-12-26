@@ -11,10 +11,11 @@ import { $, el, toast } from "/static/js/dom.js";
 import {
   bumpCorpusRevision, bumpNoteRevision, dispatch, hasUnsavedDraft, state, syncUrl,
 } from "/static/js/store.js";
-import { loadTree } from "/static/js/tree.js";
+import { loadTree, treeItemKey } from "/static/js/tree.js";
 import { withIcon } from "/static/js/icons.js";
 import { isDrawer } from "/static/js/shell.js";
 import { announceOpened } from "/static/js/note_announce.js";
+import { hasUserActed, isTreeOpen } from "/static/js/open_intent.js";
 import { applyTag, decorateLinks, wireLinks } from "/static/js/links.js";
 import { homeNoteId, welcomePanel } from "/static/js/landing.js";
 import { openMoveDialog } from "/static/js/move_dialog.js";
@@ -110,26 +111,16 @@ function isTextEntry(node) {
     .includes((node.type || "text").toLowerCase());
 }
 
-/* When a note opens, keyboard focus moves to its title (the row or link that
-   opened it is usually redrawn away). Never from a text field, and never for an
-   open made before the user did anything (boot, a `?id=` deep link): script
-   focus with no prior input counts as :focus-visible and would paint a ring on
-   load. The page's first pointer or key press is that test; userActivation is
-   not (automation and some navigations report it set at load). */
-let userHasActed = false;
-for (const type of ["pointerdown", "keydown"]) {
-  window.addEventListener(type, () => { userHasActed = true; }, { capture: true, once: true });
-}
-
 /* `start` is taken when the open STARTS (what had focus; had the user acted):
    - an open before any input (boot, a `?id=` deep link) never moves focus,
      even if a key is pressed while it loads;
    - focus moves only if it is still on the opener, on <body> (the row was
      redrawn away) or on #inspector (shell.js after a drawer pick); focus the
      user moved while the note loaded stays put (#178 design LOW);
-   - an open from the tree COLUMN keeps focus in the tree (renderTree restores
-     it, tree.js) and is announced instead; a drawer pick lands on #inspector,
-     so it gets the title. */
+   - an open STARTED in the tree column (a click, Enter or Space there; see
+     open_intent.js) keeps focus in the tree (renderTree restores it, tree.js) and
+     is announced instead; a drawer pick lands on #inspector, so it gets the
+     title. */
 function focusNoteTitle(id, start) {
   if (!start.acted) return;
   const active = document.activeElement;
@@ -140,8 +131,13 @@ function focusNoteTitle(id, start) {
     announceOpened(id, document.querySelector("#inspector .note-title")?.textContent);
     return;
   }
+  /* A tree opener is rebuilt with the tree, and renderTree puts focus on the
+     new node for the SAME item (same tree id, note or folder): not a move.
+     Another tree item is: the user arrowed on while the note loaded (#191). */
+  const rebuiltOpener = start.openerTreeKey !== null
+    && treeItemKey(active) === start.openerTreeKey;
   const stayed = !active || active === document.body || active === start.opener
-    || active === inspector;
+    || active === inspector || rebuiltOpener;
   if (!stayed) return;
   const title = document.querySelector("#inspector .note-title");
   if (title) title.focus({ preventScroll: true });
@@ -151,8 +147,9 @@ export async function openNote(id, { origin, landing = false } = {}) {
   /* Before any await: the rebuild detaches the opener. Only the tree COLUMN
      keeps focus; a drawer pick goes to the title (a phone hides #inspector). */
   const opener = document.activeElement;
-  const inTree = Boolean(opener?.closest?.("#tree")) && !isDrawer("tree");
-  const start = { opener, acted: userHasActed, inTree };
+  const openerTreeKey = treeItemKey(opener);
+  const inTree = isTreeOpen() && !isDrawer("tree");
+  const start = { opener, openerTreeKey, acted: hasUserActed(), inTree };
   const from = origin || clickedOrigin;
   clickedOrigin = null;
   /* A7: ask BEFORE the dispatch below, which is what destroys the draft.
