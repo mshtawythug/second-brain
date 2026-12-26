@@ -505,8 +505,8 @@ def aggregate_people(
             everything. The difference is the caller mix: graph's readers are
             mostly local, this function's only *emitting* caller
             (:func:`emit_people_pages`) writes straight to the published vault.
-            The two local callers here — ``brain people`` and
-            :func:`brain.queries.resolve_person_to_keys` — pass False
+            The local callers, ``brain people`` and (except over HTTP)
+            :func:`brain.queries.resolve_person_to_keys`, pass False
             explicitly, so the local surfaces keep the behaviour
             :mod:`brain.search` documents (an unfiltered local read still
             returns confidential rows in full).

@@ -251,12 +251,14 @@ def test_brain_search_person_threads_resolved_keys(
     monkeypatch.setattr(
         "brain.cli.resolve_person_to_keys",
         lambda _conn, _name: PersonMatch(
-            display_name="Alice Doe", keys=["alice@x.com", "alice doe"]
+            display_name="Alice Doe",
+            keys=["alice@example.com", "alice doe"],
+            directory_name="alice doe",
         ),
     )
     result = CliRunner().invoke(app, ["search", "foo", "--person", "Alice"])
     assert result.exit_code == 0, result.output
-    assert captured["person_keys"] == ["alice@x.com", "alice doe"]
+    assert captured["person_keys"] == ["alice@example.com", "alice doe"]
     assert captured["person_display_name"] == "Alice Doe"
 
 

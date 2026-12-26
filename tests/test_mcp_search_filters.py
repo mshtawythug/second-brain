@@ -203,7 +203,7 @@ def test_brain_search_person_success_threads_keys_and_display_name(
 
     def _resolve(_conn: object, _name: str, *, public_only: bool = False) -> PersonMatch:
         return PersonMatch(
-            display_name="Alice", keys=["alice@example.com", "alice"]
+            display_name="Alice", keys=["alice@example.com", "alice"], directory_name="alice"
         )
 
     monkeypatch.setattr(mcp_server, "resolve_person_to_keys", _resolve)

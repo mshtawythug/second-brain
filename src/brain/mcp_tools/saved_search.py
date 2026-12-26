@@ -144,7 +144,9 @@ def brain_watch_add(
     The watch's current matches are recorded as already seen, so only later documents are
     reported. Returns ``{watch: {name, query, mode, enabled, filters, created_at,
     last_checked_at}}``. A taken name, a bad filter, or a semantic watch while the embedder is
-    unavailable is ``INVALID_PARAMS``, and nothing is saved.
+    unavailable is ``INVALID_PARAMS``, and nothing is saved. Over HTTP without
+    ``--include-confidential``, ``person`` resolves against people a non-confidential document
+    names, as ``brain_search``'s does, and the watch saves that person's directory name.
     """
     ctx = _CONTEXT.get()
     state = ctx.get_state()
@@ -159,6 +161,10 @@ def brain_watch_add(
             filters=filters,
             mode=MODE_SEMANTIC if semantic else MODE_LEXICAL,
             matcher=_matcher(state),
+            # RM-46 sec-118b: over HTTP without --include-confidential, a person no public
+            # document names is unknown, so a PersonAmbiguous names public people only, and
+            # the watch saves the resolved directory name (see ``add_watch``).
+            public_only=state.hide_confidential,
         )
     return {"watch": _watch_json(watch)}
 
@@ -175,18 +181,21 @@ def brain_watch_check(
     empty. A check looks at 50 documents at most: ``unrecorded`` counts further lexical matches
     (under the same lens), and ``capped`` says a semantic check reached 50.
 
-    F6: confidential documents are excluded unless ``include_confidential=true``. An unknown
-    ``name`` is ``INVALID_PARAMS``.
+    F6: confidential documents are excluded unless ``include_confidential=true``. Over HTTP
+    without ``--include-confidential``, a watch's ``person`` resolves against people a
+    non-confidential document names. An unknown ``name`` is ``INVALID_PARAMS``.
     """
     ctx = _CONTEXT.get()
     state = ctx.get_state()
     sensitivity = ctx.confidential_lens(include_confidential)
+    # Over HTTP in hide mode, the watch's person resolves publicly (see ``peek_watch``).
+    hide = bool(state.hide_confidential)
     matcher = _matcher(state)
     with _session(ctx, state) as conn:
         results = (
-            [peek_watch(conn, name, matcher, sensitivity=sensitivity)]
+            [peek_watch(conn, name, matcher, sensitivity=sensitivity, public_only=hide)]
             if name is not None
-            else peek_enabled(conn, matcher, sensitivity=sensitivity)
+            else peek_enabled(conn, matcher, sensitivity=sensitivity, public_only=hide)
         )
     return {"results": [_result_json(result) for result in results]}
 
