@@ -70,12 +70,13 @@ def test_the_folder_view_heading_names_the_folder_as_the_tree_does(
         page.wait_for_selector("#discovery h2.view-head .view-head-count")
         heading = page.locator("#discovery h2.view-head .view-head-name").inner_text()
         assert heading == "ingested / gmail"
-        rows = page.locator("#tree .tree-label .tree-title").all_inner_texts()
+        rows = page.locator("#tree .tree-label .tree-title").all_text_contents()
         assert "ingested" in rows and "gmail" in rows, rows
         assert "_ingested" not in rows, rows
         # Display only: the folder the app navigates by is the stored path.
         assert store_state(page, "state.folder") == "_ingested/gmail"
-        assert "folder=_ingested%2Fgmail" in page.evaluate("location.search")
+        folder = page.evaluate("new URLSearchParams(location.search).get('folder')")
+        assert folder == "_ingested/gmail"
     finally:
         page.context.close()
 
