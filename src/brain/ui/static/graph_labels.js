@@ -31,38 +31,51 @@ export function truncateMiddle(text, max, head = null) {
 }
 
 /* The resting labels of the budgeted hubs, distinct wherever their titles are.
-   Hubs whose labels collide first move the cut later (same length, more head);
-   only when no cut separates them does the length grow by 4. */
+   Hubs whose labels collide keep a longer head: one past the longest prefix they
+   share with their nearest title in sort order, the length growing past `max`
+   only when that prefix is longer than the cut (code review H1: a direct step,
+   O(hubs × title length), not a search). The last result is reused while the hubs
+   and their titles are unchanged, so panning and zooming cost one key per frame. */
+let memo = { key: null, labels: null };
+
 export function hubLabels(titles, ids, max = HUB_LABEL_MAX) {
+  const key = `${max}\u0001${ids.map((id) => `${id}\u0000${titles.get(id) || ""}`).join("\u0001")}`;
+  if (memo.key === key) return memo.labels;
+  const parts = new Map(ids.map((id) => [id, graphemes(titles.get(id) || "")]));
   const cut = new Map(ids.map((id) => [id, { max, head: null }]));
   const text = (id) => truncateMiddle(titles.get(id) || "", cut.get(id).max, cut.get(id).head);
-  for (let round = 0; round < 64; round++) {
+  for (let round = 0; round < ids.length + 1; round++) {
     const byText = new Map();
     for (const id of ids) byText.set(text(id), [...(byText.get(text(id)) || []), id]);
     const groups = [...byText.values()]
       .filter((g) => new Set(g.map((id) => titles.get(id))).size > 1);
     if (!groups.length) break;
-    for (const g of groups) separate(g, titles, cut);
+    for (const g of groups) separate(g, parts, cut, max);
   }
-  return new Map(ids.map((id) => [id, text(id)]));
+  const labels = new Map(ids.map((id) => [id, text(id)]));
+  memo = { key, labels };
+  return labels;
 }
 
-function separate(group, titles, cut) {
-  const max = Math.max(...group.map((id) => cut.get(id).max));
-  const distinct = (h) => {
-    const seen = new Map();
-    for (const id of group) {
-      const t = truncateMiddle(titles.get(id) || "", max, h);
-      if (seen.has(t) && seen.get(t) !== titles.get(id)) return false;
-      seen.set(t, titles.get(id));
-    }
-    return true;
-  };
-  for (let h = Math.ceil((max - 1) * 0.6) + 1; h <= max - 1; h++) {
-    if (distinct(h)) {
-      for (const id of group) cut.set(id, { max, head: h });
-      return;
-    }
+/* The graphemes `a` and `b` share from the start. */
+function sharedPrefix(a, b) {
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  return i;
+}
+
+/* One step: every hub in the group keeps a head past the longest prefix it shares
+   with a different title next to it in sort order (non-neighbours share less). */
+function separate(group, parts, cut, max) {
+  const sorted = [...group].sort((x, y) => {
+    const a = parts.get(x).join(""), b = parts.get(y).join("");
+    return a < b ? -1 : a > b ? 1 : 0;
+  });
+  let need = 0;
+  for (let i = 1; i < sorted.length; i++) {
+    const a = parts.get(sorted[i - 1]), b = parts.get(sorted[i]);
+    if (a.join("") !== b.join("")) need = Math.max(need, sharedPrefix(a, b) + 1);
   }
-  for (const id of group) cut.set(id, { max: max + 4, head: null });
+  const head = Math.max(need, Math.ceil((max - 1) * 0.6) + 1);
+  for (const id of group) cut.set(id, { max: Math.max(max, head + 1), head });
 }

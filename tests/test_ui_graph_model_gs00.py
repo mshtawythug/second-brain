@@ -150,6 +150,26 @@ const lastPlace = M.hubLabels(new Map([[id(1), near27(7)], [id(2), near27(8)]]),
 eq([lastPlace.get(id(1)), lastPlace.get(id(2))],
    ["Synthetic meeting note 0427\u2026", "Synthetic meeting note 0428\u2026"],
    "differing only at grapheme 27: the end is cut, still within 28");
+/* Code review H1: a long shared prefix is separated in one step, and cached. */
+const prefix = "Weekly sync with the platform team about the roadmap ".repeat(3);
+const longIds = Array.from({ length: 16 }, (_, i) => id(200 + i));
+const longTitles = new Map(longIds.map((x, i) => [x, `${prefix}item ${i} and more`]));
+const t0 = performance.now();
+const longLabels = M.hubLabels(longTitles, longIds);
+const firstMs = performance.now() - t0;
+eq(new Set(longLabels.values()).size, 16, "16 hubs sharing a 159-grapheme prefix read apart");
+ok(firstMs < 50, `separating them is one step, not a search (${firstMs.toFixed(1)} ms)`);
+ok(M.hubLabels(new Map(longTitles), [...longIds]) === longLabels,
+   "the same hubs and titles reuse the last result (one key per frame)");
+ok(M.hubLabels(new Map([...longTitles, [id(200), "Renamed"]]), longIds) !== longLabels,
+   "a renamed hub recomputes");
+/* Code review L1: a hub panned off screen still keeps the on-screen one apart. */
+const pair = new Map([[id(301), near27(7)], [id(302), near27(8)]]);
+const offscreen = M.labelPlan({ ...base, k: 0.15, nodes: [node(301, { title: near27(7) })],
+  positions: new Map([[id(301), { x: 400, y: 300, r: 6 }]]),
+  degree: new Map([[id(301), 90], [id(302), 80]]), titles: pair });
+eq(offscreen.map((l) => l.text), ["Synthetic meeting note 0427\u2026"],
+   "the separation uses the whole drawn graph's titles");
 const sharedEnds = new Map([[id(1), `Weekly sync ${"x".repeat(30)} north ${"y".repeat(30)} end`],
   [id(2), `Weekly sync ${"x".repeat(30)} south ${"y".repeat(30)} end`],
   [id(3), "Same title"], [id(4), "Same title"]]);

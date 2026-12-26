@@ -208,6 +208,7 @@ export function createGraphView(host, options = {}) {
     s.drawn = M.visible(s.graph, s.filters, s.config);
     s.drawnIds = new Set(s.drawn.nodes.map((n) => n.id));
     s.degree = M.degree(s.drawn);
+    s.titles = new Map(s.drawn.nodes.map((n) => [n.id, n.title]));
     s.adj = M.adjacency(s.drawn);
     s.ranks = M.sourceColours(s.drawn.nodes);
     s.tree = null;
@@ -467,6 +468,7 @@ export function createGraphView(host, options = {}) {
     s.labels = M.labelPlan({ config: s.config, degree: s.degree, k: s.cam.k, hoveredId: s.hoveredId,
       focusedId: s.search && s.search.matches ? null : activeFocus(), width: s.w, height: s.h,
       rootId: s.rootId, neighbours: s.adj, depth1, measure, nodes: onScreen, positions,
+      titles: s.titles,
       lensLit: lensLit(onScreen), lensRing: s.lens ? s.lens.ring : null,
       lensOrder: s.lens ? s.lens.order : null,
       inkFor: (id) => inkForFill(positions.get(id).fill) })
