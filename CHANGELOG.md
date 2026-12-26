@@ -101,6 +101,8 @@ to `compare/v0.4.0...HEAD`. -->
   "9 notes", and the keyword-only notice is plain words.
 - Search results no longer carry phase timings or internal error names, and snippets arrive as
   plain text (a withheld snippet stays empty).
+- A folder link in a note opens the folder view even while a search is showing: the search is
+  cleared first. The empty second line under the result count is gone.
 
 ### Added — `brain ui`: a Graph tab with Global, Local and Plain modes (U2-02)
 

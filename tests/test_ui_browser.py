@@ -656,7 +656,7 @@ def test_quiet_text_meets_AA_against_its_own_background(page: Any) -> None:
     palette is re-cut.
     """
     ratio = page.evaluate("""() => {
-        const el = document.querySelector('.meta-sub') || document.querySelector('.gutter');
+        const el = document.querySelector('.meta-line') || document.querySelector('.gutter');
         if (!el) return null;
         // getComputedStyle returns `oklch(0.48 0.01 60)` here, NOT rgb(). Parsing
         // it as three rgb numbers yielded a 1.06:1 ratio from garbage. Painting

@@ -54,7 +54,8 @@ import { openTagPicker } from "/static/js/filters.js";
 import { renderFolderView } from "/static/js/folder_view.js";
 import { icon, rowIconName, withIcon } from "/static/js/icons.js";
 import { displayTitle } from "/static/display_name.js";
-import { state, subscribe, syncUrl } from "/static/js/store.js";
+import { runSearch } from "/static/js/results.js";
+import { dispatch, state, subscribe, syncUrl } from "/static/js/store.js";
 import { openNote } from "/static/js/inspector.js";
 
 /* Row icons come from the one map in js/icons.js (spec gate 3), shared with the
@@ -173,6 +174,25 @@ export function openFolder(path, { from = null } = {}) {
   folderReturn = path ? from : folderReturn;
   syncUrl();
   render();
+}
+
+/* A folder link in a note (`?folder=…`, js/links.js) opens the folder view
+   even while a search is showing (L6 ruling): the query is cleared, so the
+   ledger goes back to idle and shows the folder. The filters stay; the folder
+   view does not read them. runSearch() with an empty query is what returns the
+   ledger to idle (results.js), so there is no second copy of that rule here. */
+export function openFolderFromLink(path) {
+  if (state.q) {
+    state.q = "";
+    const box = $("q");
+    if (box) box.value = "";
+  }
+  state.offset = 0;
+  tagView = null;
+  folderReturn = null;
+  dispatch({ folder: path });
+  syncUrl();
+  runSearch();
 }
 
 function closeFolder() {
