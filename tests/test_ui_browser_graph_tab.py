@@ -650,6 +650,21 @@ def test_the_workbench_diagnoses_every_derived_link(page_for: Any) -> None:
     assert "weaker shared-participant" not in _notice(page.pg)
 
 
+def test_a_backbone_that_hid_nothing_is_reused_by_the_workbench(page_for: Any) -> None:
+    """No refetch and no new layout when the backbone already holds every link."""
+    page = page_for()
+    H.open_tab(page.pg)
+
+    page.pg.click('#tab-graph .graph-modes [data-value="workbench"]')
+    page.pg.wait_for_function("() => document.querySelector('#tab-graph .graph-body')"
+                              ".dataset.mode === 'workbench'")
+    page.pg.wait_for_function(H.READY)
+    page.pg.wait_for_timeout(500)
+
+    assert "/api/graph?derived=all" not in page.api.requests
+    assert page.api.requests.count("/api/graph") == 1
+
+
 def test_the_derived_switch_hides_when_derived_links_are_not_built(page_for: Any) -> None:
     """A stale count with ``derived_built`` false still hides the switch (MINOR-3)."""
     graph = {**H.small_graph(), "derived_built": False, "derived_mode": "backbone",

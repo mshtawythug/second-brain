@@ -442,6 +442,14 @@ function requestKey() {
   return derivedAllOn() ? "all?derived=all" : "all";
 }
 
+/* A backbone that hid nothing already holds every derived link, so a view that
+   wants them all (the Workbench, or the switch) reuses it, layout and all. */
+function backboneIsComplete(key) {
+  const meta = session.graph.meta;
+  return key === "all?derived=all" && session.fetched.key === "all"
+    && meta.derivedMode === "backbone" && meta.hiddenDerived === 0;
+}
+
 async function load({ force = false } = {}) {
   if (!ui) return;
   const rooted = modeSpec().rooted;
@@ -452,7 +460,9 @@ async function load({ force = false } = {}) {
   }
   const key = requestKey();
   const rev = corpusRevision();
-  if (!force && session.fetched.key === key && session.fetched.rev === rev && session.graph) {
+  if (!force && session.fetched.rev === rev && session.graph
+      && (session.fetched.key === key || backboneIsComplete(key))) {
+    session.fetched = { key, rev };
     draw({ keepPositions: true });
     return;
   }
