@@ -440,7 +440,6 @@
 .graph-relations li + li { margin-top: var(--s-1); }
 .graph-relations-none, .graph-relations-more { color: var(--ink-muted); }
 .graph-lens-status { margin: 0; color: var(--ink-muted); font-size: 0.75rem; }
-.graph-lens-status[hidden] { display: none; }
 /* At rest a relation reads as a button, not as text (design review m4). */
 .graph-relation {
   display: flex;
@@ -464,7 +463,10 @@
 
 @media (max-width: 899px) {
   .graph-body[data-mode="workbench"] { flex-direction: column; }
-  .graph-body[data-mode="workbench"] > .graph-stage { flex: 1 0 22rem; }
+  /* The canvas keeps most of the first screen (design review round 2, m6): the
+     inspector follows it in the tab's one scroll, so a shorter canvas bought
+     nothing above the fold. */
+  .graph-body[data-mode="workbench"] > .graph-stage { flex: 1 0 max(22rem, 60svh); }
   /* A grid that wraps, never a sideways scroller (gate 1): three to six columns. */
   .graph-lenses {
     flex: 0 0 auto;
@@ -474,7 +476,9 @@
     overflow: visible;
   }
   .graph-lens-set { grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); }
-  .graph-lens { justify-content: center; }
+  /* Labels on one line across a row, whatever each hint's length (design review
+     round 2, m3). */
+  .graph-lens { justify-content: flex-start; }
   /* The stacked inspector takes its natural height and scrolls with the tab, not
      inside it (design review m1, spec §2.7 amended); its four metrics share a row. */
   .graph-inspector {

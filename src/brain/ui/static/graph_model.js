@@ -287,7 +287,9 @@ const RULE_PHRASE = {
   },
 };
 export function derivedLine(edge) {
-  const phrase = RULE_PHRASE[edge.rule];
+  /* Own keys only: a rule named like an Object.prototype key ("constructor")
+     is an unknown rule, never "[object Object]" (PR-T security review). */
+  const phrase = Object.hasOwn(RULE_PHRASE, edge.rule) ? RULE_PHRASE[edge.rule] : null;
   if (!edge.evidence) return phrase ? phrase(null) : "Derived link";
   const text = phrase ? phrase(edge.evidence) : "Derived link";
   return typeof edge.weight === "number" ? `${text} · ${edge.weight.toFixed(2)}` : text;
@@ -327,9 +329,11 @@ export function isHub(deg, config) {
 }
 
 /* The labels to draw this frame, in screen space, with no two overlapping.
-   Priority (new, §2.6): hovered > root > neighbours of hovered > depth-1
-   neighbours where the view labels them > hubs by degree > the rest; a label
-   that would overlap one already placed is skipped for the frame. */
+   Priority (new, §2.6): hovered/focused > root (or, under a Workbench lens, the
+   lens's selection) > neighbours of hovered and the notes a lens lights >
+   depth-1 neighbours where the view labels them > hubs by degree > the rest >
+   the notes a lens dims (placed last, so culled first, and faded); a label that
+   would overlap one already placed is skipped for the frame. */
 export function labelPlan(input) {
   const { config, k, hoveredId, rootId, measure, positions } = input;
   /* The keyboard-focused (or touch-selected) node is treated like the hovered one
@@ -345,11 +349,15 @@ export function labelPlan(input) {
      are placed last, so they are culled first, and faded. Hover and keyboard
      focus outrank the lens, as they do for the node colours. */
   const lensLit = !activeId && input.lensLit ? input.lensLit : null;
+  /* Under a lens the subject is the lens's selection (its ring), not the open
+     note: the ring is named in full and the root follows the lens like any other
+     note (PR-T design review round 2, m7). */
+  const subject = lensLit ? input.lensRing || null : rootId;
   const base = labelOpacity(k, config);
   const isActive = (id) => id === hoveredId || id === focusedId;
   const rank = (n) => {
     if (isActive(n.id)) return 0;
-    if (n.id === rootId) return 1;
+    if (subject && n.id === subject) return 1;
     if (lit.has(n.id)) return 2;
     if (lensLit) return lensLit.has(n.id) ? 2 : 6;
     if (config.labelNeighbours && depth1.has(n.id)) return 3;
@@ -664,24 +672,30 @@ export function lensActive(name, { view, diagnostics: diag, selectedId }) {
   const sel = selectedId && diag.has(selectedId) ? selectedId : null;
   const touches = (e) => e.src === sel || e.dst === sel;
   /* `dims` says whether the lens dims anything (the labels follow it); `matches`
-     counts the notes it is about, beyond the selection, so an empty lens can say
-     so (PR-T design review m2). */
+     counts the notes it is about, so an empty lens can say so (PR-T design
+     review m2). */
   const all = { node: () => true, edge: () => true, ring: sel, dims: false, matches: null };
-  const count = (node) => view.nodes.filter((n) => n.id !== sel && node(n.id)).length;
-  const by = (node, edge) => ({ node, edge, ring: sel, dims: true, matches: count(node) });
+  /* The lenses about the selection (Overview, Incoming, Outgoing) count the notes
+     beyond it; the lenses about a property of the notes (Missing, Suspicious,
+     Evidence) count every note that has it, the selection included, so a lit,
+     selected orphan never reads "No thin or unlinked notes" (code review round 2). */
+  const count = (node, aboutSel) =>
+    view.nodes.filter((n) => !(aboutSel && n.id === sel) && node(n.id)).length;
+  const by = (node, edge, aboutSel = false) =>
+    ({ node, edge, ring: sel, dims: true, matches: count(node, aboutSel) });
   const d = (id) => diag.get(id);
   if (name === "overview" || name === "incoming" || name === "outgoing") {
     if (!sel) return all;
     if (name === "overview") {
       const near = new Set([sel]);
       for (const e of view.edges) if (touches(e)) { near.add(e.src); near.add(e.dst); }
-      return by((id) => near.has(id), touches);
+      return by((id) => near.has(id), touches, true);
     }
     const into = name === "incoming";
     const edge = (e) => isWritten(e) && (into ? e.dst === sel : e.src === sel);
     const lit = new Set([sel]);
     for (const e of view.edges) if (edge(e)) lit.add(into ? e.src : e.dst);
-    return by((id) => lit.has(id), edge);
+    return by((id) => lit.has(id), edge, true);
   }
   if (name === "missing") {
     const node = (id) => Boolean(d(id)) && (d(id).incoming === 0 || d(id).outgoing === 0);

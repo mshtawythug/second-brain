@@ -161,6 +161,20 @@ eq([active("incoming", HUB).lens.matches, active("incoming", IN1).lens.matches,
    "matches: the notes a lens is about, beyond the selection");
 eq(Object.keys(M.LENS_EMPTY), ["incoming", "outgoing", "missing", "suspicious", "evidence"],
    "each narrowing lens has an empty-state line (design review m2)");
+/* Code review round 2, finding 1: a lens about a property of the notes (Missing,
+   Suspicious, Evidence) counts the selection too, so an orphan that is open and
+   lit as missing never reads "No thin or unlinked notes in view." */
+const loneOnly = { nodes: [graph.byId.get(LONE)], edges: [] };
+const loneLens = M.lensActive("missing", { view: loneOnly, diagnostics: M.diagnostics(loneOnly),
+  selectedId: LONE });
+ok(loneLens.node(LONE) && loneLens.matches === 1,
+   "missing: a lit, selected orphan is counted, so the empty line cannot contradict it");
+eq(active("evidence", HUB).lens.matches, 4, "evidence: the selection counts when it has one");
+/* Security review round 2: a rule named like an Object.prototype key is unknown. */
+for (const rule of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+  eq(M.derivedLine({ kind: "derived", rule, weight: 0.4 }), "Derived link",
+     `derivedLine: rule ${rule} is an unknown rule, never [object Object]`);
+}
 
 /* ---- design review M1: the notes a lens lights are named, the rest go last ---- */
 const C = M.VIEW_CONFIGS.workbench;
@@ -179,6 +193,18 @@ const faded = dimPlan.find((l) => l.id === IN1 || l.id === LONE);
 ok(faded && faded.alpha <= M.labelOpacity(1, C) * 0.2 + 1e-9, "a dimmed note's label is faded");
 ok(plan({ lensLit: new Set([HUB]), hoveredId: LONE }).find((l) => l.id === LONE).alpha === 1,
    "hover outranks the lens");
+/* Design review round 2, m7: under a lens the selection (the ring) is named in
+   full; the open note (root) follows the lens like any other note. */
+const far = new Map([[HUB, { x: 0, y: 0, r: 4 }], [IN1, { x: 300, y: 0, r: 4 }],
+  [LONE, { x: -300, y: 0, r: 4 }]]);
+const ringPlan = plan({ positions: far, lensLit: new Set([LONE]), lensRing: IN1, rootId: HUB });
+const ringLabel = ringPlan.find((l) => l.id === IN1);
+ok(ringLabel && ringLabel.alpha === 1, "the lens's selection is labelled at full strength");
+const rootLabel = ringPlan.find((l) => l.id === HUB);
+ok(!rootLabel || rootLabel.alpha <= M.labelOpacity(1, C) * 0.2 + 1e-9,
+   "the open note, not lit by the lens and not the selection, is faded like the rest");
+ok(plan({ positions: far, rootId: HUB }).find((l) => l.id === HUB).alpha === 1,
+   "with no lens the open note keeps its full label");
 
 if (failures.length) { console.log(failures.join("\n")); process.exit(1); }
 console.log("ok");

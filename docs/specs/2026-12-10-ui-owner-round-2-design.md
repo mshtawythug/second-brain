@@ -1818,7 +1818,9 @@ Ported from `GI:334-385,880-1000,924-961`; `GS:332-490`.
 
 - Layout: lens rail (9.5rem) | canvas | inspector (18rem); stacks below 900 px. Stacked, the inspector
   takes its natural height and scrolls with the tab, its four metrics on one row (PR-T design review m1:
-  a 14rem cap made a scroller inside the scrolling tab, mostly filled by the metric boxes). Grounds from tokens (the old inspector's hard-coded `#202124` is replaced).
+  a 14rem cap made a scroller inside the scrolling tab, mostly filled by the metric boxes); the stacked
+  canvas keeps `max(22rem, 60svh)`, so the graph holds the first screen (round 2, m6). Grounds from
+  tokens (the old inspector's hard-coded `#202124` is replaced).
 - **Selection:** starts on the open note; **hover selects** (as old), keyboard focus selects, click opens.
 - **Diagnostics** (per render, on the post-filter graph): incoming / outgoing counts from **wiki and embed
   edges by direction**; a **derived** count (derived edges are undirected in storage, so they are counted
@@ -1845,8 +1847,12 @@ Ported from `GI:334-385,880-1000,924-961`; `GS:332-490`.
   the selected node's links, which said nothing about confidence). Missing with nothing selected lights
   only links between two missing nodes (v0.3.0 left every link lit). At ≤599 px the lens hints are not
   drawn; each button keeps its hint as `aria-description`. The notes a lens lights are labelled at full
-  strength and placed first; the ones it dims are placed last and faded (PR-T design review M1). A lens
-  that narrows to nothing says so in one line under the rail (design review m2).
+  strength and placed first; the ones it dims are placed last and faded (PR-T design review M1). Under a
+  lens the selection (its ring) is labelled in full even when the lens does not light it, and the open
+  note follows the lens like any other note (round 2, m7). A lens that narrows to nothing says so in one
+  line under the rail (design review m2), in a live region that stays rendered so the change is
+  announced; Missing, Suspicious and Evidence count the selection too, so that line never contradicts a
+  lit selection (code review round 2). A relation button moves the keyboard to the new note's title.
 
 ### 2.8 The rail's "Graph view" card (the old sidebar)
 

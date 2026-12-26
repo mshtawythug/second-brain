@@ -295,7 +295,12 @@ def test_a_lens_with_nothing_to_show_says_so(page_for: Any) -> None:
     assert status == "No written links point to this note."
 
     _lens(pg, "overview")
-    assert pg.is_hidden("#tab-graph .graph-lens-status")
+    pg.wait_for_function("() => document.querySelector('#tab-graph .graph-lens-status')"
+                         ".textContent === ''")
+    region = pg.eval_on_selector("#tab-graph .graph-lens-status",
+                                 "s => [s.getAttribute('role'), s.hasAttribute('hidden')]")
+    assert region == ["status", False], (
+        "design review round 2, n3: the live region stays rendered; only its text changes")
 
 
 def test_leaving_the_workbench_lifts_a_dimming_lens(page_for: Any) -> None:
@@ -335,6 +340,12 @@ def test_the_lens_buttons_are_one_even_set(page_for: Any, width: int) -> None:
         "#tab-graph .graph-lens", "bs => bs.map(b => Math.round(b.getBoundingClientRect().height))")
     assert max(heights) - min(heights) <= 1, heights
     assert max(heights) <= 6 * _REM, ("even, but not stretched down the rail", heights)
+    offsets = pg.eval_on_selector_all(
+        "#tab-graph .graph-lens",
+        "bs => bs.map(b => Math.round(b.querySelector('.graph-lens-label')"
+        ".getBoundingClientRect().y - b.getBoundingClientRect().y))")
+    assert max(offsets) - min(offsets) <= 1, ("design review round 2, m3: labels on one line",
+                                              offsets)
 
 
 def test_a_relation_reads_as_a_button_at_rest(page_for: Any) -> None:
@@ -385,3 +396,66 @@ def test_nothing_overflows_sideways(page_for: Any, width: int, theme: str) -> No
 
     assert pg.evaluate(_OVERFLOW) == []
     assert page.errors == []
+
+
+# ------------------------------------------------- PR-T review round 2 ---
+def test_reentry_trusts_nothing_from_the_last_visit(page_for: Any) -> None:
+    """Code review round 2, finding 2 (round-1 L4): entering the mode again, a hover
+    before the first render must not select from the previous visit's diagnostics."""
+    pg = _open(page_for(), note=HUB)
+    _wait_title(pg, "Planning Sync")
+    pg.click('#tab-graph .graph-modes [data-value="global"]')
+    pg.wait_for_function(H.READY)
+
+    selected = pg.evaluate(
+        "async (id) => { const W = await import('/static/js/workbench.js');"
+        " const ctx = { ui: { body: document.querySelector('#tab-graph .graph-body') },"
+        " view: null };"
+        " W.workbenchMode.setup(ctx); W.workbenchMode.onHover(id);"
+        " const s = W.workbenchState().selectedId;"
+        " const empty = document.querySelector('#tab-graph .graph-inspector-empty');"
+        " const text = empty ? empty.textContent : null;"
+        " W.workbenchMode.teardown(ctx); return [s, text]; }", VENDOR)
+
+    assert selected == [None, "Select a node to inspect relations."]
+
+
+def test_a_cut_relations_list_says_how_many_more(page_for: Any) -> None:
+    """§2.7: STRONG RELATIONS shows five and says how many it left out."""
+    graph = H.small_graph()
+    graph["edges"].append({"src": HUB, "dst": LONELY, "kind": "wiki"})
+    pg = _open(page_for(H.Api(graph=graph)), note=HUB)
+    _wait_title(pg, "Planning Sync")
+
+    assert len(pg.query_selector_all("#tab-graph .graph-relation")) == 5
+    assert pg.text_content("#tab-graph .graph-relations-more") == "+1 more"
+
+
+@pytest.mark.parametrize(("width", "height", "floor"), [(768, 1000, 600), (375, 667, 400)])
+def test_the_stacked_canvas_keeps_the_first_screen(page_for: Any, width: int, height: int,
+                                                   floor: int) -> None:
+    """Design review round 2, m6: stacked, the canvas keeps 60% of the viewport
+    (never under 22rem); the inspector follows it in the tab's one scroll."""
+    pg = _open(page_for(viewport={"width": width, "height": height}), note=HUB)
+    _wait_title(pg, "Planning Sync")
+
+    assert _box(pg, "#tab-graph .graph-stage")["h"] >= floor - 1
+
+
+def test_under_a_lens_the_selection_is_named_and_the_open_note_follows_it(
+        page_for: Any) -> None:
+    """Design review round 2, m7: the lens's selection is labelled at full strength
+    even when the lens does not light it; the open note is not its rival."""
+    pg = _open(page_for(), note=HUB)
+    pg.click(f'#tab-graph .graph-relation[data-id="{HIRING}"]')
+    _wait_title(pg, "Hiring Plan")
+
+    _lens(pg, "suspicious")
+    labels = {label["id"]: label["alpha"] for label in H.debug(pg)["labels"]}
+    assert HIRING not in _lit(pg), "the selection is not what Suspicious lights"
+    assert labels.get(HIRING) == 1, "yet it is named in full under its ring"
+
+    _lens(pg, "outgoing")
+    labels = {label["id"]: label["alpha"] for label in H.debug(pg)["labels"]}
+    assert HUB not in _lit(pg)
+    assert labels.get(HUB, 0) < 0.5, "the open note, unlit, is faded like any other"

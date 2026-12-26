@@ -1,8 +1,8 @@
 /* workbench.js — the Graph tab's Workbench mode (U2-02, spec §2.7; GI:880-1000).
  *
  * v0.3.0's Graph Diagnostic Workbench, ported into the Graph tab: a lens rail
- * (9.5rem) | the canvas | an inspector (18rem), stacking below 900 px with the
- * inspector capped at 14rem (css/graph_view.css). graph_tab.js registers this
+ * (9.5rem) | the canvas | an inspector (18rem), stacking below 900 px, the
+ * inspector at its natural height under the canvas (css/graph_view.css). graph_tab.js registers this
  * object as a mode and calls its hooks:
  *   setup(ctx)            entering the mode: the rail and the inspector appear
  *   teardown(ctx)         leaving it: they go, and the lens is lifted
@@ -48,10 +48,12 @@ function buildPanes(ctx) {
     set.append(button);
   }
   rail.append(set);
-  /* What an empty lens says (design review m2), read out when it changes. */
+  /* What an empty lens says (design review m2), read out when it changes. The
+     live region is always rendered and only its text changes (design review
+     round 2, n3): a region that appears together with its text is not reliably
+     announced. Empty, it takes no room (css/graph_view.css). */
   const status = el("p", "graph-lens-status");
   status.setAttribute("role", "status");
-  status.toggleAttribute("hidden", true);
   rail.append(status);
   wb.status = status;
   const inspector = el("aside", "graph-inspector");
@@ -87,23 +89,18 @@ function apply() {
     selectedId: wb.selectedId });
   if (view) view.setLens(lens);
   const empty = lens.dims && lens.matches === 0 ? M.LENS_EMPTY[wb.lens] : null;
-  if (wb.status) {
-    wb.status.textContent = empty || "";
-    wb.status.toggleAttribute("hidden", !empty);
-  }
+  if (wb.status && wb.status.textContent !== (empty || "")) wb.status.textContent = empty || "";
   renderInspector();
 }
 
-/* A relation button selects its note, which rebuilds the inspector; the keyboard
-   keeps its place on the same relation in the new list, or on the new title
-   (code review M2: focus used to fall to <body>). */
+/* A relation button selects its note, which rebuilds the inspector for that
+   note; the keyboard moves to the new title, where the reader now is (code review
+   M2: focus used to fall to <body>). The button itself cannot survive: a note is
+   never among its own relations. */
 function selectFromRelation(id) {
   select(id);
-  const box = wb.inspector;
-  if (!box) return;
-  const again = [...box.querySelectorAll(".graph-relation")].find((b) => b.dataset.id === id);
-  const target = again || box.querySelector(".graph-inspector-title");
-  if (target) target.focus();
+  const title = wb.inspector && wb.inspector.querySelector(".graph-inspector-title");
+  if (title) title.focus();
 }
 
 /* ------------------------------------------------------------ inspector --- */

@@ -459,7 +459,8 @@ export function createGraphView(host, options = {}) {
     s.labels = M.labelPlan({ config: s.config, degree: s.degree, k: s.cam.k, hoveredId: s.hoveredId,
       focusedId: s.search && s.search.matches ? null : activeFocus(), width: s.w,
       rootId: s.rootId, neighbours: s.adj, depth1, measure, nodes: onScreen, positions,
-      lensLit: lensLit(onScreen), inkFor: (id) => inkForFill(positions.get(id).fill) })
+      lensLit: lensLit(onScreen), lensRing: s.lens ? s.lens.ring : null,
+      inkFor: (id) => inkForFill(positions.get(id).fill) })
       .map((l) => ({ ...l, fill: positions.get(l.id).fill }));
     const family = getComputedStyle(host).fontFamily;
     ctx.lineJoin = "round";
