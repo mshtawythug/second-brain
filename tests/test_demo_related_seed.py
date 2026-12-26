@@ -17,8 +17,19 @@ from tests.demo_related_seed import CLUSTER_WORD, ClusterEmbedder, refuse_unless
         "postgresql://brain:brain@127.0.0.1:5434/sibling_db",
         "postgresql://brain:brain@127.0.0.1:55433/second_brain",
         "postgresql://brain:brain@127.0.0.1/second_brain_demo",
+        "postgresql://brain:brain@127.0.0.1:5434/second_brain_demo",
+        "postgresql://brain:brain@127.0.0.1:5433/second_brain_demo",
+        "postgresql://brain:brain@127.0.0.1:55433/second_brain_demo?port=55432",
+        "postgresql://brain:brain@127.0.0.1:55433/second_brain_demo?dbname=second_brain",
+        "postgresql://brain:brain@127.0.0.1:55433,127.0.0.1:55432/second_brain_demo",
+        "host=127.0.0.1,127.0.0.1 port=55433,55432 dbname=second_brain_demo",
+        "host=127.0.0.1 port=55433 dbname=second_brain_demo service=prod",
+        "port=055433 dbname=second_brain_demo",
+        "not a dsn ===",
     ],
-    ids=["prod", "test-port", "demo-port-wrong-db", "no-port"],
+    ids=["prod", "test-port", "demo-port-wrong-db", "no-port", "demo-db-test-port",
+         "demo-db-5433", "query-port-override", "query-dbname-override", "multi-host-url",
+         "multi-host-keywords", "service", "leading-zero-port", "malformed"],
 )
 def test_anything_but_the_demo_sandbox_is_refused(dsn: str) -> None:
     with pytest.raises(SystemExit, match="refusing"):

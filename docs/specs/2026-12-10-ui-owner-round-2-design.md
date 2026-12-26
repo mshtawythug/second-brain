@@ -552,10 +552,14 @@ type, a title, a 2-line clean snippet. (d) Some titles render as raw slugs (`che
   bool]` walks markdown-it's token stream (already a dependency): keeps inline text and code text, turns
   a wikilink into its alias (else the target's last segment), drops heading/list/emphasis/quote markers,
   collapses whitespace, cuts on a word boundary and appends "…" when it cut. `compute_related` **keeps** its
-  `[:SNIPPET_LENGTH]` slice (`related.py:409`) and gains one additive field, `snippet_truncated: bool` (the
-  raw text was longer than the slice); MCP `brain_related` lists its fields explicitly
-  (`mcp_tools/related.py:136`), so the new field never reaches MCP; `routes_related`
-  applies `plain_snippet` to the sliced snippet and shows "…" when either cut. The search ledger adopts the
+  `[:SNIPPET_LENGTH]` slice (`related.py:409`) for MCP's `snippet`, and gains two additive fields:
+  `snippet_markdown` (the winning chunk with its line breaks, unsliced) and `content_type` (for the row
+  icon). MCP `brain_related` lists its fields explicitly (`mcp_tools/related.py:136`), so neither reaches
+  MCP; `routes_related` applies `plain_snippet(snippet_markdown, min(SNIPPET_LENGTH, snippet_max_chars))`
+  and sends its "…" and `snippet_truncated` flag. *Amended in PR-O (#174):* the first design applied
+  `plain_snippet` to the 240-char slice and added `snippet_truncated` to `compute_related`, but that slice
+  is already whitespace-collapsed, so line-start markers (`## `, `- `) arrive mid-line and survive the
+  markdown parse; the unsliced chunk keeps them at line starts. The search ledger adopts the
   same helper in `routes_search` (closing Q16): it **replaces `snippet` in place on the already-gated
   value** (never on refetched chunk content, never in a new field), and `_redact` still runs last, so a
   confidential hit under "titles shown, bodies withheld" keeps an empty snippet. Output is text, rendered
