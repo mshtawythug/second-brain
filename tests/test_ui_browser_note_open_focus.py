@@ -410,6 +410,12 @@ def test_back_from_a_tree_folder_focuses_the_title(browser: Any, origin: str) ->
         page.wait_for_function(
             "() => document.activeElement?.matches('#inspector .note-title')"
             " && document.activeElement.textContent === 'Synthetic result 1'", timeout=5000)
+        # A keyboard user sees where focus went (design LOW on #194).
+        assert page.evaluate("() => document.activeElement.matches(':focus-visible')")
+        # An announcement is written 50 ms after the open (note_announce.js). A
+        # timer queued now fires after any such timer, so the region is read
+        # once a misfired one would have landed (audit observation on #194).
+        page.evaluate("() => new Promise((resolve) => setTimeout(resolve, 200))")
         assert page.evaluate(ANNOUNCED) == ""
     finally:
         page.context.close()
