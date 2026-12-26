@@ -466,7 +466,15 @@ export function labelPlan(input) {
     .sort((a, b) => a.r - b.r || b.d - a.d || a.i - b.i);
   const placed = [];
   const discs = discGrid(input.nodes, positions);
+  /* Workbench at scale: under a budget a lens names at most hubBudget() of the
+     notes it lights (rank 2, best connected first: `ordered` is by degree within a
+     rank), and none of the notes it dims. Its selection (rank 1) and hover/focus
+     (rank 0) are never capped; hover names a lit note past the cap. */
+  const lensCap = budget && lensLit ? hubBudget(input.width, input.height) : Infinity;
+  let lensNamed = 0;
   for (const { n, r: rk, d } of ordered) {
+    if (budget && rk === 6) continue;
+    if (rk === 2 && lensLit && lensNamed >= lensCap) continue;
     const hub = hubOf(n.id, d);
     let alpha;
     /* A Workbench lens dims what it does not light (PR-T). The hovered node's (or
@@ -519,6 +527,7 @@ export function labelPlan(input) {
     }
     const { y, ...box } = chosen;
     placed.push({ id: n.id, text, x, y, size, alpha, hub, inside, ink, ...box });
+    if (rk === 2 && lensLit) lensNamed += 1;
   }
   return placed;
 }

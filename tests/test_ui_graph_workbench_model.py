@@ -191,9 +191,14 @@ const lensPlan = plan({ lensLit: new Set([HUB, LONE]) });
 const lone = lensPlan.find((l) => l.id === LONE);
 ok(lone && lone.alpha === 1, "a lit note is labelled at full opacity");
 ok(!lensPlan.some((l) => l.id === IN1), "a dimmed note overlapping a lit one gives way");
+/* Workbench at scale: under the label budget a dimmed note gets no label (it was
+   placed at alpha ~0.03 on a large graph); unbudgeted, it is placed last and faded. */
 const dimPlan = plan({ lensLit: new Set([HUB]) });
-const faded = dimPlan.find((l) => l.id === IN1 || l.id === LONE);
-ok(faded && faded.alpha <= M.labelOpacity(1, C) * 0.2 + 1e-9, "a dimmed note's label is faded");
+ok(!dimPlan.some((l) => l.id === IN1 || l.id === LONE), "a dimmed note is not labelled");
+const unbudgeted = plan({ lensLit: new Set([HUB]), config: { ...C, hubBudget: false } });
+const faded = unbudgeted.find((l) => l.id === IN1 || l.id === LONE);
+ok(faded && faded.alpha <= M.labelOpacity(1, C) * 0.2 + 1e-9,
+   "unbudgeted, a dimmed note's label is faded");
 ok(plan({ lensLit: new Set([HUB]), hoveredId: LONE }).find((l) => l.id === LONE).alpha === 1,
    "hover outranks the lens");
 /* Design review round 2, m7: under a lens the selection (the ring) is named in

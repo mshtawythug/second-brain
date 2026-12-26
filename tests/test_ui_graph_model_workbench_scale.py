@@ -82,10 +82,38 @@ for (const n of [22, 27, 33, 36]) {
 const root = lensed.find((l) => l.id === id(39));
 ok(!root || (short(root) && root.alpha < 1), "lens: the open note follows the lens");
 const dimHubs = lensed.filter((l) => !lensLit.has(l.id));
-ok(dimHubs.length > 0 && dimHubs.every((l) => short(l) && l.alpha < 1),
-   "lens: the hubs it dims stay cut and faded");
+ok(dimHubs.length === 0, "lens: the hubs it dims are not labelled");
 const hovered = M.labelPlan({ ...base, lensLit, lensRing: id(33), hoveredId: id(20) });
 eq(hovered.find((l) => l.id === id(20)).text, `${long} 20`, "hover still names in full");
+
+/* ---- under a budget a lens names at most hubBudget() of the notes it lights (by
+   degree), never the notes it dims; its selection and hover are never capped ---- */
+const grid = Array.from({ length: 36 }, (_, i) => ({ ...nodes[0], id: id(100 + i),
+  title: `Lit ${i}` }));
+const gridPos = new Map(grid.map((n, i) => [n.id,
+  { x: (i % 6) * 220 + 100, y: Math.floor(i / 6) * 140 + 40, r: 4 }]));
+const gridDeg = new Map(grid.map((n, i) => [n.id, 100 - i]));
+const gridLit = new Set(grid.slice(0, 30).map((n) => n.id));
+const ring = id(129);
+const gridBase = { ...base, nodes: grid, positions: gridPos, degree: gridDeg, k: 1,
+  lensLit: gridLit, lensRing: ring };
+const capped = M.labelPlan(gridBase);
+const cap = M.hubBudget(1440, 900);
+const litLabels = capped.filter((l) => gridLit.has(l.id) && l.id !== ring);
+eq(litLabels.length, cap, `lens: ${cap} lit notes named, not all 29`);
+eq(litLabels.map((l) => l.id), grid.slice(0, cap).map((n) => n.id),
+   "lens: the cap keeps the best-connected lit notes");
+ok(litLabels.every((l) => l.alpha === 1 && !l.text.endsWith("\u2026")),
+   "lens: the named lit notes are in full at full strength");
+ok(capped.some((l) => l.id === ring && l.alpha === 1), "the selection is never capped");
+ok(!capped.some((l) => !gridLit.has(l.id)), "lens: a dimmed note gets no label at all");
+const hoverPast = M.labelPlan({ ...gridBase, hoveredId: grid[28].id });
+ok(hoverPast.some((l) => l.id === grid[28].id && l.alpha === 1),
+   "hover names a lit note past the cap");
+const unbudgeted = M.labelPlan({ ...gridBase, config: { ...W, hubBudget: false } });
+ok(unbudgeted.filter((l) => gridLit.has(l.id)).length === 30
+   && unbudgeted.some((l) => !gridLit.has(l.id)),
+   "without a budget nothing is capped and a dimmed note is still placed (faded)");
 
 /* ---- edges: what a lens lights is never thinned ---- */
 const derived = { kind: "derived" }, wiki = { kind: "wiki" };

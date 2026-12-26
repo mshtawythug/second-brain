@@ -142,6 +142,10 @@ def test_a_lens_keeps_full_titles_and_full_strength_edges(page_for: Any, width: 
     assert len(named) > 1, "the lens names more than its selection"
     for lab in named:
         assert lab["text"] == _TITLES[lab["id"]] and lab["alpha"] == 1, lab
+    cap = pg.evaluate("async ([w, h]) => (await import('/static/graph_model.js')).hubBudget(w, h)",
+                      [info["w"], info["h"]])
+    assert len(named) - 1 <= cap, f"at most {cap} lit notes named beside the selection"
+    assert set(labels) <= lit | {_HUB}, "a note the lens dims gets no label"
     assert on and dim
     derived_on = {e["alpha"] for e in on if e["kind"] == "derived"}
     derived_dim = {e["alpha"] for e in dim if e["kind"] == "derived"}

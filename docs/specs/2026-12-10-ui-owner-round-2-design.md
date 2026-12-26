@@ -1810,7 +1810,8 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
   (Plain: degree ≥ 1), ties by id. Every resting label, a hub's included, is cut at the view's max
   length (20 graphemes) with "…". The full title shows only for the hovered node, the focused node and
   the root. Under a Workbench lens it shows for the lens's selection and for the notes the lens lights,
-  not for the root (§2.7). A budgeted hub label is 1.3× and fades with zoom like the others, floored at 0.7. A
+  not for the root. The lens names at most k of the notes it lights, best connected first, and none of
+  the notes it dims (§2.7). A budgeted hub label is 1.3× and fades with zoom like the others, floored at 0.7. A
   resting non-hub label in a budgeted view is drawn only once the zoom opacity reaches 0.45 (Global's
   resting alpha is then at least 0.45, about 3:1 on the paper; Plain keeps its 0.15 dim), so at fit
   only the budgeted hubs are labelled; the hovered node's neighbours are lit
@@ -1908,8 +1909,12 @@ Ported from `GI:334-385,880-1000,924-961`; `GS:332-490`.
   24 px radius ceiling, 1.3× hub labels, the hub label budget with 20-grapheme truncation and the zoom
   fade, and density-scaled alpha on derived edges.
   - A lens still says what it is about. Its selection (or the open note, with no lens) and the notes it
-    lights keep their full titles at full strength, ranked above the budget. The hubs it dims stay cut
-    and faded.
+    lights keep their full titles at full strength, ranked above the budget.
+  - The lens names at most k = clamp(⌊canvas w·h / 90,000⌋, 6, 16) of the notes it lights, by degree.
+    Without this cap a hub selected in Overview stacked 21 full titles over the cluster. A lit note past
+    the cap is named on hover or focus. The selection and hover/focus are never capped.
+  - A note the lens dims gets no label. It was placed faded to about 0.03, which was noise: 61 labels at
+    2560. This replaces "inactive labels faded" above for the Workbench.
   - The edges a dimming lens lights are drawn at their full alpha with no density factor. Dimmed edges
     are density-scaled, then faded to 20%.
   - A lens that dims nothing (Overview with no selection) leaves every edge density-scaled, as in
