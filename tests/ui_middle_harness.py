@@ -36,9 +36,11 @@ class Page:
     def wait_held(self, path: str, timeout_ms: int = 5000) -> Any:
         """The held route for ``path`` once the page has asked for it.
 
-        For a request made at boot, which ``page.expect_request`` cannot wrap.
-        Playwright's sync API delivers route events only while it is called, so
-        this yields to it in short steps until the route arrives or time is up.
+        For a request made at boot, which ``page.expect_request`` cannot wrap
+        (``boot`` has already navigated), and for taking a held route out of
+        ``held`` by path. Playwright's sync API delivers route callbacks only
+        while it is being called, so this yields to it in short steps until the
+        route is there; it waits on the route arriving, not for a fixed time.
         """
         step = 20
         for _ in range(timeout_ms // step):
@@ -85,7 +87,9 @@ def boot(browser: Any, origin: str, *, stubs: dict[str, Any] | None = None,
     """Boot ``index.html`` with the stubs; fail on any page error.
 
     ``hold`` names API paths left unanswered (in ``Page.held``) so a loading
-    state can be seen; a held boot path needs ``wait_boot=False``.
+    state can be seen. Holding a path the boot WAITS for (the tree, the facets)
+    needs ``wait_boot=False``; a request made after boot, like the note a
+    ``?id=`` URL opens, does not (``Page.wait_held``).
     """
     table = {**STUBS, **(stubs or {})}
     context = browser.new_context(viewport={"width": width, "height": height},

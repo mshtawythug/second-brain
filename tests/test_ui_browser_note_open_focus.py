@@ -200,6 +200,9 @@ def test_the_tree_column_announces_the_opened_note(browser: Any, origin: str) ->
         assert region.get_attribute("aria-live") == "polite"
         assert region.get_attribute("role") == "status"
         assert page.evaluate("() => Boolean(document.activeElement?.closest('#tree'))")
+        # The hidden region adds no scroll to the fixed app shell (#184 design M1).
+        assert page.evaluate("""() => document.scrollingElement.scrollHeight
+            === document.scrollingElement.clientHeight""")
     finally:
         page.context.close()
 
@@ -223,27 +226,66 @@ def test_a_title_is_announced_as_text_not_markup(browser: Any, origin: str) -> N
 
 
 @pytest.mark.parametrize("width", WIDTHS)
-def test_moving_focus_while_a_note_loads_keeps_it_there(
+def test_a_key_during_a_slow_deep_link_does_not_pull_focus(
         browser: Any, origin: str, width: int) -> None:
-    """Design LOW: a slow deep link, Tab twice while it loads, focus is not pulled back.
-
-    The key presses are the user's first input, so the title WOULD be focused
-    on arrival if it only checked that the user had acted."""
+    """Ruling 2: an open the user did not start never moves focus, even if they
+    press a key while it loads (the press is their first input, so a check made
+    on arrival would let it through)."""
     loaded = boot(browser, origin, stubs=STUBS, hold=frozenset({NOTE_PATH}), width=width,
                   query=f"?id={NOTE_ID}")
     page = loaded.page
     try:
         # The boot open (main.js) asks for the note; the stub holds it.
         route = loaded.wait_held(NOTE_PATH)
-        page.keyboard.press("Tab")
-        page.keyboard.press("Tab")
-        page.evaluate("() => { window.__movedTo = document.activeElement; }")
-        assert not page.evaluate("() => window.__movedTo === document.body")
+        page.keyboard.press("Escape")
 
         route.fulfill(status=200, body=json.dumps(NOTE), content_type="application/json")
 
         page.wait_for_selector("#inspector .note-title", state="attached")
-        assert page.evaluate("() => document.activeElement === window.__movedTo")
+        assert page.evaluate("() => document.activeElement === document.body")
+    finally:
+        page.context.close()
+
+
+@pytest.mark.parametrize("width", WIDTHS)
+def test_moving_focus_while_a_note_loads_keeps_it_there(
+        browser: Any, origin: str, width: int) -> None:
+    """Design LOW on #178: open a note, move focus while it loads, and it stays."""
+    loaded = boot(browser, origin, stubs=STUBS, hold=frozenset({NOTE_PATH}), width=width)
+    page = loaded.page
+    try:
+        with page.expect_request(lambda request: request.url.endswith(NOTE_PATH)):
+            page.click(f'#discovery a.disc-row[href="?id={NOTE_ID}"]')
+        page.focus("a.brand")
+
+        loaded.wait_held(NOTE_PATH).fulfill(
+            status=200, body=json.dumps(NOTE), content_type="application/json")
+
+        page.wait_for_selector("#inspector .note-title", state="attached")
+        assert page.evaluate("() => document.activeElement?.matches('a.brand')")
+    finally:
+        page.context.close()
+
+
+def test_a_tree_column_open_never_takes_focus_even_if_it_moves(
+        browser: Any, origin: str) -> None:
+    """Ruling 4 judged at the start: Enter in the tree column, then a click on
+    empty space while the note loads, and the title still does not take focus."""
+    loaded = boot(browser, origin, stubs=STUBS, hold=frozenset({NOTE_PATH}), width=1920)
+    page = loaded.page
+    try:
+        page.wait_for_selector(TREE_ITEM, state="visible")
+        page.focus(TREE_ITEM)
+        with page.expect_request(lambda request: request.url.endswith(NOTE_PATH)):
+            page.keyboard.press("Enter")
+        page.evaluate("() => document.activeElement.blur()")
+
+        loaded.wait_held(NOTE_PATH).fulfill(
+            status=200, body=json.dumps(NOTE), content_type="application/json")
+
+        page.wait_for_function(
+            "() => document.getElementById('note-announce')?.textContent"
+            " === 'Opened Synthetic result 1'", timeout=5000)
         assert not page.evaluate(TITLE_HAS_FOCUS)
     finally:
         page.context.close()
@@ -268,8 +310,8 @@ def test_a_palette_pick_focuses_the_note_title(
 
 
 @pytest.mark.parametrize("width", WIDTHS)
-def test_back_to_a_note_focuses_its_title(browser: Any, origin: str, width: int) -> None:
-    """Browser Back after use is a navigation the user made: focus follows it."""
+def test_back_and_forward_to_a_note_focus_its_title(browser: Any, origin: str, width: int) -> None:
+    """Browser Back and Forward after use are navigations the user made: focus follows."""
     loaded = boot(browser, origin, stubs=STUBS, width=width)
     page = loaded.page
     try:
@@ -288,5 +330,11 @@ def test_back_to_a_note_focuses_its_title(browser: Any, origin: str, width: int)
         page.wait_for_function(
             "() => document.activeElement?.matches('#inspector .note-title')"
             " && document.activeElement.textContent === 'Synthetic result 1'", timeout=5000)
+
+        page.go_forward()
+
+        page.wait_for_function(
+            "() => document.activeElement?.matches('#inspector .note-title')"
+            " && document.activeElement.textContent === 'Synthetic result 2'", timeout=5000)
     finally:
         page.context.close()

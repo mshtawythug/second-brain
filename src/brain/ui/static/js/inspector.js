@@ -107,26 +107,20 @@ function isTextEntry(node) {
     .includes((node.type || "text").toLowerCase());
 }
 
-/* When a note opens, keyboard focus moves to its title, so a keyboard or
-   screen-reader user lands on what opened instead of on <body> (the row or
-   link that opened it is usually redrawn away). Never from a text field:
-   someone typing a new search while the note loads keeps their caret. And
-   never before the user has done anything: the Home landing and a deep link or
-   reload of a `?id=` URL open a note at boot, and script focus with no prior
-   input counts as :focus-visible, so it would paint a ring on page load
-   (design review M1). The page's own first pointer or key press is that test
-   (navigator.userActivation is not: automation and some navigations report it
-   already set at load). */
+/* When a note opens, keyboard focus moves to its title (the row or link that
+   opened it is usually redrawn away). Never from a text field, and never for an
+   open made before the user did anything (boot, a `?id=` deep link): script
+   focus with no prior input counts as :focus-visible and would paint a ring on
+   load. The page's first pointer or key press is that test; userActivation is
+   not (automation and some navigations report it set at load). */
 let userHasActed = false;
 for (const type of ["pointerdown", "keydown"]) {
   window.addEventListener(type, () => { userHasActed = true; }, { capture: true, once: true });
 }
 
-/* The polite live region for "Opened <title>", made on first use and kept
-   outside #inspector (which is redrawn on every dispatch). Visually hidden:
-   the note itself is on screen; the sentence is for a screen-reader user whose
-   focus stayed in the tree. */
-function announceOpened(title) {
+/* The polite, hidden live region for "Opened <title>", outside the redrawn
+   #inspector; made when an open STARTS, so it exists before its first words. */
+function noteAnnouncer() {
   let region = document.getElementById("note-announce");
   if (!region) {
     region = el("p", "note-announce");
@@ -135,36 +129,50 @@ function announceOpened(title) {
     region.setAttribute("aria-live", "polite");
     document.body.appendChild(region);
   }
-  region.textContent = "";
-  requestAnimationFrame(() => { region.textContent = `Opened ${title}`; });
+  return region;
 }
 
-/* `opener` is what had focus when the open started. Focus moves to the title
-   only if it is still there, or on <body> (the row or link was redrawn away),
-   or on #inspector (shell.js focusNote, when a drawer pick closes the drawer).
-   If the user moved focus while the note loaded, say Tab twice on a slow
-   fetch, it stays where they put it (design review of #178, LOW). */
-function focusNoteTitle(note, opener) {
-  if (!userHasActed) return;
+/* Says what the heading shows (the display title). Cleared, then filled after
+   a timeout (not a frame a redraw can race), so a repeat open is said again. */
+const ANNOUNCE_DELAY_MS = 50;
+function announceOpened() {
+  const region = noteAnnouncer();
+  const shown = document.querySelector("#inspector .note-title")?.textContent || "note";
+  region.textContent = "";
+  setTimeout(() => { region.textContent = `Opened ${shown}`; }, ANNOUNCE_DELAY_MS);
+}
+
+/* `start` is taken when the open STARTS (what had focus; had the user acted):
+   - an open before any input (boot, a `?id=` deep link) never moves focus,
+     even if a key is pressed while it loads;
+   - focus moves only if it is still on the opener, on <body> (the row was
+     redrawn away) or on #inspector (shell.js after a drawer pick); focus the
+     user moved while the note loaded stays put (#178 design LOW);
+   - an open from the tree COLUMN keeps focus in the tree (renderTree restores
+     it, tree.js) and is announced instead; a drawer pick lands on #inspector,
+     so it gets the title. */
+function focusNoteTitle(start) {
+  if (!start.acted) return;
   const active = document.activeElement;
+  const inspector = document.getElementById("inspector");
   if (isTextEntry(active)) return;
-  /* The tree as a column keeps focus on the item that was activated, so a
-     keyboard user can walk the notes one by one; renderTree restores it after
-     each rebuild (tree.js). The note opening alongside is announced instead.
-     A tree DRAWER needs no case here: a pick closes it and shell.js
-     focusNote has already moved focus to the note. */
-  if (active?.closest("#tree")) {
-    announceOpened(note.title);
+  if (start.inTree && active !== inspector) {
+    announceOpened();
     return;
   }
-  const stayed = !active || active === document.body || active === opener
-    || active === document.getElementById("inspector");
+  const stayed = !active || active === document.body || active === start.opener
+    || active === inspector;
   if (!stayed) return;
   const title = document.querySelector("#inspector .note-title");
   if (title) title.focus({ preventScroll: true });
 }
 
 export async function openNote(id, { origin, landing = false } = {}) {
+  /* Before any await: the confirm below and the tree's rebuild move focus, and
+     the rebuild DETACHES the opener, so "in the tree" is read now. */
+  const opener = document.activeElement;
+  const start = { opener, acted: userHasActed, inTree: Boolean(opener?.closest?.("#tree")) };
+  if (start.acted) noteAnnouncer();
   const from = origin || clickedOrigin;
   clickedOrigin = null;
   /* A7: ask BEFORE the dispatch below, which is what destroys the draft.
@@ -174,7 +182,6 @@ export async function openNote(id, { origin, landing = false } = {}) {
      note it is replacing must stay the open one. */
   if (refuseWhileReplacing()) return;
   if (!(await confirmDiscardDraft())) return;
-  const opener = document.activeElement;
   dispatch({ selectedId: id, editing: false, saveStatus: "saved", noteOrigin: backLabel(from) });
   syncUrl({ replace: landing });
   if (!landing) document.body.dataset.view = "note";
@@ -197,7 +204,7 @@ export async function openNote(id, { origin, landing = false } = {}) {
        prompt, and the token notice offers a copy box of nothing.
        tests/test_ui_browser_draft_safety.py pins both. */
     dispatch({ note, draftBody: note.body ?? "" });
-    focusNoteTitle(note, opener);
+    focusNoteTitle(start);
   } catch (error) {
     if (state.selectedId !== id) return;
     dispatch({ note: null });

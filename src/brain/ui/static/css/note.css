@@ -10,16 +10,19 @@
 
 
 .note-title { font-size: var(--t-h1); font-family: var(--font-read); line-height: 1.15; }
+/* "Opened <title>" for a screen reader when the tree keeps focus
+   (js/inspector.js announceOpened): read, never drawn. */
+.note-announce {
+  /* Fixed at the viewport's corner: at the end of <body> in normal flow it
+     added a scroll to the fixed app shell (design review of #184, M1). */
+  position: fixed; inset-block-start: 0; inset-inline-start: 0;
+  inline-size: 1em; block-size: 1em; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap; margin: 0;
+}
 /* The title takes focus when a note opens (js/inspector.js focusNoteTitle). It
    is not operable (tabindex -1), so the global box ring, which reads as a text
    field around a big serif line, is replaced by an accent underline: "you are
    here", with no layout shift (design review of PR #178, M2). */
-/* "Opened <title>" for a screen reader when the tree keeps focus
-   (js/inspector.js announceOpened): read, never drawn. */
-.note-announce {
-  position: absolute; inline-size: 1em; block-size: 1em; overflow: hidden;
-  clip-path: inset(50%); white-space: nowrap; margin: 0;
-}
 .note-title:focus-visible {
   outline: none;
   text-decoration: underline var(--accent);
