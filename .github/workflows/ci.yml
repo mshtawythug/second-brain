@@ -440,4 +440,5 @@ jobs:
           tests/test_ui_browser_vendor.py
           tests/test_ui_browser_watcher.py
           tests/test_ui_browser_workbench.py
+          tests/test_ui_browser_workbench_scale.py
           -m browser --no-cov

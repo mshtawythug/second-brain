@@ -25,7 +25,9 @@
    GS-00 (owner-directed, spec §2.5/§2.6 rulings): Global's radius ceiling drops to
    12 (24 px) and its hub labels to 1.3×; `hubBudget` labels only the top-k nodes
    by degree, truncated like every resting label; `densityAlpha` thins edges by
-   how many are drawn; Plain hides orphans and draws tag nodes per `tagsDefault`. */
+   how many are drawn; Plain hides orphans and draws tag nodes per `tagsDefault`.
+   The Workbench-at-scale follow-up gives the Workbench the same scale settings;
+   a lens still names its selection and the notes it lights in full. */
 const view = (values) => Object.freeze(values);
 export const VIEW_CONFIGS = Object.freeze({
   rail: view({
@@ -53,10 +55,14 @@ export const VIEW_CONFIGS = Object.freeze({
   workbench: view({
     name: "workbench", depth: null, scale: 0.9, repel: 4.5, centre: 0.05, linkDistance: 280,
     radial: true, hideUnconnected: false, recency: false, search: true, chips: true,
-    radiusMult: 2, radiusExp: 0.85, radiusCeil: 30, hubThreshold: 8, hubLabelMult: 1.8,
-    labelMax: 24, fontSize: 1.0, opacityScale: 6, wikiAlpha: 0.25,
+    radiusMult: 2, radiusExp: 0.85, radiusCeil: 12, hubThreshold: 8, hubLabelMult: 1.3,
+    labelMax: 20, fontSize: 1.0, opacityScale: 6, wikiAlpha: 0.25,
     labelNeighbours: false, restingAlpha: 0.6, restingFloor: 0.5, plain: false, tagNodes: false,
     derivedDefault: "all", /* GS-00: diagnostics count every derived edge (research §7) */
+    /* Workbench at scale: Global's GS-00 values. Derived-only density alpha: the
+       written links are few (327 of 10,017 on the clique fixture) and are the
+       ones the owner wrote; the R2 hairball is the derived ones. */
+    hubBudget: true, densityAlpha: "derived",
   }),
   /* "stock" (GI:396,518-543): every brain extension off; tag nodes available but
      off by default, orphans hidden (GS-00 rulings: at corpus scale the stock
@@ -300,6 +306,18 @@ export function edgeStyle(edge, config, drawnEdges = null) {
   return style;
 }
 
+/* An edge's look in its lit state. "active" (the hovered or focused node's links):
+   accent, full strength, 1.5× width. "lens" (a Workbench lens lights it): the
+   style's full alpha, never thinned by density, so what the lens is about stands
+   out of a dense drawing. "on": density-scaled. "dim": density-scaled × EDGE_DIM. */
+export const EDGE_DIM = 0.2;
+export function edgeLook(edge, config, drawnEdges, lit) {
+  const style = edgeStyle(edge, config, lit === "lens" ? null : drawnEdges);
+  if (lit === "active") return { ...style, token: "--accent", alpha: 1, width: style.width * 1.5 };
+  if (lit === "dim") return { ...style, alpha: style.alpha * EDGE_DIM };
+  return style;
+}
+
 /* The legend names every colour in use and says what solid and dashed mean —
    the explanation the owner found missing. */
 export function legendItems({ config, colourBy, nodes, edges, sourceColours: ranks, rootId }) {
@@ -465,7 +483,11 @@ export function labelPlan(input) {
     /* GS-00 (§2.6): a budgeted view labels only its hubs at fit; another resting
        label follows the zoom fade once the zoom opacity reaches 0.45. */
     if (budget && rk === 5 && base < BUDGET_REST_MIN_OPACITY) continue;
-    const full = budget ? isActive(n.id) || n.id === rootId : hub || isActive(n.id);
+    /* Under a budget the full title is for hover/focus, the subject (the lens's
+       selection, or the root) and the notes a lens lights (Workbench at scale). */
+    const full = budget
+      ? isActive(n.id) || n.id === subject || (lensLit !== null && lensLit.has(n.id))
+      : hub || isActive(n.id);
     const text = full ? n.title : truncate(n.title, config.labelMax);
     const size = LABEL_BASE_PX * config.fontSize * (hub ? config.hubLabelMult : 1);
     const p = positions.get(n.id);

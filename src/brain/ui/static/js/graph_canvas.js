@@ -380,6 +380,9 @@ export function createGraphView(host, options = {}) {
     }
     const focus = activeFocus();
     if (focus) return e.src === focus || e.dst === focus ? "active" : "dim";
+    /* A lens that dims nothing (Overview with no selection) lights nothing out of
+       the crowd: its edges are "on", thinned by density like Global's. */
+    if (s.lens && s.lens.dims) return s.lens.edge(e) ? "lens" : "dim";
     if (s.lens) return s.lens.edge(e) ? "on" : "dim";
     return "on";
   }
@@ -390,10 +393,8 @@ export function createGraphView(host, options = {}) {
     for (const e of s.drawn.edges) {
       const a = s.simNodes.get(e.src); const b = s.simNodes.get(e.dst);
       if (!a || !b) continue;
-      const style = M.edgeStyle(e, s.config, drawnEdges);
-      const lit = edgeLit(e);
-      const token = lit === "active" ? "--accent" : style.token;
-      const alpha = lit === "active" ? 1 : lit === "dim" ? style.alpha * 0.2 : style.alpha;
+      const style = M.edgeLook(e, s.config, drawnEdges, edgeLit(e));
+      const { token, alpha } = style;
       const key = `${token}|${alpha}|${style.width}|${style.dash ? 1 : 0}`;
       if (!batches.has(key)) batches.set(key, { token, alpha, style, lines: [] });
       batches.get(key).lines.push(a, b);
@@ -401,7 +402,7 @@ export function createGraphView(host, options = {}) {
     for (const batch of batches.values()) {
       ctx.globalAlpha = batch.alpha;
       ctx.strokeStyle = s.colours[batch.token];
-      ctx.lineWidth = batch.style.width * (batch.token === "--accent" ? 1.5 : 1);
+      ctx.lineWidth = batch.style.width;
       ctx.setLineDash(batch.style.dash || []);
       ctx.beginPath();
       for (let i = 0; i < batch.lines.length; i += 2) {
@@ -657,8 +658,12 @@ export function createGraphView(host, options = {}) {
         nodes.push({ id: n.id, x: p.x, y: p.y, r: sn.r * s.cam.k, pinned: sn.fx != null, fill,
           alpha: alphaOf(n.id) });
       }
-      const edges = s.drawn.edges.map((e) => ({ src: e.src, dst: e.dst, kind: e.kind,
-        lit: edgeLit(e) }));
+      /* "lens" reads as "on" (lit); `alpha` is the drawn edge alpha. */
+      const edges = s.drawn.edges.map((e) => {
+        const lit = edgeLit(e);
+        return { src: e.src, dst: e.dst, kind: e.kind, lit: lit === "lens" ? "on" : lit,
+          alpha: M.edgeLook(e, s.config, s.drawn.edges.length, lit).alpha };
+      });
       return { state: s.state, cam: { ...s.cam }, draws: s.draws, nodes, edges, w: s.w, h: s.h,
         dpr: s.dpr, searchMatches: s.search ? [...s.search.matches] : null,
         labels: s.labels.map((l) => ({ id: l.id, text: l.text, alpha: l.alpha, hub: l.hub,
