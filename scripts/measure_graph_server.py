@@ -34,6 +34,7 @@ import sys
 import tempfile
 import time
 import uuid
+from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
@@ -114,8 +115,8 @@ def _seed(conn: Any, docs: int, links: int, derived: int) -> list[str]:
     return ids
 
 
-def _seed_clique(conn: Any, docs: int) -> list[str]:
-    """The GS-00 clique+tag corpus: written links plus R2 ``shared_participant`` cliques."""
+def _seed_clique(conn: Any, docs: int) -> str:
+    """Seed the GS-00 clique+tag corpus; return its most-connected document (the rooted probe)."""
     from tests.graph_clique_fixture import clique_corpus
 
     corpus = clique_corpus(n_docs=docs, seed=SEED)
@@ -135,7 +136,10 @@ def _seed_clique(conn: Any, docs: int) -> list[str]:
             "INSERT INTO derived_links (src_document_id, dst_document_id, rule, evidence, weight)"
             " VALUES (%s, %s, 'shared_participant', %s::jsonb, 0.4)",
             [(low, high, json.dumps({"shared_count": count})) for low, high, count in corpus.r2])
-    return list(corpus.ids)
+    degree: Counter[str] = Counter()
+    for low, high, _ in corpus.r2:
+        degree.update((low, high))
+    return min(degree, key=lambda doc_id: (-degree[doc_id], doc_id))
 
 
 def _report(label: str, times: list[float], body: dict[str, Any]) -> None:
@@ -149,14 +153,15 @@ def _measure_clique(url: str, docs: int) -> None:
     import psycopg
 
     with psycopg.connect(url, autocommit=True, connect_timeout=5) as conn:
-        ids = _seed_clique(conn, docs)
+        hub = _seed_clique(conn, docs)
         try:
             with tempfile.TemporaryDirectory() as vault:
                 client = _client(url, Path(vault))
                 for path in ("/api/graph", "/api/graph?derived=all"):
                     _report(f"{path}, clique corpus of {docs} docs", *_time(client, path))
-                _report("/api/notes/{id}/graph?depth=3",
-                        *_time(client, f"/api/notes/{ids[0]}/graph?depth=3"))
+                for query in ("depth=3", "depth=3&derived=all"):
+                    rooted = f"/api/notes/{hub}/graph?{query}"
+                    _report(f"/api/notes/{{hub}}/graph?{query}", *_time(client, rooted))
         finally:
             conn.execute("TRUNCATE documents, sources CASCADE")
 
