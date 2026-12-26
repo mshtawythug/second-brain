@@ -26,7 +26,7 @@ import { dispatch, saveExpanded, state } from "/static/js/store.js";
 import { openNote } from "/static/js/inspector.js";
 import { formatDay, formatMonth } from "/static/js/dates.js";
 import { icon } from "/static/js/icons.js";
-import { displayTitle } from "/static/display_name.js";
+import { displayTitle, folderLabel } from "/static/display_name.js";
 
 /* The visible items, in document order. The DESCRIPTORS come from
    tree_nav.flattenVisible — a pure function — and this file only attaches the
@@ -275,13 +275,6 @@ function scrollIntoRail(node) {
   const box = node.getBoundingClientRect();
   if (box.top >= top && box.bottom <= band.bottom) return;
   node.scrollIntoView({ block: "center" });
-}
-
-/* A folder's label: the stored name, minus ONE leading "_" (`_ingested` →
-   "ingested"), with no other change of case or spelling (U2-10 ruling). The
-   path, and so every key and link, is unchanged. */
-export function folderLabel(name) {
-  return name.length > 1 && name.startsWith("_") ? name.slice(1) : name;
 }
 
 export function renderTree() {
