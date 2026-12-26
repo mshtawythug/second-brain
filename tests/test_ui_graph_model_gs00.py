@@ -183,6 +183,34 @@ const offscreen = M.labelPlan({ ...base, k: 0.15, nodes: [node(301, { title: nea
   degree: new Map([[id(301), 90], [id(302), 80]]), allTitles: pair });
 eq(offscreen.map((l) => l.text), ["Synthetic meeting note 0427\u2026"],
    "the separation uses the whole drawn graph's titles");
+
+/* GS-00b (lead, from #193 review): every label is measured at the weight it is
+   drawn at, and labelPlan hands the canvas that weight. */
+const byWeight = (text, size, weight) => [...text].length * size * (weight >= 600 ? 0.7 : 0.55);
+const weighed = M.labelPlan({ ...base, measure: byWeight, k: 2 });
+const hubLabel = weighed.find((l) => l.hub);
+const plainLabel = weighed.find((l) => !l.hub);
+eq([hubLabel.weight, plainLabel.weight, M.HUB_WEIGHT, M.LABEL_WEIGHT], [600, 400, 600, 400],
+   "a hub is drawn semibold, a plain label regular");
+near(hubLabel.x1 - hubLabel.x0, byWeight(hubLabel.text, hubLabel.size, 600),
+     "a hub's box is measured at 600");
+near(plainLabel.x1 - plainLabel.x0, byWeight(plainLabel.text, plainLabel.size, 400),
+     "a plain label's box at 400");
+/* A hovered hub's full title is cut to the canvas, at its own weight. */
+const phone = M.labelPlan({ ...base, measure: byWeight, width: 375, height: 700,
+  hoveredId: id(0), positions: new Map([[id(0), { x: 190, y: 300, r: 6 }]]),
+  nodes: [nodes[0]] });
+ok(phone[0].x0 >= 2 && phone[0].x1 <= 373 && phone[0].text.endsWith("\u2026"),
+   `a full title wider than a 375 px canvas is cut to fit it (${phone[0].x0}-${phone[0].x1})`);
+
+/* GS-00b NIT-3: a hub's label goes inside its disc only when the whole label is on
+   the canvas; at the edge it takes the outside slot, which is slid back inside. */
+const edgeHub = (x) => M.labelPlan({ ...base, measure: byWeight, width: 400, height: 400, k: 2,
+  nodes: [node(500, { title: "Hub" })], degree: new Map([[id(500), 90]]),
+  positions: new Map([[id(500), { x, y: 200, r: 30 }]]), inkFor: () => "--paper" })[0];
+eq(edgeHub(200).inside, true, "a hub well inside the canvas holds its label inside");
+const atEdge = edgeHub(4);
+ok(!atEdge.inside && atEdge.x0 >= 2, "a hub at the edge labels outside, kept on the canvas");
 const sharedEnds = new Map([[id(1), `Weekly sync ${"x".repeat(30)} north ${"y".repeat(30)} end`],
   [id(2), `Weekly sync ${"x".repeat(30)} south ${"y".repeat(30)} end`],
   [id(3), "Same title"], [id(4), "Same title"]]);

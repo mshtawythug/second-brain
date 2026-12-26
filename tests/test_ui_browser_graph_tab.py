@@ -812,3 +812,43 @@ def test_the_legend_says_links_are_hidden_where_the_switch_is_folded(
     page.pg.locator("#graph-derived-all").check()
     _wait_switch_text(page.pg, "All links")
     assert page.pg.locator("#tab-graph .graph-legend-hidden").count() == 0
+
+
+_DRAWN_WIDTHS = """() => import('/static/js/graph_tab.js').then((m) => {
+  const d = m.currentView().debug();
+  const ctx = document.createElement('canvas').getContext('2d');
+  const family = getComputedStyle(document.querySelector('#tab-graph .graph-canvas')).fontFamily;
+  return { w: d.w, labels: d.labels.map((l) => {
+    ctx.font = `${l.weight} ${l.size}px ${family}`;
+    return { ...l, drawn: ctx.measureText(l.text).width };
+  }) };
+})"""
+
+
+def test_at_375_a_hovered_hub_label_is_measured_as_drawn_and_stays_on_the_canvas(
+    page_for: Any
+) -> None:
+    """GS-00b (from #193 code review): hub labels were measured at weight 400 and
+    drawn at 600, so their boxes were too narrow to keep them apart or on screen.
+    At 375 the hovered hub's long title is cut to the canvas; every box is at least
+    as wide as its drawn text, inside the canvas, and overlaps no other."""
+    page = page_for(_clique_api(), viewport={"width": 375, "height": 800})
+    H.open_tab(page.pg)
+    hub = next(lab for lab in H.debug(page.pg)["labels"] if lab["hub"])
+    page.pg.mouse.move(*H.node_at(page.pg, hub["id"]))
+    page.pg.wait_for_function(
+        "id => import('/static/js/graph_tab.js').then(m => m.currentView().debug()"
+        ".hoveredId === id)", arg=hub["id"], timeout=10_000)
+
+    seen = page.pg.evaluate(_DRAWN_WIDTHS)
+    labels = seen["labels"]
+
+    hovered = next(lab for lab in labels if lab["id"] == hub["id"])
+    assert hovered["weight"] == 600 and hovered["text"].endswith("\u2026"), hovered
+    for lab in labels:
+        assert lab["x1"] - lab["x0"] >= lab["drawn"] - 0.5, lab
+        assert lab["x0"] >= 0 and lab["x1"] <= seen["w"], lab
+    for i, a in enumerate(labels):
+        for b in labels[i + 1:]:
+            assert (a["x1"] <= b["x0"] or b["x1"] <= a["x0"]
+                    or a["y1"] <= b["y0"] or b["y1"] <= a["y0"]), (a, b)
