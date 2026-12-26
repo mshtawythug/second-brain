@@ -94,6 +94,10 @@ export const SUBJECT_LABEL_STEP = 1.15;
 export const SUBJECT_WEIGHT = 700;   /* measured at this weight too: it is drawn bold */
 export const KEEP_OUT_PAD = 6;
 export const LENS_LABEL_PAD = 4;
+/* A hovered node's lit neighbours are count-capped only past this many (NIT-A,
+   #203 design review M1): 3 × the largest hub budget, and fixed, so a resize
+   does not change which names a hover shows. */
+export const HOVER_CAP_FROM = 48;
 /* Clear space on every side of the lens subject's label (lens-cap PR). */
 export const SUBJECT_LABEL_AIR = 8;
 /* A label drawn INSIDE a node has no halo, so its ink must stand on the node's own
@@ -498,10 +502,18 @@ function labelScene(input) {
      notes it lights, and none of the notes it dims. Its selection (rank 1) and
      hover/focus (rank 0) are never capped; hover names a lit note past the cap.
      The hovered or focused node's lit neighbours are capped the same way, best
-     connected first: hovering a 151-link hub stacked every neighbour that fitted
-     into one block (NIT-A, GS-00b design review). */
-  const litSet = lensLit || (activeId ? lit : null);
-  const litCap = budget && litSet ? hubBudget(input.width, input.height) : Infinity;
+     connected first, but only past HOVER_CAP_FROM: hovering a 151-link hub stacked
+     every neighbour that fitted into one block (NIT-A, GS-00b design review), while
+     a 20-link hub's names never crowded and are what hover is for (#203 design
+     review M1). Either way they keep the air once more are on screen than k. */
+  const hubK = budget ? hubBudget(input.width, input.height) : Infinity;
+  const litCap = lensLit || (activeId && lit.size > HOVER_CAP_FROM) ? hubK : Infinity;
+  /* The canvas hands the lens only what is on screen; a hover's `lit` is every
+     neighbour, so a zoomed-in hover counts only the ones in input.nodes, which is
+     what is on screen (#203 code review M1). The cap's threshold above counts them
+     all, so a pan or zoom does not change which names it shows. */
+  const litShown = lensLit ? lensLit.size
+    : activeId ? input.nodes.filter((n) => lit.has(n.id)).length : 0;
   const keepOut = [lensLit ? subject : null, hoveredId, focusedId]
     .filter((id, i, all) => id && all.indexOf(id) === i && positions.has(id))
     .map((id) => ({ id, ...positions.get(id) }));
@@ -512,7 +524,7 @@ function labelScene(input) {
     hubOf: (id, d) => (budget ? budget.has(id) : isHub(d, config)),
     /* Air only when more is lit than can be named: a small lens (or a small
        neighbourhood) still names every lit note (PR-T design review M1). */
-    crowded: litSet !== null && litSet.size > litCap,
+    crowded: litShown > hubK,
     discs: discGrid(input.nodes, positions),
   };
 }

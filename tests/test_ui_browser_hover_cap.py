@@ -23,9 +23,6 @@ from tests.test_ui_browser_workbench_scale import _ALL, _HUB, SIZES, _next_frame
 
 pytestmark = pytest.mark.browser
 
-#: graph_model.LENS_LABEL_PAD: the air between crowded lit labels.
-AIR = 4
-
 _NEIGHBOURS = {e["dst"] if e["src"] == _HUB else e["src"]
                for e in _ALL["edges"] if _HUB in (e["src"], e["dst"])}
 
@@ -46,8 +43,9 @@ def test_hovering_the_largest_hub_names_a_budget_of_neighbours_with_air(
 
     info = H.debug(pg)
     lit = [lab for lab in info["labels"] if lab["id"] in _NEIGHBOURS]
-    cap = pg.evaluate("async ([w, h]) => (await import('/static/graph_model.js')).hubBudget(w, h)",
-                      [info["w"], info["h"]])
+    cap, air = pg.evaluate(
+        "async ([w, h]) => { const G = await import('/static/graph_model.js');"
+        " return [G.hubBudget(w, h), G.LENS_LABEL_PAD]; }", [info["w"], info["h"]])
 
     assert len(_NEIGHBOURS) > cap, "the fixture's hub must out-number the budget"
     assert 0 < len(lit) <= cap, (len(lit), cap)
@@ -57,4 +55,4 @@ def test_hovering_the_largest_hub_names_a_budget_of_neighbours_with_air(
             if a["x1"] <= b["x0"] or b["x1"] <= a["x0"]:
                 continue
             gap = max(b["y0"] - a["y1"], a["y0"] - b["y1"])
-            assert gap >= AIR - 1e-6, (a["text"], b["text"], gap)
+            assert gap >= air - 1e-6, (a["text"], b["text"], gap)

@@ -1833,11 +1833,13 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
   resting non-hub label in a budgeted view is drawn only once the zoom opacity reaches 0.45 (Global's
   resting alpha is then at least 0.45, about 3:1 on the paper; Plain keeps its 0.15 dim), so at fit
   only the budgeted hubs are labelled; the hovered node's neighbours are lit
-  at 1 whether or not they are hubs. The hovered or focused node's lit neighbours are named like a
-  lens's lit notes: at most k of them, best connected first, with 4 px of vertical air between them
-  when more are lit than named (NIT-A, GS-00b design review: hovering the Workbench's largest hub
-  stacked every neighbour that fitted into one block). An unbudgeted view (rail, Local) still names
-  every neighbour that fits.
+  at 1 whether or not they are hubs. When more of the hovered or focused node's neighbours are on screen
+  than k, their labels keep 4 px of vertical air between them (NIT-A, GS-00b design review: hovering the
+  Workbench's largest hub stacked every neighbour that fitted into one block). Past
+  `HOVER_CAP_FROM` = 48 lit neighbours (3 × the largest k; fixed, so a resize does not change which
+  names show) they are also named like a lens's lit notes: at most k, best connected first. Below
+  48 every neighbour that fits is named: that is what hover is for, and a 20-link hub never crowded
+  (PR #203 design review M1). An unbudgeted view (rail, Local) is unchanged.
   **Density-scaled edge alpha:** an edge's alpha is base × clamp(√(1,500 / drawn edges), 0.08 / base, 1).
   In Global and the Workbench this applies to derived edges only; in Plain, to every edge. An edge a
   Workbench lens lights is drawn at its full alpha, unscaled (§2.7).

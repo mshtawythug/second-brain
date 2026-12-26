@@ -164,26 +164,51 @@ ok(besideAt(10), "10 px beside it, it is");
 
 /* ---- NIT-A: a hovered hub's neighbours are capped under a budget ---- */
 const HUB = id(600);
-const ring = Array.from({ length: 40 }, (_, i) => ({ ...node(601 + i), title: `Neighbour ${i}` }));
+const ring = Array.from({ length: 60 }, (_, i) => ({ ...node(601 + i), title: `Neighbour ${i}` }));
 const hoverNodes = [{ ...node(600), title: "Hub" }, ...ring];
 /* A zig-zag column of neighbours 18 px apart: each label clears the next disc and
    overlaps the next label sideways, 2.4 px above it: room for the label, none for
    the air. */
 const hoverPos = new Map([[HUB, { x: 100, y: 40, r: 8 }],
   ...ring.map((n, i) => [n.id, { x: 600 + (i % 2) * 20, y: 60 + i * 18, r: 0.5 }])]);
-const hoverDeg = new Map([[HUB, 40], ...ring.map((n, i) => [n.id, 40 - i])]);
-const hoverPlan = (config) => G.labelPlan({ config, k: 1, hoveredId: HUB, rootId: null, measure,
-  nodes: hoverNodes, positions: hoverPos, degree: hoverDeg, depth1: new Set(), width: 1440,
-  height: 900, neighbours: new Map([[HUB, new Set(ring.map((n) => n.id))]]), inkFor: () => null });
+/* Degree runs against input order, so 'best connected first' is not 'first in'. */
+const hoverDeg = new Map([[HUB, 60], ...ring.map((n, i) => [n.id, 1 + i])]);
+const hoverPlan = (config, around = ring, positions = hoverPos, nodes = hoverNodes) =>
+  G.labelPlan({
+  config, k: 1, hoveredId: HUB, rootId: null, measure, nodes, positions,
+  degree: hoverDeg, depth1: new Set(), width: 1440, height: 900,
+  neighbours: new Map([[HUB, new Set(around.map((n) => n.id))]]), inkFor: () => null });
 const wbHover = hoverPlan(G.VIEW_CONFIGS.workbench).filter((l) => l.id !== HUB);
 const cap = G.hubBudget(1440, 900);
 ok(wbHover.length > 0 && wbHover.length <= cap,
    `Workbench hover: at most ${cap} neighbours named (${wbHover.length})`);
-ok(wbHover.every((l) => Number(l.text.split(" ")[1]) < 2 * cap),
+ok(wbHover.every((l) => Number(l.text.split(" ")[1]) >= 60 - 2 * cap),
    "the best-connected neighbours, not the first that fit");
 const ys = wbHover.map((l) => [l.y0, l.y1]).sort((x, y) => x[0] - y[0]);
 ok(wbHover.length > 1 && ys.every((b, i) => i === 0 || b[0] - ys[i - 1][1] >= G.LENS_LABEL_PAD),
    `crowded: 4 px of air between the named neighbours (${JSON.stringify(ys)})`);
+eq(G.HOVER_CAP_FROM, 48, "hover is count-capped past 48 lit neighbours");
+/* #203 design review M1: a 20-neighbour hub is not count-capped, but gets the air. */
+const twenty = ring.slice(0, 20);
+/* 24 px apart: room for each label and the air, so all 20 fit. */
+const roomy = new Map([[HUB, { x: 100, y: 40, r: 8 }],
+  ...ring.map((n, i) => [n.id, { x: 600 + (i % 2) * 20, y: 60 + i * 24, r: 0.5 }])]);
+const twentyIds = new Set(twenty.map((n) => n.id));
+const fewLit = hoverPlan(G.VIEW_CONFIGS.workbench, twenty, roomy)
+  .filter((l) => twentyIds.has(l.id));
+const smallYs = fewLit.map((l) => [l.y0, l.y1]).sort((x, y) => x[0] - y[0]);
+ok(fewLit.length > cap, `20 neighbours: not capped at ${cap} (${fewLit.length} named)`);
+ok(smallYs.every((b, i) => i === 0 || b[0] - smallYs[i - 1][1] >= G.LENS_LABEL_PAD),
+   "20 neighbours: still 4 px of air between them");
+/* #203 code review M1: zoomed in on the 20-neighbour hub, 5 of them on screen
+   (input.nodes is what is on screen): no air, all 5 named. */
+const inFrame = [hoverNodes[0], ...twenty.slice(0, 5)];
+/* 14 px apart: the 12 px labels fit with 2 px between them, not with the air. */
+const tight = new Map([[HUB, { x: 100, y: 40, r: 8 }],
+  ...ring.map((n, i) => [n.id, { x: 600 + (i % 2) * 20, y: 60 + i * 14, r: 0.5 }])]);
+const zoomed = hoverPlan(G.VIEW_CONFIGS.workbench, twenty, tight, inFrame)
+  .filter((l) => twentyIds.has(l.id));
+eq(zoomed.length, 5, "zoomed in: every on-screen neighbour of a small hub is named");
 const localHover = hoverPlan(G.VIEW_CONFIGS.local).filter((l) => l.id !== HUB).length;
 ok(localHover > cap, `an unbudgeted view (Local) is not capped (${localHover} named)`);
 
