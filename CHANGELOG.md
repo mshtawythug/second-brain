@@ -245,6 +245,9 @@ to `compare/v0.4.0...HEAD`. -->
 - Opening a note inside a closed folder opens the folders above it, scrolls the note into view
   (clear of the tree's header) and makes it the tree's keyboard stop; you can still close that
   folder again. Following a folder link opens and shows that folder in the tree.
+- In the tree, Space now does what Enter does: it opens the focused note, or opens or closes the
+  focused folder. On a wide screen, where the tree is its own column, the keyboard stays in the
+  tree, so you can step through notes with the arrow keys and Space.
 
 ### Fixed — `brain ui`: the logo and favicon, and the note fills the window (U2-01, U2-34)
 
