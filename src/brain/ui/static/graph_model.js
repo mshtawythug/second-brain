@@ -208,7 +208,7 @@ export function visible(graph, filters, config) {
 }
 
 /* The tag policy in force: "off" outside a tag-node view, else the filter's mode
-   when it is a known one, else the view's default ("all" when it names none). */
+   when it is a known one, else the view's `tagsDefault` (Plain: "off"). */
 export function tagModeOf(filters, config) {
   if (!config.tagNodes) return "off";
   const asked = filters && filters.tags;

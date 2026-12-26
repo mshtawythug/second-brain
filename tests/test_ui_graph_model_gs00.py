@@ -121,6 +121,9 @@ eq(local[0].text, `${long} 0`, "Local is unchanged: a hub keeps its full title")
 
 /* ---- density alpha: base x clamp(sqrt(1,500 / drawn), 0.08 / base, 1) ---- */
 near(M.densityFactor(500, 1), 1, "at or under 1,500 edges nothing changes");
+eq([M.densityFactor(0, 1), M.densityFactor(NaN, 1), M.densityFactor(9000, 0),
+    M.densityFactor(undefined, 0.4)], [1, 1, 1, 1],
+   "no edges, a bad count or a zero base: no scaling (and no division by zero)");
 near(M.densityFactor(2970, 1), Math.sqrt(1500 / 2970), "2,970 edges");
 near(M.densityFactor(21862, 1), Math.sqrt(1500 / 21862), "21,862 edges");
 const wiki = { kind: "wiki" }, derived = { kind: "derived" };

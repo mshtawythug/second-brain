@@ -578,8 +578,19 @@ def test_global_ships_the_backbone_and_the_switch_refetches_all_links(page_for: 
 
     assert switch.is_checked(), "Space toggles the switch from the keyboard"
     assert switch.get_attribute("role") == "switch", "the state is announced as a switch"
+    assert switch.is_visible(), "an all-links payload hides nothing, but the switch stays"
     assert "/api/graph?derived=all" in page.api.requests
     assert "weaker shared-participant" not in _notice(page.pg)
+
+    switch.focus()
+    page.pg.keyboard.press("Space")
+    page.pg.wait_for_function(
+        "n => import('/static/js/graph_tab.js')"
+        ".then(m => m.currentView().debug().edges.length === n)",
+        arg=backbone, timeout=60_000)
+    _wait_notice(page.pg, "weaker shared-participant links are hidden")
+
+    assert not switch.is_checked() and switch.is_visible(), "and it turns back off"
 
 
 def test_plain_hides_tags_and_orphans_until_asked(page_for: Any) -> None:
@@ -617,3 +628,23 @@ def test_the_derived_switch_hides_when_nothing_is_hidden(page_for: Any) -> None:
     H.open_tab(page.pg)
 
     assert page.pg.is_hidden("#graph-derived-all")
+
+
+def test_the_derived_switch_hides_when_derived_links_are_not_built(page_for: Any) -> None:
+    """A stale count with ``derived_built`` false still hides the switch (MINOR-3)."""
+    graph = {**H.small_graph(), "derived_built": False, "derived_mode": "backbone",
+             "hidden_derived": 4}
+    page = page_for(H.Api(graph=graph))
+    H.open_tab(page.pg)
+
+    assert page.pg.is_hidden("#graph-derived-all")
+
+
+def test_one_hidden_link_is_announced_in_the_singular(page_for: Any) -> None:
+    graph = {**H.small_graph(), "derived_mode": "backbone", "hidden_derived": 1}
+    page = page_for(H.Api(graph=graph))
+    H.open_tab(page.pg)
+
+    _wait_notice(page.pg, "1 weaker shared-participant link is hidden.")
+
+    assert page.pg.is_visible("#graph-derived-all")
