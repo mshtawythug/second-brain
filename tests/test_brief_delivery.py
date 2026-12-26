@@ -242,16 +242,18 @@ def test_run_gws_classifies_an_authorization_failure(tmp_path: Path, stderr: str
 
 def test_run_gws_maps_a_timeout(tmp_path: Path) -> None:
     gws = _fake_gws(tmp_path, "sleep 5")
+    # Built, not a literal, so the traceback's own source line for the call cannot show it.
+    body = "-".join(["secret", "body"])
 
     with pytest.raises(DeliveryError) as raised:
-        run_gws(["gws", "gmail", "+send", "--body", "secret body"],
+        run_gws(["gws", "gmail", "+send", "--body", body],
                 which=lambda _name: str(gws), timeout_s=0.2)
 
     assert raised.value.log_detail == "timed out after 0.2s"
-    assert "secret body" not in str(raised.value)
+    assert body not in str(raised.value)
     # FT-01: the TimeoutExpired (whose text is the argv, body included) is not chained.
     assert raised.value.__cause__ is None
-    assert "secret body" not in "".join(traceback.format_exception(raised.value))
+    assert body not in "".join(traceback.format_exception(raised.value))
 
 
 def test_run_gws_maps_a_missing_binary() -> None:
