@@ -125,6 +125,11 @@ for (const type of ["pointerdown", "keydown"]) {
 function focusNoteTitle() {
   if (!userHasActed) return;
   if (isTextEntry(document.activeElement)) return;
+  /* The tree as a column keeps focus on the item that was activated, so a
+     keyboard user can walk the notes one by one; renderTree restores it after
+     each rebuild (tree.js). A tree DRAWER needs no case here: a pick closes
+     it and shell.js focusNote has already moved focus to the note. */
+  if (document.activeElement?.closest("#tree")) return;
   const title = document.querySelector("#inspector .note-title");
   if (title) title.focus({ preventScroll: true });
 }
