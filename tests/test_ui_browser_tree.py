@@ -503,16 +503,24 @@ EXPAND_DEEP = "localStorage.setItem('brain-ui-expanded', '[\"zeta\", \"zeta/deep
 
 
 def test_space_previews_a_note_and_keeps_focus_in_the_column(make_page: Any) -> None:
-    page = make_page(init_script=EXPAND_DEEP)
-    _focus_row(page, DEEP_ID)
-    scroll = page.evaluate("() => document.getElementById('vault-rail').scrollTop")
+    # FIRST sits near the top of a rail with far more below it, so an unprevented
+    # Space would scroll the rail down a page.
+    page = make_page(init_script=EXPAND_DEEP.replace('"zeta",', f'"{FILLER[0]}", "zeta",'))
+    _focus_row(page, FIRST_ID)
+    rail = "() => document.getElementById('vault-rail')"
+    assert page.evaluate(f"() => ({rail})().scrollHeight > ({rail})().clientHeight * 1.2")
+    scroll = page.evaluate(f"() => ({rail})().scrollTop")
     page.keyboard.press(" ")
     page.wait_for_function(
         "(t) => document.querySelector('#inspector .note-title')?.textContent === t",
-        arg=DEEP_TITLE, timeout=8000)
+        arg=FIRST_TITLE, timeout=8000)
+    _wait_selected(page, FIRST_ID)
+    assert _focused_href(page) == f"?id={FIRST_ID}"
+    assert page.evaluate(f"() => ({rail})().scrollTop") == scroll
+    # Walk on with the arrows and Space: focus stays in the tree each time.
+    _focus_row(page, DEEP_ID)
+    page.keyboard.press(" ")
     _wait_selected(page, DEEP_ID)
-    assert _focused_href(page) == f"?id={DEEP_ID}"
-    assert page.evaluate("() => document.getElementById('vault-rail').scrollTop") == scroll
     page.keyboard.press("ArrowDown")
     page.keyboard.press(" ")
     _wait_selected(page, LONG_ID)
