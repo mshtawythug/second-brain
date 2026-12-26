@@ -59,6 +59,14 @@ to `compare/v0.4.0...HEAD`. -->
    corrected AGE image re-runs setup with the stack stopped (*Fixed — the `full` profile pulled
    the old AGE image*).
 
+### Fixed — a failed `gws` call no longer shows what `gws` printed (FT-01)
+
+- When a Calendar or Contacts refresh's `gws` call failed, its error quoted up to 200 characters of
+  `gws`'s own error output, which can echo account details, and a traceback also showed the full
+  command line. The error now says only `gws command failed (exit N)` with a fixed hint: run the
+  same `gws` command by hand to see why, or `bin/gws-reauth` for an expired login. Logs were
+  already free of it.
+
 ### Fixed — a Krisp ingest into a test or demo database no longer reads your Google Calendar and Contacts (GWS-T1)
 
 - After it ingests, `brain ingest-stdin --source krisp` refreshes the Calendar and Contacts

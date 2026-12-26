@@ -62,7 +62,7 @@ def test_real_gws_runner_raises_on_empty_args() -> None:
 def test_real_gws_runner_translates_called_process_error(
     mocker: MockerFixture,
 ) -> None:
-    """Non-zero exit → ``DirectoryRefreshError`` with exit code + stderr snippet."""
+    """Non-zero exit → ``DirectoryRefreshError`` with the exit code and a fixed hint (FT-01)."""
     mocker.patch(
         "brain.gws.shutil.which", return_value="/usr/bin/gws"
     )
@@ -78,7 +78,9 @@ def test_real_gws_runner_translates_called_process_error(
     with pytest.raises(DirectoryRefreshError) as exc:
         real_gws_runner(["gws", "calendar", "list-events"])
     assert "exit 42" in str(exc.value)
-    assert "permission denied" in str(exc.value)
+    assert "bin/gws-reauth" in str(exc.value)
+    assert "permission denied" not in str(exc.value)  # gws's stderr is never quoted
+    assert exc.value.__cause__ is None and exc.value.__suppress_context__
 
 
 def test_real_gws_runner_translates_timeout(mocker: MockerFixture) -> None:
@@ -117,25 +119,24 @@ def test_real_gws_runner_translates_oserror(mocker: MockerFixture) -> None:
         real_gws_runner(["gws", "calendar", "list-events"])
 
 
-def test_real_gws_runner_includes_stderr_snippet(mocker: MockerFixture) -> None:
-    """Long stderr is truncated to ~200 chars in the translated error message."""
+def test_real_gws_runner_never_quotes_stderr(mocker: MockerFixture) -> None:
+    """FT-01: a failure's message, repr and ``log_detail`` hold no byte of gws's stderr."""
     mocker.patch(
         "brain.gws.shutil.which", return_value="/usr/bin/gws"
     )
-    long_err = "x" * 5000
+    marker = "SYNTH-ACCOUNT-TEXT person-a@example.com"
     mocker.patch(
         "brain.gws.subprocess.run",
         side_effect=subprocess.CalledProcessError(
-            returncode=1, cmd=["gws"], output="", stderr=long_err
+            returncode=1, cmd=["gws"], output="", stderr=marker * 50
         ),
     )
     with pytest.raises(DirectoryRefreshError) as exc:
         real_gws_runner(["gws", "calendar", "list-events"])
-    msg = str(exc.value)
-    # Truncated — message stays well under the raw stderr length, but
-    # still contains the truncated payload.
-    assert len(msg) < 5000
-    assert "xxx" in msg
+
+    for text in (str(exc.value), repr(exc.value), exc.value.log_detail):
+        assert "SYNTH-ACCOUNT-TEXT" not in text and "person-a@" not in text
+    assert exc.value.log_detail == "exit 1"
 
 
 def test_real_gws_runner_passes_args_through(mocker: MockerFixture) -> None:
