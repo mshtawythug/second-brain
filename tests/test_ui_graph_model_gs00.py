@@ -96,9 +96,9 @@ ok(close.filter((l) => l.hub).every((l) => l.alpha === 1),
 ok(close.some((l) => !l.hub && l.alpha >= 0.45), "zoomed in, the other labels come back");
 /* Code review L2: a budgeted hub that neighbours the hovered node is lit like the rest. */
 const litHub = M.labelPlan({ ...base, hoveredId: id(29),
-  neighbours: new Map([[id(29), new Set([id(0), id(28)])]]) });
-eq([litHub.find((l) => l.id === id(0)).alpha, litHub.find((l) => l.id === id(28)).alpha],
-   [1, 1], "the hovered node's neighbours, hub or not, at 1");
+  neighbours: new Map([[id(29), new Set([id(0), id(24)])]]) });
+const litAlpha = (i) => (litHub.find((l) => l.id === id(i)) || { alpha: null }).alpha;
+eq([litAlpha(0), litAlpha(24)], [1, 1], "the hovered node's neighbours, hub or not, at 1");
 const hovered = M.labelPlan({ ...base, hoveredId: id(29) });
 eq(hovered.find((l) => l.id === id(29)).text, `${long} 29`,
    "the hovered node shows its full title");
