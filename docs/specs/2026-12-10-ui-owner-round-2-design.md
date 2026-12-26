@@ -1752,8 +1752,8 @@ GET /api/notes/{id}/graph?depth=1..3 ─┴ graph_payload.build_payload ─▶  
 | Label max length | 30 | 10 | 20 | 24 | 20 |
 | Font size / opacity scale | 0.6 / 1 | 1.0 / 6 | 1.0 / 6 | 1.0 / 6 | 0.6 / 1 |
 | Wiki edge alpha | 1 | 0.3 | 0.25 | 0.25 | 1 |
-| Hub label budget (GS-00) | no | no | yes | no (PR-T) | yes |
-| Density-scaled edge alpha (GS-00) | no | no | derived edges | no (PR-T) | every edge |
+| Hub label budget (GS-00) | no | no | yes | no (follow-up) | yes |
+| Density-scaled edge alpha (GS-00) | no | no | derived edges | no (follow-up) | every edge |
 | Tag nodes (GS-00) | — | — | — | — | Off by default (chip: Off · Small · All) |
 
 Forces: charge `−100·repel` (`forceManyBody`), `forceCenter(centre)`, `forceLink.distance(linkDistance)`,
@@ -1858,8 +1858,11 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
 
 Ported from `GI:334-385,880-1000,924-961`; `GS:332-490`.
 
-- Layout: lens rail (9.5rem) | canvas | inspector (18rem); stacks below 900 px with the inspector capped
-  at 14rem. Grounds from tokens (the old inspector's hard-coded `#202124` is replaced).
+- Layout: lens rail (9.5rem) | canvas | inspector (18rem); stacks below 900 px. Stacked, the inspector
+  takes its natural height and scrolls with the tab, its four metrics on one row (PR-T design review m1:
+  a 14rem cap made a scroller inside the scrolling tab, mostly filled by the metric boxes); the stacked
+  canvas keeps `max(22rem, 60svh)`, so the graph holds the first screen (round 2, m6). Grounds from
+  tokens (the old inspector's hard-coded `#202124` is replaced).
 - **Selection:** starts on the open note; **hover selects** (as old), keyboard focus selects, click opens.
 - **Diagnostics** (per render, on the post-filter graph): incoming / outgoing counts from **wiki and embed
   edges by direction**; a **derived** count (derived edges are undirected in storage, so they are counted
@@ -1876,8 +1879,22 @@ Ported from `GI:334-385,880-1000,924-961`; `GS:332-490`.
 - **Inspector:** title; `tier / source`; a 2×2 metric grid (incoming, outgoing, derived, issues);
   **NEEDS REVIEW** (the issue labels, or "No obvious graph issues from available data."); **STRONG
   RELATIONS** (top 5) — ranked: written links first, then derived by weight descending (v0.3.0 listed the
-  first 8 neighbours unranked; a recorded improvement); each relation a button that selects it. Empty
+  first 8 neighbours unranked; a recorded improvement); among written links, linked both ways before one
+  way, then the partner with more links, then title, and "+N more" when the list is cut (PR-T design
+  review M2: by title alone, five daily notes crowded out the hubs). Each relation a button that selects
+  it, with the tooltip's line for a derived one (the rule alone when evidence is withheld). Empty
   states as old ("Select a node to inspect relations.").
+- **Recorded departures (PR-T).** Incoming and Outgoing keep the selected node lit (v0.3.0 dimmed it,
+  which hid the subject of the question). Suspicious lights only the low-confidence links (v0.3.0 lit
+  the selected node's links, which said nothing about confidence). Missing with nothing selected lights
+  only links between two missing nodes (v0.3.0 left every link lit). At ≤599 px the lens hints are not
+  drawn; each button keeps its hint as `aria-description`. The notes a lens lights are labelled at full
+  strength and placed first; the ones it dims are placed last and faded (PR-T design review M1). Under a
+  lens the selection (its ring) is labelled in full even when the lens does not light it, and the open
+  note follows the lens like any other note (round 2, m7). A lens that narrows to nothing says so in one
+  line under the rail (design review m2), in a live region that stays rendered so the change is
+  announced; Missing, Suspicious and Evidence count the selection too, so that line never contradicts a
+  lit selection (code review round 2). A relation button moves the keyboard to the new note's title.
 
 ### 2.8 The rail's "Graph view" card (the old sidebar)
 
@@ -2172,7 +2189,8 @@ iterations (a G5 change), and the coordinator decides which.
   `?derived=all` behind an "All derived links" switch (§2.3); the cap ranked by `shared_count`, not
   UUID; the hub label budget, truncation and 1.3× fading hub labels; density-scaled edge alpha; Global's
   radius ceiling 30 → 12 (24 px); Plain's tag nodes off by default with a Tags chip, and orphans hidden
-  by default (§2.5, §2.6). The Workbench is unchanged here (PR-T). Research:
+  by default (§2.5, §2.6). The Workbench keeps its own label rules and lens (PR-T #189 shipped without the
+  budget); adopting the budget and density alpha there is a follow-up. Research:
   `graph-scale-research.md` rev 2 (owner's plans folder, not in the repo).
 - **G13 GraphRAG entity-graph view: not this round.** Entities come from documents, so an entity node
   can disclose a confidential document's content under the strict lens and needs its own F6 analysis;
@@ -2281,7 +2299,7 @@ PR-T then PR-U (after PR-S, in sequence):
 
 | PR | Owns |
 |---|---|
-| PR-T | `js/graph_tab.js` (registers the Workbench mode), `static/graph_model.js` (diagnostics and lenses), `css/graph_view.css`, new `js/workbench.js`, new test files |
+| PR-T | `js/graph_tab.js` (registers the Workbench mode), `static/graph_model.js` (diagnostics and lenses), `js/graph_canvas.js` (the lens hook: node and link rules, the ring, lens-aware labels), `css/graph_view.css`, new `js/workbench.js`, `.github/workflows/ci.yml` (the browser list), new test files, and the edited `tests/test_ui_browser_graph_tab.py` / `tests/test_ui_browser_graph_tab_states.py` (a fourth mode) |
 | PR-U | `index.html` (one `<link>`), `js/main.js` (`wireGraph` import → `graph_rail.js`), `js/dom.js`, `routes_graph.py` (old shape and `GRAPH_CAP` removed), new `js/graph_rail.js`, `css/graph_rail.css`; deletes `js/graph.js`, `css/graph.css`, `ui/graph_layout.py`, `tests/test_ui_graph_layout.py`, `tests/ui_graph_geometry.py` and the ring browser suites; edits `tests/ui_graph_harness.py` (stub on the new shape), `test_ui_browser_inspector_blocks.py`, `test_ui_browser_refresh.py`, `test_ui_browser_related.py` (ring selectors, `:421-490`), `test_ui_routes_graph.py` (ring parts), `test_ui_confidential_titles_gate.py` (drops the bare-request case; keeps `depth=3`). It opens Graph tab modes through `openGraph(mode, rootId)` and never edits `graph_tab.js` |
 
 Checked pairwise: within wave 2 no source or test file appears twice; T and U run in sequence.

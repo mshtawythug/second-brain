@@ -8,8 +8,8 @@
  * and the legend's swatches read the same custom properties the canvas reads.
  *
  * EVERY SELECTOR IS SCOPED TO `.graph-…` so nothing here redeclares a selector
- * another sheet owns. Spacing from --s-* only; px only for hairlines. PR-T's
- * Workbench styles join this sheet.
+ * another sheet owns. Spacing from --s-* only; px only for hairlines. The
+ * Workbench's lens rail and inspector (js/workbench.js) are styled here too.
  */
 
 /* The [hidden] trap (css/layout.css, `.shell[hidden]`): an author `display`
@@ -345,15 +345,165 @@
 .graph-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .graph-link:active { color: var(--ink-muted); }
 
+/* ------------------------------------------------ Workbench (§2.7) --- */
+/* The body holds the stage and, in Workbench mode, the lens rail before it and
+   the inspector after it: 9.5rem | canvas | 18rem, stacking below 900 px. */
+.graph-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+}
+.graph-body[hidden] { display: none; }
+.graph-body > .graph-stage { flex: 1 1 auto; min-width: 0; }
+
+.graph-lenses {
+  display: flex;
+  flex: 0 0 9.5rem;
+  flex-direction: column;
+  gap: var(--s-2);
+  min-width: 0;
+  padding: var(--s-3);
+  border-right: var(--hair);
+  background: var(--paper-raised);
+  overflow-y: auto;
+}
+.graph-lenses[hidden], .graph-inspector[hidden] { display: none; }
+/* One column whose rows share the tallest button's height, so the six lenses
+   read as one even set (design review m3). */
+.graph-lens-set { display: grid; grid-auto-rows: 1fr; gap: var(--s-2); }
+.graph-lens {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.125rem;
+  min-block-size: 2.75rem;
+  padding: var(--s-2);
+  border: var(--hair);
+  border-radius: var(--radius-chip);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.graph-lens-label { font-size: 0.8125rem; font-weight: 500; }
+.graph-lens-hint { color: var(--ink-muted); font-size: 0.6875rem; line-height: 1.3; }
+.graph-lens:hover { border-color: var(--ink-muted); }
+.graph-lens:active { background: var(--paper-raised); }
+.graph-lens:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.graph-lens[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: color-mix(in oklch, var(--accent) 14%, var(--paper));
+}
+
+.graph-inspector {
+  flex: 0 0 18rem;
+  min-width: 0;
+  padding: var(--s-3) var(--s-4);
+  border-left: var(--hair);
+  background: var(--paper-raised);
+  color: var(--ink);
+  font-size: 0.8125rem;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.graph-inspector-heading, .graph-inspector-title { margin: 0 0 var(--s-1); font-size: 1rem; }
+.graph-inspector-heading { color: var(--ink-muted); font-weight: 500; }
+.graph-inspector-meta, .graph-inspector-empty { margin: 0 0 var(--s-3); color: var(--ink-muted); }
+.graph-inspector-meta { font-family: var(--font-mono); font-size: 0.75rem; }
+.graph-metrics {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s-2);
+}
+.graph-metric {
+  display: flex;
+  flex-direction: column;
+  padding: var(--s-2);
+  border: var(--hair);
+  border-radius: var(--radius);
+  background: var(--paper);
+}
+.graph-metric-value { font-family: var(--font-mono); font-size: 1.125rem; font-weight: 600; }
+.graph-metric-label { color: var(--ink-muted); font-size: 0.75rem; }
+.graph-inspector-section {
+  margin: var(--s-4) 0 var(--s-2);
+  color: var(--ink-muted);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.graph-issues, .graph-relations { margin: 0; padding: 0; list-style: none; }
+.graph-issues li { padding: var(--s-1) 0; border-bottom: var(--hair); }
+.graph-relations li + li { margin-top: var(--s-1); }
+.graph-relations-none, .graph-relations-more { color: var(--ink-muted); }
+.graph-lens-status { margin: 0; color: var(--ink-muted); font-size: 0.75rem; }
+/* At rest a relation reads as a button, not as text (design review m4). */
+.graph-relation {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: var(--s-1) var(--s-2);
+  border: var(--hair);
+  border-radius: var(--radius-chip);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.graph-relation:hover { border-color: var(--ink-muted); }
+.graph-relation:active { background: var(--paper-raised); }
+.graph-relation:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.graph-relation-title { overflow-wrap: anywhere; }
+.graph-relation-kind { color: var(--ink-muted); font-family: var(--font-mono); font-size: 0.6875rem; }
+
+@media (max-width: 899px) {
+  .graph-body[data-mode="workbench"] { flex-direction: column; }
+  /* The canvas keeps most of the first screen (design review round 2, m6): the
+     inspector follows it in the tab's one scroll, so a shorter canvas bought
+     nothing above the fold. */
+  .graph-body[data-mode="workbench"] > .graph-stage { flex: 1 0 max(22rem, 60svh); }
+  /* A grid that wraps, never a sideways scroller (gate 1): three to six columns. */
+  .graph-lenses {
+    flex: 0 0 auto;
+    padding: var(--s-2) var(--s-3);
+    border-right: 0;
+    border-bottom: var(--hair);
+    overflow: visible;
+  }
+  .graph-lens-set { grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); }
+  /* Labels on one line across a row, whatever each hint's length (design review
+     round 2, m3). */
+  .graph-lens { justify-content: flex-start; }
+  /* The stacked inspector takes its natural height and scrolls with the tab, not
+     inside it (design review m1, spec §2.7 amended); its four metrics share a row. */
+  .graph-inspector {
+    flex: 0 0 auto;
+    border-left: 0;
+    border-top: var(--hair);
+    overflow-y: visible;
+  }
+  .graph-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+/* On a phone the hints would double the rail; a screen reader still hears each
+   one (the button's aria-description, js/workbench.js). */
+@media (max-width: 599px) {
+  .graph-lens-hint { display: none; }
+}
+
 /* --------------------------------------------------------- responsive --- */
 /* Gate 1 touch targets, written as its two halves like controls.css.
    The switch's whole label is its hit area, so the label is what grows. */
 @media (max-width: 1279px) {
-  .graph-chip, .graph-link { min-block-size: 2.75rem; }
+  .graph-chip, .graph-link, .graph-relation { min-block-size: 2.75rem; }
   .graph-search, .graph-switch { min-block-size: 2.75rem; }
 }
 @media (pointer: coarse) {
-  .graph-chip, .graph-link { min-block-size: 2.75rem; }
+  .graph-chip, .graph-link, .graph-relation { min-block-size: 2.75rem; }
   .graph-search, .graph-switch { min-block-size: 2.75rem; }
 }
 /* ≤1599 px: the filter groups (inside the display: contents wrapper) go after
@@ -380,4 +530,11 @@
   .graph-toolbar[data-filters="closed"] .graph-filters { display: none; }
   .graph-col-wide { display: none; }
   .graph-list { padding-inline: var(--s-3); }
+}
+
+/* ≤599 px, after the ≤780 rule it overrides: Local's Depth shares the search row
+   instead of taking a row of its own (PR-T design review m5); without Depth the
+   search still fills its row. */
+@media (max-width: 599px) {
+  .graph-search { flex: 1 1 9rem; }
 }

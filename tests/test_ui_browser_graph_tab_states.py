@@ -184,20 +184,26 @@ def test_one_view_per_surface_and_destroy_releases_it(page_for: Any) -> None:
 
 
 def test_a_mode_opened_through_open_graph_runs_its_setup(page_for: Any) -> None:
-    """Review L1 (PR-T's seam): registerMode's ``setup`` runs on openGraph too."""
+    """Review L1 (PR-T's seam): a registered mode's ``setup`` runs on openGraph too,
+    and its ``teardown`` when openGraph leaves it: the Workbench's rail and
+    inspector appear, then go."""
     page = page_for()
-    page.pg.evaluate(
-        "async () => { const g = await import('/static/js/graph_tab.js');"
-        " window.__setups = 0;"
-        " g.registerMode('workbench', { label: 'Workbench', rooted: false,"
-        "   setup: () => { window.__setups += 1; } });"
-        " g.openGraph('workbench', null); }")
+    page.pg.evaluate("async () => (await import('/static/js/graph_tab.js'))"
+                     ".openGraph('workbench', null)")
     page.pg.wait_for_function(H.READY)
 
-    assert page.pg.evaluate("window.__setups") == 1
     pressed = page.pg.get_attribute(
         '#tab-graph .graph-modes [data-value="workbench"]', "aria-pressed")
     assert pressed == "true"
+    assert page.pg.is_visible("#tab-graph .graph-lenses")
+
+    page.pg.click('.tab[data-tab="notes"]')
+    page.pg.evaluate("async () => (await import('/static/js/graph_tab.js'))"
+                     ".openGraph('global', null)")
+    page.pg.wait_for_function(H.READY)
+
+    assert not page.pg.is_visible("#tab-graph .graph-lenses")
+    assert page.pg.get_attribute("#tab-graph .graph-body", "data-mode") is None
 
 
 def test_a_reload_keeps_keyboard_focus_on_its_button(page_for: Any) -> None:
