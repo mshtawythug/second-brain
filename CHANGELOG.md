@@ -59,6 +59,17 @@ to `compare/v0.4.0...HEAD`. -->
    corrected AGE image re-runs setup with the stack stopped (*Fixed — the `full` profile pulled
    the old AGE image*).
 
+### Fixed — the vault watcher logs and counts a note it could not sync (FT-03)
+
+- A note the watcher could not sync (no `title`, malformed frontmatter, refused by the secret
+  guard, mirror drift) used to leave no trace: the error went into the sync report and the
+  watcher never read it. Each failure is now logged at WARNING, once, by vault path, id and
+  title, with a short reason such as `_SyncError[missing title]` or
+  `_SyncError[malformed frontmatter] from ScannerError[2:9]`. The log never includes the note's
+  text. `brain vault sync` logs the same line. The watcher also logs how many errors its
+  startup sync had, and its shutdown line now reads
+  `stopped after N events (E errors, S sync errors)`.
+
 ### Fixed — weekly review pages sync into the brain
 
 - `brain review weekly` wrote `reviews/<week>.md` with no `title` in its frontmatter, so vault

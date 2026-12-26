@@ -43,6 +43,12 @@ be found from the top.
 re-chunked by definition rather than as prose, and a ``code`` body materializes
 no wiki links (a ``[[x]]`` in code is code; :func:`_link_body`, used by the
 sync and the dry run). Reasoned at the chunk call and at :func:`_link_body`.
+
+**Grew again (FT-03):** a failed file used to be recorded in ``report.errors`` and nothing
+else, so under the launchd watcher it left no trace. :func:`_sync_one` now logs each
+``_SyncError`` at WARNING by vault path, id and title with a content-free reason
+(``_SyncError.log_detail``), and :func:`_refuse` does the same for ``sync_one_file``'s path
+checks. Reasoned at both.
 """
 from __future__ import annotations
 
@@ -221,8 +227,7 @@ def sync_vault(
     """
     report = SyncReport()
     if not vault_path.is_dir():
-        report.errors.append((vault_path, "vault path does not exist or is not a directory"))
-        return report
+        return _refuse(report, vault_path, "vault path does not exist or is not a directory")
 
     walked: list[_WalkedFile] = list(_walk_vault(vault_path))
     seen_doc_ids: set[str] = set()
@@ -357,10 +362,7 @@ def sync_one_file(
     """
     report = SyncReport()
     if not vault_path.is_dir():
-        report.errors.append(
-            (vault_path, "vault path does not exist or is not a directory")
-        )
-        return report
+        return _refuse(report, vault_path, "vault path does not exist or is not a directory")
 
     abs_path = (
         file_path
@@ -370,33 +372,23 @@ def sync_one_file(
     try:
         relative = abs_path.relative_to(vault_path.resolve())
     except ValueError:
-        report.errors.append(
-            (abs_path, "file is not under the vault path")
-        )
-        return report
+        return _refuse(report, abs_path, "file is not under the vault path")
 
     if abs_path.suffix.lower() != ".md":
-        report.errors.append((abs_path, "not a .md file"))
-        return report
+        return _refuse(report, abs_path, "not a .md file")
     if not abs_path.is_file():
-        report.errors.append((abs_path, "file does not exist"))
-        return report
+        return _refuse(report, abs_path, "file does not exist")
 
     parts = relative.parts
     if not parts:
-        report.errors.append((abs_path, "empty relative path"))
-        return report
+        return _refuse(report, abs_path, "empty relative path")
     first = parts[0]
     if first in {_TEMPLATE_DIR_NAME, _ATTACHMENTS_DIR_NAME}:
-        report.errors.append(
-            (abs_path, f"path is under {first}/ — not a syncable note")
-        )
-        return report
+        return _refuse(report, abs_path, f"path is under {first}/ — not a syncable note")
     if _has_hidden_component(parts):
-        report.errors.append(
-            (abs_path, "path contains a hidden directory component (starts with '.')")
+        return _refuse(
+            report, abs_path, "path contains a hidden directory component (starts with '.')"
         )
-        return report
 
     classification = "ingested" if first == _INGESTED_DIR_NAME else "vault"
     walked = _WalkedFile(
@@ -470,7 +462,35 @@ def sync_one_file(
 
 
 class _SyncError(Exception):
-    """Per-file sync failure; the run continues with the next file."""
+    """Per-file sync failure; the run continues with the next file.
+
+    The message goes to ``report.errors`` for the CLI and MCP. ``log_detail`` is a fixed
+    reason code that :func:`brain.errors.describe_failure` puts in the WARNING log line
+    (FT-03); the message itself is never logged.
+    """
+
+    def __init__(self, message: str, *, log_detail: str) -> None:
+        super().__init__(message)
+        self.log_detail = log_detail
+
+
+@dataclass
+class _FileIdent:
+    """What a failure log line may name a file by: its title and id, once parsed (FT-03)."""
+
+    title: str | None = None
+    document_id: str | None = None
+
+
+def _refuse(report: SyncReport, path: Path, reason: str) -> SyncReport:
+    """Record a path ``sync_one_file`` will not sync, log it at WARNING, return ``report``.
+
+    FT-03: every ``report.errors`` entry is logged once, where it is recorded. ``reason``
+    is a fixed sentence about the path, never file text.
+    """
+    report.errors.append((path, reason))
+    logger.warning("vault sync: could not sync %s: %s", path, reason)
+    return report
 
 
 def _violation_constraint(exc: psycopg.errors.UniqueViolation) -> str:
@@ -597,21 +617,67 @@ def _sync_one(
     dry_run: bool,
     secret_guard: str = _GUARD_OFF,
 ) -> str | None:
+    """Sync a single file; log a ``_SyncError`` at WARNING, then re-raise it (FT-03).
+
+    The callers put the message in ``report.errors``; the log line is what the launchd
+    watcher's stderr keeps. It names the file by vault path, id and title only, with
+    ``describe_failure`` for the reason, so no file text reaches the log.
+    """
+    # FT-03 growth (over-ceiling file, see the module docstring): the wrapper and the ident.
+    ident = _FileIdent()
+    try:
+        return _sync_one_file_body(
+            conn,
+            embedder=embedder,
+            vault_path=vault_path,
+            walked=walked,
+            report=report,
+            dry_run=dry_run,
+            secret_guard=secret_guard,
+            ident=ident,
+        )
+    except _SyncError as e:
+        logger.warning(
+            "vault sync: could not sync %s (id %s, title %r): %s",
+            walked.relative_posix,
+            ident.document_id or "none",
+            ident.title,
+            describe_failure(e),
+        )
+        raise
+
+
+def _sync_one_file_body(
+    conn: psycopg.Connection[Any],
+    *,
+    embedder: Embedder,
+    vault_path: Path,
+    walked: _WalkedFile,
+    report: SyncReport,
+    dry_run: bool,
+    secret_guard: str,
+    ident: _FileIdent,
+) -> str | None:
     """Sync a single file. Returns the document id (or None on dry-run / skip).
 
     Wraps the per-file work in a single transaction (when not dry-run) so a
     DB error mid-file leaves no half-written state — chunks, document row,
-    and links all commit together or not at all.
+    and links all commit together or not at all. Fills ``ident`` as soon as the
+    title and id are known, for :func:`_sync_one`'s failure log line.
     """
     try:
         text = walked.abs_path.read_text(encoding="utf-8")
     except OSError as e:
-        raise _SyncError(f"could not read file: {describe_failure(e)}") from e
+        raise _SyncError(
+            f"could not read file: {describe_failure(e)}", log_detail="unreadable"
+        ) from e
 
     try:
         frontmatter, body = parse_frontmatter(text)
     except (ValueError, yaml.YAMLError) as e:
-        raise _SyncError(f"malformed frontmatter: {describe_failure(e)}") from e  # quotes the file
+        raise _SyncError(  # describe_failure: the YAML error's own text quotes the file
+            f"malformed frontmatter: {describe_failure(e)}", log_detail="malformed frontmatter"
+        ) from e
 
     # Files without any frontmatter block at all (no opening ``---``) are
     # treated as tooling-managed documentation (vault README, ``_ingested/``
@@ -626,8 +692,11 @@ def _sync_one(
 
     # Validate / coerce the frontmatter mapping into a strongly typed view.
     title = frontmatter.get("title")
+    ident.title = title if isinstance(title, str) and title.strip() else None
+    frontmatter_id = frontmatter.get("id")
+    ident.document_id = frontmatter_id if isinstance(frontmatter_id, str) else None
     if not isinstance(title, str) or not title.strip():
-        raise _SyncError("missing or empty 'title' in frontmatter")
+        raise _SyncError("missing or empty 'title' in frontmatter", log_detail="missing title")
 
     raw_id = frontmatter.get("id")
     needs_disk_write = False
@@ -663,6 +732,7 @@ def _sync_one(
             needs_disk_write = True
     else:
         document_id = raw_id
+    ident.document_id = document_id
 
     # ``content_hash`` mirrors ``body_hash`` (frontmatter-stripped, normalized);
     # this is what makes export → sync a no-op on unchanged content. We also
@@ -806,7 +876,8 @@ def _sync_one(
                 # routes it into ``report.errors`` and continues.
                 raise _SyncError(
                     "unique constraint violation (mirror drift): "
-                    f"{_violation_constraint(exc)}"
+                    f"{_violation_constraint(exc)}",
+                    log_detail="mirror drift",
                 ) from exc
             report.created += 1
         else:
@@ -886,7 +957,8 @@ def _sync_one(
                     # claim. Convert to ``_SyncError`` so the run continues.
                     raise _SyncError(
                         "unique constraint violation (mirror drift): "
-                        f"{_violation_constraint(exc)}"
+                        f"{_violation_constraint(exc)}",
+                        log_detail="mirror drift",
                     ) from exc
                 report.updated += 1
             elif cur_hash != new_hash:
@@ -1180,7 +1252,8 @@ def _guard_synced_body(
             f"{_GUARD_REFUSAL_PREFIX} refusing to sync this note "
             f"(BRAIN_SECRET_GUARD=reject). Remove the credential from the file, "
             f"or add `allow_secrets: true` to its frontmatter if the note is "
-            f"legitimately about credentials."
+            f"legitimately about credentials.",
+            log_detail="secret guard",
         ) from exc
     if outcome.findings and mode == "warn":
         logger.warning(
@@ -1195,7 +1268,8 @@ def _guard_synced_body(
             f"({len(outcome.findings)} finding(s)). Redacting here would store "
             f"a clean body while your file keeps the secret, and the file wins "
             f"on the next sync — so the redaction would silently undo itself. "
-            f"Edit the file to remove the secret, then sync again."
+            f"Edit the file to remove the secret, then sync again.",
+            log_detail="secret guard",
         )
     return outcome.content
 
