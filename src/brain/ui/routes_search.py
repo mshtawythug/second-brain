@@ -59,6 +59,11 @@ from .schemas import parse_search_params, ranking_payload, search_result_payload
 
 logger = logging.getLogger(__name__)
 
+#: The 400 text for an ambiguous person filter. It names no candidate (see ``search``).
+PERSON_AMBIGUOUS_MESSAGE = (
+    "the person filter matches more than one person; use a more specific name"
+)
+
 
 async def search(request: Request) -> JSONResponse:
     """Run one hybrid search and return results, facets, and the phase timing."""
@@ -154,8 +159,16 @@ async def search(request: Request) -> JSONResponse:
     # No ``except EmbedError``: ``run_search``'s fallback catches it and
     # retries text-only, so the old ``503 embedding_unavailable`` branch here
     # could no longer be reached and was deleted (RM-03).
-    except (PersonNotFound, PersonAmbiguous) as exc:
+    except PersonNotFound as exc:
         raise UiBadRequest(str(exc), code="person_unresolved") from exc
+    except PersonAmbiguous as exc:
+        # Never the exception's text: it lists up to five candidate names read from the
+        # whole people directory, with no titles or bodies lens, and this server shows a
+        # 400's message to whoever can reach it (PR-P security review). The candidates are
+        # the only part that could name someone only confidential notes mention, so the
+        # message is fixed. ``filter_kwargs`` carries no person today, so this is
+        # defence in depth for a future person filter, like ``_second_layer``.
+        raise UiBadRequest(PERSON_AMBIGUOUS_MESSAGE, code="person_unresolved") from exc
     except psycopg.Error as exc:
         raise db_guard(exc) from exc
 

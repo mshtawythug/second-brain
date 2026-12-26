@@ -24,13 +24,26 @@ resolves.
 
 A check runs no ranking stages (``stages=()``): a watch asks whether a document matches, which a
 reranker cannot change.
+
+**Person filters and the HTTP lens.** :func:`add_watch` takes ``public_only``, passed to
+:func:`~brain.queries.resolve_person_to_keys` when it validates the filter. MCP
+``brain_watch_add`` passes ``McpState.hide_confidential``, so over HTTP without
+``--include-confidential`` a person that only confidential documents name is unknown, and an
+ambiguity's candidate names (carried in the ``INVALID_PARAMS`` text) are public people only. This
+is the same rule as ``brain_search`` / ``brain_recall`` / ``brain_timeline`` (RM-46, sec-118b).
+A watch added that way saves the resolved person's display name, not the caller's text: every
+later check (the daily brief, ``brain_watch_check``) resolves through the whole directory, and a
+partial name that is unique among public people can be ambiguous there, which would skip the
+watch every time and tell the caller a confidential-only namesake exists. An exact display name
+resolves to that same person under both lenses. The CLI and stdio stay permissive and save the
+text as given: the directory is the local owner's own.
 """
 from __future__ import annotations
 
 import os
 import shlex
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -333,6 +346,7 @@ def add_watch(
     filters: WatchFilters,
     mode: str,
     matcher: Matcher,
+    public_only: bool = False,
 ) -> tuple[SavedSearch, int]:
     """Validate, create and seed a watch in one transaction; return it and how many it seeded.
 
@@ -342,6 +356,10 @@ def add_watch(
     seed is every current match (the top :data:`CHECK_LIMIT`) plus every match in the first
     check's window, marked notified, so the first brief is not a flood and an immediate check
     reports nothing.
+
+    ``public_only`` validates the person through the public directory only (the HTTP lens) and
+    saves the resolved display name in its place, so the seed and every later check resolve the
+    same person (see the module docstring).
 
     Raises:
         SavedSearchError: a bad name, query or mode, a taken name, or a semantic watch whose seed
@@ -361,7 +379,9 @@ def add_watch(
     )
     with conn.transaction():
         if filters.person is not None:
-            resolve_person_to_keys(conn, filters.person)
+            match = resolve_person_to_keys(conn, filters.person, public_only=public_only)
+            if public_only:
+                filters = replace(filters, person=match.display_name)
         watch = create_watch(conn, name=name, query=query, filters=filters, mode=mode)
         try:
             current = _search(conn, watch, matcher, updated_after=None)

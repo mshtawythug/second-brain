@@ -144,7 +144,9 @@ def brain_watch_add(
     The watch's current matches are recorded as already seen, so only later documents are
     reported. Returns ``{watch: {name, query, mode, enabled, filters, created_at,
     last_checked_at}}``. A taken name, a bad filter, or a semantic watch while the embedder is
-    unavailable is ``INVALID_PARAMS``, and nothing is saved.
+    unavailable is ``INVALID_PARAMS``, and nothing is saved. Over HTTP without
+    ``--include-confidential``, ``person`` resolves against people a non-confidential document
+    names, as ``brain_search``'s does, and the watch saves that person's display name.
     """
     ctx = _CONTEXT.get()
     state = ctx.get_state()
@@ -159,6 +161,10 @@ def brain_watch_add(
             filters=filters,
             mode=MODE_SEMANTIC if semantic else MODE_LEXICAL,
             matcher=_matcher(state),
+            # RM-46 sec-118b: over HTTP without --include-confidential, a person no public
+            # document names is unknown, so a PersonAmbiguous names public people only, and
+            # the watch saves the resolved display name (see ``add_watch``).
+            public_only=state.hide_confidential,
         )
     return {"watch": _watch_json(watch)}
 
