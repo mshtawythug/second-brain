@@ -21,6 +21,10 @@ from brain.cli_ingest_calendar import (
 from brain.errors import DirectoryRefreshError, describe_failure
 from brain.vault.derived_links import gws
 
+# These tests drive gws against their own doubles; the session turns the GWS-T1 switch
+# on (tests/conftest.py), so they opt out of it.
+pytestmark = pytest.mark.usefixtures("gws_switch_off")
+
 
 def _script(tmp_path: Path, body: str) -> str:
     path = tmp_path / "fake-gws"

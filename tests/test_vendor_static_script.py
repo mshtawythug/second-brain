@@ -8,12 +8,17 @@ The shipped output is pinned separately by ``tests/test_ui_vendor.py``.
 from __future__ import annotations
 
 import contextlib
+import email.message
 import http.server
 import importlib.util
+import inspect
 import io
+import re
 import sys
 import tarfile
 import threading
+import urllib.error
+import urllib.request
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import ModuleType
@@ -229,17 +234,35 @@ def test_main_write_removes_stale_files(tmp_path: Path) -> None:
     assert not (tmp_path / "stale.js").exists()
 
 
-def test_fetch_url_refuses_anything_but_the_npm_registry() -> None:
-    with pytest.raises(vendor.VendorError, match="registry"):
-        vendor.fetch_url("http://registry.npmjs.org/x.tgz")
-    with pytest.raises(vendor.VendorError, match="registry"):
-        vendor.fetch_url("https://example.org/x.tgz")
+_PROXY_VARS = ("http_proxy", "https_proxy", "all_proxy", "ftp_proxy", "no_proxy")
+
+
+@pytest.fixture(autouse=True)
+def _no_proxies(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Loopback traffic goes straight to the fake registry, whatever this machine's proxy.
+
+    Every ``*_proxy`` variable is cleared, in both cases, and ``no_proxy=*`` is set:
+    with any proxy variable present urllib reads ONLY the environment, so macOS's
+    system proxy settings are not consulted either. ``fetch_url`` itself keeps
+    honouring proxies (its docstring says why); only the tests opt out.
+    """
+    for name in _PROXY_VARS:
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.upper(), raising=False)
+    monkeypatch.setenv("no_proxy", "*")
+
+
+def test_the_tests_see_no_proxy() -> None:
+    proxies = urllib.request.getproxies()
+    assert not {"http", "https", "all"} & proxies.keys(), proxies
 
 
 class _FakeRegistry(http.server.BaseHTTPRequestHandler):
-    """A local stand-in for the registry: ``/ok`` is a direct 200, ``/hop/<code>``
-    redirects with that status to ``/ok`` (or to ``?to=`` when given), and every
-    request path is recorded so a test can see which ones were reached."""
+    """A local stand-in for the registry, recording every request path it answers.
+
+    ``/ok`` is a direct 200. ``/hop/<code>`` answers that status with a Location of
+    ``/ok`` (or of ``?to=`` when given); ``/bare/<code>`` answers it with no Location.
+    """
 
     hits: ClassVar[list[str]]
 
@@ -252,9 +275,11 @@ class _FakeRegistry(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        code, _, target = self.path.removeprefix("/hop/").partition("?to=")
+        kind, _, rest = self.path.lstrip("/").partition("/")
+        code, _, target = rest.partition("?to=")
         self.send_response(int(code))
-        self.send_header("Location", target or "/ok")
+        if kind == "hop":
+            self.send_header("Location", target or "/ok")
         self.send_header("Content-Length", "0")
         self.end_headers()
 
@@ -281,6 +306,27 @@ def _fake_registry() -> Iterator[tuple[str, list[str]]]:
         thread.join(timeout=5)
 
 
+def test_the_default_prefix_is_the_npm_registry_over_https() -> None:
+    default = inspect.signature(vendor.fetch_url).parameters["allowed_prefix"].default
+    assert default == vendor.REGISTRY_PREFIX == "https://registry.npmjs.org/"
+
+
+def test_fetch_url_refuses_anything_but_the_npm_registry() -> None:
+    """Every refused URL points at a loopback fake registry, so a broken guard
+    dials only that server (and the test sees it) and never the internet."""
+    with _fake_registry() as (base, hits):
+        port = base.rsplit(":", 1)[1].rstrip("/")
+        for url in (
+            f"{base}x.tgz",
+            f"https://127.0.0.1:{port}/x.tgz",
+            f"https://registry.npmjs.org@127.0.0.1:{port}/x.tgz",
+        ):
+            with pytest.raises(vendor.VendorError, match=r"^refusing .* only https://registry"):
+                vendor.fetch_url(url)
+
+    assert hits == [], "a refused URL was fetched"
+
+
 def test_fetch_url_returns_a_direct_200_unchanged() -> None:
     with _fake_registry() as (base, hits):
         data = vendor.fetch_url(f"{base}ok", allowed_prefix=base)
@@ -292,11 +338,59 @@ def test_fetch_url_returns_a_direct_200_unchanged() -> None:
 @pytest.mark.parametrize("code", [301, 302, 303, 307, 308])
 def test_fetch_url_refuses_a_redirect_and_never_follows_it(code: int) -> None:
     with _fake_registry() as (base, hits), pytest.raises(
-        vendor.VendorError, match=rf"refusing redirect {code} .* never through a redirect"
+        vendor.VendorError, match=rf"^refusing redirect {code} .* never through a redirect"
     ):
         vendor.fetch_url(f"{base}hop/{code}", allowed_prefix=base)
 
     assert hits == [f"/hop/{code}"], "the redirect's target was requested"
+
+
+@pytest.mark.parametrize(
+    ("path", "code", "target"),
+    [
+        ("hop/300", 300, "'/ok'"),
+        ("hop/304", 304, "'/ok'"),
+        ("hop/305", 305, "'/ok'"),
+        ("bare/301", 301, "no Location"),
+        ("bare/302", 302, "no Location"),
+    ],
+)
+def test_a_3xx_urllib_does_not_follow_gets_the_same_clean_refusal(
+    path: str, code: int, target: str
+) -> None:
+    """urllib turns these into an ``HTTPError``; ``main`` catches only
+    ``VendorError``, so without the translation they ended in a traceback."""
+    with _fake_registry() as (base, hits), pytest.raises(
+        vendor.VendorError,
+        match=rf"^refusing redirect {code} from .* to {re.escape(target)}: .* never through",
+    ) as caught:
+        vendor.fetch_url(f"{base}{path}", allowed_prefix=base)
+
+    assert hits == [f"/{path}"]
+    # The HTTPError owns the response; the refusal closes it rather than leave
+    # the socket to the garbage collector.
+    assert caught.value.__cause__.fp.closed
+
+
+def test_a_non_redirect_http_error_is_not_called_a_redirect() -> None:
+    with _fake_registry() as (base, _hits), pytest.raises(urllib.error.HTTPError) as caught:
+        vendor.fetch_url(f"{base}hop/404", allowed_prefix=base)
+
+    caught.value.close()  # the error owns the response's socket
+    assert caught.value.code == 404
+
+
+def test_the_refusing_handler_closes_the_response_it_drops() -> None:
+    """Raising skips urllib's own close; an unclosed response holds its socket."""
+    response = io.BytesIO(b"redirect body")
+    request = urllib.request.Request("http://127.0.0.1:9/x.tgz")
+
+    with pytest.raises(vendor.VendorError, match="refusing redirect 302"):
+        vendor._RefuseRedirects().redirect_request(
+            request, response, 302, "Found", email.message.Message(), "http://127.0.0.1:9/y"
+        )
+
+    assert response.closed
 
 
 def test_a_redirect_to_another_host_is_refused_before_that_host_is_reached() -> None:

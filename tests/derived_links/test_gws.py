@@ -19,6 +19,10 @@ from brain.errors import DirectoryRefreshError, GwsTimeoutError
 from brain.vault.derived_links import gws as derived_links_gws
 from brain.vault.derived_links.gws import real_gws_runner
 
+# These tests drive gws against their own doubles; the session turns the GWS-T1 switch
+# on (tests/conftest.py), so they opt out of it.
+pytestmark = pytest.mark.usefixtures("gws_switch_off")
+
 
 def _completed(stdout: str = "", stderr: str = "") -> subprocess.CompletedProcess[str]:
     """Build a ``CompletedProcess`` with the given stdout/stderr."""
