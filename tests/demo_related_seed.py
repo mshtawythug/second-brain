@@ -141,13 +141,29 @@ class ClusterEmbedder:
 
 
 def refuse_unless_demo(dsn: str) -> None:
-    """Exit unless ``dsn`` names the demo sandbox's port and database."""
-    params = conninfo_to_dict(dsn)
-    port = int(params.get("port") or 0)
-    if port != DEFAULT_DEMO_PORT or params.get("dbname") != DEMO_DB_NAME:
+    """Exit unless ``dsn`` names exactly one host, the demo port, and the demo database.
+
+    Parsed with psycopg's own ``conninfo_to_dict`` (the parse it connects with),
+    never ``urlsplit``: a URL parse misses ``?port=``/``?dbname=`` overrides. A port
+    and a host are required (absent, ``PGPORT``/``PGHOST`` would fill them), and ``service=`` and
+    multi-host lists are refused, since either can point somewhere the string does
+    not name.
+    """
+    try:
+        params = conninfo_to_dict(dsn)
+    except psycopg.ProgrammingError as error:
+        raise SystemExit(f"refusing: not a connection string ({error})") from error
+    if "service" in params:
+        raise SystemExit("refusing: service= is not allowed; name the demo host and port")
+    if any("," in str(params.get(key, "")) for key in ("host", "hostaddr", "port")):
+        raise SystemExit("refusing: one server only (no multi-host list)")
+    if not (params.get("host") or params.get("hostaddr")):
+        raise SystemExit("refusing: a host is required (PGHOST would choose one)")
+    port = str(params.get("port", ""))
+    if port != str(DEFAULT_DEMO_PORT) or params.get("dbname") != DEMO_DB_NAME:
         raise SystemExit(
             f"refusing: {DEMO_DB_NAME} on port {DEFAULT_DEMO_PORT} only "
-            f"(got db={params.get('dbname')!r} port={port})"
+            f"(got db={params.get('dbname')!r} port={port!r})"
         )
 
 
