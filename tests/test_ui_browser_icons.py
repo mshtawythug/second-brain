@@ -31,10 +31,17 @@ NOTE = {
     "body_hash": "sha256:x",
     "html": '<p>See <a href="https://example.com/" data-brain-link-kind="external">out</a>.</p>',
 }
+#: Two folders. The page opens ``n-icons``, and the tree reveals the open note
+#: (U2-10), so ``projects`` opens; ``archive`` stays collapsed for the closed twisty.
 TREE = {
-    "count": 1, "name": "", "path": "", "empty_hint": "", "note_count": 1,
-    "vault_count": 1, "ingested_count": 0, "notes": [],
+    "count": 2, "name": "", "path": "", "empty_hint": "", "note_count": 2,
+    "vault_count": 2, "ingested_count": 0, "notes": [],
     "children": [{
+        "name": "archive", "path": "archive", "count": 1, "note_count": 1,
+        "vault_count": 1, "ingested_count": 0, "children": [],
+        "notes": [{"id": "n-archived", "title": "A Synthetic Archive", "path": "archive/a.md",
+                   "draft": False, "tier": "vault", "date": "2026-01-05"}],
+    }, {
         "name": "projects", "path": "projects", "count": 1, "note_count": 1,
         "vault_count": 1, "ingested_count": 0, "children": [],
         "notes": [{"id": "n-icons", "title": "A Synthetic Draft", "path": "projects/icons.md",
@@ -117,7 +124,7 @@ def test_the_tree_and_the_note_bar_draw_icons(page: Any) -> None:
     folder.click()
     page.wait_for_selector('[role="treeitem"][aria-expanded="true"] svg.twisty')
     opened = page.locator('[role="treeitem"][aria-expanded="true"] svg.twisty')
-    assert opened.get_attribute("data-icon") == "chevron-down"
+    assert opened.evaluate_all("els => els.map(e => e.dataset.icon)") == ["chevron-down"] * 2
 
     dot = page.locator("svg.dot-draft").first
     assert dot.get_attribute("data-icon") == "circle-dot"

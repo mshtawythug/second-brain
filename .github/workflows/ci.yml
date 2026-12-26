@@ -412,6 +412,7 @@ jobs:
           tests/test_ui_browser_history.py
           tests/test_ui_browser_icons.py
           tests/test_ui_browser_ingest.py
+          tests/test_ui_browser_ingest_agent_r2.py
           tests/test_ui_browser_ingest_inbox.py
           tests/test_ui_browser_ingest_lifecycle.py
           tests/test_ui_browser_ingest_upload.py
@@ -422,6 +423,7 @@ jobs:
           tests/test_ui_browser_nav.py
           tests/test_ui_browser_note_fill.py
           tests/test_ui_browser_note_header.py
+          tests/test_ui_browser_note_open_focus.py
           tests/test_ui_browser_note_page.py
           tests/test_ui_browser_pager.py
           tests/test_ui_browser_picker.py
@@ -433,6 +435,7 @@ jobs:
           tests/test_ui_browser_states.py
           tests/test_ui_browser_store_seams.py
           tests/test_ui_browser_tabs.py
+          tests/test_ui_browser_tree.py
           tests/test_ui_browser_vendor.py
           tests/test_ui_browser_watcher.py
           -m browser --no-cov

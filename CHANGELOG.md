@@ -59,6 +59,21 @@ to `compare/v0.4.0...HEAD`. -->
    corrected AGE image re-runs setup with the stack stopped (*Fixed — the `full` profile pulled
    the old AGE image*).
 
+### Fixed — `brain ui`: the Ingest and Agent tabs' layout, wording and states (U2-22, U2-25, U2-30)
+
+- On a wide screen the Ingest tab is centred and at most 80rem wide, and Recent jobs sits directly
+  under Jobs instead of far below it. The Agent tab is centred at its reading width.
+- An Agent failure shows a command as code and never a raw error code or a stray backtick. When
+  the local model is not running, a notice above the form says so and gives the start command,
+  and it stays until a question succeeds. The form stays usable, so you can retry at once.
+- The Ingest tab's inbox says plainly what to do when no inbox folder is set up: add a manual drop
+  folder to `drop-folders.toml` in your brain home, as `docs/guides/drop-folders.md` explains.
+  Ingest is disabled in inbox mode until you pick a file, and a hint beside it says why.
+- Job times show hours and minutes only (`6:41 PM`), with the day in front for any day but today
+  (`Dec 23, 6:41 PM`).
+- On a phone, a tablet or any touch screen, the tabs' text fields and switch labels are at least
+  44px tall.
+
 ### Added — `brain ui`: a home page, folder and tag links, card lists, and a clearer note header (U2-07, U2-11, U2-26, U2-28)
 
 - The app opens on the vault's `index.md` when there is one, without adding a Back step. With no
@@ -103,6 +118,8 @@ to `compare/v0.4.0...HEAD`. -->
   plain text (a withheld snippet stays empty).
 - A folder link in a note opens the folder view even while a search is showing: the search is
   cleared first. The empty second line under the result count is gone.
+- Opening a note moves keyboard focus to its title, so a keyboard or screen-reader user lands on
+  the note; someone typing a new search while it loads keeps the caret.
 
 ### Added — `brain ui`: a Graph tab with Global, Local and Plain modes (U2-02)
 
@@ -116,7 +133,9 @@ to `compare/v0.4.0...HEAD`. -->
   zoom with the wheel, pinch, buttons or keys (0.25× to 4×), use Fit to frame everything, and
   click a node to open it in the Notes tab (behind the unsaved-draft guard).
 - Hub titles are shown in full, other titles are shortened and fade with zoom, and labels that
-  would overlap are skipped. In Local mode every direct neighbour is labelled.
+  would overlap are skipped. In Global, other titles rest at a readable strength (Plain keeps
+  v0.3.0's faint labels), and a title that would sit on another note's circle moves above its
+  own. In Local mode every direct neighbour is labelled.
 - A legend names each colour and says solid lines are written links and dashed lines are derived
   links. Hovering a node lists its derived relations with their real weights, for example
   "3 shared participants · 0.40".
@@ -153,6 +172,9 @@ to `compare/v0.4.0...HEAD`. -->
   With no note open there is no side-panel column and the button is disabled. ⌘B now hides and
   shows the vault at every width, also remembered at wide widths. Both shortcuts act only on the
   Notes tab and never while a dialog is open.
+  Off the Notes tab the two buttons are hidden but keep their place, so the tabs do not shift
+  sideways when you switch tabs. The disabled side-panel button no longer announces itself as
+  "pressed", and if it had focus when it became disabled, focus moves to the search box.
 - The vault and the side panel open as drawers on smaller windows: closed drawers cannot be
   tabbed into, Escape or a click outside closes one and returns focus to its button, choosing a
   note closes it, and on a phone a drawer takes the full width.
@@ -195,6 +217,18 @@ to `compare/v0.4.0...HEAD`. -->
   write no page, send nothing and ask the model nothing. The terminal `brain brief` still prints
   them, and MCP `brain_brief` still returns them.
 - Nothing is deleted. Brief pages already in the vault stay there and stay searchable.
+
+### Fixed — `brain ui`: the vault tree reads cleanly and shows what is open (U2-10)
+
+- Every tree row is one line. A long title ends in an ellipsis instead of wrapping onto ragged
+  extra lines, and hovering a cut-off row shows its full title. Titles read like the rest of the
+  app: no leftover `?size=…` query and no `.pdf`-style extension. Folders whose name starts with
+  `_` show without it (`_ingested` reads "ingested"); nothing else about a folder's name changes.
+- The tree never scrolls sideways, and the selected row's highlight and focus ring are no longer
+  cut off at the tree's edge.
+- Opening a note inside a closed folder opens the folders above it, scrolls the note into view
+  (clear of the tree's header) and makes it the tree's keyboard stop; you can still close that
+  folder again. Following a folder link opens and shows that folder in the tree.
 
 ### Fixed — `brain ui`: the logo and favicon, and the note fills the window (U2-01, U2-34)
 

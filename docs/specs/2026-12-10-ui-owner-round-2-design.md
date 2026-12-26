@@ -1779,8 +1779,14 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
 - **Labels** (old, `GI:159-177,1212-1232,1404-1467,1572-1634`): hubs (incident links ≥ the view's
   threshold) show the full title, larger, at full opacity; others are cut at the view's max length with
   "…" and faded by zoom (`opacity = max((k·opacityScale − 1)/3.75, 0)`), and at rest a non-hub label is
-  further dimmed to 0.15 of that (`GI:1420-1444`) in the Global, Plain and Workbench views; hover shows
-  the full title. **Ruling (the owner's "only the centre is labelled"):** in the rail card and in Local
+  further dimmed: to 0.15 of that in Plain (`GI:1420-1444`), and to **0.6** of that in Global and
+  Workbench; hover shows the full title. **Ruling (coordinator, 2026-12-25, design review M1):** v0.3.0's
+  0.15 left non-hub labels at about 1.2:1 against the paper, so only hubs could be read and the rest
+  looked like a rendering artefact in dark. The owner wants the graph *useful*: parity covers features,
+  not unreadable labels. Global and Workbench rest at 0.6 (≥3:1), never below 0.5 while the zoom
+  opacity allows it (so the phone's fitted zoom still reads, #179 design review), and collision
+  culling still thins them; Plain, the stock view, keeps 0.15. **Ruling (the owner's "only the
+  centre is labelled"):** in the rail card and in Local
   mode every depth-1 neighbour's label is shown at rest at full opacity, subject only to collision
   culling — a deliberate departure from v0.3.0's resting dim for these two views.
   **GS-00 label budget (Global and Plain, owner-directed):** only the top-k hubs by degree are labelled
@@ -1795,7 +1801,10 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
   hidden. Turn on “All derived links” to show them."
   Placement below the circle (`y + r + 3`), or centred inside a hub that fits it. **Collision culling**
   (new): labels are placed in priority order (hovered > root > neighbours of hovered > hubs by degree >
-  the rest) and a label overlapping a placed one is skipped for that frame.
+  the rest) and a label overlapping a placed one is skipped for that frame. A label that would sit across
+  another node's disc moves above its own node when that slot is clear; otherwise it is skipped, except
+  the hovered/focused node, the root, the hovered node's neighbours, the labelled depth-1 neighbours and
+  hubs, which keep the slot below (PR-S design review m6, n1-n3).
 - **Hover** (old, `GI:1255-1298,1469-1495`): the node and its neighbours stay; others fade to 0.2; active
   links take `--accent`, inactive go to 20% of their alpha. A **tooltip** (DOM, text only, +12 px from
   the pointer, max 260 px) lists the node's derived relations, one per line: "Other title — 3 shared
@@ -2019,7 +2028,7 @@ in 2.11b.
 | 11 | Hub labels: full, larger, bright | `GI:1434-1440,1884` | Same | GM `labelPlan` | Ported |
 | 12 | Label truncation per view | `GI:159-163,1572,1612-1634` | Same lengths, grapheme-safe | GM truncation | Ported |
 | 13 | Label placement (below, or inside a hub) | `GI:177,1212-1232` | Same | GM placement | Ported |
-| 14 | Label opacity by zoom, resting non-hub dim 0.15 | `GI:1575-1590,1404-1467,1420-1444` | Same in Global/Plain/Workbench; rail and Local label every depth-1 neighbour at rest (ruling, §2.6) | GM opacity | Ported (rail/Local superseded by the labelling ruling) |
+| 14 | Label opacity by zoom, resting non-hub dim 0.15 | `GI:1575-1590,1404-1467,1420-1444` | Same in Plain; Global/Workbench rest at 0.6 (ruling 2026-12-25, §2.6: 0.15 was unreadable); rail and Local label every depth-1 neighbour at rest (ruling, §2.6) | GM opacity | Ported (Global/Workbench/rail/Local superseded by the §2.6 rulings) |
 | 15 | Label collision avoidance | — (a §6.3 gap) | Greedy priority culling | GM no overlaps | New |
 | 16 | Hover focus: neighbours kept, others 0.2 | `GI:1255-1298,1469-1495,1604-1640` | Same, `--accent` active links | BT hover pixels | Ported |
 | 17 | Wiki edge solid, alpha per view | `GI:1360-1393` | Same | GM edge styles | Ported |

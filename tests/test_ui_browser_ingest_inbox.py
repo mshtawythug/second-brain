@@ -59,13 +59,16 @@ def test_the_inbox_lists_names_and_sizes_and_a_pick_is_ingested_by_name(
     assert _labels(page) == ["flonk.txt (7 bytes)"]  # the picked file left the list
 
 
-def test_submitting_without_a_pick_asks_for_one(harness: Harness) -> None:
+def test_without_a_pick_ingest_is_disabled_and_says_why(harness: Harness) -> None:
+    """U2-30: disabled, not hidden, with nothing picked; the hint says why."""
     page = _inbox_mode(harness)
     page.wait_for_selector("#ingest-inbox-list li")
 
-    page.click("#ingest-submit")
-
-    assert page.text_content("#ingest-error") == "Pick a file from the inbox."
+    assert page.is_disabled("#ingest-submit")
+    hint = page.get_attribute("#ingest-submit", "aria-describedby")
+    assert hint
+    assert page.text_content(f"#{hint}") == "Pick a file from the inbox."
+    page.evaluate("() => document.getElementById('ingest-form').requestSubmit()")
     assert harness.jobs.inbox_posts == []
 
 

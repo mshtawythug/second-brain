@@ -30,7 +30,7 @@ import {
 import { loadFacets, mountFilterRow, syncFilterControls } from "/static/js/filters.js";
 /* The two side panes and their drawers (U2-12, U2-19). Order-free: it owns the
    pane toggles and the scrim, and its subscriber only closes a drawer. */
-import { closeDrawer, wireShell } from "/static/js/shell.js";
+import { closeDrawer, showTab, wireShell } from "/static/js/shell.js";
 /* What boot shows with no note in the URL (PR-N seam, U2-07 builds on it). */
 import { showLanding } from "/static/js/landing.js";
 import {
@@ -153,7 +153,7 @@ function wireTabs() {
       }
       /* The pane toggles show only on the tab that has the panes (U2-19). */
       document.body.dataset.tab = tab.dataset.tab;
-      closeDrawer({ returnFocus: false });
+      showTab();
       if (tab.dataset.tab === "graph") {
         loadGraphTab().then((graph) => graph.showGraphTab(previous))
           .catch(() => toast("The graph could not be loaded.", "error"));

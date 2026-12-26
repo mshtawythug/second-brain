@@ -247,6 +247,40 @@ def test_a_closed_port_is_refused() -> None:
         screens.check_demo(f"http://127.0.0.1:{port}")
 
 
+@contextmanager
+def _garbage_server(reply: bytes) -> Iterator[str]:
+    """A raw socket that answers any request with ``reply`` and closes: not HTTP."""
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+
+    def answer() -> None:
+        try:
+            conn, _ = listener.accept()
+        except OSError:
+            return
+        with conn:
+            conn.recv(4096)
+            conn.sendall(reply)
+
+    thread = threading.Thread(target=answer, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{listener.getsockname()[1]}"
+    finally:
+        listener.close()
+        thread.join(timeout=5)
+
+
+def test_a_server_that_does_not_speak_http_is_refused() -> None:
+    """A status line that is not HTTP raises http.client.BadStatusLine, which is an
+    HTTPException and NOT an OSError: urllib lets it through, so fetch_health must
+    catch it itself (sec L4)."""
+    with _garbage_server(b"GARBAGE\r\n\r\n") as origin, pytest.raises(
+            screens.ScreensError, match="could not read"):
+        screens.check_demo(origin)
+
+
 def test_a_redirect_is_not_followed_to_a_demo_answer() -> None:
     """The health answer must come from the server that is captured."""
     demo = json.dumps({"status": "ok", "demo": True}).encode()

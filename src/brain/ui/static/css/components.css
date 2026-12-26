@@ -244,9 +244,12 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
 
 /* THE PANE TOGGLES (U2-12, U2-19) show at every width on the Notes tab and
    nowhere else: the Ingest and Agent tabs have no tree and no note rail.
-   js/shell.js gives each its state; `aria-pressed` on the rail's draws the
-   pressed look, so the state is visible as well as announced. */
-body:not([data-tab="notes"]) .pane-toggle { display: none; }
+   VISIBILITY, not display: the toggles keep their slot, so the tabs and the
+   right-hand controls do not jump sideways when the tab changes (display:none
+   moved the tabs 56-68px). js/shell.js also makes them inert off Notes, and
+   gives each its state; `aria-pressed` on the rail's draws the pressed look,
+   so the state is visible as well as announced. */
+body:not([data-tab="notes"]) .pane-toggle { visibility: hidden; }
 .aside-toggle[aria-pressed="true"]:not(:disabled) {
   color: var(--ink); background: var(--accent-soft); border-color: var(--accent);
 }

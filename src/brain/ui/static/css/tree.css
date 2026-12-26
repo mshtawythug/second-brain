@@ -41,6 +41,31 @@
 .tree-note .tree-label { padding-left: var(--s-5); }
 .dot-draft { color: var(--flag-draft); font-size: 0.7em; }
 
+/* ONE LINE PER ROW (U2-10). The label is a flex row; without `min-width: 0` its
+   title span refuses to shrink below its longest word, so an unbreakable name
+   pushed the row (and its selection background) past the rail's edge, and a
+   long title wrapped onto ragged second lines. Truncate instead: a scannable
+   tree is one row per item, and the full label comes back as the row's
+   `title` tooltip, set by tree.js only while the text is cut. */
+.tree-title {
+  flex: 1 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tree-label > .twisty,
+.tree-label > .dot-draft,
+.tree-label > .note-day,
+.tree-label > .folder-count { flex: none; white-space: nowrap; }
+
+/* The rail never scrolls sideways. layout.css gives it `overflow-y: auto`,
+   which forces `overflow-x` to auto as well; with one-line rows nothing is
+   wider than the rail, and a stray pixel must not buy a horizontal scrollbar. */
+.rail { overflow-x: hidden; }
+
+/* An INSET ring (gate 3, U2-10): the global ring sits 2px outside the element
+   and was cut off at the rail's edge and under the sticky .rail-head. As
+   .disc-row does. */
+.tree-label:focus-visible { outline-offset: -2px; }
+
 /* Touch targets (U2-22, gate 1): 44px rows at <=1279px or on a coarse pointer,
    as gate 1's two halves (see components.css). */
 @media (max-width: 1279px) {

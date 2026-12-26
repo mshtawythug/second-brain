@@ -10,9 +10,10 @@
  * are written by a model that read the user's documents, so a note can steer
  * them. Therefore:
  *   1. Every string from the server becomes a TEXT node: `el(..., text)` sets
- *      `textContent`, and `answerNodes` appends `createTextNode`. This file and
- *      ask.js contain no HTML sink at all; tests/test_ui_static_behaviour.py
- *      fails the build if one appears.
+ *      `textContent`, and `answerNodes` appends `createTextNode` (a failure's
+ *      backticked span is a `<code>` with `textContent`, inline_code.js).
+ *      This file and ask.js contain no HTML sink at all;
+ *      tests/test_ui_static_behaviour.py fails the build if one appears.
  *   2. Citation markers are parsed here, from the answer STRING. `[n]` becomes a
  *      link only when `n` is a `ref` in the server's citations, that citation is
  *      not withheld, and its id is a canonical UUID. The server already drops
@@ -34,6 +35,7 @@
  */
 
 import { el } from "/static/js/dom.js";
+import { codeNodes } from "/static/js/inline_code.js";
 import { CANCELLING, isActive, isTerminal, timeLabel } from "/static/js/jobs.js";
 
 /* Canonical, as Postgres prints a uuid. Anchored: nothing else may ride along. */
@@ -245,8 +247,10 @@ function detailNodes(record) {
   if (text) nodes.push(el("p", "turn-outcome", text));
   if (record.gone) nodes.push(el("p", "turn-message", GONE));
   if (record.state === "failed" && record.error) {
-    const message = el("p", "turn-message", record.error.message);
-    message.append(" ", el("code", "turn-code", record.error.code));
+    /* U2-30: a backticked command is a <code> node, and the error's code is for
+       ask.js's model-down notice, never shown. */
+    const message = el("p", "turn-message");
+    message.append(...codeNodes(String(record.error.message || "")));
     nodes.push(message);
   }
   if (record.state === "succeeded" && record.result) nodes.push(...resultNodes(record.result));
