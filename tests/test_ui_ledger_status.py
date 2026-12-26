@@ -40,9 +40,10 @@ FALLBACK_SPECIFIER = '"/static/js/fallback_copy.js"'
 
 HARNESS = """\
 import {
-  emptyLedgerMessage, ceilingNote, CEILING, UNKNOWN, FALLBACK_COPY, fallbackNotice, resultCount,
+  emptyLedgerMessage, ceilingNote, CEILING, UNKNOWN, fallbackNotice, resultCount,
   searchErrorText,
 } from "./ledger_status.mjs";
+import { SEARCH_FALLBACK as FALLBACK_COPY } from "./fallback_copy.mjs";
 
 const failures = [];
 function has(actual, needle, what) {

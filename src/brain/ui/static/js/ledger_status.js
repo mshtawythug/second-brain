@@ -1,8 +1,8 @@
 /* What the ledger says about WHY a page of results ended (#27).
  *
  * PURE, AND THAT IS WHY IT IS ITS OWN FILE. No DOM, no state, and no import but
- * the equally pure fallback_copy.js: it
- * maps a `/api/search` payload to the sentence the reader sees. `results.js`
+ * the equally pure fallback_copy.js: it maps a `/api/search` payload to the
+ * sentence the reader sees. `results.js`
  * cannot be executed outside a browser — it reaches for `document` on the first
  * line of its renderer — so a decision left inside it can only ever be grepped.
  * `tree_nav.js` was split out of `tree.js` for exactly this reason and
@@ -86,8 +86,6 @@ export function searchErrorText(error) {
 /* The text-only notice for a `fallback_code` (U2-24): plain words, no exception
    or class name (the server no longer sends any). The words live in
    fallback_copy.js, shared with the Agent turn. */
-export { SEARCH_FALLBACK as FALLBACK_COPY };
-
 export function fallbackNotice(code) {
   return fallbackCopy(SEARCH_FALLBACK, code);
 }

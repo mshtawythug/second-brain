@@ -18,7 +18,7 @@ pytestmark = pytest.mark.nodb
 
 HARNESS = """
 import { ASK_FALLBACK, SEARCH_FALLBACK, fallbackCopy } from "/static/js/fallback_copy.js";
-import { FALLBACK_COPY, fallbackNotice } from "/static/js/ledger_status.js";
+import { fallbackNotice } from "/static/js/ledger_status.js";
 
 for (const [name, table] of [["search", SEARCH_FALLBACK], ["ask", ASK_FALLBACK]]) {
   eq(Object.keys(table).sort(), ["permanent", "transient"], `${name}: two codes`);
@@ -33,8 +33,8 @@ for (const [name, table] of [["search", SEARCH_FALLBACK], ["ask", ASK_FALLBACK]]
   }
 }
 eq(ASK_FALLBACK.permanent.includes("`brain doctor`"), true, "the ask copy marks the command");
-eq(FALLBACK_COPY, SEARCH_FALLBACK, "the ledger re-exports the shared table");
 eq(fallbackNotice("permanent"), SEARCH_FALLBACK.permanent, "the ledger reads it");
+eq(fallbackNotice("transient"), SEARCH_FALLBACK.transient, "both codes");
 
 finish();
 """
@@ -46,7 +46,9 @@ def test_the_lookup_and_both_tables_behave(tmp_path: Path) -> None:
     assert result.stdout.strip() == "ok"
 
 
-#: Phrases that exist only in the copy; a surface that defines its own has one.
+#: Phrases RESERVED for ``fallback_copy.js``: any other JS file holding one, a
+#: comment included, fails the guard below. Word other features (and comments
+#: about this one) without them, or narrow the guard if a real need arises.
 _COPY_MARKERS = ("keyword matches", "meaning-based")
 
 
