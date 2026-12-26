@@ -36,6 +36,7 @@ def _group_has_live_members(pgid: int) -> bool:
     return True
 
 
+@pytest.mark.usefixtures("gws_switch_off")  # drives a stub gws (GWS-T1 switch on by default)
 @pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGHUP], ids=["SIGTERM", "SIGHUP"])
 def test_a_signal_during_a_hung_list_kills_the_gws_group(
     tmp_path: Path, signum: signal.Signals

@@ -216,6 +216,7 @@ def test_directory_refresh_loads_people_yml(
     ]
 
 
+@pytest.mark.usefixtures("gws_switch_off")  # tests the missing-gws path, not the switch
 def test_directory_refresh_continues_when_gws_missing(
     test_db: psycopg.Connection,
     fake_embedder: Any,
