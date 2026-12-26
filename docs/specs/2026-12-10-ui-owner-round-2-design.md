@@ -1668,7 +1668,7 @@ GET /api/notes/{id}/graph?depth=1..3 ─┴ graph_payload.build_payload ─▶  
   derived edge. `hidden_derived` counts the derived edges the backbone dropped, after every gate, among
   shipped nodes (after the node cap). In a rooted payload at depth 2-3 the backbone runs before the BFS,
   so a note reachable only through a thinned edge falls outside `depth` and is not shipped (the
-  research's "star plus backbone"). Local has no "All derived links" switch this round; GS-06's
+  research's "star plus backbone"). Local has no "All links" switch this round; GS-06's
   expand-in-place is the way back to it. **The Workbench always requests `?derived=all`**: its
   diagnostics and lenses (derived counts, low-confidence edges, strongest relations) must read every
   derived edge (research §7), so it has no switch and no hidden-links notice. The edge cap drops the lowest-weight derived edge first, then the lowest `shared_count`,
@@ -1815,23 +1815,33 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
   culling — a deliberate departure from v0.3.0's resting dim for these two views.
   **GS-00 label budget (Global, Plain and, since WB-scale, the Workbench; owner-directed):** only the top-k hubs by degree are labelled
   at rest, k = clamp(⌊canvas w·h / 90,000⌋, 6, 16), from those at or above the view's hub threshold
-  (Plain: degree ≥ 1), ties by id. Every resting label, a hub's included, is cut at the view's max
-  length (20 graphemes) with "…". The full title shows only for the hovered node, the focused node and
-  the root. Under a Workbench lens it shows for the lens's selection and for the notes the lens lights,
-  not for the root. The lens names at most k of the notes it lights, best connected first, and none of
-  the notes it dims (§2.7). A budgeted hub label is 1.3× and fades with zoom like the others, floored at 0.7. A
-  resting non-hub label in a budgeted view is drawn only once the zoom opacity reaches 0.45 (Global's
-  resting alpha is then at least 0.45, about 3:1 on the paper; Plain keeps its 0.15 dim), so at fit
-  only the budgeted hubs are labelled; the hovered node's neighbours are lit
-  at 1 whether or not they are hubs.
+  (Plain: degree ≥ 1), ties by id. A resting non-hub label is cut at the view's max length (20
+  graphemes) with "…". A budgeted hub's resting label keeps 28 graphemes, cut in the middle so a
+  shared prefix still ends distinctly. Hubs with different titles never share a label: the cut moves
+  later at the same length first, and the length grows only when no cut separates them (GS-00b
+  MINOR-5). The full title shows only for the hovered node, the focused node and the root. Under a
+  Workbench lens it shows for the lens's selection and for the notes the lens lights, not for the
+  root. The lens names at most k of the notes it lights, best connected first, and none of the notes
+  it dims (§2.7). A budgeted hub label is 1.3× in Global and the Workbench and 1.5× in Plain (GS-00b
+  NIT-5). It fades with zoom like the others, floored at 0.7, and drops to a quarter of that while
+  another node is hovered or focused, unless it is one of that node's neighbours (GS-00b NIT-1). A
+  resting non-hub label in a budgeted view fades in across zoom opacity 0.40–0.50: none below, half
+  its resting alpha at 0.45, all of it from 0.50 (GS-00b NIT-6; Global's resting alpha is then at
+  least 0.45, about 3:1 on the paper; Plain keeps its 0.15 dim). So at fit only the budgeted hubs are
+  labelled; the hovered node's neighbours are lit at 1 whether or not they are hubs.
   **Density-scaled edge alpha:** an edge's alpha is base × clamp(√(1,500 / drawn edges), 0.08 / base, 1).
   In Global and the Workbench this applies to derived edges only; in Plain, to every edge. An edge a
   Workbench lens lights is drawn at its full alpha, unscaled (§2.7).
-  **"All derived links"** (a switch in the Global and Plain toolbars) re-fetches with `?derived=all`.
-  It is shown only where it can change something: derived links are built and the backbone hid some,
-  or it is already on.
-  While it is off and `hidden_derived` > 0, the notice says "N weaker shared-participant links are
-  hidden. Turn on “All derived links” to show them."
+  **"All links"** (a switch in the Global and Plain toolbars; "All derived links" until GS-00b)
+  re-fetches with `?derived=all`. It is shown only where it can change something: derived links are
+  built and the backbone hid some, or it is already on. While it is off it reads "All links · N
+  hidden", and its title and accessible description say "N weaker shared-participant links are
+  hidden. Turn on to show every derived link." No canvas notice repeats it: the notice covered the
+  canvas's bottom-left on every default view of a large corpus (GS-00b MINOR-4). The short name keeps
+  Global's toolbar to one row at 1440 (MINOR-6). At ≤780 px, where the switch folds into Filters, the
+  Filters badge counts it when it is on, and a Tags mode other than the default (MINOR-7). A backbone
+  payload is reused for an all-links view only when it hid nothing and no node or edge was cut by a
+  cap. The hover tooltip lists at most 8 relations, then "+N more" (GS-00b NIT-2).
   Placement below the circle (`y + r + 3`), or centred inside a hub that fits it. **Collision culling**
   (new): labels are placed in priority order (hovered > root > neighbours of hovered > hubs by degree >
   the rest) and a label overlapping a placed one is skipped for that frame. A label that would sit across
@@ -2236,13 +2246,15 @@ iterations (a G5 change), and the coordinator decides which.
 - **G15 GS-00 graph stopgap (owner-directed, 2026-12-25; overrides G5 for the values named).** On the
   real corpus the owner found Global and Plain unusable: R2 cliques (90%+ of edges), labels everywhere,
   60 px hub discs, and Plain swamped by tag nodes. Recorded changes: the R2 backbone by default with
-  `?derived=all` behind an "All derived links" switch (§2.3); the cap ranked by `shared_count`, not
+  `?derived=all` behind an "All links" switch (§2.3; "All derived links" until GS-00b); the cap ranked by `shared_count`, not
   UUID; the hub label budget, truncation and 1.3× fading hub labels; density-scaled edge alpha; Global's
   radius ceiling 30 → 12 (24 px); Plain's tag nodes off by default with a Tags chip, and orphans hidden
   by default (§2.5, §2.6). PR-T #189 shipped the Workbench without the budget. The Workbench-at-scale
   follow-up adopted the budget, the ceiling and density alpha there, and kept full titles and
   full-strength edges for what a lens lights (§2.7). The Workbench always reads
-  `?derived=all`, so its diagnostics never count the backbone (§2.3). Research:
+  `?derived=all`, so its diagnostics never count the backbone (§2.3). GS-00b (2026-12-26) applies the
+  design review's carried follow-ups in §2.6; MINOR-2 (density by canvas area) stays with GS-12, which
+  owns density, and NIT-4 (the fit clipping at 2,200) with GS-04. Research:
   `graph-scale-research.md` rev 2 (owner's plans folder, not in the repo).
 - **G13 GraphRAG entity-graph view: not this round.** Entities come from documents, so an entity node
   can disclose a confidential document's content under the strict lens and needs its own F6 analysis;

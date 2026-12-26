@@ -31,7 +31,8 @@ from tests.test_ui_browser_graph_tab import (  # noqa: F401  (fixtures)
 pytestmark = pytest.mark.browser
 
 HUB_BUDGET_MAX = 16
-LABEL_MAX = 20
+#: A budgeted hub's resting label: 28 graphemes, cut in the middle (GS-00b MINOR-5).
+HUB_LABEL_MAX = 28
 RADIUS_MAX_PX = 24
 SIZES = [(1440, 900), (2560, 1440)]
 #: The subject's accent ring is drawn at r + 3, 3 px wide: its outer edge.
@@ -102,14 +103,15 @@ def _select(pg: Any, note_id: str) -> None:
 def test_at_rest_the_workbench_labels_a_budget_of_short_hubs(page_for: Any, width: int,
                                                              height: int) -> None:
     """GS-00 label budget for the Workbench: <= 16 resting labels, all budgeted hubs,
-    each <= 20 graphemes; no two overlapping."""
+    each <= 28 graphemes (GS-00b) and distinct; no two overlapping."""
     pg = _workbench(page_for, width, height)
 
     labels = H.debug(pg)["labels"]
 
     assert 0 < len(labels) <= HUB_BUDGET_MAX, len(labels)
     assert all(lab["hub"] for lab in labels), [lab["text"] for lab in labels if not lab["hub"]]
-    assert all(_graphemes(pg, lab["text"]) <= LABEL_MAX for lab in labels), labels
+    assert all(_graphemes(pg, lab["text"]) <= HUB_LABEL_MAX for lab in labels), labels
+    assert len({lab["text"] for lab in labels}) == len(labels), labels
     for i, a in enumerate(labels):
         for b in labels[i + 1:]:
             assert (a["x1"] <= b["x0"] or b["x1"] <= a["x0"]

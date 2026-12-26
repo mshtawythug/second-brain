@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_ui_graph_model import GRAPH_MODEL
+from tests.graph_model_node import stage_graph_modules
 
 pytestmark = pytest.mark.nodb
 
@@ -79,20 +79,30 @@ const base = { config: C.global, degree, k: 0.15, hoveredId: null, rootId: null,
 const rest = M.labelPlan(base);
 ok(rest.length > 0 && rest.length <= 14,
    `Global at rest labels at most its budget (${rest.length})`);
-ok(rest.every((l) => l.hub && [...l.text].length <= 20),
-   "every resting label is a hub, <= 20 graphemes");
+ok(rest.every((l) => l.hub && [...l.text].length <= M.HUB_LABEL_MAX),
+   "every resting label is a hub, <= 28 graphemes");
+eq(M.HUB_LABEL_MAX, 28, "GS-00b MINOR-5: hub labels keep 28 graphemes");
+eq(new Set(rest.map((l) => l.text)).size, rest.length,
+   "GS-00b MINOR-5: hubs sharing a long prefix still read differently");
+ok(rest.every((l) => /\d$/.test(l.text) && l.text.includes("\u2026")),
+   "cut in the middle: the distinctive tail survives");
 ok(rest.every((l) => l.alpha === 0.7), "zoomed out, hub labels sit at the 0.7 floor");
 near(rest[0].size, 12 * 1.3, "hub labels at 1.3x");
+near(C.plain.hubLabelMult, 1.5, "GS-00b NIT-5: Plain hub labels at 1.5x");
 /* Audit gap 1 / design MINOR-1: at a fit-like zoom M1's resting floor would draw the
    other 16 labels at ~0.21; the budget keeps them off until the zoom opacity is 0.45. */
 const fitLike = M.labelPlan({ ...base, k: 0.3 });
 ok(fitLike.length > 0 && fitLike.every((l) => l.hub),
    `at k 0.3 only hubs are labelled (${fitLike.filter((l) => !l.hub).length} others)`);
-eq(M.BUDGET_REST_MIN_OPACITY, 0.45, "the zoom-opacity threshold");
-const justBelow = (0.449 * 3.75 + 1) / 6, justAbove = (0.451 * 3.75 + 1) / 6;
-ok(M.labelPlan({ ...base, k: justBelow }).every((l) => l.hub), "below 0.45: hubs only");
-ok(M.labelPlan({ ...base, k: justAbove }).some((l) => !l.hub && l.alpha >= 0.45),
-   "from 0.45 the others follow the fade, already at about 3:1 in Global");
+eq(M.BUDGET_REST_RAMP, [0.4, 0.5], "GS-00b NIT-6: the zoom-opacity band");
+const kAt = (o) => (o * 3.75 + 1) / 6;
+eq([M.restRamp(0.3), M.restRamp(0.45), M.restRamp(0.6)], [0, 0.5, 1], "a linear ramp");
+ok(M.labelPlan({ ...base, k: kAt(0.399) }).every((l) => l.hub), "below 0.40: hubs only");
+const mid = M.labelPlan({ ...base, k: kAt(0.45) }).filter((l) => !l.hub);
+ok(mid.length > 0 && mid.every((l) => Math.abs(l.alpha - 0.225) < 1e-6),
+   "mid-band the others fade in at half their resting alpha (0.45 x 0.5)");
+ok(M.labelPlan({ ...base, k: kAt(0.5) }).some((l) => !l.hub && l.alpha >= 0.45),
+   "from 0.50 the others are at their resting alpha, about 3:1 in Global");
 const close = M.labelPlan({ ...base, k: 4 });
 ok(close.filter((l) => l.hub).every((l) => l.alpha === 1),
    "zoomed in, hubs follow the fade up to 1");
@@ -103,6 +113,9 @@ const litHub = M.labelPlan({ ...base, hoveredId: id(29),
 const litAlpha = (i) => (litHub.find((l) => l.id === id(i)) || { alpha: null }).alpha;
 eq([litAlpha(0), litAlpha(24)], [1, 1], "the hovered node's neighbours, hub or not, at 1");
 const hovered = M.labelPlan({ ...base, hoveredId: id(29) });
+const unlitHubs = hovered.filter((l) => l.hub && l.id !== id(29));
+ok(unlitHubs.length > 0 && unlitHubs.every((l) => Math.abs(l.alpha - 0.7 * 0.25) < 1e-9),
+   "GS-00b NIT-1: while a node is hovered, unlit hubs dim to a quarter");
 eq(hovered.find((l) => l.id === id(29)).text, `${long} 29`,
    "the hovered node shows its full title");
 const rooted = M.labelPlan({ ...base, rootId: id(28) });
@@ -121,6 +134,37 @@ for (const plan of [rest, fitLike, close, plain]) {
 const local = M.labelPlan({ ...base, config: C.local, degree: new Map([[id(0), 99]]), k: 4,
   nodes: [nodes[0]] });
 eq(local[0].text, `${long} 0`, "Local is unchanged: a hub keeps its full title");
+
+/* ---- GS-00b: middle ellipsis, distinct hub labels, the tooltip cap ---- */
+eq(M.truncateMiddle("short", 28), "short", "short titles are untouched");
+eq(M.truncateMiddle("abcdefghijklmnopqrstuvwxyz", 11), "abcdef\u2026wxyz", "head 6, tail 4");
+eq(M.truncateMiddle("abcdefghijklmnopqrstuvwxyz", 11, 9), "abcdefghi\u2026z", "or a given head");
+eq(M.truncateMiddle("abcdefghijklmnopqrstuvwxyz", 11, 10), "abcdefghij\u2026", "or the end cut");
+const midNumbers = new Map([[id(1), "Synthetic meeting note 0427 of a moderately long title"],
+  [id(2), "Synthetic meeting note 0607 of a moderately long title"]]);
+const moved = M.hubLabels(midNumbers, [id(1), id(2)]);
+ok(moved.get(id(1)) !== moved.get(id(2)) && [...moved.get(id(1))].length <= 28,
+   `a later cut separates titles that differ mid-way, within 28 (${moved.get(id(1))})`);
+const near27 = (n) => `Synthetic meeting note 042${n} of a moderately long title`;
+const lastPlace = M.hubLabels(new Map([[id(1), near27(7)], [id(2), near27(8)]]), [id(1), id(2)]);
+eq([lastPlace.get(id(1)), lastPlace.get(id(2))],
+   ["Synthetic meeting note 0427\u2026", "Synthetic meeting note 0428\u2026"],
+   "differing only at grapheme 27: the end is cut, still within 28");
+const sharedEnds = new Map([[id(1), `Weekly sync ${"x".repeat(30)} north ${"y".repeat(30)} end`],
+  [id(2), `Weekly sync ${"x".repeat(30)} south ${"y".repeat(30)} end`],
+  [id(3), "Same title"], [id(4), "Same title"]]);
+const labels = M.hubLabels(sharedEnds, [id(1), id(2), id(3), id(4)]);
+ok(labels.get(id(1)) !== labels.get(id(2)), "titles that differ only mid-way grow apart");
+eq(labels.get(id(3)), labels.get(id(4)), "identical titles stay identical");
+const tipGraph = { edges: [], byId: new Map([[id(0), { id: id(0), title: "Centre" }]]) };
+for (let i = 1; i <= 12; i++) {
+  tipGraph.byId.set(id(i), { id: id(i), title: `Mate ${String(i).padStart(2, "0")}` });
+  tipGraph.edges.push({ kind: "derived", src: id(0), dst: id(i), rule: "shared_thread",
+    weight: 1, evidence: {} });
+}
+const tip = M.tooltipLines(tipGraph, id(0));
+eq([tip.length, tip[0], tip[tip.length - 1]], [10, "Centre", "+4 more"],
+   "GS-00b NIT-2: the title, eight relations, then +N more");
 
 /* ---- density alpha: base x clamp(sqrt(1,500 / drawn), 0.08 / base, 1) ---- */
 near(M.densityFactor(500, 1), 1, "at or under 1,500 edges nothing changes");
@@ -180,7 +224,7 @@ def test_the_gs00_model_rules(tmp_path: Path) -> None:
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
-    shutil.copy(GRAPH_MODEL, tmp_path / "graph_model.mjs")
+    stage_graph_modules(tmp_path)
     (tmp_path / "harness.mjs").write_text(HARNESS, encoding="utf-8")
 
     result = subprocess.run(
