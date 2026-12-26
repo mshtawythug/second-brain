@@ -58,8 +58,9 @@ eq(pick(C.plain), [null, 0.9, 4.5, 0.05, 280, true, false, false, false, false, 
 eq([C.rail.labelNeighbours, C.local.labelNeighbours, C.global.labelNeighbours,
     C.plain.labelNeighbours, C.workbench.labelNeighbours],
    [true, true, false, false, false], "rail and Local label every depth-1 neighbour (ruling)");
-eq([C.global.restingDim, C.plain.restingDim, C.workbench.restingDim, C.local.restingDim],
-   [true, true, true, false], "the resting 0.15 dim is Global/Plain/Workbench only");
+eq([C.global.restingAlpha, C.workbench.restingAlpha, C.plain.restingAlpha,
+    C.local.restingAlpha, C.rail.restingAlpha], [0.6, 0.6, 0.15, 1, 1],
+   "resting non-hub alpha: 0.6 in Global/Workbench (ruling, M1), v0.3.0's 0.15 in Plain only");
 eq([C.plain.plain, C.plain.tagNodes, C.global.tagNodes], [true, true, false],
    "tag nodes are Plain's alone (row 20)");
 eq(M.ZOOM_EXTENT, [0.25, 4], "zoom extent (row 5)");
@@ -267,7 +268,16 @@ ok(!byId.has(B) && !byId.has(Cc), "non-hub labels zoomed out at rest are invisib
 const planZoom = M.labelPlan({ ...base, k: 4 });
 const zB = planZoom.find((l) => l.id === B), zC = planZoom.find((l) => l.id === Cc);
 ok(Boolean(zB) !== Boolean(zC), "two overlapping labels: one is culled");
-near((zB || zC).alpha, 1 * 0.15, "resting non-hub dim is 0.15 of the zoom opacity");
+near((zB || zC).alpha, 1 * 0.6, "Global: a resting non-hub label is 0.6 of the zoom opacity");
+near(M.labelPlan({ ...base, config: C.plain, k: 4, degree: new Map() })
+  .find((l) => !l.hub).alpha, M.labelOpacity(4, C.plain) * 0.15,
+  "Plain keeps v0.3.0's resting 0.15");
+const far = M.labelOpacity(0.5, C.global);
+near(M.labelPlan({ ...base, k: 0.5, degree: new Map(), nodes: [g.byId.get(D)],
+  positions: new Map([[D, { x: 0, y: 0, r: 4 }]]) })[0].alpha, Math.min(far, 0.5),
+  "Global's resting floor: at a phone's fitted zoom the label stays at the floor, not 0.6x");
+eq([C.global.restingFloor, C.workbench.restingFloor, C.plain.restingFloor], [0.5, 0.5, 0],
+   "the floor is Global/Workbench only");
 const hovered = M.labelPlan({ ...base, k: 4, hoveredId: Cc,
   neighbours: new Map([[Cc, new Set([B])]]) });
 ok(hovered.some((l) => l.id === Cc && l.text === "Budget Review" && l.alpha === 1),
@@ -319,7 +329,25 @@ ok(edgePlan[0].x0 >= 0 && edgePlan[0].x1 <= 375, "the label stays inside the can
 const overDisc = M.labelPlan({ ...base, k: 4, degree: new Map(),
   nodes: [g.byId.get(D), g.byId.get(B)],
   positions: new Map([[D, { x: 0, y: 0, r: 4 }], [B, { x: 0, y: 14, r: 6 }]]) });
-ok(!overDisc.some((l) => l.id === D), "D's label would cross B's disc: culled");
+const dOver = overDisc.find((l) => l.id === D);
+ok(dOver && dOver.y1 <= -4, "D's label would cross B's disc below: it moves above D (n3)");
+const boxedIn = M.labelPlan({ ...base, k: 4, degree: new Map(),
+  nodes: [g.byId.get(D), g.byId.get(B), g.byId.get(E)],
+  positions: new Map([[D, { x: 0, y: 0, r: 4 }], [B, { x: 0, y: 14, r: 6 }],
+    [E, { x: 0, y: -16, r: 6 }]]) });
+ok(!boxedIn.some((l) => l.id === D), "a disc below and above: D's label is culled");
+const boxedPos = new Map([[D, { x: 0, y: 0, r: 4 }], [B, { x: 0, y: 14, r: 6 }],
+  [E, { x: 0, y: -16, r: 6 }]]);
+const boxedNodes = [g.byId.get(D), g.byId.get(B), g.byId.get(E)];
+for (const [why, extra] of [
+  ["hovered", { hoveredId: D, degree: new Map() }],
+  ["a hub", { degree: new Map([[D, 99]]) }],
+  ["Local's depth-1 neighbour", { config: C.local, depth1: new Set([D]), degree: new Map() }],
+]) {
+  const kept = M.labelPlan({ ...base, k: 4, nodes: boxedNodes, positions: boxedPos, ...extra })
+    .find((l) => l.id === D);
+  ok(kept && kept.y0 > 0, `${why}: discs above and below, the label keeps the slot below`);
+}
 ok(M.labelPlan({ ...base, k: 4, degree: new Map(), nodes: [g.byId.get(D), g.byId.get(B)],
   hoveredId: D, positions: new Map([[D, { x: 0, y: 0, r: 4 }], [B, { x: 0, y: 14, r: 6 }]]) })
   .some((l) => l.id === D), "the hovered node's label is never culled by a disc");

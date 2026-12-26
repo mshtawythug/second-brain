@@ -16,8 +16,12 @@
 
 /* §2.5, value by value. `labelNeighbours` is the owner ruling ("only the centre
    is labelled"): the rail card and Local label the root and every depth-1
-   neighbour at rest, at full opacity; `restingDim` is v0.3.0's resting 0.15
-   dim of non-hub labels (GI:1420-1444), kept for Global, Plain and Workbench. */
+   neighbour at rest, at full opacity. `restingAlpha` multiplies a resting non-hub
+   label's zoom opacity: v0.3.0's 0.15 (GI:1420-1444) is kept for Plain only;
+   Global and Workbench rest at 0.6 (coordinator ruling 2026-12-25, design M1:
+   0.15 was about 1.2:1 and unreadable; parity is for features, not for
+   unreadable labels), never below `restingFloor` while the zoom opacity
+   allows it. Collision culling still thins them. */
 const view = (values) => Object.freeze(values);
 export const VIEW_CONFIGS = Object.freeze({
   rail: view({
@@ -25,28 +29,28 @@ export const VIEW_CONFIGS = Object.freeze({
     radial: false, hideUnconnected: false, recency: true, search: true, chips: false,
     radiusMult: 1, radiusExp: 0.5, radiusCeil: 10, hubThreshold: 6, hubLabelMult: 1.7,
     labelMax: 30, fontSize: 0.6, opacityScale: 1, wikiAlpha: 1,
-    labelNeighbours: true, restingDim: false, plain: false, tagNodes: false,
+    labelNeighbours: true, restingAlpha: 1, restingFloor: 0, plain: false, tagNodes: false,
   }),
   local: view({
     name: "local", depth: 1, scale: 1.1, repel: 3.0, centre: 0.05, linkDistance: 240,
     radial: false, hideUnconnected: true, recency: true, search: true, chips: true,
     radiusMult: 2.5, radiusExp: 0.85, radiusCeil: 25, hubThreshold: 6, hubLabelMult: 1.7,
     labelMax: 10, fontSize: 1.0, opacityScale: 6, wikiAlpha: 0.3,
-    labelNeighbours: true, restingDim: false, plain: false, tagNodes: false,
+    labelNeighbours: true, restingAlpha: 1, restingFloor: 0, plain: false, tagNodes: false,
   }),
   global: view({
     name: "global", depth: null, scale: 0.9, repel: 4.5, centre: 0.05, linkDistance: 280,
     radial: true, hideUnconnected: true, recency: false, search: true, chips: true,
     radiusMult: 2, radiusExp: 0.85, radiusCeil: 30, hubThreshold: 12, hubLabelMult: 2.0,
     labelMax: 20, fontSize: 1.0, opacityScale: 6, wikiAlpha: 0.25,
-    labelNeighbours: false, restingDim: true, plain: false, tagNodes: false,
+    labelNeighbours: false, restingAlpha: 0.6, restingFloor: 0.5, plain: false, tagNodes: false,
   }),
   workbench: view({
     name: "workbench", depth: null, scale: 0.9, repel: 4.5, centre: 0.05, linkDistance: 280,
     radial: true, hideUnconnected: false, recency: false, search: true, chips: true,
     radiusMult: 2, radiusExp: 0.85, radiusCeil: 30, hubThreshold: 8, hubLabelMult: 1.8,
     labelMax: 24, fontSize: 1.0, opacityScale: 6, wikiAlpha: 0.25,
-    labelNeighbours: false, restingDim: true, plain: false, tagNodes: false,
+    labelNeighbours: false, restingAlpha: 0.6, restingFloor: 0.5, plain: false, tagNodes: false,
   }),
   /* "stock" (GI:396,518-543): every brain extension off, tag nodes on. */
   plain: view({
@@ -54,7 +58,7 @@ export const VIEW_CONFIGS = Object.freeze({
     radial: true, hideUnconnected: false, recency: false, search: false, chips: false,
     radiusMult: 1, radiusExp: 0.5, radiusCeil: 10, hubThreshold: null, hubLabelMult: null,
     labelMax: 20, fontSize: 0.6, opacityScale: 1, wikiAlpha: 1,
-    labelNeighbours: false, restingDim: true, plain: true, tagNodes: true,
+    labelNeighbours: false, restingAlpha: 0.15, restingFloor: 0, plain: true, tagNodes: true,
   }),
 });
 
@@ -357,7 +361,9 @@ export function labelPlan(input) {
     if (rk <= 1 || hub || (rk === 3)) alpha = 1;
     else if (rk === 2) alpha = 1;
     else if (activeId) alpha = base * 0.2;
-    else alpha = config.restingDim ? base * 0.15 : base;
+    /* The floor keeps a resting label at ≥3:1 at the phone's fitted zoom
+       (design review of #179, M2) while the zoom fade still wins far out. */
+    else alpha = Math.max(base * config.restingAlpha, Math.min(base, config.restingFloor));
     if (alpha <= 0.01) continue;
     const full = hub || isActive(n.id);
     const text = full ? n.title : truncate(n.title, config.labelMax);
@@ -366,21 +372,30 @@ export function labelPlan(input) {
     const w = measure(text, size);
     const ink = hub && w <= 2 * p.r - 2 && input.inkFor ? input.inkFor(n.id) : null;
     const inside = ink !== null;
-    const y = inside ? p.y : p.y + p.r + LABEL_GAP;
     /* A label below a node near the canvas edge is slid back inside it (never cut
        at x = 0); a label inside its node stays centred on it. */
     const x = inside || !input.width ? p.x : clamp(p.x, w / 2 + 2, Math.max(w / 2 + 2, input.width - w / 2 - 2));
-    const box = { x0: x - w / 2, x1: x + w / 2,
-      y0: inside ? y - size / 2 : y, y1: inside ? y + size / 2 : y + size };
-    if (placed.some((o) => !(box.x1 <= o.x0 || o.x1 <= box.x0 || box.y1 <= o.y0 || o.y1 <= box.y0))) {
-      continue;
-    }
+    const at = (y) => ({ y, x0: x - w / 2, x1: x + w / 2,
+      y0: inside ? y - size / 2 : y, y1: inside ? y + size / 2 : y + size });
+    const clearOfLabels = (b) => !placed.some((o) =>
+      !(b.x1 <= o.x0 || o.x1 <= b.x0 || b.y1 <= o.y0 || o.y1 <= b.y0));
+    const below = at(inside ? p.y : p.y + p.r + LABEL_GAP);
+    /* A label that would overlap one already placed is skipped (§2.6). */
+    if (!clearOfLabels(below)) continue;
     /* A label written across another node's disc reads as that node's (design
-       review m6): culled, except for the labels the owner asked to always see:
-       the hovered/focused node, the root, the active node's neighbours, the
-       depth-1 neighbours the rail and Local label (§2.6 ruling) and hubs. Those
-       give way only to another label. */
-    if (rk > 3 && !hub && discs.hits(box, n.id)) continue;
+       review m6), so it moves above its node when that slot is clear (design n3).
+       If it is not, the label is culled, except for the labels the owner asked to
+       always see: the hovered/focused node, the root, the active node's
+       neighbours, the depth-1 neighbours the rail and Local label (§2.6 ruling)
+       and hubs, which keep the below slot. */
+    let chosen = below;
+    if (!inside && discs.hits(below, n.id)) {
+      const above = at(p.y - p.r - LABEL_GAP - size);
+      const exempt = rk <= 3 || hub;
+      if (clearOfLabels(above) && !discs.hits(above, n.id)) chosen = above;
+      else if (!exempt) continue;
+    }
+    const { y, ...box } = chosen;
     placed.push({ id: n.id, text, x, y, size, alpha, hub, inside, ink, ...box });
   }
   return placed;
