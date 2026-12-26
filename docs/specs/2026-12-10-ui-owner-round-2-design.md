@@ -1836,6 +1836,11 @@ Ported from `GI:334-385,880-1000,924-961`; `GS:332-490`.
   RELATIONS** (top 5) — ranked: written links first, then derived by weight descending (v0.3.0 listed the
   first 8 neighbours unranked; a recorded improvement); each relation a button that selects it. Empty
   states as old ("Select a node to inspect relations.").
+- **Recorded departures (PR-T).** Incoming and Outgoing keep the selected node lit (v0.3.0 dimmed it,
+  which hid the subject of the question). Suspicious lights only the low-confidence links (v0.3.0 lit
+  the selected node's links, which said nothing about confidence). Missing with nothing selected lights
+  only links between two missing nodes (v0.3.0 left every link lit). At ≤599 px the lens hints are not
+  drawn; each button keeps its hint as `aria-description`.
 
 ### 2.8 The rail's "Graph view" card (the old sidebar)
 
