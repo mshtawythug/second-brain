@@ -91,8 +91,10 @@ function apply() {
   const d = wb.selectedId && wb.diagnostics.get(wb.selectedId);
   const order = d ? new Map(d.order.map((id, i) => [id, i])) : null;
   if (view) view.setLens({ ...lens, order });
+  /* An empty lens says so; a capped one counts the links past its cap (§2.7). */
   const empty = lens.dims && lens.matches === 0 ? W.LENS_EMPTY[wb.lens] : null;
-  if (wb.status && wb.status.textContent !== (empty || "")) wb.status.textContent = empty || "";
+  const line = empty || W.lensCapText(lens);
+  if (wb.status && wb.status.textContent !== line) wb.status.textContent = line;
   renderInspector();
 }
 

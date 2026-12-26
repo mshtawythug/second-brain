@@ -367,12 +367,22 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
      `generated_pages.DAILY_BRIEF_SQL` composes it (an alias, not a second pattern), so browse and
      the newest-brief read tighten to the anchored pattern; `activity.recent_captures` and the watch
      reads already compose it; and a parity test pins the uses to one answer. Plan M10b.
-   - **BF-03 (deferred, owner-visible; called BF-02 until 2026-12-26, when master's #167 shipped a
-     different BF-02, `brain dedup` never pairs a brief page).** `brain review weekly`'s "New captures" uses its own query and
-     will list daily brief pages, the same class of bug as BF-01. Fixed after #161 with the shared brief
-     signal: the fix must exclude brief pages, via `brief_page.IS_BRIEF_PAGE_SQL` or by reading through
-     `recent_captures(..., exclude_briefs=True)` (the keyword defaults to `False`). Mentioned to the
-     owner.
+   - **BF-03 (fixed 2026-12-26, owner-visible; called BF-02 until 2026-12-26, when master's #167
+     shipped a different BF-02, `brain dedup` never pairs a brief page).** `brain review weekly`'s
+     "New captures" used its own query and listed daily brief pages, the same class of bug as BF-01.
+     Fixed with the shared brief signal, no new predicate: `activity.iter_ingested_docs` gains
+     `exclude_briefs` (default `False`, composing `brief_page.IS_BRIEF_PAGE_SQL` exactly as
+     `recent_captures` does) and `review.weekly.build_weekly_report` passes `True`, which covers
+     the terminal, `--json`, `--wiki` and MCP `brain_review_weekly`. The graph path's two window
+     reads compose the same predicate: `weekly_active_communities` (a brief's edges never make a
+     community "active") and `_community_window_docs` (a brief is never a theme's representative
+     document, so its title never reaches the theme synthesis). The test that pinned the old
+     behaviour (`test_the_weekly_review_reader_still_sees_brief_pages`) is flipped to assert
+     exclusion through `build_weekly_report`. Not changed: a community's STORED summary (written by
+     `brain graphrag communities build` from all its members' documents, not this week's), the
+     activity window (documents the owner opened, which can include a brief they read, and on the
+     no-graph path the tag-cluster themes built from it), and graph extraction itself, which still
+     records a brief's mentions.
 9. **GWS-T1 Google Workspace kill switch (owner-adjacent fix to master, not a UI ticket).** `brain
    ingest-stdin --source krisp` triggers a `gws` calendar and people directory refresh against the
    owner's real Google account even in test and E2E runs (seen in BF-01's fourth scenario; it failed with
@@ -1817,18 +1827,30 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
   at rest, k = clamp(⌊canvas w·h / 90,000⌋, 6, 16), from those at or above the view's hub threshold
   (Plain: degree ≥ 1), ties by id. A resting non-hub label is cut at the view's max length (20
   graphemes) with "…". A budgeted hub's resting label keeps 28 graphemes, cut in the middle so a
-  shared prefix still ends distinctly. Hubs with different titles never share a label: the cut moves
-  later at the same length first, and the length grows only when no cut separates them (GS-00b
-  MINOR-5). The full title shows only for the hovered node, the focused node and the root. Under a
-  Workbench lens it shows for the lens's selection and for the notes the lens lights, not for the
-  root. The lens names at most k of the notes it lights, best connected first, and none of the notes
-  it dims (§2.7). A budgeted hub label is 1.3× in Global and the Workbench and 1.5× in Plain (GS-00b
-  NIT-5). It fades with zoom like the others, floored at 0.7, and drops to a quarter of that while
-  another node is hovered or focused, unless it is one of that node's neighbours (GS-00b NIT-1). A
-  resting non-hub label in a budgeted view fades in across zoom opacity 0.40–0.50: none below, half
-  its resting alpha at 0.45, all of it from 0.50 (GS-00b NIT-6; Global's resting alpha is then at
-  least 0.45, about 3:1 on the paper; Plain keeps its 0.15 dim). So at fit only the budgeted hubs are
-  labelled; the hovered node's neighbours are lit at 1 whether or not they are hubs.
+  shared prefix still ends distinctly. Hubs with different titles never share a label: in one step
+  the cut keeps a head one past the longest prefix a hub shares with its nearest title, to the end of
+  the word that tells them apart, and a middle-cut tail under 4 graphemes becomes an end cut; the
+  length grows past 28 only for a longer shared prefix (GS-00b MINOR-5, design MINOR-B, code H1). The
+  collision set is the whole drawn graph's budget, not what is on screen, and the result is reused
+  while the hubs and titles are unchanged. A hub label is measured at the weight it is drawn at. The
+  full title shows only for the hovered node, the focused node and the root. Under a Workbench lens it
+  shows for the lens's selection and for the notes the lens lights, not for the root. The lens names
+  at most k of the notes it lights, in the subject's relation order (`lensOrder`, degree as the
+  tie-break and fallback), and none of the notes it dims (§2.7). A budgeted hub label is 1.3× in
+  Global and the Workbench and 1.5× in Plain (GS-00b NIT-5). It fades with zoom like the others,
+  floored at 0.7, and drops to a quarter of that while another node is hovered or focused, unless it
+  is one of that node's neighbours (GS-00b NIT-1). A resting non-hub label in a budgeted view fades in
+  across zoom opacity 0.40–0.50: none below, half its resting alpha at 0.45, all of it from 0.50
+  (GS-00b NIT-6; Global's resting alpha is then at least 0.45, about 3:1 on the paper; Plain keeps its
+  0.15 dim). So at fit only the budgeted hubs are labelled; the hovered node's neighbours are lit at 1
+  whether or not they are hubs. Past `HOVER_CAP_FROM` = 48 lit neighbours (3 × the largest k;
+  fixed, so a resize does not change which names show) the hovered or focused node's neighbours
+  are named like a lens's lit notes: at most k, best connected first, and 4 px of vertical air
+  between them when more than k are on screen (NIT-A, GS-00b design review: hovering the
+  Workbench's largest hub stacked every neighbour that fitted into one block). Below 48 a hover is
+  unchanged, with no cap and no air: every neighbour that fits is named. That is what hover is for,
+  and a 20-link hub never crowded (PR #203 design review M1, m1). An unbudgeted view (rail, Local)
+  is unchanged.
   **Density-scaled edge alpha:** an edge's alpha is base × clamp(√(1,500 / drawn edges), 0.08 / base, 1).
   In Global and the Workbench this applies to derived edges only; in Plain, to every edge. An edge a
   Workbench lens lights is drawn at its full alpha, unscaled (§2.7).
@@ -1929,7 +1951,8 @@ Ported from `GI:334-385,880-1000,924-961`; `GS:332-490`.
   fade, and density-scaled alpha on derived edges.
   - A lens still says what it is about. Its selection (or the open note, with no lens) and the notes it
     lights keep their full titles at full strength, ranked above the budget.
-  - The lens names at most k = clamp(⌊canvas w·h / 90,000⌋, 6, 16) of the notes it lights, by degree.
+  - The lens names at most k = clamp(⌊canvas w·h / 90,000⌋, 6, 16) of the notes it lights, in the subject's
+    relation order (`lensOrder`, degree as the tie-break and fallback; see below).
     Without this cap a hub selected in Overview stacked 21 full titles over the cluster. A lit note past
     the cap is named on hover or focus. The selection and hover/focus are never capped.
   - A note the lens dims gets no label. It was placed faded to about 0.03, which was noise: 61 labels at
@@ -1948,10 +1971,29 @@ Ported from `GI:334-385,880-1000,924-961`; `GS:332-490`.
     (the subject and the lit notes) keep 4 px of vertical air between them. A lens that can name
     every lit note adds no air, so each one is still named (PR-T M1). A full lens or subject title wider than the canvas less 4 px is cut to
     fit with "…". A hovered note keeps its full title (the tooltip has it).
-  - **Recorded, unchanged:** Evidence, and Missing or Suspicious with nothing selected, light most
-    derived edges. Those draw at the full 0.4, unthinned, per the "lens-lit edges full" rule, which on
-    a dense graph brings back the derived hairball. A cap or density for lenses that light most of the
-    graph is a follow-up.
+  - **The lens edge cap (the lens-cap follow-up, team-lead ruling).** Evidence and Suspicious (with
+    or without a selection) and Missing with nothing selected light derived links across the whole
+    graph; drawn at the full 0.4 they brought the derived hairball back. Those lenses now keep at most
+    `LENS_EDGE_BUDGET` = 40 of the derived links they light. The 40 are ranked: the selection's own
+    links first, then weight, then the better-connected pair (the sum of the two ends' links in view),
+    then a stable key, so the same links win whatever order they arrive in. The ranking is computed
+    once per shown graph and lens; a new selection (hover) only re-picks.
+    - The kept links are drawn in their own style (`STRONG_EDGE`): 1.5 px, a [6, 3] dash, alpha
+      0.9, the derived-link colour (never the accent, which is hover's), stroked over the rest. A
+      full-alpha 0.5 px dash did not stand out of the faint ones (PR #199 design review MAJOR).
+    - The rest stay lit (not dimmed) at the density alpha. Written links are never capped.
+    - The live status line under the rail counts them: "Strongest 40 derived links shown; +N more
+      lit." Stacked (below 900 px) its row is held even when empty, so choosing a capped lens does not
+      move the canvas.
+    - Missing with a selection lights only the selection's links and is not capped, nor are Overview,
+      Incoming and Outgoing (all about the selection), as the ruling says.
+    - **Recorded departures from the ruling:** (1) Suspicious is capped with a selection too: it lights
+      the same graph-wide set either way, and the selection's links rank first. (2) The budget is a
+      fixed 40, not scaled to the canvas, so the count read out does not change when the window does.
+    - With every clique link at weight 0.4, the pair tie-break decides the 40.
+  - **The subject's clear space.** The lens subject's label keeps `SUBJECT_LABEL_AIR` = 8 px clear on
+    every side. A lit name, bold hub names included, that would sit closer is not drawn there (PR
+    #193 design nit: a lit hub's bold name stacked 4 px under the subject's).
   - The edges a dimming lens lights are drawn at their full alpha with no density factor. Dimmed edges
     are density-scaled, then faded to 20%.
   - A lens that dims nothing (Overview with no selection) leaves every edge density-scaled, as in

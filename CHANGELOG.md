@@ -169,6 +169,14 @@ to `compare/v0.4.0...HEAD`. -->
   as more of them are drawn. A lens still shows what it is about: its note and the notes it lights
   are named in full, and the links it lights are drawn at full strength. The selected note's name is
   bold and in the accent colour, and no other name is drawn across its ring.
+- The Evidence and Suspicious lenses, and Missing with nothing selected, light derived links across
+  the whole graph. They now draw only the 40 strongest of those as bolder dashed lines, the
+  selected note's own links first, and draw the rest faintly. The line under the lenses counts the faint
+  ones ("+N more lit"). The selected note's name also keeps 8 px of space around it, so a lit
+  note's name no longer sits right under it.
+- Pointing at a very busy note (more than 48 neighbours) in Global, Plain or the Workbench names only
+  its best-connected neighbours, with space between them, instead of piling every neighbour's
+  name into one block. Pointing at a smaller note is unchanged.
 
 ### Added — `brain ui`: a Graph tab with Global, Local and Plain modes (U2-02)
 
@@ -287,6 +295,10 @@ to `compare/v0.4.0...HEAD`. -->
     label, is not listed by `brain dedup list`, MCP `brain_dedup_list` or the Ingest tab, and is
     not counted by the brief. It is not purged; an open one is dropped, like any open pair that
     no longer verifies, when either end is next re-signed.
+  - It is not listed under "New captures" in `brain review weekly` (terminal, `--json`, `--wiki`
+    and MCP `brain_review_weekly`), nor counted as one. On the graph path it is never a theme's
+    document or a title given to the theme synthesis, and its links alone never make a theme
+    (BF-03).
   - A brief page moved or renamed elsewhere in the vault is treated as an ordinary note.
 - Owner ruling: a brief is made only for fresh news, meaning a recent capture or a watch hit. For
   the `--wiki` page and the delivered message, the hits are the ones the owner has not yet been

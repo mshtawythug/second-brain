@@ -1,6 +1,10 @@
-/* graph_labels.js — the graph's label text, pure: grapheme-safe cuts and the
-   budgeted hubs' distinct resting labels (GS-00b). Split out of graph_model.js to
-   keep it under the 800-line ceiling; graph_model.js re-exports every name. */
+/* graph_labels.js — the graph's label text and placement geometry, pure:
+   grapheme-safe cuts, the budgeted hubs' distinct resting labels (GS-00b), the
+   width fit of a full title, and the label-against-disc tests labelPlan places
+   with. Split out of graph_model.js to keep it under the 800-line ceiling;
+   graph_model.js re-exports the text names. */
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 /* GS-00b MINOR-5: a budgeted hub's resting label keeps up to 28 graphemes, cut in
    the middle so a shared prefix ("Weekly sync with …") still ends distinctly. */
@@ -92,4 +96,54 @@ function separate(group, parts, cut, max) {
   if (wordEnd <= max - 1 || head > max - 1) head = wordEnd;
   if (head <= max - 1 && max - 1 - head < MIN_TAIL) head = max - 1;
   for (const id of group) cut.set(id, { max: Math.max(max, head + 1), head });
+}
+
+/* Does a label box cross a disc grown by `pad`? */
+export function boxTouchesDisc(b, c, pad) {
+  const dx = c.x - clamp(c.x, b.x0, b.x1);
+  const dy = c.y - clamp(c.y, b.y0, b.y1);
+  return dx * dx + dy * dy < (c.r + pad) * (c.r + pad);
+}
+
+/* The longest cut of `title` whose width fits `room` (PR #193 design review: at
+   375 px a full lens title ran off the canvas). */
+export function fitTitle(title, size, measure, room) {
+  if (measure(title, size) <= room) return title;
+  let lo = 2;
+  let hi = graphemes(title).length - 1;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (measure(truncate(title, mid), size) <= room) lo = mid; else hi = mid - 1;
+  }
+  return truncate(title, lo);
+}
+
+/* A uniform grid over the node discs, so the label-on-disc test stays O(labels)
+   rather than O(labels × nodes) at 3,000 nodes. */
+const DISC_CELL = 64;
+export function discGrid(nodes, positions) {
+  const cells = new Map();
+  const key = (cx, cy) => `${cx},${cy}`;
+  for (const n of nodes) {
+    const p = positions.get(n.id);
+    if (!p) continue;
+    for (let cx = Math.floor((p.x - p.r) / DISC_CELL); cx <= Math.floor((p.x + p.r) / DISC_CELL); cx++) {
+      for (let cy = Math.floor((p.y - p.r) / DISC_CELL); cy <= Math.floor((p.y + p.r) / DISC_CELL); cy++) {
+        const k = key(cx, cy);
+        if (!cells.has(k)) cells.set(k, []);
+        cells.get(k).push({ id: n.id, ...p });
+      }
+    }
+  }
+  const touches = (b, c) => boxTouchesDisc(b, c, 0);
+  return {
+    hits(box, ownId) {
+      for (let cx = Math.floor(box.x0 / DISC_CELL); cx <= Math.floor(box.x1 / DISC_CELL); cx++) {
+        for (let cy = Math.floor(box.y0 / DISC_CELL); cy <= Math.floor(box.y1 / DISC_CELL); cy++) {
+          for (const c of cells.get(key(cx, cy)) || []) if (c.id !== ownId && touches(box, c)) return true;
+        }
+      }
+      return false;
+    },
+  };
 }

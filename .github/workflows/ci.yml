@@ -411,6 +411,7 @@ jobs:
           tests/test_ui_browser_graph_tab_states.py
           tests/test_ui_browser_graph_tab_view.py
           tests/test_ui_browser_history.py
+          tests/test_ui_browser_hover_cap.py
           tests/test_ui_browser_icons.py
           tests/test_ui_browser_ingest.py
           tests/test_ui_browser_ingest_agent_r2.py
@@ -420,6 +421,7 @@ jobs:
           tests/test_ui_browser_inspector_blocks.py
           tests/test_ui_browser_layout.py
           tests/test_ui_browser_lede.py
+          tests/test_ui_browser_lens_cap.py
           tests/test_ui_browser_middle_column.py
           tests/test_ui_browser_nav.py
           tests/test_ui_browser_note_fill.py
