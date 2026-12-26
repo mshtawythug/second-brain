@@ -35,6 +35,9 @@
   display: grid;
   gap: var(--s-5);
   max-width: 46rem;
+  /* Centred (U2-25): the measure sits in the middle of a wide screen, not
+     against its left edge. */
+  margin-inline: auto;
   padding: var(--s-6) var(--s-7);
 }
 
@@ -51,7 +54,11 @@
   line-height: var(--lead-read);
 }
 
-.agent-pane .agent-unavailable {
+/* The model-down notice (U2-30, js/ask.js), above the form until an ask
+   succeeds. The same voice as the unavailable notice. */
+.agent-pane .agent-model-notice code { font-family: var(--font-mono); font-size: 0.9em; }
+.agent-pane .agent-unavailable,
+.agent-pane .agent-model-notice {
   margin: 0;
   padding: var(--s-3) var(--s-4);
   border-left: 3px solid var(--flag-draft);
@@ -262,7 +269,8 @@
 .agent-pane .turn-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .agent-pane .turn-outcome { font-weight: 600; color: var(--ink); }
 .agent-pane .turn-message { color: var(--ink); }
-.agent-pane .turn-code { color: var(--ink-muted); font-family: var(--font-mono); }
+/* A backticked span in a failure (U2-30): the machine face. */
+.agent-pane .turn-message code { font-family: var(--font-mono); font-size: 0.9em; }
 .agent-pane .turn-note,
 .agent-pane .turn-notice,
 .agent-pane .turn-withheld {
@@ -328,6 +336,22 @@
 }
 
 /* ----------------------------------------------------------- responsive --- */
+
+/* U2-22: the switch label is a 24px hit area with a fine pointer and 44px at
+   gate 1's touch sizes (restated here because this rule outranks
+   controls.css's); the buttons, picker and textarea are
+   already at least that (components.css, controls.css, min-height 5rem). */
+.agent-pane .agent-check > label {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--target-fine);
+}
+@media (max-width: 1279px) {
+  .agent-pane .agent-check > label { min-block-size: 2.75rem; }
+}
+@media (pointer: coarse) {
+  .agent-pane .agent-check > label { min-block-size: 2.75rem; }
+}
 
 @media (max-width: 780px) {
   .agent-pane .agent-layout { padding: var(--s-5) var(--s-4); }

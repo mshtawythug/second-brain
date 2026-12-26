@@ -1,13 +1,23 @@
-/* The ledger: the result list, the latency line, and the debounced search. */
+/* The ledger: the result list, the count line, and the debounced search.
+ *
+ * DESIGNED STATES (U2-16): loading is a three-row skeleton in the rows' own
+ * shape, so nothing shifts when the rows land; no results names the query, shows
+ * the active filters as removable chips and "Clear filters" (the "try fewer
+ * filters" hint only when a filter is set); an error gives the reason and Retry.
+ * The meta line is the count alone (U2-24): no phase timing ships to the browser.
+ */
 
 import { api } from "/static/js/api.js";
 import { $, el, syncTruncationTitles, watchTruncation } from "/static/js/dom.js";
 import { dayTime } from "/static/js/dates.js";
-import { icon, rowIconName } from "/static/js/icons.js";
+import { icon, rowIconName, withIcon } from "/static/js/icons.js";
 import { displayTitle } from "/static/display_name.js";
 import { dispatch, state } from "/static/js/store.js";
 import { openNote } from "/static/js/inspector.js";
-import { ceilingNote, emptyLedgerMessage } from "/static/js/ledger_status.js";
+import { activeChips } from "/static/js/filters.js";
+import {
+  ceilingNote, emptyLedgerMessage, fallbackNotice, resultCount, searchErrorText,
+} from "/static/js/ledger_status.js";
 import { pagerModel } from "/static/js/pager.js";
 
 /* Row icons come from the ONE map in js/icons.js (spec gate 3): the emoji table
@@ -21,6 +31,41 @@ import { pagerModel } from "/static/js/pager.js";
    this route does not return. */
 const NO_DATE = "—";
 
+/* Rows in the loading skeleton (U2-16). */
+const SKELETON_ROWS = 3;
+
+function renderSkeleton(host) {
+  for (let i = 0; i < SKELETON_ROWS; i += 1) {
+    const item = el("li", "result-skeleton");
+    item.setAttribute("aria-hidden", "true");
+    item.append(el("span", "skeleton-bar skeleton-gutter"), el("span", "skeleton-bar skeleton-title"),
+      el("span", "skeleton-bar skeleton-line"));
+    host.appendChild(item);
+  }
+}
+
+function renderError(host) {
+  const item = el("li", "error-state");
+  item.setAttribute("role", "alert");
+  item.appendChild(el("p", "state-text", state.searchError || "Search failed."));
+  const retry = withIcon(el("button", "ghost-btn state-retry"), "refresh-cw", "Retry");
+  retry.type = "button";
+  retry.addEventListener("click", () => { runSearch(); });
+  item.appendChild(retry);
+  host.appendChild(item);
+}
+
+/* No results: the query and why (U2-16). The filters that may be the cause,
+   with "Clear filters", are the row's chips just above, so neither is drawn a
+   second time here. */
+function renderEmpty(host, meta) {
+  const item = el("li", "empty-state");
+  const filtered = activeChips(state.filters).length > 0;
+  item.appendChild(el("p", "state-text",
+    emptyLedgerMessage(meta, { filtered, query: state.q.trim() })));
+  host.appendChild(item);
+}
+
 export function renderResults() {
   const host = $("results");
   host.textContent = "";
@@ -31,38 +76,35 @@ export function renderResults() {
      disabling the buttons on that render would destroy the focus of the very
      click that started it, on every page turn. The list below it is cleared
      either way, so a live pager over a "searching…" ledger is momentary. */
-  if (state.searchStatus === "loading") { $("meta").textContent = "searching…"; return; }
+  host.setAttribute("aria-busy", state.searchStatus === "loading" ? "true" : "false");
+  if (state.searchStatus === "loading") {
+    $("meta").textContent = "Searching…";
+    renderSkeleton(host);
+    return;
+  }
   if (state.searchStatus === "error") {
     $("meta").textContent = "";
-    host.appendChild(el("li", "error-state", state.searchError || "search failed"));
+    renderError(host);
     /* No payload means no page to be on. Offering Next beside an error would
        advertise navigation through results that were never returned. */
     renderPager(null);
     return;
   }
   if (state.searchStatus === "idle") {
-    $("meta").textContent = ""; $("meta-sub").textContent = "";
+    $("meta").textContent = "";
     renderPager(null);
     return;
   }
 
   const meta = state.meta || {};
-  const timing = meta.timing_ms || {};
-  const total = meta.total_documents != null ? meta.total_documents : state.results.length;
-  const seconds = timing.total != null ? (timing.total / 1000).toFixed(1) : "?";
-  $("meta").textContent = `${total} notes · ${seconds} s`;
-
-  /* The honest phase split. A search on a real corpus is dominated by the
-     embedding round-trip, so showing only a total would imply a speed the
-     product does not have. In FTS-only mode the embed phase disappears. */
-  const parts = [];
-  if (timing.embed != null) parts.push(`embed ${(timing.embed / 1000).toFixed(1)}`);
-  if (timing.sql != null) parts.push(`rank ${(timing.sql / 1000).toFixed(1)}`);
-  /* Present only when the reranker stage ran (RM-14a); applied or skipped, it
-     cost the time. */
-  if (timing.rerank != null) parts.push(`rerank ${(timing.rerank / 1000).toFixed(1)}`);
-  if (meta.fts_only) parts.push("fts-only");
-  $("meta-sub").textContent = parts.join(" · ");
+  /* The count alone (U2-24): the route ships no timings, and a stub or an older
+     server that still sends `timing_ms` is ignored. */
+  /* No rows: the empty state says so, so no "0 notes" above it. With rows, the
+     count is never below the rows shown (`total_documents` counts lexical
+     matches only, so vector-only hits report 0). */
+  const rows = state.results.length;
+  const counted = { ...meta, total_documents: Math.max(meta.total_documents ?? 0, rows) };
+  $("meta").textContent = rows === 0 ? "" : resultCount(counted, rows);
 
   if (state.results.length === 0) {
     /* WHICH empty page this is (#27). Both ranking legs cap their candidate
@@ -71,7 +113,7 @@ export function renderResults() {
        hardcoded sentence that used to live here told the second reader to go
        and broaden a query that was already over-matching. The server says which
        ending happened; `ledger_status.js` only picks the words. */
-    host.appendChild(el("li", "empty", emptyLedgerMessage(meta)));
+    renderEmpty(host, meta);
     return;
   }
 
@@ -104,7 +146,9 @@ export function renderResults() {
        is duplication, not information. */
     const source = el("div", "source-cell");
     source.appendChild(icon(rowIconName(result), { className: "source-icon" }));
-    source.appendChild(el("span", null, result.source_kind || "—"));
+    /* A null source kind is the vault tier: its word is "vault", never a dash
+       (the search payload carries no vault_path to ask). */
+    source.appendChild(el("span", null, result.source_kind || "vault"));
     gutter.appendChild(source);
     /* One line, the app's one format (U2-04): `<time>` via formatDay, never a
        raw timestamp. */
@@ -151,14 +195,13 @@ export function renderResults() {
 /* The text-only notice (RM-03). Shown only beside the results of a READY
    answer whose `fallback` is set; every other render (loading, error, idle, a
    normal answer) hides AND empties it, so a notice can never outlive the
-   search it describes. The note is server-built and class-only, and it is
-   still set as textContent, never parsed: the one innerHTML in the front end
-   is the server-rendered note body. */
+   search it describes. Since U2-24 the server sends a code, never its own text
+   (which named exception classes): `fallbackNotice` words it plainly. */
 function renderFallbackNotice() {
   const notice = $("search-fallback");
   const meta = state.meta || {};
   const shown = state.searchStatus === "ready" && meta.fallback != null;
-  notice.textContent = shown ? (meta.fallback_note || "") : "";
+  notice.textContent = shown ? fallbackNotice(meta.fallback_code) : "";
   notice.hidden = !shown;
 }
 
@@ -272,7 +315,7 @@ export async function runSearch() {
     });
   } catch (error) {
     if (error.name === "AbortError") return;
-    state.searchError = error.message;
+    state.searchError = searchErrorText(error);
     dispatch({ searchStatus: "error" });
   }
 }

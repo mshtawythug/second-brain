@@ -968,7 +968,7 @@ def check_quiet_text_uses_muted(css: str) -> None:
     KEPT as a source guard rather than converted, and the reason is specific.
     ``test_quiet_text_meets_AA_against_its_own_background`` measures a real
     contrast ratio, which is strictly better evidence — but it measures ONE
-    element (``.meta-sub``, falling back to ``.gutter``) in ONE theme.
+    element (``.meta-line``, falling back to ``.gutter``) in ONE theme.
 
     SEVEN rules were repointed, re-derived by counting ``--ink-faint`` consumers
     in ``git show HEAD:src/brain/ui/static/app.css`` — **eight** then, exactly
@@ -986,7 +986,7 @@ def check_quiet_text_uses_muted(css: str) -> None:
     """
     # The six text rules that were repointed. `.twisty` is the seventh repoint
     # but is a UI glyph judged at 3:1, so it is listed separately in the CSS.
-    for selector in ("#q::placeholder", "kbd.hint", ".meta-sub", ".gutter",
+    for selector in ("#q::placeholder", "kbd.hint", ".meta-line", ".gutter",
                      ".empty, .error-state", ".wikilink--unresolved"):
         # The trailing " {" is load-bearing: a bare ".gutter" matches the
         # `.mono, .meta-line, .gutter, kbd { font-variant-numeric: ... }` rule
@@ -2216,10 +2216,14 @@ GUARDS: list[tuple[str, object, str, str, str, int]] = [
      "  color: var(--ink-muted);",
      "kbd.hint {\n  font-family: var(--font-mono); font-size: var(--t-meta);\n"
      "  color: var(--ink-faint);", 1),
-    ("ink-faint-meta-sub", check_quiet_text_uses_muted, "css/*",
-     ".meta-sub {\n  font-family: var(--font-mono); font-size: var(--t-meta);\n"
+    # `.meta-sub` was removed (always empty after U2-24); `.meta-line` is the
+    # quiet meta text that remains, styled the same way.
+    ("ink-faint-meta-line", check_quiet_text_uses_muted, "css/*",
+     ".meta-line {\n  margin-top: var(--s-2);\n"
+     "  font-family: var(--font-mono); font-size: var(--t-meta);\n"
      "  color: var(--ink-muted);\n}",
-     ".meta-sub {\n  font-family: var(--font-mono); font-size: var(--t-meta);\n"
+     ".meta-line {\n  margin-top: var(--s-2);\n"
+     "  font-family: var(--font-mono); font-size: var(--t-meta);\n"
      "  color: var(--ink-faint);\n}", 1),
     ("ink-faint-empty-state", check_quiet_text_uses_muted, "css/*",
      ".empty, .error-state { color: var(--ink-muted); font-style: italic; }",
@@ -2412,10 +2416,13 @@ GUARDS: list[tuple[str, object, str, str, str, int]] = [
     # all eleven sites is the shape that produces that.
     ("hidden-toggle-scan-finds-nothing", check_hidden_toggles_survive_the_cascade,
      # UI-05: + #agent-mode-field; M5: + 8 in js/picker.js; PR-N: + the
-     # drawer scrim (shell.js) and the new-note title hint (main.js). PR-R:
-     # + 3 in js/note_header.js (breadcrumb segments and the "…" item) and
-     # + 2 in js/move_dialog.js (the error line, the new-folder field).
-     "static/*", ".hidden =", ".hiddenFlag =", 46),
+     # drawer scrim (shell.js) and the new-note title hint (main.js); PR-P: + 3
+     # in js/date_range.js (the popover) and + 2 in js/filters.js (the chips and
+     # the idle-filter hint); PR-R: + 3 in js/note_header.js (breadcrumb
+     # segments and the "…" item) and + 2 in js/move_dialog.js (the error line,
+     # the new-folder field); PR-V: + 3 in js/ask.js (the model-down notice) and
+     # + 2 in js/ingest.js (the inbox submit hint).
+     "static/*", ".hidden =", ".hiddenFlag =", 56),
     # The DISCOVERY clause. `toast()`'s element stops being resolvable, the site
     # count is unchanged so the first assertion stays green, and only
     # "cannot tell what this hides" can fire. A guard that skipped the site
@@ -2773,7 +2780,7 @@ def test_no_stale_exemptions() -> None:
 #: Clause (e) below charges one required entry per loop member, because a
 #: ``for`` over six selectors is six claims wearing one ``assert``. That is true
 #: when the members can regress independently — ``.gutter`` can lose
-#: ``--ink-muted`` while ``.meta-sub`` keeps it — and FALSE when they form a
+#: ``--ink-muted`` while ``.meta-line`` keeps it — and FALSE when they form a
 #: chain, where violating a later member necessarily violates an earlier one and
 #: the earlier assertion reports first.
 #:

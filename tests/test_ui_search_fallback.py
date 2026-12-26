@@ -4,7 +4,10 @@ Roadmap ticket RM-03 (spec ``docs/specs/2026-10-23-roadmap-completion-design.md`
 Before it, a down embedder made the Notes tab answer ``503
 embedding_unavailable`` and show nothing. Now the route goes through
 ``brain.search_fallback`` like ``brain search`` and MCP ``brain_search`` do, and
-returns the same four ``fallback*`` keys beside ``meta``.
+returns ``fallback`` and, since U2-24, a content-free ``fallback_code``
+(``"transient"`` or ``"permanent"``) instead of the CLI's four keys: the
+``fallback_reason`` and ``fallback_note`` the CLI and MCP keep name exception
+classes, which never reach the browser. Nor does ``timing_ms``.
 
 Real Postgres (the 5434 test database) and the real ``hybrid_search``, wrapped
 in a recording double so a test can see what the route asked for. The failing
@@ -13,6 +16,7 @@ embedders come from ``tests/embed_down.py``. All data is synthetic.
 from __future__ import annotations
 
 import contextlib
+import json
 import time
 import uuid
 from pathlib import Path
@@ -31,6 +35,7 @@ from brain.ui.app import create_app
 from brain.ui.context import UiContext
 from brain.vault import init_vault
 from tests.embed_down import SECRET_DETAIL, BrokenEmbedder, QueryEmbedDownEmbedder
+from tests.ui_search_payload import timing_keys_in
 
 pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
 
@@ -43,8 +48,25 @@ SEEDED = 6
 #: A nonsense term so nothing here depends on real content.
 TERM = "glacier"
 
-#: The four keys every surface carries (``brain.search_fallback.fallback_json``).
-FALLBACK_KEYS = ("fallback", "fallback_reason", "fallback_transient", "fallback_note")
+#: The route's two fallback keys (U2-24), always present.
+FALLBACK_KEYS = ("fallback", "fallback_code")
+
+#: The CLI's keys the route must NOT ship: they name exception classes (U2-24).
+CLI_ONLY_KEYS = ("fallback_reason", "fallback_transient", "fallback_note")
+
+#: Exception class names a fallback can be built from (``tests/embed_down.py``,
+#: ``brain.embeddings``); none may appear anywhere in the JSON (U2-24).
+EXCEPTION_NAMES = ("OllamaEmbedError", "OllamaEmbedContextOverflow", "ConnectError")
+
+
+def _assert_no_internals(payload: dict[str, Any]) -> None:
+    """No CLI-only fallback key, no exception class name, no timing (U2-24)."""
+    for key in CLI_ONLY_KEYS:
+        assert key not in payload, key
+    text = json.dumps(payload)
+    for name in EXCEPTION_NAMES:
+        assert name not in text, name
+    assert timing_keys_in(payload) == set()
 
 
 class RecordingSearch:
@@ -161,13 +183,9 @@ def test_a_down_embedder_returns_text_only_results_and_says_so(
     payload = response.json()
     assert payload["results"], "a text-only search over matching notes found nothing"
     assert payload["fallback"] == "fts_only"
-    assert payload["fallback_transient"] is True
-    assert payload["fallback_reason"] == "OllamaEmbedError"
-    assert payload["fallback_note"]
-    assert "comes back when the embedder does" in payload["fallback_note"]
-    # The meta line's `fts-only` marker reads this (results.js).
+    assert payload["fallback_code"] == "transient"
+    _assert_no_internals(payload)
     assert payload["fts_only"] is True
-    assert payload["timing_ms"]["embed"] is None
     # The retry is the text-only one; the first attempt was the hybrid one.
     assert [call.get("fts_only") for call in search.calls] == [False, True]
 
@@ -183,13 +201,13 @@ def test_a_permanent_failure_points_at_brain_doctor(
     payload = client.get("/api/search", params={"q": TERM}).json()
 
     assert payload["fallback"] == "fts_only"
-    assert payload["fallback_transient"] is False
-    assert "brain doctor" in payload["fallback_note"]
+    assert payload["fallback_code"] == "permanent"
+    _assert_no_internals(payload)
     assert payload["results"]
 
 
 @pytest.mark.usefixtures("seeded")
-def test_a_context_overflow_says_shorten_the_query(
+def test_a_context_overflow_ships_a_code_not_its_class_name(
     test_db: psycopg.Connection[Any], ui_cfg: Config, fake_embedder: Any
 ) -> None:
     client = _client(
@@ -200,8 +218,8 @@ def test_a_context_overflow_says_shorten_the_query(
     payload = client.get("/api/search", params={"q": TERM}).json()
 
     assert payload["fallback"] == "fts_only"
-    assert payload["fallback_reason"] == "OllamaEmbedContextOverflow"
-    assert "BRAIN_OLLAMA_EMBED_NUM_CTX" in payload["fallback_note"]
+    assert payload["fallback_code"] == "permanent"
+    _assert_no_internals(payload)
 
 
 @pytest.mark.usefixtures("seeded")
@@ -223,7 +241,7 @@ def test_the_exception_message_never_reaches_the_wire(
 
 
 @pytest.mark.usefixtures("seeded")
-def test_a_healthy_search_carries_four_null_keys(
+def test_a_healthy_search_carries_two_null_keys(
     test_db: psycopg.Connection[Any], ui_cfg: Config, fake_embedder: Any
 ) -> None:
     """Always present, so the client reads one shape (``null`` = no fallback)."""
@@ -233,6 +251,7 @@ def test_a_healthy_search_carries_four_null_keys(
     payload = client.get("/api/search", params={"q": TERM}).json()
 
     assert {key: payload[key] for key in FALLBACK_KEYS} == dict.fromkeys(FALLBACK_KEYS)
+    _assert_no_internals(payload)
     assert payload["fts_only"] is False
     assert len(search.calls) == 1
 
@@ -384,4 +403,114 @@ def test_telemetry_duration_covers_both_attempts(
     assert duration_ms >= int(SlowQueryEmbedDownEmbedder.DELAY_S * 1000)
     # The diagnostics describe the text-only run, not the failed attempt.
     assert fts_count == payload["fts_count"]
-    assert payload["timing_ms"]["total"] >= SlowQueryEmbedDownEmbedder.DELAY_S * 1000
+    # The wait is counted in the telemetry row above, not shipped (U2-24).
+    assert timing_keys_in(payload) == set()
+
+
+# ------------------------------------------- the payload's shape (U2-24) --
+
+#: Every top-level key ``GET /api/search`` ships: the paging echo, the ranking
+#: status, ``search_meta_json``'s keys minus ``timing_ms``, the two fallback
+#: keys and the results. Pinned, so a key added later is a decision, not drift.
+RESPONSE_KEYS = frozenset({
+    "session_id", "query", "offset", "limit", "ranking",
+    "total_documents", "returned", "fts_count", "results_tokens",
+    "embed_cached", "fts_only", "facets",
+    "fallback", "fallback_code", "results",
+})
+
+
+@pytest.mark.usefixtures("seeded")
+@pytest.mark.parametrize("down", [False, True])
+def test_the_response_key_set_is_pinned(
+    test_db: psycopg.Connection[Any], ui_cfg: Config, fake_embedder: Any, down: bool
+) -> None:
+    embedder = _down(fake_embedder) if down else fake_embedder
+    client = _client(test_db, ui_cfg, embedder, RecordingSearch())
+
+    payload = client.get("/api/search", params={"q": TERM}).json()
+
+    assert set(payload) == RESPONSE_KEYS
+    _assert_no_internals(payload)
+
+
+# ------------------------------------------ plain snippets (U2-05(a), Q16) --
+
+
+class BypassingSearch(RecordingSearch):
+    """``hybrid_search`` with the route's sensitivity filter dropped: a bypass."""
+
+    def __call__(self, conn: psycopg.Connection[Any], **kwargs: Any) -> Any:
+        kwargs.pop("sensitivity", None)
+        return super().__call__(conn, **kwargs)
+
+
+def _ingest_markdown(
+    conn: psycopg.Connection[Any], embedder: Any, key: str, content: str
+) -> str:
+    return str(ingest_document(
+        conn,
+        embedder=embedder,
+        doc=ExtractedDoc(
+            title=f"Glacier markdown {key}", content=content, content_type="note",
+            source_path=None, metadata={},
+        ),
+        source_kind="manual",
+        source_external_id=f"manual:ui-glacier-md-{key}",
+        tags=["field"],
+    ).document_id)
+
+
+MARKDOWN = (
+    f"## Survey\n\nThe **{TERM}** front moved; see [[people/Synthetic Person|the lead]]"
+    " and `gauge-7`.\n\n- first item\n- second item\n"
+)
+
+
+def test_a_snippet_ships_as_plain_text(
+    test_db: psycopg.Connection[Any], ui_cfg: Config, fake_embedder: Any
+) -> None:
+    doc_id = _ingest_markdown(test_db, fake_embedder, "plain", MARKDOWN)
+    client = _client(test_db, ui_cfg, fake_embedder, RecordingSearch())
+
+    payload = client.get("/api/search", params={"q": TERM}).json()
+
+    (hit,) = [r for r in payload["results"] if r["id"] == doc_id]
+    snippet = hit["snippet"]
+    assert TERM in snippet
+    for marker in ("**", "##", "[[", "]]", "`", "people/", "\n"):
+        assert marker not in snippet, (marker, snippet)
+    assert "the lead" in snippet
+
+
+def test_a_withheld_snippet_stays_empty_after_the_plain_pass(
+    test_db: psycopg.Connection[Any], ui_cfg: Config, fake_embedder: Any
+) -> None:
+    """The redaction ORDER (spec §3, PR-P Sec): plain first, then ``_redact``.
+
+    Titles shown, bodies withheld, and a search that bypassed the sensitivity
+    filter: the confidential hit reaches the second layer, which keeps the row
+    (titles may be shown) and blanks its snippet. Were the plain pass run after
+    ``_redact``, nothing would change here, so the control below proves the
+    snippet is non-empty when the body may be served.
+    """
+    doc_id = _ingest_markdown(test_db, fake_embedder, "secret", MARKDOWN)
+    test_db.execute(
+        "UPDATE documents SET sensitivity=%s WHERE id=%s", (CONFIDENTIAL, doc_id)
+    )
+    params = {"q": TERM, "limit": "50"}
+
+    withheld = _client(
+        test_db, ui_cfg, fake_embedder, BypassingSearch(),
+        serve_confidential=False, serve_titles=True,
+    ).get("/api/search", params=params).json()
+    served = _client(
+        test_db, ui_cfg, fake_embedder, RecordingSearch(),
+        serve_confidential=True, serve_titles=True,
+    ).get("/api/search", params=params).json()
+
+    (control,) = [r for r in served["results"] if r["id"] == doc_id]
+    assert control["snippet"], "control: the served snippet must be non-empty"
+    (hit,) = [r for r in withheld["results"] if r["id"] == doc_id]
+    assert hit["snippet"] == ""
+    assert hit["withheld"] is True

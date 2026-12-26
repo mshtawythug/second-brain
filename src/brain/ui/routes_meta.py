@@ -130,9 +130,11 @@ async def facets(request: Request) -> JSONResponse:
 
     These are the *unfiltered* vocabularies used to populate the controls before
     a query runs. Once a search has run, F5's ``compute_facets`` supplies
-    match-scoped counts on the search response itself, and the UI prefers those
-    — a dropdown showing corpus totals next to a filtered result set would be
-    actively misleading.
+    match-scoped counts on the search response itself, and the Tag picker
+    refills from those (``static/js/filters.js``, U2-08), so its counts describe
+    the results. The Source and Type pickers keep these corpus vocabularies. (This
+    said "the UI prefers those" before any UI code read them; PR-P made the Tag
+    half of it true and narrowed the sentence to what is.)
 
     GATED ON ``serve_confidential_titles``, because this IS a listing surface.
     The spec's Appendix B-18 concluded it was not — "``ui/routes_meta.py:32``

@@ -1,15 +1,14 @@
-"""Stage time in the footer and in ``brain ui``'s ``timing_ms`` (RM-14a).
+"""Stage time in the CLI footer (RM-14a).
 
 ``SearchDiagnostics.total_ms`` is ``hybrid_search``'s own wall clock; a ranking
 stage runs after it. So wherever a total is SHOWN beside a stage's time, the
 stage's time is added to it, or the footer would read ``rerank 412ms · total
-8ms``. With no stage, both projections are exactly what they were.
+8ms``. With no stage, the footer is exactly what it was. (``brain ui`` no longer
+ships phase timings at all, U2-24, so ``timing_with_stages`` is gone.)
 """
 from __future__ import annotations
 
-from typing import Any
-
-from brain.format_search import search_meta_line, timing_with_stages
+from brain.format_search import search_meta_line
 from brain.search import SearchDiagnostics
 from brain.search_pipeline import StageReport
 
@@ -46,33 +45,3 @@ def test_a_skipped_stage_still_cost_its_time() -> None:
 def test_an_unknown_total_stays_unknown() -> None:
     line = search_meta_line(_diag(total_ms=None), returned=3, stages=[RERANK])
     assert line.endswith("rerank 412ms")
-
-
-def _meta() -> dict[str, Any]:
-    return {
-        "returned": 3,
-        "timing_ms": {"embed": 5820.4, "sql": 214.1, "facets": None, "total": 6041.7},
-        "fts_only": False,
-    }
-
-
-def test_timing_with_no_stage_is_the_meta_unchanged() -> None:
-    meta = _meta()
-    assert timing_with_stages(meta, ()) == _meta()
-
-
-def test_timing_gains_the_stage_and_a_total_that_includes_it() -> None:
-    meta = _meta()
-
-    out = timing_with_stages(meta, [RERANK])
-
-    assert out["timing_ms"] == {
-        "embed": 5820.4, "sql": 214.1, "facets": None, "total": 6454.0, "rerank": 412.3,
-    }
-    assert out["returned"] == 3
-    assert meta == _meta()  # not mutated
-
-
-def test_timing_keeps_a_null_total_null() -> None:
-    meta = {**_meta(), "timing_ms": {**_meta()["timing_ms"], "total": None}}
-    assert timing_with_stages(meta, [RERANK])["timing_ms"]["total"] is None

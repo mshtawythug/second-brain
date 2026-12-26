@@ -15,6 +15,7 @@ from typing import Any
 
 from brain.ui.render import render_markdown
 from tests.ui_boot import wait_for_boot
+from tests.ui_middle_harness import result_row, search_payload
 
 HOME_ID = "0a0a0a0a-0000-4000-8000-000000000001"
 OTHER_ID = "0b0b0b0b-0000-4000-8000-000000000002"
@@ -109,6 +110,13 @@ class ApiStub:
             return tree_for(list(self.notes.values()), self.folders)
         if path == "/api/facets":
             return FACETS
+        # The tag index (the idle Tag picker's counts since PR-P), and a search
+        # that always finds one synthetic note, so a test can put a search on
+        # screen before following a link.
+        if path == "/api/tags":
+            return {"tags": FACETS["tags"], "count": len(FACETS["tags"])}
+        if path == "/api/search":
+            return search_payload([result_row(1)])
         match = re.fullmatch(r"/api/notes/([^/]+)", path)
         return self.notes.get(match.group(1)) if match else None
 
