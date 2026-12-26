@@ -46,16 +46,18 @@ const der = (a, b, weight) => ({ src: id(a), dst: id(b), kind: "derived",
 const wiki = (a, b) => ({ src: id(a), dst: id(b), kind: "wiki" });
 
 /* 100 notes. Derived links: 10 at 1.0 (notes 0-9 to 10-19), 20 at 0.7 (20-39 to
-   40-59), 50 at 0.4 (60-99 in a chain, plus 10 from note 5 to 60-69). Written links:
+   40-59), 50 at 0.4 (60-99 in a chain, plus 10 from note 95 to 60-69). Written links:
    0→1, 1→0 and 2→3 (2 and 3 stay "missing": no incoming, no outgoing). 80 derived
    links in all. */
 const nodes = Array.from({ length: 100 }, (_, i) => node(i));
 const strong1 = Array.from({ length: 10 }, (_, i) => der(i, 10 + i, 1));
 const mid = Array.from({ length: 20 }, (_, i) => der(20 + i, 40 + i, 0.7));
 const chain = Array.from({ length: 40 }, (_, i) => der(60 + i, i === 39 ? 60 : 61 + i, 0.4));
-const fromFive = Array.from({ length: 10 }, (_, i) => der(5, 60 + i, 0.4));
+/* Note 95 (late in key order, so only the pair tie-break can pick its links) is the
+   best-connected 0.4 note: 10 links to 60-69 on top of its 2 in the chain. */
+const fromHub = Array.from({ length: 10 }, (_, i) => der(95, 60 + i, 0.4));
 const written = [wiki(0, 1), wiki(1, 0), wiki(2, 3)];
-const view = { nodes, edges: [...strong1, ...mid, ...chain, ...fromFive, ...written] };
+const view = { nodes, edges: [...strong1, ...mid, ...chain, ...fromHub, ...written] };
 const diag = W.diagnostics(view);
 const lens = (name, selectedId = null, v = view) =>
   W.lensActive(name, { view: v, diagnostics: v === view ? diag : W.diagnostics(v), selectedId });
@@ -71,9 +73,9 @@ const evStrong = strongOf(ev);
 eq(evStrong.length, 40, "Evidence lights 40 derived links at full strength");
 eq(ev.more, 40, "and counts the other 40 as more lit");
 ok([...strong1, ...mid].every((e) => ev.strong(e)), "every 1.0 and 0.7 link is among them");
-/* Of the 0.4 links, the ones at note 5 (5 links of its own + the chain's 2) win
-   the pair tie-break over the chain's (2 + 2), and those at 60-69 among the chain. */
-ok(fromFive.every((e) => ev.strong(e)), "the better-connected 0.4 pairs come next");
+/* Of the 0.4 links, note 95's (12 links + 3 at 60-69) win the pair tie-break over
+   the chain's (2 or 3 at each end), though the chain's come first by key. */
+ok(fromHub.every((e) => ev.strong(e)), "the better-connected 0.4 pairs come next");
 ok(chain.filter((e) => ev.strong(e)).length === 0,
    `no chain-only link fits (${chain.filter((e) => ev.strong(e)).length})`);
 eq(W.lensCapText(ev), "Strongest 40 derived links shown; +40 more lit.", "the status line");
@@ -98,9 +100,9 @@ ok(miss.more > 0 && strongOf(miss).length === 40,
    `Missing, nothing selected: capped (${miss.more})`);
 ok(miss.edge(written[2]) && miss.strong(written[2]),
    "a written link Missing lights is never capped");
-const missSel = lens("missing", id(5));
+const missSel = lens("missing", id(95));
 eq([missSel.strong, missSel.more], [null, 0],
-   "Missing with a selection lights its 11 links only: under the cap");
+   "Missing with a selection lights its 12 links only: under the cap");
 
 /* ---- The lenses about the selection are never capped ---- */
 const fan = { nodes, edges: Array.from({ length: 60 }, (_, i) => der(0, 1 + i, 0.4)) };
