@@ -201,6 +201,35 @@ def test_build_brief_gates_the_page_and_delivery_and_never_lists_drafts(
         assert "Draft Example" not in surface
 
 
+def test_new_entities_alone_publish_no_brief(
+    test_db: psycopg.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Standing state (BF-01 ruling): no page, no model call, nothing sent."""
+    # Two days back: inside the 7-day entity window, well clear of the 24-hour capture window
+    # even if the database clock and the host clock drift apart.
+    two_days_ago = datetime.now(UTC) - timedelta(days=2)
+    entity = seed_entity(test_db, "Open Example", created_at=two_days_ago)
+    seed_mention(test_db, entity, seed_doc(test_db, ingested_at=two_days_ago))
+    calls: list[BriefData] = []
+
+    def _suggest(brief: BriefData, _cfg: Config) -> list[str]:
+        calls.append(brief)
+        return ["synthetic step"]
+
+    monkeypatch.setattr(brief_mod, "suggest_next_steps", _suggest)
+    channel = _FakeChannel()
+
+    data, written = build_brief(
+        _cfg(tmp_path), on_date=ON_DATE, since_hours=24, todo_since_days=7, enrich=True,
+        wiki=True, delivery_env=EMAIL_ENV, delivery_channel=channel,
+    )
+
+    assert [e.name for e in data.new_entities] == ["Open Example"]
+    assert written is None
+    assert calls == []
+    assert channel.sent == []
+
+
 def test_new_entities_alone_do_not_cost_a_second_suggestion_call(
     test_db: psycopg.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

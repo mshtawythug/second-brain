@@ -19,17 +19,21 @@ load-bearing.
 default turned fail-closed for the published People Hub. The flag is inert for
 this caller (identities come from ``directory_entries``, not from the doc scan),
 and the comment exists to say so -- an inherited fail-closed default in a
-query-filter resolver would be a policy decision nobody made.
+query-filter resolver would be a policy decision nobody made. (Since RM-46 it
+passes ``public_only`` instead, and the flag is live; see the next paragraph.)
 
-**Why it grew for RM-46 (+5, ``e569ccb2``):** :func:`resolve_person_to_keys`
-gained ``public_only``, so over HTTP a person no non-confidential document names
-is unknown. Reasoned inline at that branch.
+**Why it grew for RM-46 (+5, ``e569ccb2``):** ``resolve_person_to_keys`` takes
+``public_only``, so over HTTP a person no non-confidential document names is
+unknown; the reason is inline there. (This pointer was owed since then.)
+
+**Why it grew for the watch round trip:** :class:`PersonMatch` carries
+``directory_name``, the untitled directory key; its docstring says why.
 
 **Why it grew in PR-M (U2-11):** ``doc_date`` on :class:`DocumentRow`, filled by
 :func:`fetch_document`, so the note header can show the same date every listing
 row shows instead of the sync-reset ``ingested_at``. Reasoned inline at the field.
 
-All reasons are recorded here and inline at their points of growth, as the
+These reasons are recorded here and inline at their points of growth, as the
 ceiling rule requires.
 """
 import re
@@ -147,10 +151,17 @@ class PersonMatch:
     overlap with a doc's ``documents.participants`` array to count as a
     match. Q1-C uses this to power ``--person`` on ``brain search`` /
     ``brain explain`` / MCP ``brain_search``.
+
+    ``directory_name`` is the matched record's own directory key, before
+    title-casing. Grew (see the module docstring): ``str.title()`` does not
+    round-trip every name (a word starting ``ı`` becomes ``I``), so a caller
+    that saves the person to resolve again later (an HTTP-added watch) saves
+    this, which always resolves back to the same person.
     """
 
     display_name: str
     keys: list[str]
+    directory_name: str
 
 
 def _canonicalize_display_name(name: str) -> str:
@@ -283,15 +294,15 @@ def resolve_person_to_keys(
     if not needle:
         raise PersonNotFound(name_or_email)
 
-    # ``exclude_confidential=False`` for the same reason as ``min_docs=0``
-    # and the empty ``owner_keys``: this resolver maps a ``--person`` argument
-    # onto an IDENTITY, and identities come from ``directory_entries``, not
-    # from the doc scan. Narrowing the scan cannot narrow the answer here
-    # (every record is built from a directory key regardless of its doc
-    # count), so the flag is inert — but it is passed explicitly rather than
-    # inherited, because inheriting a fail-closed default into a filter
-    # resolver would be a silent policy decision the day that stops being
-    # true. Display rules must not gate a query filter.
+    # ``exclude_confidential`` is passed explicitly, never inherited: this
+    # resolver maps a ``--person`` argument onto an IDENTITY, and identities
+    # come from ``directory_entries``, not from the doc scan, so on the local
+    # surfaces (``public_only=False``) the flag cannot narrow the answer and
+    # display rules must not gate a query filter. Over HTTP (``public_only``)
+    # it is live: it narrows each record's ``docs`` to non-confidential ones,
+    # which the filter below reads. Inheriting a fail-closed default here
+    # would be a silent policy decision; this states the policy instead.
+    # (Until 2026-12-25 this said the flag was always False and inert.)
     records = aggregate_people(
         conn, owner_keys=frozenset(), min_docs=0, exclude_confidential=public_only
     )
@@ -307,6 +318,7 @@ def resolve_person_to_keys(
             if email.casefold() == needle:
                 return PersonMatch(
                     display_name=humanize_display_name(rec.display_name),
+                    directory_name=rec.display_name,
                     keys=_expand_keys_with_directory_variants(
                         conn, display_name=rec.display_name, emails=rec.all_emails
                     ),
@@ -341,6 +353,7 @@ def resolve_person_to_keys(
             canonical_rec = sorted(members, key=lambda r: r.display_name)[0]
             return PersonMatch(
                 display_name=humanize_display_name(canonical_rec.display_name),
+                directory_name=canonical_rec.display_name,
                 keys=_expand_keys_with_directory_variants(
                     conn,
                     display_name=canonical_rec.display_name,

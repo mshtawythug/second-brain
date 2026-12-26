@@ -359,7 +359,8 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
      `generated_pages.DAILY_BRIEF_SQL` composes it (an alias, not a second pattern), so browse and
      the newest-brief read tighten to the anchored pattern; `activity.recent_captures` and the watch
      reads already compose it; and a parity test pins the uses to one answer. Plan M10b.
-   - **BF-02 (deferred, owner-visible).** `brain review weekly`'s "New captures" uses its own query and
+   - **BF-03 (deferred, owner-visible; called BF-02 until 2026-12-26, when master's #167 shipped a
+     different BF-02, `brain dedup` never pairs a brief page).** `brain review weekly`'s "New captures" uses its own query and
      will list daily brief pages, the same class of bug as BF-01. Fixed after #161 with the shared brief
      signal: the fix must exclude brief pages, via `brief_page.IS_BRIEF_PAGE_SQL` or by reading through
      `recent_captures(..., exclude_briefs=True)` (the keyword defaults to `False`). Mentioned to the
