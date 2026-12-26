@@ -31,6 +31,7 @@ from tests.ui_ask_harness import (
     AskHarness,
     Frame,
     _ask_harness_fixture,  # noqa: F401 — registers `ask_harness`
+    result,
 )
 from tests.ui_ingest_harness import (
     Harness,
@@ -226,6 +227,59 @@ def test_a_hostile_failure_message_still_raises_the_notice_without_a_command(
     assert notice.locator("code").count() == 0
     assert notice.locator("img").count() == 0
     assert "isn't running" in notice.inner_text()
+
+
+# ------------------------------------------- the Agent's text-only notice --
+
+
+@pytest.fixture(name="fallbacks")
+def _fallbacks_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Answers retrieved text-only, in the route's shape (``ui/fallback_payload``)."""
+    for code in ("transient", "permanent"):
+        monkeypatch.setitem(SCRIPTS, f"fb-{code}", [Frame(
+            "succeeded", [], result(fallback="fts_only", fallback_code=code),
+            cancellable=False)])
+    # A stale server's shape: the CLI's note, no code. Never rendered.
+    monkeypatch.setitem(SCRIPTS, "fb-stale", [Frame(
+        "succeeded", [], {**result(), "fallback_note": "OllamaEmbedError stale note"},
+        cancellable=False)])
+
+
+@pytest.mark.usefixtures("fallbacks")
+@pytest.mark.parametrize(("code", "words"), [
+    ("transient", "the local embedding model isn't running"),
+    ("permanent", "Run brain doctor to see why."),
+])
+def test_a_text_only_answer_says_so_from_the_code(
+    ask_harness: AskHarness, code: str, words: str
+) -> None:
+    ask_harness.open_tab()
+    ask_harness.ask(f"fb-{code}")
+    notice = ask_harness.settled().locator(".turn-notice")
+
+    assert notice.count() == 1
+    text = notice.inner_text()
+    assert text.startswith("Answered from keyword matches only")
+    assert words in text
+    assert "`" not in text
+    assert notice.locator("code").all_inner_texts() == (
+        ["brain doctor"] if code == "permanent" else [])
+
+
+@pytest.mark.usefixtures("fallbacks")
+def test_a_note_without_a_fallback_is_never_shown(ask_harness: AskHarness) -> None:
+    ask_harness.open_tab()
+    ask_harness.ask("fb-stale")
+    turn = ask_harness.settled()
+
+    assert turn.locator(".turn-notice").count() == 0
+    assert "OllamaEmbedError" not in turn.inner_text()
+
+
+def test_an_ordinary_answer_carries_no_notice(ask_harness: AskHarness) -> None:
+    ask_harness.open_tab()
+    ask_harness.ask("answer")
+    assert ask_harness.settled().locator(".turn-notice").count() == 0
 
 
 # ------------------------------------------------------ U2-30 Ingest states --

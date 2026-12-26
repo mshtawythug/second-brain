@@ -7,6 +7,9 @@
 * U2-29: ``.search-box:focus-within`` shows the 2px accent ring.
 * U2-29: a button and a switch inside a disabled ``<fieldset>`` (no attribute of
   their own) are drawn disabled, and the button takes no hover.
+* PR-V follow-up: a disabled ``.accent-btn`` is not the enabled button at half
+  strength. It drops the accent fill for the sunk ground, a muted label and a
+  dashed muted border, at full opacity, in both themes.
 * U2-32: with reduced motion emulated, a Related row and a discovery row change
   colour on hover with no transition (computed ``transition-duration`` 0s); with
   no preference they do transition, so the check is not vacuous.
@@ -193,6 +196,19 @@ _DISABLED_LOOK = (
     " return [id, s.opacity, s.cursor, s.backgroundColor]; })"
 )
 
+#: A disabled accent button's paint, and the two tokens it must resolve to, read
+#: off a probe so the test never hardcodes a colour.
+_ACCENT_PAINT = (
+    "(id) => { const s = getComputedStyle(document.getElementById(id));"
+    " const probe = document.createElement('span');"
+    " probe.style.background = 'var(--paper-sunk)'; probe.style.color = 'var(--ink-muted)';"
+    " document.body.append(probe); const p = getComputedStyle(probe);"
+    " const tokens = [p.backgroundColor, p.color]; probe.remove();"
+    " return {opacity: s.opacity, cursor: s.cursor, ground: s.backgroundColor,"
+    " label: s.color, border: s.borderTopStyle, borderColor: s.borderTopColor,"
+    " sunk: tokens[0], muted: tokens[1]}; }"
+)
+
 
 def test_controls_in_a_disabled_fieldset_are_drawn_disabled_and_take_no_hover(
     browser: Any, static_origin: str
@@ -206,10 +222,12 @@ def test_controls_in_a_disabled_fieldset_are_drawn_disabled_and_take_no_hover(
         page.evaluate("document.getElementById('agent-fieldset').disabled = true")
         assert page.evaluate("document.getElementById('agent-submit').hasAttribute('disabled')") \
             is False, "the button must be disabled by its fieldset alone"
+        resting = page.evaluate(_DISABLED_LOOK)[0]
         page.hover("#agent-submit", force=True)
         submit, switch = page.evaluate(_DISABLED_LOOK)
-        assert submit[1:3] == ["0.5", "not-allowed"], submit
-        assert submit[3] == enabled_ground, "a disabled button took the hover ground"
+        assert submit[1:3] == ["1", "not-allowed"], submit
+        assert submit[3] != enabled_ground, "a disabled accent button kept the accent fill"
+        assert submit == resting, "a disabled button took the hover ground"
         assert switch[1:3] == ["0.5", "not-allowed"], switch
     finally:
         page.context.close()
@@ -253,5 +271,30 @@ def test_with_no_preference_the_same_rows_do_transition(
         assert all(set(d.replace(" ", "").split(",")) != {"0s"} for d in durations.values()), (
             durations
         )
+    finally:
+        page.context.close()
+
+
+@pytest.mark.parametrize("scheme", ["dark", "light"])
+def test_a_disabled_accent_button_drops_the_fill_rather_than_fading(
+    browser: Any, static_origin: str, scheme: str
+) -> None:
+    """Create in the new-note dialog, disabled until a title is typed."""
+    page = _load(browser, static_origin, scheme=scheme)
+    try:
+        page.evaluate("document.getElementById('new-dialog').showModal()")
+        assert page.locator("#new-create").is_disabled()
+        paint = page.evaluate(_ACCENT_PAINT, "new-create")
+        assert paint["opacity"] == "1", paint
+        assert paint["cursor"] == "not-allowed", paint
+        assert paint["ground"] == paint["sunk"], paint
+        assert paint["label"] == paint["muted"], paint
+        assert paint["border"] == "dashed", paint
+        assert paint["borderColor"] == paint["muted"], paint
+
+        page.fill("#new-title", "A synthetic title")
+        enabled = page.evaluate(_ACCENT_PAINT, "new-create")
+        assert enabled["ground"] != paint["ground"], "the enabled button lost its fill"
+        assert enabled["border"] == "solid", enabled
     finally:
         page.context.close()
