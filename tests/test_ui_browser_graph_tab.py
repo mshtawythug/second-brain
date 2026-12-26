@@ -904,6 +904,10 @@ def test_the_hover_tooltip_draws_above_the_legend(page_for: Any) -> None:
       tip.style.left = `${legend.left - host.left}px`;
       tip.style.top = `${legend.top - host.top}px`;
       tip.style.transform = 'none';
+      /* Both ignore the pointer; hit-testing follows paint order once they don't. */
+      for (const e of [tip, document.querySelector('#tab-graph .graph-legend')]) {
+        e.style.pointerEvents = 'auto';
+      }
       const x = legend.left + 8, y = legend.top + 8;
       return tip.contains(document.elementFromPoint(x, y));
     }""")
