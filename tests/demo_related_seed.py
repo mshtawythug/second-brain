@@ -141,11 +141,11 @@ class ClusterEmbedder:
 
 
 def refuse_unless_demo(dsn: str) -> None:
-    """Exit unless ``dsn`` names exactly one server, on the demo port, and the demo database.
+    """Exit unless ``dsn`` names exactly one host, the demo port, and the demo database.
 
     Parsed with psycopg's own ``conninfo_to_dict`` (the parse it connects with),
     never ``urlsplit``: a URL parse misses ``?port=``/``?dbname=`` overrides. A port
-    is required (an absent one would fall back to ``PGPORT``), and ``service=`` and
+    and a host are required (absent, ``PGPORT``/``PGHOST`` would fill them), and ``service=`` and
     multi-host lists are refused, since either can point somewhere the string does
     not name.
     """
@@ -157,6 +157,8 @@ def refuse_unless_demo(dsn: str) -> None:
         raise SystemExit("refusing: service= is not allowed; name the demo host and port")
     if any("," in str(params.get(key, "")) for key in ("host", "hostaddr", "port")):
         raise SystemExit("refusing: one server only (no multi-host list)")
+    if not (params.get("host") or params.get("hostaddr")):
+        raise SystemExit("refusing: a host is required (PGHOST would choose one)")
     port = str(params.get("port", ""))
     if port != str(DEFAULT_DEMO_PORT) or params.get("dbname") != DEMO_DB_NAME:
         raise SystemExit(

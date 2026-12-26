@@ -552,7 +552,7 @@ type, a title, a 2-line clean snippet. (d) Some titles render as raw slugs (`che
   bool]` walks markdown-it's token stream (already a dependency): keeps inline text and code text, turns
   a wikilink into its alias (else the target's last segment), drops heading/list/emphasis/quote markers,
   collapses whitespace, cuts on a word boundary and appends "…" when it cut. `compute_related` **keeps** its
-  `[:SNIPPET_LENGTH]` slice (`related.py:409`) for MCP's `snippet`, and gains two additive fields:
+  `[:SNIPPET_LENGTH]` slice (`related.py:428`) for MCP's `snippet`, and gains two additive fields:
   `snippet_markdown` (the winning chunk with its line breaks, unsliced) and `content_type` (for the row
   icon). MCP `brain_related` lists its fields explicitly (`mcp_tools/related.py:136`), so neither reaches
   MCP; `routes_related` applies `plain_snippet(snippet_markdown, min(SNIPPET_LENGTH, snippet_max_chars))`
