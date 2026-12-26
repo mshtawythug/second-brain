@@ -130,6 +130,14 @@ to `compare/v0.4.0...HEAD`. -->
   notes follow the titles setting: hidden by default, counted nowhere, and a derived link to one
   carries no evidence unless bodies are served. A derived link's evidence is reduced to a count
   and a day gap; participant names and thread ids never leave the server.
+- Global and Plain stay readable on a large brain (GS-00). Shared-participant links form dense
+  clumps, so by default each note keeps only its three strongest. A notice says how many weaker
+  links are hidden, and an "All derived links" switch shows them all
+  (`?derived=all`; anything other than `backbone` or `all` is 400 `invalid_derived`). Only the
+  largest hubs are labelled at rest: 6 to 16 of them, depending on the canvas size. Their labels
+  are shortened to 20 characters and fade with zoom. Lines grow fainter as there are more of
+  them, and Global's biggest circles are 24 px. Plain hides tag nodes until you pick Small or All
+  under Tags, and hides unconnected notes until you turn on "Show unconnected".
 
 ### Changed — `brain ui`: the page layout and the note's side panel (U2-06, U2-12, U2-19, U2-21, U2-22, U2-27)
 
