@@ -142,8 +142,12 @@ to `compare/v0.4.0...HEAD`. -->
   plain text (a withheld snippet stays empty).
 - A folder link in a note opens the folder view even while a search is showing: the search is
   cleared first. The empty second line under the result count is gone.
-- Opening a note moves keyboard focus to its title, so a keyboard or screen-reader user lands on
-  the note; someone typing a new search while it loads keeps the caret.
+- Opening a note moves keyboard focus to its title (marked with an accent underline), so a
+  keyboard or screen-reader user lands on the note. Focus is left alone when the page opens a
+  note on load or from a link to it, when you are typing, and when you moved focus elsewhere
+  while the note loaded. With the vault tree shown as a column, Enter on a note keeps focus in
+  the tree and the note's title is announced instead. The announcement is cleared once that note
+  is no longer open, and a quick second open only announces the note that was opened last.
 
 ### Added — `brain ui`: a Graph tab with Global, Local and Plain modes (U2-02)
 
@@ -253,6 +257,12 @@ to `compare/v0.4.0...HEAD`. -->
 - Opening a note inside a closed folder opens the folders above it, scrolls the note into view
   (clear of the tree's header) and makes it the tree's keyboard stop; you can still close that
   folder again. Following a folder link opens and shows that folder in the tree.
+- In the tree, Space now does what Enter does: it opens the focused note, or opens or closes the
+  focused folder. On a wide screen, where the tree is its own column, the keyboard stays in the
+  tree, so you can step through notes with the arrow keys and Space.
+- The folder view's heading, the note's folder breadcrumb and the note's title now name things the
+  way the tree does: a folder link to `_ingested/gmail` is headed "ingested / gmail", and a note
+  titled `Kickoff.docx` reads "Kickoff". Links and stored titles keep their real names.
 
 ### Fixed — `brain ui`: the logo and favicon, and the note fills the window (U2-01, U2-34)
 

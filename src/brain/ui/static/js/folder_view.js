@@ -12,6 +12,7 @@
  * Drawn into `#discovery` by js/discovery.js's render, which owns that host.
  */
 
+import { folderPathLabel } from "/static/display_name.js";
 import { el } from "/static/js/dom.js";
 import { icon, withIcon } from "/static/js/icons.js";
 import { state } from "/static/js/store.js";
@@ -61,7 +62,7 @@ export function renderFolderView(host, { onClose, focusBack = false }) {
   const heading = el("h2", "view-head");
   heading.id = "disc-folder-head";
   heading.append(icon("folder-open", { className: "view-head-icon" }),
-    el("span", "view-head-name", state.folder));
+    el("span", "view-head-name", folderPathLabel(state.folder)));
   section.appendChild(heading);
 
   if (!state.tree) {

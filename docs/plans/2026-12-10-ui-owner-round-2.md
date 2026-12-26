@@ -288,11 +288,12 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 - [ ] O2 Related candidates exclude generated pages (`brain/generated_pages.py`) in SQL (MCP and CLI
       Related change with it, deliberately); candidate-SQL tests (strict and permissive); `brain connect`
       is out of scope (spec §4).
-- [ ] O3 `compute_related` keeps its 240-char slice and adds `snippet_truncated`; `routes_related` applies
-      `plain_snippet` and shows "…" when either cut; route tests: the snippet is plain (no markdown syntax,
-      no wikilink path) and flagged truncated when either cut, not flagged when neither did; update
-      `test_ui_routes_related.py:295`;
-      `test_related_compute.py` and the MCP test unchanged (MCP lists its fields explicitly).
+- [ ] O3 `compute_related` keeps its 240-char slice and adds `snippet_markdown` (the unsliced chunk;
+      amended in PR-O #174, see spec U2-05(a)); `routes_related` applies `plain_snippet` to it and shows
+      "…" when it cut; route tests: the snippet is plain (no markdown syntax,
+      no wikilink path) and flagged truncated when it cut, not flagged when it did not; update
+      `test_ui_routes_related.py:295`; `test_related_compute.py` gains a `snippet_markdown` test
+      (line breaks kept); the MCP test unchanged (MCP lists its fields explicitly).
 - [ ] O4 Compact related rows (icon, display title, 2-line clamp, 32vh list, 10 rows). Tests (browser):
       2-line clamp, icon per source, no overflow at the 1280 rail width.
 - [ ] O5 U2-03: `_backlink_payload` dedupes by document id and passes `vault_path` and `draft` (added in PR-M);

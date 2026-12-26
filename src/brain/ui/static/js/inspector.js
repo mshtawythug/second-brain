@@ -5,6 +5,7 @@
  * binding at module-evaluation time, which is what makes that legal.
  */
 
+import { displayTitle } from "/static/display_name.js";
 import { api } from "/static/js/api.js";
 import { $, el, toast } from "/static/js/dom.js";
 import {
@@ -12,6 +13,8 @@ import {
 } from "/static/js/store.js";
 import { loadTree } from "/static/js/tree.js";
 import { withIcon } from "/static/js/icons.js";
+import { isDrawer } from "/static/js/shell.js";
+import { announceOpened } from "/static/js/note_announce.js";
 import { applyTag, decorateLinks, wireLinks } from "/static/js/links.js";
 import { homeNoteId, welcomePanel } from "/static/js/landing.js";
 import { openMoveDialog } from "/static/js/move_dialog.js";
@@ -107,34 +110,49 @@ function isTextEntry(node) {
     .includes((node.type || "text").toLowerCase());
 }
 
-/* When a note opens, keyboard focus moves to its title, so a keyboard or
-   screen-reader user lands on what opened instead of on <body> (the row or
-   link that opened it is usually redrawn away). Never from a text field:
-   someone typing a new search while the note loads keeps their caret. And
-   never before the user has done anything: the Home landing and a deep link or
-   reload of a `?id=` URL open a note at boot, and script focus with no prior
-   input counts as :focus-visible, so it would paint a ring on page load
-   (design review M1). The page's own first pointer or key press is that test
-   (navigator.userActivation is not: automation and some navigations report it
-   already set at load). */
+/* When a note opens, keyboard focus moves to its title (the row or link that
+   opened it is usually redrawn away). Never from a text field, and never for an
+   open made before the user did anything (boot, a `?id=` deep link): script
+   focus with no prior input counts as :focus-visible and would paint a ring on
+   load. The page's first pointer or key press is that test; userActivation is
+   not (automation and some navigations report it set at load). */
 let userHasActed = false;
 for (const type of ["pointerdown", "keydown"]) {
   window.addEventListener(type, () => { userHasActed = true; }, { capture: true, once: true });
 }
 
-function focusNoteTitle() {
-  if (!userHasActed) return;
-  if (isTextEntry(document.activeElement)) return;
-  /* The tree as a column keeps focus on the item that was activated, so a
-     keyboard user can walk the notes one by one; renderTree restores it after
-     each rebuild (tree.js). A tree DRAWER needs no case here: a pick closes
-     it and shell.js focusNote has already moved focus to the note. */
-  if (document.activeElement?.closest("#tree")) return;
+/* `start` is taken when the open STARTS (what had focus; had the user acted):
+   - an open before any input (boot, a `?id=` deep link) never moves focus,
+     even if a key is pressed while it loads;
+   - focus moves only if it is still on the opener, on <body> (the row was
+     redrawn away) or on #inspector (shell.js after a drawer pick); focus the
+     user moved while the note loaded stays put (#178 design LOW);
+   - an open from the tree COLUMN keeps focus in the tree (renderTree restores
+     it, tree.js) and is announced instead; a drawer pick lands on #inspector,
+     so it gets the title. */
+function focusNoteTitle(id, start) {
+  if (!start.acted) return;
+  const active = document.activeElement;
+  const inspector = document.getElementById("inspector");
+  if (isTextEntry(active)) return;
+  if (start.inTree && active !== inspector) {
+    /* What the heading shows (the display title), not the raw note title. */
+    announceOpened(id, document.querySelector("#inspector .note-title")?.textContent);
+    return;
+  }
+  const stayed = !active || active === document.body || active === start.opener
+    || active === inspector;
+  if (!stayed) return;
   const title = document.querySelector("#inspector .note-title");
   if (title) title.focus({ preventScroll: true });
 }
 
 export async function openNote(id, { origin, landing = false } = {}) {
+  /* Before any await: the rebuild detaches the opener. Only the tree COLUMN
+     keeps focus; a drawer pick goes to the title (a phone hides #inspector). */
+  const opener = document.activeElement;
+  const inTree = Boolean(opener?.closest?.("#tree")) && !isDrawer("tree");
+  const start = { opener, acted: userHasActed, inTree };
   const from = origin || clickedOrigin;
   clickedOrigin = null;
   /* A7: ask BEFORE the dispatch below, which is what destroys the draft.
@@ -166,7 +184,7 @@ export async function openNote(id, { origin, landing = false } = {}) {
        prompt, and the token notice offers a copy box of nothing.
        tests/test_ui_browser_draft_safety.py pins both. */
     dispatch({ note, draftBody: note.body ?? "" });
-    focusNoteTitle();
+    focusNoteTitle(id, start);
   } catch (error) {
     if (state.selectedId !== id) return;
     dispatch({ note: null });
@@ -276,7 +294,7 @@ export function renderInspector() {
      folder view (an in-app `?folder=` link, answered by links.js). */
   const crumbs = breadcrumb(note.vault_path);
   if (crumbs) head.appendChild(crumbs);
-  const title = el("h1", "note-title", note.title);
+  const title = el("h1", "note-title", displayTitle(note.title, note.vault_path));
   /* Focusable by script only (focusNoteTitle), never a Tab stop. */
   title.tabIndex = -1;
   head.appendChild(title);
