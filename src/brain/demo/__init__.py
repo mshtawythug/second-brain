@@ -29,11 +29,10 @@ from typing import Any
 
 from brain.db import connect, ensure_relational_embedding_columns, run_migrations
 from brain.db_identity import (
-    _PROD_DB_NAME,
-    _PROD_PORTS,
-    _dsn_params,
-    _effective_dbname,
-    _effective_ports,
+    dsn_params,
+    effective_dbname,
+    effective_ports,
+    is_prod_target,
 )
 from brain.errors import BrainError, DemoError
 from brain.ingest import ExtractedDoc, ingest_document
@@ -61,10 +60,10 @@ DEFAULT_DEMO_PORT = 55433
 DEMO_HOME = Path.home() / ".brain-demo"
 COMPOSE_FILENAME = "docker-compose.yml"
 
-# Prod-safety guard values. ``tests/conftest.py`` keeps its own copy on purpose:
-# the test suite's guard must not depend on the code under test.
-# The values and the libpq-faithful DSN resolution live in :mod:`brain.db_identity` (GWS-T1),
-# shared with the krisp directory-refresh skip so there is one prod detector.
+# The prod rule and the libpq-faithful DSN resolution live in :mod:`brain.db_identity`
+# (GWS-T1), shared with the krisp directory-refresh skip so there is one prod detector.
+# ``tests/conftest.py`` keeps its own copy of the prod values on purpose: the test
+# suite's guard must not depend on the code under test.
 
 # How long to wait for the freshly-provisioned container to accept connections.
 _PROVISION_READY_TIMEOUT_S = 30.0
@@ -151,12 +150,12 @@ def _assert_not_demo_prod_db(database_url: str) -> None:
     calls this first, so a mis-pointed ``--database-url`` can never seed /
     query / drop prod data.
     """
-    params = _dsn_params(database_url)
+    params = dsn_params(database_url)
     if params.get("service") or os.environ.get("PGSERVICE"):
         _assert_service_leaves_nothing_hidden(params)
-    ports = _effective_ports(params)
-    dbname = _effective_dbname(params)
-    if dbname == _PROD_DB_NAME or any(port in _PROD_PORTS for port in ports):
+    ports = effective_ports(params)
+    dbname = effective_dbname(params)
+    if is_prod_target(ports, dbname):
         raise BrainError(
             "REFUSING to run `brain demo` against what looks like the PROD "
             f"database (port(s) {ports} db={dbname!r}). The demo must only ever "

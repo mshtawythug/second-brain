@@ -662,13 +662,17 @@ so the next brief sends them again. If `gws` is not authorized to send, run
 
 `brain` reaches your Google account through the `gws` CLI: `ingest-gmail`,
 `ingest-calendar`, Gmail receipt attachments, `vault directory refresh`,
-`vault relink-derived`, the directory refresh after a Krisp ingest, and brief
-delivery's `gws gmail +send`. Set `BRAIN_GWS_DISABLED=1` (accepted: `1`, `true`,
-`yes`, `on`) and none of them starts `gws`. Each refuses before anything is
+`vault relink-derived`, the directory refresh after a Krisp ingest, brief
+delivery's `gws gmail +send`, and `bin/gws-reauth`. Set `BRAIN_GWS_DISABLED=1`
+(accepted: `1`, `true`, `yes`, `on`) and none of them starts `gws`
+(`bin/gws-reauth` exits 3 without deleting its token cache). Each refuses before anything is
 spawned and reports it the way it already reports a missing `gws`: the Krisp and
 directory refreshes log a warning and carry on, `ingest-gmail` stops with one
 line, and delivery is skipped with one warning. A value that is not a boolean
-also disables `gws`, and is never quoted. Use it in test, demo and agent shells.
+also disables `gws`, and is never quoted. An **empty** value counts as unset
+(`gws` allowed), and because it is set it also stops a `BRAIN_GWS_DISABLED=1` in
+`.env` from applying, so write the `1` literally rather than through a shell
+variable that may be empty. Use it in test, demo and agent shells.
 
 Separately, a Krisp ingest into a **scratch database** never runs its implicit
 directory refresh, switch or not. Scratch means the database's name ends in

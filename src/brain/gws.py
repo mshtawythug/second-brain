@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING
 
 from brain.db_identity import is_scratch_db
 from brain.errors import DirectoryRefreshError, GwsTimeoutError
+from brain.settings.gws import GWS_DISABLED_ENV, gws_disabled
 
 if TYPE_CHECKING:  # the Protocol's module imports this one at load time (vault init)
     from brain.vault.derived_links.directory import GwsRunner
@@ -122,10 +123,6 @@ def real_gws_runner(
 
 def refuse_if_gws_disabled() -> None:
     """Raise :class:`DirectoryRefreshError` when ``BRAIN_GWS_DISABLED`` is set (GWS-T1)."""
-    # Imported here, not at module level, for the same cold-import cycle reason as
-    # ``_run_capped``'s import: ``brain.settings`` reaches ``brain.config``.
-    from brain.settings.gws import GWS_DISABLED_ENV, gws_disabled
-
     if gws_disabled(os.environ):
         raise DirectoryRefreshError(
             f"gws is disabled ({GWS_DISABLED_ENV})",

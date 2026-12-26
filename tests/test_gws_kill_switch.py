@@ -13,7 +13,6 @@ reaches a real ``gws``.
 from __future__ import annotations
 
 import logging
-import os
 from pathlib import Path
 
 import psycopg
@@ -25,11 +24,8 @@ from brain.cli import app
 from brain.errors import DirectoryRefreshError
 from brain.gws import krisp_refresh_runner, real_gws_runner
 from brain.settings.gws import GWS_DISABLED_ENV, gws_disabled
+from tests.conftest import TEST_DATABASE_URL
 
-TEST_DATABASE_URL = os.environ.get(
-    "TEST_DATABASE_URL",
-    "postgresql://brain:brain@localhost:5434/second_brain_test",
-)
 PROD_LIKE_URL = "postgresql://brain:brain@localhost:55432/second_brain"
 KRISP_BODY = "Speaker 1: Synthetic opening line.\nSpeaker 2: Synthetic reply.\n"
 
@@ -115,7 +111,7 @@ def test_with_the_switch_off_the_runner_reaches_the_process_boundary(
     monkeypatch: pytest.MonkeyPatch, boundaries: dict[str, _Boundary]
 ) -> None:
     """The switch is a gate, not a break: unset, the runner goes on to look ``gws`` up."""
-    monkeypatch.delenv(GWS_DISABLED_ENV, raising=False)
+    monkeypatch.setenv(GWS_DISABLED_ENV, "0")
 
     with pytest.raises(AssertionError, match="shutil.which reached"):
         real_gws_runner(["gws", "people", "list"])
@@ -225,7 +221,7 @@ def test_krisp_ingest_on_a_scratch_database_skips_the_refresh(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The SHOULD: with the switch OFF, a *_test database still starts no gws."""
-    monkeypatch.delenv(GWS_DISABLED_ENV, raising=False)
+    monkeypatch.setenv(GWS_DISABLED_ENV, "0")
 
     with caplog.at_level(logging.INFO, logger="brain"):
         result = _krisp_ingest(monkeypatch, fake_embedder, tmp_path, "synthetic-scratch-1")
@@ -244,7 +240,7 @@ def test_an_explicit_gws_command_on_a_scratch_database_still_reaches_its_runner(
     boundaries: dict[str, _Boundary],
 ) -> None:
     """The skip is the krisp hook's alone: ``brain vault directory refresh`` asked for gws."""
-    monkeypatch.delenv(GWS_DISABLED_ENV, raising=False)
+    monkeypatch.setenv(GWS_DISABLED_ENV, "0")
     monkeypatch.setenv("DATABASE_URL", TEST_DATABASE_URL)
     assert krisp_refresh_runner(TEST_DATABASE_URL) is None  # the DB is scratch
 

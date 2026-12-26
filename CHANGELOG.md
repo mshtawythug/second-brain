@@ -66,9 +66,12 @@ to `compare/v0.4.0...HEAD`. -->
   ends in `_test` or it is the `brain demo` database, and it is not on a production port or named
   `second_brain`. Production behaviour is unchanged. The explicit commands (`ingest-gmail`,
   `ingest-calendar`, `vault directory refresh`, `vault relink-derived`) are unchanged.
-- New `BRAIN_GWS_DISABLED=1`: no `gws` process is started at all, for reads or for brief
-  delivery. Each command reports the refusal the way it already reports a missing `gws`. A value
-  that is not a boolean also disables `gws`. See `docs/configuration.md`.
+- New `BRAIN_GWS_DISABLED=1`: no `gws` process is started at all, for reads, for brief
+  delivery or by `bin/gws-reauth`. Each command reports the refusal the way it already reports a
+  missing `gws`. A value that is not a boolean also disables `gws`. See `docs/configuration.md`.
+- The test suite can no longer reach the installed `gws`: it runs with the switch on and a
+  recording stand-in `gws` first on `PATH`. Before, an unfaked `vault relink-derived` in two tests
+  read the real Calendar and Contacts.
 
 ### Fixed — an ambiguous `person` names no confidential-only candidate over HTTP
 

@@ -41,7 +41,12 @@ def answering(list_json: str, get_json: str) -> str:
 
 
 def gws_on_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str | None) -> Path:
-    """Put a stub ``gws`` running ``body`` (or none at all) on a PATH holding nothing else."""
+    """Put a stub ``gws`` running ``body`` (or none at all) on a PATH holding nothing else.
+
+    Also turns ``BRAIN_GWS_DISABLED`` off for the test (``0``; the session sets it on,
+    ``tests/conftest.py``): the only ``gws`` the test can reach is this stub.
+    """
+    monkeypatch.setenv("BRAIN_GWS_DISABLED", "0")
     bindir = tmp_path / "bin"
     bindir.mkdir()
     if body is not None:

@@ -542,25 +542,70 @@ def _require_suite_lock(lock_held: bool, what: str) -> None:
     )
 
 
-@pytest.fixture(autouse=True, scope="session")
-def _gws_switch_default_off() -> Iterator[None]:
-    """Run the suite with ``BRAIN_GWS_DISABLED`` at its default (off), whatever the shell says.
+#: The first line of the session's stand-in ``gws``: ``tests/test_gws_isolation.py`` reads
+#: it to prove that a bare ``gws`` resolves to the stand-in, not the installed CLI.
+GWS_STAND_IN_MARKER = "# Test-session stand-in for gws: records argv, never reaches Google."
+#: The file the stand-in appends each call's argv to, beside the script.
+GWS_STAND_IN_LOG = "gws.calls"
 
-    Agent and test shells export ``BRAIN_GWS_DISABLED=1`` (GWS-T1) so nothing they run reaches
-    a real Google account. The suite never reaches one either: every ``gws`` it runs is a fake
-    script on a test PATH or a recorder. But the tests that drive ``real_gws_runner`` against
-    those fakes need the switch off, and the switch's own tests set it per test. Empty, not
-    deleted, so a ``.env`` value cannot be re-injected by ``os.environ.setdefault``.
+
+@pytest.fixture(autouse=True, scope="session")
+def _gws_unreachable_from_the_suite(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Iterator[None]:
+    """Make the operator's real ``gws`` unreachable from the suite, in two layers (GWS-T1).
+
+    * ``BRAIN_GWS_DISABLED=1`` for the whole session, whatever the shell says, so
+      ``real_gws_runner`` and ``brief_delivery.run_gws`` refuse before they look
+      anything up. A test that drives either against a fake ``gws`` opts out with the
+      ``gws_switch_off`` fixture (``tests/gws_stub_fixtures.gws_on_path`` does it for
+      its callers).
+    * A session dir holding a stand-in ``gws`` is prepended to ``PATH``, so anything
+      that gets past the switch (a test that turned it off and forgot its own fake, or
+      a code path that ignores it) runs the stand-in, which records its argv and exits
+      1, never the installed CLI.
+
+    ``tests/test_gws_isolation.py`` proves both layers.
     """
-    original = os.environ.get("BRAIN_GWS_DISABLED")
-    os.environ["BRAIN_GWS_DISABLED"] = ""
+    path_dir = tmp_path_factory.mktemp("gws") / "path"
+    path_dir.mkdir()
+    stand_in = path_dir / "gws"
+    stand_in.write_text(
+        "#!/bin/sh\n"
+        f"{GWS_STAND_IN_MARKER}\n"
+        f'echo "$@" >> "{path_dir / GWS_STAND_IN_LOG}"\n'
+        'echo "gws test stand-in: the real gws is not reachable from the suite" >&2\n'
+        "exit 1\n",
+        encoding="utf-8",
+    )
+    stand_in.chmod(0o755)
+
+    originals = {
+        "BRAIN_GWS_DISABLED": os.environ.get("BRAIN_GWS_DISABLED"),
+        "PATH": os.environ.get("PATH"),
+    }
+    os.environ["BRAIN_GWS_DISABLED"] = "1"
+    os.environ["PATH"] = os.pathsep.join(
+        part for part in (str(path_dir), os.environ.get("PATH", "")) if part
+    )
     try:
         yield
     finally:
-        if original is None:
-            os.environ.pop("BRAIN_GWS_DISABLED", None)
-        else:
-            os.environ["BRAIN_GWS_DISABLED"] = original
+        for key, original in originals.items():
+            if original is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = original
+
+
+@pytest.fixture
+def gws_switch_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Turn ``BRAIN_GWS_DISABLED`` off for one test that drives ``gws`` against a fake.
+
+    ``0``, not unset, so a ``.env`` value cannot be re-injected by
+    ``os.environ.setdefault``. The PATH stand-in still catches a missed fake.
+    """
+    monkeypatch.setenv("BRAIN_GWS_DISABLED", "0")
 
 
 @pytest.fixture(autouse=True, scope="session")

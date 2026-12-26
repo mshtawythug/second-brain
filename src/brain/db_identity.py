@@ -2,8 +2,9 @@
 
 Moved out of :mod:`brain.demo` (GWS-T1) so the demo's prod guard and the krisp
 directory-refresh skip (:func:`brain.gws.krisp_refresh_runner`) share one prod
-detector. The helpers below are the demo's, moved unchanged; their messages name
-``--database-url`` because the demo guard is the caller that surfaces them.
+detector, :func:`is_prod_target`. The DSN helpers are the demo's, moved with their
+bodies unchanged and made public; their messages name ``--database-url`` because
+the demo guard is the caller that surfaces them.
 :func:`is_scratch_db` never surfaces them: any doubt reads as "not scratch".
 
 ``tests/conftest.py`` keeps its own copy of the prod values on purpose: the test
@@ -18,15 +19,14 @@ import psycopg
 
 from brain.errors import BrainError
 
-# Prod-safety guard values. ``tests/conftest.py`` keeps its own copy on purpose:
-# the test suite's guard must not depend on the code under test.
-_PROD_PORTS = frozenset({5433, 55432})
-_PROD_DB_NAME = "second_brain"
+#: The prod database's ports (55432 current, 5433 historical) and name.
+PROD_PORTS = frozenset({5433, 55432})
+PROD_DB_NAME = "second_brain"
 #: libpq's port when neither the DSN nor ``PGPORT`` names one.
 _LIBPQ_DEFAULT_PORT = 5432
 
 
-def _dsn_params(database_url: str) -> dict[str, str]:
+def dsn_params(database_url: str) -> dict[str, str]:
     """Parse ``database_url`` exactly as libpq will, or raise :class:`BrainError`.
 
     The message never quotes the DSN, which can carry a password.
@@ -41,7 +41,7 @@ def _dsn_params(database_url: str) -> dict[str, str]:
     return {key: str(value) for key, value in params.items() if value is not None}
 
 
-def _effective_ports(params: dict[str, str]) -> list[int]:
+def effective_ports(params: dict[str, str]) -> list[int]:
     """Every port libpq may connect to: one per entry of a multi-host list.
 
     An absent or empty entry falls back to ``PGPORT``, then libpq's 5432.
@@ -60,7 +60,7 @@ def _effective_ports(params: dict[str, str]) -> list[int]:
     return ports
 
 
-def _effective_dbname(params: dict[str, str]) -> str:
+def effective_dbname(params: dict[str, str]) -> str:
     """The database libpq will open: dbname, then PGDATABASE, then the user name."""
     explicit = params.get("dbname") or os.environ.get("PGDATABASE")
     if explicit:
@@ -76,40 +76,47 @@ def _effective_dbname(params: dict[str, str]) -> str:
 
 #: The names a scratch database carries: the test instances' ``*_test`` and the
 #: ``brain demo`` sandbox's database (``brain.demo.DEMO_DB_NAME``, restated here
-#: because ``brain.demo`` imports this module).
+#: because ``brain.demo`` imports this module; ``tests/test_db_identity.py`` pins
+#: the two equal).
 _SCRATCH_DB_SUFFIX = "_test"
 _DEMO_DB_NAME = "second_brain_demo"
 
 
-def looks_like_prod(database_url: str) -> bool:
-    """True when ANY port libpq may use is a prod port, on any host, or the db is prod's.
+def is_prod_target(ports: list[int], dbname: str) -> bool:
+    """The one prod rule: ANY port is a prod port, on any host, or the database is prod's.
 
-    The rule the demo guard enforces. Raises :class:`BrainError` when the DSN or a
-    port does not parse.
+    The host is deliberately not consulted: ``127.1``, ``localhost.`` and
+    ``host.docker.internal`` all reach this machine's 55432.
     """
-    params = _dsn_params(database_url)
-    ports = _effective_ports(params)
-    return _effective_dbname(params) == _PROD_DB_NAME or any(
-        port in _PROD_PORTS for port in ports
-    )
+    return dbname == PROD_DB_NAME or any(port in PROD_PORTS for port in ports)
+
+
+def looks_like_prod(database_url: str) -> bool:
+    """:func:`is_prod_target` for a DSN, resolved as libpq will.
+
+    Raises :class:`BrainError` when the DSN or a port does not parse.
+    """
+    params = dsn_params(database_url)
+    return is_prod_target(effective_ports(params), effective_dbname(params))
 
 
 def is_scratch_db(database_url: str) -> bool:
     """True only for a database that positively reads as scratch and cannot be prod.
 
     Every condition must hold: the DSN parses; no ``service`` (in the DSN or
-    ``PGSERVICE``) can fill in fields this check cannot see; :func:`looks_like_prod`
+    ``PGSERVICE``) can fill in fields this check cannot see; :func:`is_prod_target`
     is False; and the effective database name ends in ``_test`` or is the demo's.
     Any doubt returns False, so a caller that skips work for scratch databases can
     only ever skip it for one.
     """
     try:
-        params = _dsn_params(database_url)
+        params = dsn_params(database_url)
         if params.get("service") or os.environ.get("PGSERVICE"):
             return False
-        if looks_like_prod(database_url):
-            return False
-        dbname = _effective_dbname(params)
+        ports = effective_ports(params)
+        dbname = effective_dbname(params)
     except BrainError:
+        return False
+    if is_prod_target(ports, dbname):
         return False
     return dbname.endswith(_SCRATCH_DB_SUFFIX) or dbname == _DEMO_DB_NAME

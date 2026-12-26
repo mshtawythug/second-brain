@@ -88,3 +88,11 @@ def test_a_service_from_the_environment_is_not_scratch(monkeypatch: pytest.Monke
 )
 def test_looks_like_prod_is_the_demo_guard_rule(dsn: str, expected: bool) -> None:
     assert looks_like_prod(dsn) is expected
+
+
+def test_the_restated_demo_name_matches_the_demo_module() -> None:
+    """``db_identity`` restates the demo's database name (it cannot import ``brain.demo``)."""
+    from brain.db_identity import _DEMO_DB_NAME
+    from brain.demo import DEMO_DB_NAME
+
+    assert _DEMO_DB_NAME == DEMO_DB_NAME
