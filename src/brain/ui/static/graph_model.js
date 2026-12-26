@@ -84,6 +84,15 @@ export const PRESETTLE_TICKS = 300;                    /* GI:1054 */
 export const LABEL_BASE_PX = 12;
 export const VISITED_MAX = 500;
 const LABEL_GAP = 3;                                   /* GI:177: y + r + 3 */
+/* Workbench at scale (PR #193 design review): the lens subject's label is one step
+   over a hub's (and bold, in --accent: graph_canvas.js); the subject's ring and the
+   hovered/focused disc are a hard keep-out for every other label (the disc, the
+   ring drawn at r + 3 and 3 px wide, and a margin); full-title lens labels keep
+   LENS_LABEL_PAD of vertical air between them when the lens lights more notes
+   than it may name. */
+export const SUBJECT_LABEL_STEP = 1.15;
+export const KEEP_OUT_PAD = 6;
+export const LENS_LABEL_PAD = 4;
 /* A label drawn INSIDE a node has no halo, so its ink must stand on the node's own
    fill: WCAG's 4.5:1 for text. When neither ink reaches it, the label goes below. */
 export const INSIDE_LABEL_CONTRAST = 4.5;
@@ -461,9 +470,14 @@ export function labelPlan(input) {
     if (hubOf(n.id, deg.get(n.id) || 0)) return 4;
     return 5;
   };
+  /* Under a lens, the lit notes go in the subject's relation order (the
+     inspector's STRONG RELATIONS order, passed in by workbench.js), then degree. */
+  const order = lensLit && input.lensOrder ? input.lensOrder : null;
+  const orderOf = (id) => (order.has(id) ? order.get(id) : Infinity);
+  const byOrder = (a, b) => (order && a.r === 2 ? orderOf(a.n.id) - orderOf(b.n.id) || 0 : 0);
   const ordered = input.nodes.filter((n) => positions.has(n.id))
     .map((n, i) => ({ n, i, r: rank(n), d: deg.get(n.id) || 0 }))
-    .sort((a, b) => a.r - b.r || b.d - a.d || a.i - b.i);
+    .sort((a, b) => a.r - b.r || byOrder(a, b) || b.d - a.d || a.i - b.i);
   const placed = [];
   const discs = discGrid(input.nodes, positions);
   /* Workbench at scale: under a budget a lens names at most hubBudget() of the
@@ -472,6 +486,11 @@ export function labelPlan(input) {
      (rank 0) are never capped; hover names a lit note past the cap. */
   const lensCap = budget && lensLit ? hubBudget(input.width, input.height) : Infinity;
   let lensNamed = 0;
+  const crowded = lensLit !== null && lensLit.size > lensCap;
+  const keepOut = [lensLit ? subject : null, hoveredId, focusedId]
+    .filter((id, i, all) => id && all.indexOf(id) === i && positions.has(id))
+    .map((id) => ({ id, ...positions.get(id) }));
+  const keptOut = (b, ownId) => keepOut.some((c) => c.id !== ownId && boxTouchesDisc(b, c, KEEP_OUT_PAD));
   for (const { n, r: rk, d } of ordered) {
     if (budget && rk === 6) continue;
     if (rk === 2 && lensLit && lensNamed >= lensCap) continue;
@@ -496,19 +515,26 @@ export function labelPlan(input) {
     const full = budget
       ? isActive(n.id) || n.id === subject || (lensLit !== null && lensLit.has(n.id))
       : hub || isActive(n.id);
-    const text = full ? n.title : truncate(n.title, config.labelMax);
-    const size = LABEL_BASE_PX * config.fontSize * (hub ? config.hubLabelMult : 1);
+    const lensLabel = lensLit !== null && (rk === 1 || rk === 2);
+    const isSubject = lensLit !== null && rk === 1;
+    const size = LABEL_BASE_PX * config.fontSize * (isSubject
+      ? Math.max(config.hubLabelMult, 1) * SUBJECT_LABEL_STEP : hub ? config.hubLabelMult : 1);
+    let text = full ? n.title : truncate(n.title, config.labelMax);
+    if (lensLabel && full && input.width) text = fitTitle(text, size, measure, input.width - 4);
     const p = positions.get(n.id);
     const w = measure(text, size);
-    const ink = hub && w <= 2 * p.r - 2 && input.inkFor ? input.inkFor(n.id) : null;
+    const ink = hub && !isSubject && w <= 2 * p.r - 2 && input.inkFor ? input.inkFor(n.id) : null;
     const inside = ink !== null;
     /* A label below a node near the canvas edge is slid back inside it (never cut
        at x = 0); a label inside its node stays centred on it. */
     const x = inside || !input.width ? p.x : clamp(p.x, w / 2 + 2, Math.max(w / 2 + 2, input.width - w / 2 - 2));
     const at = (y) => ({ y, x0: x - w / 2, x1: x + w / 2,
       y0: inside ? y - size / 2 : y, y1: inside ? y + size / 2 : y + size });
+    /* Air only when the lens lights more than it can name: a small lens still
+       names every lit note (PR-T design review M1). */
+    const air = lensLabel && full && crowded ? LENS_LABEL_PAD : 0;
     const clearOfLabels = (b) => !placed.some((o) =>
-      !(b.x1 <= o.x0 || o.x1 <= b.x0 || b.y1 <= o.y0 || o.y1 <= b.y0));
+      !(b.x1 <= o.x0 || o.x1 <= b.x0 || b.y1 + air <= o.y0 || o.y1 <= b.y0 - air));
     const below = at(inside ? p.y : p.y + p.r + LABEL_GAP);
     /* A label that would overlap one already placed is skipped (§2.6). */
     if (!clearOfLabels(below)) continue;
@@ -517,19 +543,44 @@ export function labelPlan(input) {
        If it is not, the label is culled, except for the labels the owner asked to
        always see: the hovered/focused node, the root, the active node's
        neighbours, the depth-1 neighbours the rail and Local label (§2.6 ruling)
-       and hubs, which keep the below slot. */
+       and hubs, which keep the below slot. The keep-out discs (the lens subject's
+       ring, the hovered/focused node) exempt no one: a label crossing one moves
+       above, and is culled when that slot crosses one too. */
     let chosen = below;
-    if (!inside && discs.hits(below, n.id)) {
+    const blocked = keptOut(below, n.id);
+    if (!inside && (blocked || discs.hits(below, n.id))) {
       const above = at(p.y - p.r - LABEL_GAP - size);
+      const aboveFree = clearOfLabels(above) && !keptOut(above, n.id);
       const exempt = rk <= 3 || hub;
-      if (clearOfLabels(above) && !discs.hits(above, n.id)) chosen = above;
+      if (aboveFree && !discs.hits(above, n.id)) chosen = above;
+      else if (blocked) { if (aboveFree && exempt) chosen = above; else continue; }
       else if (!exempt) continue;
-    }
+    } else if (blocked) continue;
     const { y, ...box } = chosen;
-    placed.push({ id: n.id, text, x, y, size, alpha, hub, inside, ink, ...box });
+    placed.push({ id: n.id, text, x, y, size, alpha, hub, inside, ink, subject: isSubject, ...box });
     if (rk === 2 && lensLit) lensNamed += 1;
   }
   return placed;
+}
+
+/* Does a label box cross a disc grown by `pad`? */
+function boxTouchesDisc(b, c, pad) {
+  const dx = c.x - clamp(c.x, b.x0, b.x1);
+  const dy = c.y - clamp(c.y, b.y0, b.y1);
+  return dx * dx + dy * dy < (c.r + pad) * (c.r + pad);
+}
+
+/* The longest cut of `title` whose width fits `room` (PR #193 design review: at
+   375 px a full lens title ran off the canvas). */
+function fitTitle(title, size, measure, room) {
+  if (measure(title, size) <= room) return title;
+  let lo = 2;
+  let hi = (SEGMENTER ? [...SEGMENTER.segment(title)] : [...title]).length - 1;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (measure(truncate(title, mid), size) <= room) lo = mid; else hi = mid - 1;
+  }
+  return truncate(title, lo);
 }
 
 /* A uniform grid over the node discs, so the label-on-disc test stays O(labels)
@@ -549,11 +600,7 @@ function discGrid(nodes, positions) {
       }
     }
   }
-  const touches = (b, c) => {
-    const dx = c.x - clamp(c.x, b.x0, b.x1);
-    const dy = c.y - clamp(c.y, b.y0, b.y1);
-    return dx * dx + dy * dy < c.r * c.r;
-  };
+  const touches = (b, c) => boxTouchesDisc(b, c, 0);
   return {
     hits(box, ownId) {
       for (let cx = Math.floor(box.x0 / DISC_CELL); cx <= Math.floor(box.x1 / DISC_CELL); cx++) {

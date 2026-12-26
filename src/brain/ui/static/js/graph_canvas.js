@@ -389,12 +389,15 @@ export function createGraphView(host, options = {}) {
 
   function drawEdges() {
     const batches = new Map();
+    const drawnAlpha = new Map();
+    s.edgeAlpha = drawnAlpha;
     const drawnEdges = s.drawn.edges.length;
     for (const e of s.drawn.edges) {
       const a = s.simNodes.get(e.src); const b = s.simNodes.get(e.dst);
       if (!a || !b) continue;
       const style = M.edgeLook(e, s.config, drawnEdges, edgeLit(e));
       const { token, alpha } = style;
+      drawnAlpha.set(e, alpha);   /* what was stroked, for debug() (code review M-1) */
       const key = `${token}|${alpha}|${style.width}|${style.dash ? 1 : 0}`;
       if (!batches.has(key)) batches.set(key, { token, alpha, style, lines: [] });
       batches.get(key).lines.push(a, b);
@@ -465,19 +468,23 @@ export function createGraphView(host, options = {}) {
       focusedId: s.search && s.search.matches ? null : activeFocus(), width: s.w, height: s.h,
       rootId: s.rootId, neighbours: s.adj, depth1, measure, nodes: onScreen, positions,
       lensLit: lensLit(onScreen), lensRing: s.lens ? s.lens.ring : null,
+      lensOrder: s.lens ? s.lens.order : null,
       inkFor: (id) => inkForFill(positions.get(id).fill) })
       .map((l) => ({ ...l, fill: positions.get(l.id).fill }));
     const family = getComputedStyle(host).fontFamily;
     ctx.lineJoin = "round";
     for (const label of s.labels) {
       ctx.globalAlpha = label.alpha * (s.search && s.search.matches && !s.search.matches.has(label.id) ? HOVER_FADE : 1);
-      ctx.font = `${label.hub ? "600 " : ""}${label.size}px ${family}`;
+      /* The lens subject: bold, one step larger (labelPlan) and in --accent, the
+         ring's colour, so the ring and its name read as one object. */
+      label.weight = label.subject ? 700 : label.hub ? 600 : 400;
+      ctx.font = `${label.weight} ${label.size}px ${family}`;
       ctx.textAlign = "center";
       ctx.textBaseline = label.inside ? "middle" : "top";
       /* Outside: --ink on a --paper halo. Inside a node: no halo (it smeared the
          text over the fill), in the ink with the best contrast on that fill. */
       label.halo = !label.inside;
-      label.drawnInk = label.inside ? label.ink : "--ink";
+      label.drawnInk = label.inside ? label.ink : label.subject ? "--accent" : "--ink";
       label.haloWidth = label.halo ? HALO_PX : 0;
       if (label.halo) {
         ctx.lineWidth = HALO_PX;
@@ -620,7 +627,7 @@ export function createGraphView(host, options = {}) {
         s.lens = { node: lens, edge: (e) => lens(e.src) && lens(e.dst), ring: null, dims: true };
       } else {
         s.lens = lens ? { node: lens.node, edge: lens.edge, ring: lens.ring || null,
-          dims: lens.dims !== false } : null;
+          dims: lens.dims !== false, order: lens.order || null } : null;
       }
       requestDraw();
     },
@@ -658,15 +665,18 @@ export function createGraphView(host, options = {}) {
         nodes.push({ id: n.id, x: p.x, y: p.y, r: sn.r * s.cam.k, pinned: sn.fx != null, fill,
           alpha: alphaOf(n.id) });
       }
-      /* "lens" reads as "on" (lit); `alpha` is the drawn edge alpha. */
+      /* "lens" reads as "on" (lit); `alpha` is the alpha the last frame stroked
+         (null for an edge it did not draw). */
+      const drawnAlpha = s.edgeAlpha || new Map();
       const edges = s.drawn.edges.map((e) => {
         const lit = edgeLit(e);
         return { src: e.src, dst: e.dst, kind: e.kind, lit: lit === "lens" ? "on" : lit,
-          alpha: M.edgeLook(e, s.config, s.drawn.edges.length, lit).alpha };
+          alpha: drawnAlpha.has(e) ? drawnAlpha.get(e) : null };
       });
       return { state: s.state, cam: { ...s.cam }, draws: s.draws, nodes, edges, w: s.w, h: s.h,
         dpr: s.dpr, searchMatches: s.search ? [...s.search.matches] : null,
         labels: s.labels.map((l) => ({ id: l.id, text: l.text, alpha: l.alpha, hub: l.hub,
+          style: l.subject ? "subject" : l.hub ? "hub" : "plain", size: l.size, weight: l.weight,
           inside: l.inside, ink: l.drawnInk, halo: l.halo, haloWidth: l.haloWidth,
           fill: l.fill || null,
           x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y1 })),

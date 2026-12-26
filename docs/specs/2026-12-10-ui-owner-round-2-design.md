@@ -1915,6 +1915,24 @@ Ported from `GI:334-385,880-1000,924-961`; `GS:332-490`.
     the cap is named on hover or focus. The selection and hover/focus are never capped.
   - A note the lens dims gets no label. It was placed faded to about 0.03, which was noise: 61 labels at
     2560. This replaces "inactive labels faded" above for the Workbench.
+  - **The subject stands out (PR #193 design review MAJOR-1).**
+    - Its disc and ring (plus 6 px) are a hard keep-out for every other label, exempt labels and hubs
+      included. The hovered or focused node's disc is a keep-out too, in every view.
+    - A label whose below slot crosses a keep-out moves above. If the slot above crosses one too, the
+      label is culled.
+    - The subject's label is bold (700), one step (1.15×) over a hub label, and in `--accent`, the
+      ring's colour. That is at least 4.5:1 on the paper halo in both themes (browser-tested).
+  - **The lit notes named** follow the subject's relation order: the inspector's STRONG RELATIONS
+    order (written links first, both ways before one way, then derived by weight), passed by
+    workbench.js as `lensOrder`. Degree breaks ties and is the fallback.
+  - **Spacing and width.** When a lens lights more notes than it may name, full-title lens labels
+    (the subject and the lit notes) keep 4 px of vertical air between them. A lens that can name
+    every lit note adds no air, so each one is still named (PR-T M1). A full lens or subject title wider than the canvas less 4 px is cut to
+    fit with "…". A hovered note keeps its full title (the tooltip has it).
+  - **Recorded, unchanged:** Evidence, and Missing or Suspicious with nothing selected, light most
+    derived edges. Those draw at the full 0.4, unthinned, per the "lens-lit edges full" rule, which on
+    a dense graph brings back the derived hairball. A cap or density for lenses that light most of the
+    graph is a follow-up.
   - The edges a dimming lens lights are drawn at their full alpha with no density factor. Dimmed edges
     are density-scaled, then faded to 20%.
   - A lens that dims nothing (Overview with no selection) leaves every edge density-scaled, as in

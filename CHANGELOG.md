@@ -167,7 +167,8 @@ to `compare/v0.4.0...HEAD`. -->
 - On a large graph the Workbench draws the same way Global does. A note's circle is at most 48 px
   across (it was 120), and at rest only a handful of the busiest notes are labelled, cut at 20 characters. Derived links fade
   as more of them are drawn. A lens still shows what it is about: its note and the notes it lights
-  are named in full, and the links it lights are drawn at full strength.
+  are named in full, and the links it lights are drawn at full strength. The selected note's name is
+  bold and in the accent colour, and no other name is drawn across its ring.
 
 ### Added — `brain ui`: a Graph tab with Global, Local and Plain modes (U2-02)
 

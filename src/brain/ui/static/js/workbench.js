@@ -87,7 +87,10 @@ function apply() {
   const view = wb.ctx && wb.ctx.view;
   const lens = W.lensActive(wb.lens, { view: wb.shown, diagnostics: wb.diagnostics,
     selectedId: wb.selectedId });
-  if (view) view.setLens(lens);
+  /* The subject's relation order (the inspector's), for the lens labels. */
+  const d = wb.selectedId && wb.diagnostics.get(wb.selectedId);
+  const order = d ? new Map(d.order.map((id, i) => [id, i])) : null;
+  if (view) view.setLens({ ...lens, order });
   const empty = lens.dims && lens.matches === 0 ? W.LENS_EMPTY[wb.lens] : null;
   if (wb.status && wb.status.textContent !== (empty || "")) wb.status.textContent = empty || "";
   renderInspector();

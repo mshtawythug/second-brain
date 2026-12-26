@@ -74,6 +74,8 @@ export function diagnostics(view) {
       incoming: d.incoming, outgoing: d.outgoing, derived: d.derived,
       issues: Object.freeze(issuesOf(id, d)),
       relations: Object.freeze(relations.slice(0, STRONG_RELATIONS_MAX)),
+      /* The full order, for the canvas's lens labels (Workbench at scale). */
+      order: Object.freeze(relations.map((r) => r.id)),
       more: Math.max(0, relations.length - STRONG_RELATIONS_MAX),
     }));
   }

@@ -115,6 +115,85 @@ ok(unbudgeted.filter((l) => gridLit.has(l.id)).length === 30
    && unbudgeted.some((l) => !gridLit.has(l.id)),
    "without a budget nothing is capped and a dimmed note is still placed (faded)");
 
+/* ---- lens order (design review minor 1): the notes named are the ones most
+   related to the subject, in the inspector's order, when workbench.js passes it ---- */
+const reversed = new Map(grid.slice(0, 29).map((n, i) => [n.id, 28 - i]));
+const ordered = M.labelPlan({ ...gridBase, lensOrder: reversed })
+  .filter((l) => gridLit.has(l.id) && l.id !== ring).map((l) => l.id).sort();
+eq(ordered, grid.slice(29 - cap, 29).map((n) => n.id).sort(),
+   "lensOrder: the first k of the subject's relation order are named, not the top degrees");
+
+/* ---- the subject stands out (design review MAJOR-1) ---- */
+const sub = (n, x, y, title) => [{ ...nodes[0], id: id(200 + n), title },
+  { x, y, r: n === 0 ? 6 : 4 }];
+const subjectScene = [sub(0, 500, 300, "Subject"), sub(1, 500, 272, "Lit A"),
+  sub(2, 440, 296, "Lit B with a long title here"), sub(3, 900, 600, "Far")];
+const sceneBase = { ...base, k: 1, degree: new Map(subjectScene.map(([n]) => [n.id, 1])),
+  nodes: subjectScene.map(([n]) => n),
+  positions: new Map(subjectScene.map(([n, p]) => [n.id, p])) };
+const [S, A, B] = subjectScene.map(([n]) => n.id);
+const sceneLit = new Set(subjectScene.map(([n]) => n.id));
+const ringPad = M.KEEP_OUT_PAD;
+const crosses = (l, c) => {
+  const dx = c.x - Math.min(Math.max(c.x, l.x0), l.x1);
+  const dy = c.y - Math.min(Math.max(c.y, l.y0), l.y1);
+  return dx * dx + dy * dy < (c.r + ringPad) * (c.r + ringPad);
+};
+const sDisc = { x: 500, y: 300, r: 6 };
+const lensScene = M.labelPlan({ ...sceneBase, lensLit: sceneLit, lensRing: S });
+ok(lensScene.every((l) => l.id === S || !crosses(l, sDisc)),
+   "no other label crosses the subject's ring");
+const aLabel = lensScene.find((l) => l.id === A);
+ok(aLabel && aLabel.y1 <= sDisc.y - sDisc.r - ringPad,
+   "a label whose below slot crosses moves above");
+ok(!lensScene.some((l) => l.id === B), "a label whose two slots both cross is culled");
+const sLabel = lensScene.find((l) => l.id === S);
+ok(sLabel && sLabel.subject === true && lensScene.every((l) => l.id === S || !l.subject),
+   "the subject's label is marked as the subject");
+ok(lensScene.every((l) => l.id === S || l.size < sLabel.size), "and is larger than every other");
+near(sLabel.size, M.LABEL_BASE_PX * W.hubLabelMult * M.SUBJECT_LABEL_STEP, "one step over a hub");
+const noLens = M.labelPlan({ ...sceneBase, rootId: S });
+ok(!noLens.some((l) => l.subject), "with no lens the open note keeps the ordinary look");
+const hoverScene = M.labelPlan({ ...sceneBase, hoveredId: S });
+ok(hoverScene.every((l) => l.id === S || !crosses(l, sDisc)),
+   "the hovered node's disc is a keep-out too");
+
+/* ---- vertical air between full-title lens labels (design review minor 2) ---- */
+const air = [sub(10, 200, 100, "Lit P"), sub(11, 230, 114, "Lit Q"), sub(12, 900, 600, "Ring")];
+const airBase = { ...base, k: 1, nodes: air.map(([n]) => n),
+  positions: new Map(air.map(([n, p]) => [n.id, p])),
+  degree: new Map([[id(210), 3], [id(211), 2], [id(212), 1]]) };
+/* Crowded: the lens lights more notes (here 20 off-canvas ones too) than it may name. */
+const crowd = Array.from({ length: 20 }, (_, i) => id(300 + i));
+const airLens = M.labelPlan({ ...airBase, lensRing: id(212),
+  lensLit: new Set([id(210), id(211), id(212), ...crowd]) });
+ok(airLens.some((l) => l.id === id(210)) && !airLens.some((l) => l.id === id(211)),
+   "a crowded lens: a label 2 px under another gives way (4 px of air)");
+const smallLens = M.labelPlan({ ...airBase, lensRing: id(212),
+  lensLit: new Set([id(210), id(211), id(212)]) });
+ok(smallLens.some((l) => l.id === id(210)) && smallLens.some((l) => l.id === id(211)),
+   "a lens that can name all it lights adds no air (PR-T M1: every lit note named)");
+const airHover = M.labelPlan({ ...airBase, config: G, hoveredId: id(212),
+  neighbours: new Map([[id(212), new Set([id(210), id(211)])]]) });
+ok(airHover.some((l) => l.id === id(210)) && airHover.some((l) => l.id === id(211)),
+   "other labels keep their placement (no air added)");
+
+/* ---- a full title wider than the canvas is cut to fit (design review minor 3) ---- */
+const wide = [sub(20, 180, 200, `${long} wide`), sub(21, 180, 500, `${long} hovered`),
+  sub(22, 180, 700, `${long} ring`)];
+const wideBase = { ...base, k: 1, width: 375, height: 800, nodes: wide.map(([n]) => n),
+  positions: new Map(wide.map(([n, p]) => [n.id, p])), degree: new Map() };
+const widePlan = M.labelPlan({ ...wideBase, lensLit: new Set([id(220), id(222)]),
+  lensRing: id(222) });
+for (const which of [220, 222]) {
+  const l = widePlan.find((x) => x.id === id(which));
+  ok(l && l.text.endsWith("\u2026") && l.x1 - l.x0 <= 371 + 1e-9 && l.x0 >= 0 && l.x1 <= 375,
+     `a ${which === 222 ? "subject" : "lens"} label is cut to the canvas width`);
+}
+const wideHover = M.labelPlan({ ...wideBase, hoveredId: id(221) });
+eq(wideHover.find((l) => l.id === id(221)).text, `${long} hovered`,
+   "hover keeps the full title (the tooltip has it too)");
+
 /* ---- edges: what a lens lights is never thinned ---- */
 const derived = { kind: "derived" }, wiki = { kind: "wiki" };
 const drawn = 10_017;

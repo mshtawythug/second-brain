@@ -214,6 +214,12 @@ ok(!rootLabel || rootLabel.alpha <= M.labelOpacity(1, C) * 0.2 + 1e-9,
 ok(plan({ positions: far, rootId: HUB }).find((l) => l.id === HUB).alpha === 1,
    "with no lens the open note keeps its full label");
 
+/* Workbench at scale (design review minor 1): the full relation order, for the
+   canvas's lens labels; its head is the inspector's STRONG RELATIONS. */
+const hubDiag = M.diagnostics(graph).get(HUB);
+eq(hubDiag.order.slice(0, hubDiag.relations.length), hubDiag.relations.map((r) => r.id),
+   "order begins with the strong relations");
+eq(hubDiag.order.length, hubDiag.relations.length + hubDiag.more, "order holds every relation");
 if (failures.length) { console.log(failures.join("\n")); process.exit(1); }
 console.log("ok");
 """
