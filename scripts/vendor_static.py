@@ -191,8 +191,9 @@ class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
     ) -> None:
         # Raising skips urllib's own close of the response; close it here.
         fp.close()
-        # ``newurl`` is resolved from Location, else from the older URI header.
-        from_location = bool(headers.get("Location"))
+        # ``newurl`` is resolved from Location, else from the older URI header;
+        # urllib picks by presence, not value (an empty Location still wins).
+        from_location = "Location" in headers
         raise _redirect_refused(
             code, req.full_url,
             newurl if from_location else None,

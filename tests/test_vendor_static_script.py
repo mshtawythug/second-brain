@@ -266,7 +266,8 @@ class _FakeRegistry(http.server.BaseHTTPRequestHandler):
 
     ``/ok`` is a direct 200. ``/hop/<code>`` answers that status with a Location of
     ``/ok`` (or of ``?to=`` when given); ``/uri/<code>`` with only a ``URI`` header
-    of ``/ok``; ``/bare/<code>`` with neither. ``/short`` promises more bytes than
+    of ``/ok``; ``/empty/<code>`` with an empty Location beside that URI header;
+    ``/bare/<code>`` with neither. ``/short`` promises more bytes than
     it sends, then hangs up; ``/stall`` sends part of its body, then goes quiet
     until the server shuts down.
     """
@@ -304,6 +305,9 @@ class _FakeRegistry(http.server.BaseHTTPRequestHandler):
         if kind == "hop":
             self.send_header("Location", target or "/ok")
         elif kind == "uri":
+            self.send_header("URI", "/ok")
+        elif kind == "empty":
+            self.send_header("Location", "")
             self.send_header("URI", "/ok")
         self.send_header("Content-Length", "0")
         self.end_headers()
@@ -365,7 +369,9 @@ def test_fetch_url_returns_a_direct_200_unchanged() -> None:
 @pytest.mark.parametrize("code", [301, 302, 303, 307, 308])
 def test_fetch_url_refuses_a_redirect_and_never_follows_it(code: int) -> None:
     with _fake_registry() as (base, hits), pytest.raises(
-        vendor.VendorError, match=rf"^refusing redirect {code} .* never through a redirect"
+        vendor.VendorError,
+        match=rf"^refusing redirect {code} from '{re.escape(base)}hop/{code}' "
+        rf"to '{re.escape(base)}ok': .* never through a redirect",
     ):
         vendor.fetch_url(f"{base}hop/{code}", allowed_prefix=base)
 
@@ -441,7 +447,8 @@ def test_a_read_that_times_out_mid_body_is_a_clean_fetch_failure(
 ) -> None:
     """A timeout (an OSError) raised by the READ, after the 200 arrived: the
     ``OSError`` half of the last except clause, which IncompleteRead never reaches."""
-    monkeypatch.setattr(vendor, "FETCH_TIMEOUT_S", 0.3)
+    # Long enough for headers on a loaded machine; the stall outlasts it anyway.
+    monkeypatch.setattr(vendor, "FETCH_TIMEOUT_S", 1.5)
     with _fake_registry() as (base, _hits), pytest.raises(
         vendor.VendorError, match=r"^fetch of .*/stall' failed: TimeoutError: "
     ):
@@ -456,6 +463,17 @@ def test_a_followable_redirect_with_only_a_uri_header_names_it() -> None:
         match=rf"^refusing redirect 302 from .* to '{re.escape(base)}ok' \(URI header\): ",
     ):
         vendor.fetch_url(f"{base}uri/302", allowed_prefix=base)
+
+
+def test_an_empty_location_is_still_the_location_urllib_follows() -> None:
+    """urllib picks Location by presence, so an empty one beats a URI header and
+    resolves to the request itself; the refusal must not name the URI header."""
+    with _fake_registry() as (base, _hits), pytest.raises(
+        vendor.VendorError,
+        match=rf"^refusing redirect 302 from '{re.escape(base)}empty/302' "
+        rf"to '{re.escape(base)}empty/302': ",
+    ):
+        vendor.fetch_url(f"{base}empty/302", allowed_prefix=base)
 
 
 def test_main_reports_a_failed_fetch_in_one_line_and_writes_nothing(
