@@ -37,6 +37,10 @@ LONG_ID = "0e0e0e0e-0000-4000-8000-00000000000e"
 QUERY_ID = "0f0f0f0f-0000-4000-8000-00000000000f"
 EXT_ID = "1a1a1a1a-0000-4000-8000-00000000001a"
 INGESTED_ID = "1b1b1b1b-0000-4000-8000-00000000001b"
+UNBROKEN_ID = "1e1e1e1e-0000-4000-8000-00000000001e"
+#: One unbreakable token, like an exported attachment name: the case that made
+#: the rail scroll sideways before U2-10.
+UNBROKEN_TITLE = "Example_Attachment_Export_With_A_Very_Long_File_Name_01_final_v2.docx"
 
 DEEP_TITLE = "Synthetic Deep Note"
 FIRST_ID = "1c1c1c1c-0000-4000-8000-00000000001c"
@@ -66,7 +70,9 @@ def _folder(path: str, notes: list[dict[str, Any]],
             "note_count": total, "vault_count": vault, "ingested_count": total - vault}
 
 
-def _tree() -> dict[str, Any]:
+def _tree(*, moved: bool = False) -> dict[str, Any]:
+    """The stub tree; ``moved`` puts DEEP_ID in ``media/`` instead (a Move, then a reload)."""
+    deep_leaf = _leaf(DEEP_ID, DEEP_TITLE, "media/deep.md" if moved else "zeta/deep/deep.md")
     ingested = _folder("_ingested", [], [_folder("_ingested/manual", [
         _leaf(INGESTED_ID, "Synthetic Mirror", "_ingested/manual/mirror.md", "ingested")])])
     fillers = [_folder(name, [_leaf(f"f-{name}", f"Filler {name}", f"{name}/n.md")])
@@ -76,10 +82,12 @@ def _tree() -> dict[str, Any]:
     media = _folder("media", [
         _leaf(QUERY_ID, "10300?size=medium", "media/10300.md"),
         _leaf(EXT_ID, "Synthetic Report.pdf", "media/synthetic-report.md"),
+        *([deep_leaf] if moved else []),
     ])
     deep = _folder("zeta/deep", [
-        _leaf(DEEP_ID, DEEP_TITLE, "zeta/deep/deep.md"),
+        *([] if moved else [deep_leaf]),
         _leaf(LONG_ID, LONG_TITLE, "zeta/deep/long.md"),
+        _leaf(UNBROKEN_ID, UNBROKEN_TITLE, "zeta/deep/unbroken.md"),
     ])
     scratch = _folder("__scratch", [_leaf("n-scratch", "Synthetic Scratch", "__scratch/s.md")])
     root = _folder("", [], [scratch, ingested, *fillers, media, _folder("zeta", [], [deep])])
@@ -96,6 +104,8 @@ def _stub() -> ApiStub:
                                vault_path=f"{FILLER[0]}/first.md"),
         LOW_ID: note_payload(LOW_ID, LOW_TITLE, "A synthetic body.",
                              vault_path=f"{FILLER[LOW]}/low.md"),
+        INGESTED_ID: note_payload(INGESTED_ID, "Synthetic Mirror", "A synthetic body.",
+                                  vault_path="_ingested/manual/mirror.md", tier="ingested"),
     }
     return ApiStub(notes=notes, tree=_tree())
 
@@ -124,8 +134,9 @@ def browser() -> Iterator[Any]:
 def make_page(browser: Any, static_origin: str) -> Iterator[Any]:
     pages: list[Any] = []
 
-    def factory(query: str = "", init_script: str | None = None, width: int = WIDE) -> Any:
-        page = boot(browser, static_origin, _stub(), width=width, height=800,
+    def factory(query: str = "", init_script: str | None = None, width: int = WIDE,
+                stub: ApiStub | None = None) -> Any:
+        page = boot(browser, static_origin, stub or _stub(), width=width, height=800,
                     query=query, init_script=init_script)
         page.wait_for_selector("#tree [role=treeitem]")
         pages.append(page)
@@ -413,4 +424,123 @@ def test_collapsed_default_and_count_badges_stay(make_page: Any) -> None:
     assert _folder_state(page, "zeta") == "false"
     badge = page.evaluate(
         f"(n) => ({_FOLDER_JS})(n).querySelector('.folder-count').textContent", "zeta")
-    assert badge == "2"
+    assert badge == "3"
+
+
+# ------------------------------------------- reveal: a move, the toggle, a drawer --
+
+def test_a_moved_note_is_revealed_at_its_new_place(make_page: Any) -> None:
+    stub = _stub()
+    page = make_page(query=f"?id={DEEP_ID}", stub=stub)
+    _wait_selected(page, DEEP_ID)
+    assert _folder_state(page, "media") == "false"
+    stub.tree = _tree(moved=True)  # what a Move's tree reload returns
+    page.evaluate("async () => (await import('/static/js/tree.js')).loadTree()")
+    _wait_selected(page, DEEP_ID)
+    assert _folder_state(page, "media") == "true"
+    _wait_note_visible(page, DEEP_ID)
+
+
+def test_an_ingested_note_is_revealed_when_show_ingested_is_switched_on(
+    make_page: Any,
+) -> None:
+    page = make_page(query=f"?id={INGESTED_ID}")
+    page.wait_for_function("() => document.querySelector('#inspector .note-title')")
+    assert _folder_state(page, "ingested") is None  # hidden while the toggle is off
+    page.click(".show-ingested")
+    _wait_selected(page, INGESTED_ID)
+    assert _folder_state(page, "ingested") == "true"
+    assert _folder_state(page, "manual") == "true"
+    _wait_note_visible(page, INGESTED_ID)
+
+
+def _open_tree_drawer(page: Any) -> None:
+    page.click("#rail-toggle")
+    page.wait_for_selector("#vault-rail.is-open")
+
+
+def test_the_open_note_is_revealed_in_the_tree_drawer(make_page: Any) -> None:
+    page = make_page(query=f"?id={DEEP_ID}", width=1024)
+    _wait_selected(page, DEEP_ID)
+    _open_tree_drawer(page)
+    assert _folder_state(page, "zeta") == "true"
+    assert _folder_state(page, "deep") == "true"
+    _wait_note_visible(page, DEEP_ID)
+
+
+@pytest.mark.parametrize("width", [375, 1440])
+@pytest.mark.parametrize("query", [f"?id={UNBROKEN_ID}", "?folder=zeta%2Fdeep"])
+def test_the_vault_rail_never_overflows_with_long_names(
+    make_page: Any, width: int, query: str,
+) -> None:
+    page = make_page(query=query, width=width)
+    page.wait_for_selector(f'#tree a[href="?id={UNBROKEN_ID}"]', state="attached")
+    _open_tree_drawer(page)
+    sizes = page.evaluate("""() => {
+        const rail = document.getElementById('vault-rail');
+        return [rail.scrollWidth, rail.clientWidth];
+    }""")
+    assert sizes[0] <= sizes[1], sizes
+    title = page.locator(f'#tree a[href="?id={UNBROKEN_ID}"] .tree-title')
+    assert title.evaluate("e => e.scrollWidth > e.clientWidth"), "the fixture must truncate"
+
+
+# ------------------------------------------------- Space previews, Enter opens --
+
+def _focus_row(page: Any, note_id: str) -> None:
+    page.keyboard.press("Shift")  # keyboard modality
+    page.evaluate("(id) => document.querySelector(`#tree a[href=\"?id=${id}\"]`).focus()",
+                  note_id)
+
+
+def _focused_href(page: Any) -> str | None:
+    return page.evaluate("() => document.activeElement?.getAttribute('href') ?? null")
+
+
+EXPAND_DEEP = "localStorage.setItem('brain-ui-expanded', '[\"zeta\", \"zeta/deep\"]');"
+
+
+def test_space_previews_a_note_and_keeps_focus_in_the_column(make_page: Any) -> None:
+    page = make_page(init_script=EXPAND_DEEP)
+    _focus_row(page, DEEP_ID)
+    scroll = page.evaluate("() => document.getElementById('vault-rail').scrollTop")
+    page.keyboard.press(" ")
+    page.wait_for_function(
+        "(t) => document.querySelector('#inspector .note-title')?.textContent === t",
+        arg=DEEP_TITLE, timeout=8000)
+    _wait_selected(page, DEEP_ID)
+    assert _focused_href(page) == f"?id={DEEP_ID}"
+    assert page.evaluate("() => document.getElementById('vault-rail').scrollTop") == scroll
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press(" ")
+    _wait_selected(page, LONG_ID)
+    assert _focused_href(page) == f"?id={LONG_ID}"
+
+
+def test_space_on_a_folder_toggles_it_in_the_column(make_page: Any) -> None:
+    page = make_page()
+    page.keyboard.press("Shift")
+    page.evaluate(f"(n) => ({_FOLDER_JS})(n).focus()", "media")
+    page.keyboard.press(" ")
+    assert _folder_state(page, "media") == "true"
+    page.keyboard.press(" ")
+    assert _folder_state(page, "media") == "false"
+
+
+def test_enter_opens_a_note_and_focus_stays_in_the_column(make_page: Any) -> None:
+    page = make_page(init_script=EXPAND_DEEP)
+    _focus_row(page, DEEP_ID)
+    page.keyboard.press("Enter")
+    page.wait_for_function(
+        "(t) => document.querySelector('#inspector .note-title')?.textContent === t",
+        arg=DEEP_TITLE, timeout=8000)
+    assert page.evaluate("() => !!document.activeElement?.closest('#tree')")
+
+
+def test_space_is_left_alone_in_the_tree_drawer(make_page: Any) -> None:
+    page = make_page(init_script=EXPAND_DEEP, width=1024)
+    _open_tree_drawer(page)
+    _focus_row(page, DEEP_ID)
+    page.keyboard.press(" ")
+    assert store_state(page, "state.selectedId") is None
+    assert page.locator("#vault-rail.is-open").count() == 1
