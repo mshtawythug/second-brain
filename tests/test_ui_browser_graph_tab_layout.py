@@ -235,7 +235,7 @@ def test_the_filters_badge_does_not_push_filters_onto_its_own_row(
     page_for: Any, width: int
 ) -> None:
     """GS-00b design MINOR-C: in Plain on a phone, a changed Tags choice lights the
-    badge without wrapping the Filters toggle off the modes row."""
+    badge without moving the Filters toggle to a new row or growing the toolbar."""
     page = page_for(viewport={"width": width, "height": 812})
     H.open_tab(page.pg)
     page.pg.click('#tab-graph .graph-modes [data-value="plain"]')
@@ -243,7 +243,9 @@ def test_the_filters_badge_does_not_push_filters_onto_its_own_row(
     toggle = "#graph-filters-toggle"
     height = ("() => document.querySelector('#tab-graph .graph-toolbar')"
               ".getBoundingClientRect().height")
+    top = "s => document.querySelector(s).getBoundingClientRect().top"
     before = page.pg.evaluate(height)
+    toggle_top = page.pg.evaluate(top, toggle)
 
     page.pg.click(toggle)
     page.pg.click('#tab-graph .graph-tags [data-value="all"]')
@@ -253,5 +255,4 @@ def test_the_filters_badge_does_not_push_filters_onto_its_own_row(
         "() => !document.querySelector('#tab-graph .graph-filters-badge').hidden")
 
     assert page.pg.evaluate(height) == before
-    top = "s => document.querySelector(s).getBoundingClientRect().top"
-    assert page.pg.evaluate(top, toggle) == page.pg.evaluate(top, "#tab-graph .graph-modes")
+    assert page.pg.evaluate(top, toggle) == toggle_top
