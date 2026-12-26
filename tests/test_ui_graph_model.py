@@ -52,8 +52,9 @@ eq(pick(C.local), [1, 1.1, 3.0, 0.05, 240, false, true, true, true, true, 2.5, 0
 /* GS-00 rulings (owner-directed): radiusCeil 30 → 12, hubLabelMult 2.0 → 1.3. */
 eq(pick(C.global), [null, 0.9, 4.5, 0.05, 280, true, true, false, true, true, 2, 0.85, 12,
   12, 1.3, 20, 1.0, 6, 0.25], "global");
-eq(pick(C.workbench), [null, 0.9, 4.5, 0.05, 280, true, false, false, true, true, 2, 0.85, 30,
-  8, 1.8, 24, 1.0, 6, 0.25], "workbench");
+/* Workbench at scale (the GS-00 follow-up): Global's 12 (24 px), 1.3x and 20. */
+eq(pick(C.workbench), [null, 0.9, 4.5, 0.05, 280, true, false, false, true, true, 2, 0.85, 12,
+  8, 1.3, 20, 1.0, 6, 0.25], "workbench");
 /* GS-00 rulings: Plain hides orphans by default and gets the 1.3× hub budget labels. */
 eq(pick(C.plain), [null, 0.9, 4.5, 0.05, 280, true, true, false, false, false, 1, 0.5, 10,
   null, 1.3, 20, 0.6, 1, 1], "plain");

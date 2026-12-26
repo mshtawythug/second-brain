@@ -25,7 +25,9 @@
    GS-00 (owner-directed, spec §2.5/§2.6 rulings): Global's radius ceiling drops to
    12 (24 px) and its hub labels to 1.3×; `hubBudget` labels only the top-k nodes
    by degree, truncated like every resting label; `densityAlpha` thins edges by
-   how many are drawn; Plain hides orphans and draws tag nodes per `tagsDefault`. */
+   how many are drawn; Plain hides orphans and draws tag nodes per `tagsDefault`.
+   The Workbench-at-scale follow-up gives the Workbench the same scale settings;
+   a lens still names its selection and the notes it lights in full. */
 const view = (values) => Object.freeze(values);
 export const VIEW_CONFIGS = Object.freeze({
   rail: view({
@@ -53,10 +55,14 @@ export const VIEW_CONFIGS = Object.freeze({
   workbench: view({
     name: "workbench", depth: null, scale: 0.9, repel: 4.5, centre: 0.05, linkDistance: 280,
     radial: true, hideUnconnected: false, recency: false, search: true, chips: true,
-    radiusMult: 2, radiusExp: 0.85, radiusCeil: 30, hubThreshold: 8, hubLabelMult: 1.8,
-    labelMax: 24, fontSize: 1.0, opacityScale: 6, wikiAlpha: 0.25,
+    radiusMult: 2, radiusExp: 0.85, radiusCeil: 12, hubThreshold: 8, hubLabelMult: 1.3,
+    labelMax: 20, fontSize: 1.0, opacityScale: 6, wikiAlpha: 0.25,
     labelNeighbours: false, restingAlpha: 0.6, restingFloor: 0.5, plain: false, tagNodes: false,
     derivedDefault: "all", /* GS-00: diagnostics count every derived edge (research §7) */
+    /* Workbench at scale: Global's GS-00 values. Derived-only density alpha: the
+       written links are few (327 of 10,017 on the clique fixture) and are the
+       ones the owner wrote; the R2 hairball is the derived ones. */
+    hubBudget: true, densityAlpha: "derived",
   }),
   /* "stock" (GI:396,518-543): every brain extension off; tag nodes available but
      off by default, orphans hidden (GS-00 rulings: at corpus scale the stock
@@ -78,6 +84,16 @@ export const PRESETTLE_TICKS = 300;                    /* GI:1054 */
 export const LABEL_BASE_PX = 12;
 export const VISITED_MAX = 500;
 const LABEL_GAP = 3;                                   /* GI:177: y + r + 3 */
+/* Workbench at scale (PR #193 design review): the lens subject's label is one step
+   over a hub's (and bold, in --accent: graph_canvas.js); the subject's ring and the
+   hovered/focused disc are a hard keep-out for every other label (the disc, the
+   ring drawn at r + 3 and 3 px wide, and a margin); full-title lens labels keep
+   LENS_LABEL_PAD of vertical air between them when the lens lights more notes
+   than it may name. */
+export const SUBJECT_LABEL_STEP = 1.15;
+export const SUBJECT_WEIGHT = 700;   /* measured at this weight too: it is drawn bold */
+export const KEEP_OUT_PAD = 6;
+export const LENS_LABEL_PAD = 4;
 /* A label drawn INSIDE a node has no halo, so its ink must stand on the node's own
    fill: WCAG's 4.5:1 for text. When neither ink reaches it, the label goes below. */
 export const INSIDE_LABEL_CONTRAST = 4.5;
@@ -300,6 +316,18 @@ export function edgeStyle(edge, config, drawnEdges = null) {
   return style;
 }
 
+/* An edge's look in its lit state. "active" (the hovered or focused node's links):
+   accent, full strength, 1.5× width. "lens" (a Workbench lens lights it): the
+   style's full alpha, never thinned by density, so what the lens is about stands
+   out of a dense drawing. "on": density-scaled. "dim": density-scaled × EDGE_DIM. */
+export const EDGE_DIM = 0.2;
+export function edgeLook(edge, config, drawnEdges, lit) {
+  const style = edgeStyle(edge, config, lit === "lens" ? null : drawnEdges);
+  if (lit === "active") return { ...style, token: "--accent", alpha: 1, width: style.width * 1.5 };
+  if (lit === "dim") return { ...style, alpha: style.alpha * EDGE_DIM };
+  return style;
+}
+
 /* The legend names every colour in use and says what solid and dashed mean —
    the explanation the owner found missing. */
 export function legendItems({ config, colourBy, nodes, edges, sourceColours: ranks, rootId }) {
@@ -443,12 +471,30 @@ export function labelPlan(input) {
     if (hubOf(n.id, deg.get(n.id) || 0)) return 4;
     return 5;
   };
+  /* Under a lens, the lit notes go in the subject's relation order (the
+     inspector's STRONG RELATIONS order, passed in by workbench.js), then degree. */
+  const order = lensLit && input.lensOrder ? input.lensOrder : null;
+  const orderOf = (id) => (order.has(id) ? order.get(id) : Infinity);
+  const byOrder = (a, b) => (order && a.r === 2 ? orderOf(a.n.id) - orderOf(b.n.id) || 0 : 0);
   const ordered = input.nodes.filter((n) => positions.has(n.id))
     .map((n, i) => ({ n, i, r: rank(n), d: deg.get(n.id) || 0 }))
-    .sort((a, b) => a.r - b.r || b.d - a.d || a.i - b.i);
+    .sort((a, b) => a.r - b.r || byOrder(a, b) || b.d - a.d || a.i - b.i);
   const placed = [];
   const discs = discGrid(input.nodes, positions);
+  /* Workbench at scale: under a budget a lens names at most hubBudget() of the
+     notes it lights (rank 2, best connected first: `ordered` is by degree within a
+     rank), and none of the notes it dims. Its selection (rank 1) and hover/focus
+     (rank 0) are never capped; hover names a lit note past the cap. */
+  const lensCap = budget && lensLit ? hubBudget(input.width, input.height) : Infinity;
+  let lensNamed = 0;
+  const crowded = lensLit !== null && lensLit.size > lensCap;
+  const keepOut = [lensLit ? subject : null, hoveredId, focusedId]
+    .filter((id, i, all) => id && all.indexOf(id) === i && positions.has(id))
+    .map((id) => ({ id, ...positions.get(id) }));
+  const keptOut = (b, ownId) => keepOut.some((c) => c.id !== ownId && boxTouchesDisc(b, c, KEEP_OUT_PAD));
   for (const { n, r: rk, d } of ordered) {
+    if (budget && rk === 6) continue;
+    if (rk === 2 && lensLit && lensNamed >= lensCap) continue;
     const hub = hubOf(n.id, d);
     let alpha;
     /* A Workbench lens dims what it does not light (PR-T). The hovered node's (or
@@ -465,20 +511,34 @@ export function labelPlan(input) {
     /* GS-00 (§2.6): a budgeted view labels only its hubs at fit; another resting
        label follows the zoom fade once the zoom opacity reaches 0.45. */
     if (budget && rk === 5 && base < BUDGET_REST_MIN_OPACITY) continue;
-    const full = budget ? isActive(n.id) || n.id === rootId : hub || isActive(n.id);
-    const text = full ? n.title : truncate(n.title, config.labelMax);
-    const size = LABEL_BASE_PX * config.fontSize * (hub ? config.hubLabelMult : 1);
+    /* Under a budget the full title is for hover/focus, the subject (the lens's
+       selection, or the root) and the notes a lens lights (Workbench at scale). */
+    const full = budget
+      ? isActive(n.id) || n.id === subject || (lensLit !== null && lensLit.has(n.id))
+      : hub || isActive(n.id);
+    const lensLabel = lensLit !== null && (rk === 1 || rk === 2);
+    const isSubject = lensLit !== null && rk === 1;
+    const size = LABEL_BASE_PX * config.fontSize * (isSubject
+      ? Math.max(config.hubLabelMult, 1) * SUBJECT_LABEL_STEP : hub ? config.hubLabelMult : 1);
+    let text = full ? n.title : truncate(n.title, config.labelMax);
+    const weight = isSubject ? SUBJECT_WEIGHT : undefined;
+    if (lensLabel && full && input.width) {
+      text = fitTitle(text, size, (s, z) => measure(s, z, weight), input.width - 4);
+    }
     const p = positions.get(n.id);
-    const w = measure(text, size);
-    const ink = hub && w <= 2 * p.r - 2 && input.inkFor ? input.inkFor(n.id) : null;
+    const w = measure(text, size, weight);
+    const ink = hub && !isSubject && w <= 2 * p.r - 2 && input.inkFor ? input.inkFor(n.id) : null;
     const inside = ink !== null;
     /* A label below a node near the canvas edge is slid back inside it (never cut
        at x = 0); a label inside its node stays centred on it. */
     const x = inside || !input.width ? p.x : clamp(p.x, w / 2 + 2, Math.max(w / 2 + 2, input.width - w / 2 - 2));
     const at = (y) => ({ y, x0: x - w / 2, x1: x + w / 2,
       y0: inside ? y - size / 2 : y, y1: inside ? y + size / 2 : y + size });
+    /* Air only when the lens lights more than it can name: a small lens still
+       names every lit note (PR-T design review M1). */
+    const air = lensLabel && full && crowded ? LENS_LABEL_PAD : 0;
     const clearOfLabels = (b) => !placed.some((o) =>
-      !(b.x1 <= o.x0 || o.x1 <= b.x0 || b.y1 <= o.y0 || o.y1 <= b.y0));
+      !(b.x1 <= o.x0 || o.x1 <= b.x0 || b.y1 + air <= o.y0 || o.y1 <= b.y0 - air));
     const below = at(inside ? p.y : p.y + p.r + LABEL_GAP);
     /* A label that would overlap one already placed is skipped (§2.6). */
     if (!clearOfLabels(below)) continue;
@@ -487,18 +547,44 @@ export function labelPlan(input) {
        If it is not, the label is culled, except for the labels the owner asked to
        always see: the hovered/focused node, the root, the active node's
        neighbours, the depth-1 neighbours the rail and Local label (§2.6 ruling)
-       and hubs, which keep the below slot. */
+       and hubs, which keep the below slot. The keep-out discs (the lens subject's
+       ring, the hovered/focused node) exempt no one: a label crossing one moves
+       above, and is culled when that slot crosses one too. */
     let chosen = below;
-    if (!inside && discs.hits(below, n.id)) {
+    const blocked = keptOut(below, n.id);
+    if (!inside && (blocked || discs.hits(below, n.id))) {
       const above = at(p.y - p.r - LABEL_GAP - size);
+      const aboveFree = clearOfLabels(above) && !keptOut(above, n.id);
       const exempt = rk <= 3 || hub;
-      if (clearOfLabels(above) && !discs.hits(above, n.id)) chosen = above;
+      if (aboveFree && !discs.hits(above, n.id)) chosen = above;
+      else if (blocked) { if (aboveFree && exempt) chosen = above; else continue; }
       else if (!exempt) continue;
-    }
+    } else if (blocked) continue;
     const { y, ...box } = chosen;
-    placed.push({ id: n.id, text, x, y, size, alpha, hub, inside, ink, ...box });
+    placed.push({ id: n.id, text, x, y, size, alpha, hub, inside, ink, subject: isSubject, ...box });
+    if (rk === 2 && lensLit) lensNamed += 1;
   }
   return placed;
+}
+
+/* Does a label box cross a disc grown by `pad`? */
+function boxTouchesDisc(b, c, pad) {
+  const dx = c.x - clamp(c.x, b.x0, b.x1);
+  const dy = c.y - clamp(c.y, b.y0, b.y1);
+  return dx * dx + dy * dy < (c.r + pad) * (c.r + pad);
+}
+
+/* The longest cut of `title` whose width fits `room` (PR #193 design review: at
+   375 px a full lens title ran off the canvas). */
+function fitTitle(title, size, measure, room) {
+  if (measure(title, size) <= room) return title;
+  let lo = 2;
+  let hi = (SEGMENTER ? [...SEGMENTER.segment(title)] : [...title]).length - 1;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (measure(truncate(title, mid), size) <= room) lo = mid; else hi = mid - 1;
+  }
+  return truncate(title, lo);
 }
 
 /* A uniform grid over the node discs, so the label-on-disc test stays O(labels)
@@ -518,11 +604,7 @@ function discGrid(nodes, positions) {
       }
     }
   }
-  const touches = (b, c) => {
-    const dx = c.x - clamp(c.x, b.x0, b.x1);
-    const dy = c.y - clamp(c.y, b.y0, b.y1);
-    return dx * dx + dy * dy < c.r * c.r;
-  };
+  const touches = (b, c) => boxTouchesDisc(b, c, 0);
   return {
     hits(box, ownId) {
       for (let cx = Math.floor(box.x0 / DISC_CELL); cx <= Math.floor(box.x1 / DISC_CELL); cx++) {
@@ -639,158 +721,4 @@ export function fitTransform(points, width, height) {
   const k = clampZoom(Math.min(width * usable / Math.max(x1 - x0, 1),
     height * usable / Math.max(y1 - y0, 1), FIT_MAX_ZOOM));
   return { k, x: width / 2 - ((x0 + x1) / 2) * k, y: height / 2 - ((y0 + y1) / 2) * k };
-}
-
-/* -------------------------------------------------- the Workbench (§2.7) --- */
-
-/* A derived edge under this weight is low confidence (GI:356-366, dead in v0.3.0
-   because no weight reached the client; live now). The rule weights are fixed
-   (vault/derived_links/rules.py: thread 1.0, same-day participant 0.7, shared
-   participant 0.4), so only "shared participant" falls under it, and the issue
-   says so. */
-export const LOW_CONFIDENCE_WEIGHT = 0.5;
-export const ISSUES = Object.freeze({
-  noBacklinks: "no backlinks",
-  noOutgoing: "no outgoing links",
-  lowConfidence: "low-confidence relation (shared participant only)",
-});
-export const STRONG_RELATIONS_MAX = 5;
-
-/* The lens rail, in v0.3.0's order and words (GI:886-893). */
-export const LENSES = Object.freeze([
-  ["overview", "Overview", "All useful relations"],
-  ["incoming", "Incoming", "Who points here"],
-  ["outgoing", "Outgoing", "What this references"],
-  ["missing", "Missing", "Thin or unlinked nodes"],
-  ["suspicious", "Suspicious", "Low-confidence edges"],
-  ["evidence", "Evidence", "Derived relations"],
-].map(([name, label, hint]) => Object.freeze({ name, label, hint })));
-
-const isWritten = (e) => e.kind === "wiki" || e.kind === "embed";
-const isLowConfidence = (e) => e.kind === "derived" && typeof e.weight === "number"
-  && e.weight < LOW_CONFIDENCE_WEIGHT;
-
-/* GI:334-385 over the post-filter graph. Written links (wiki, embed) count by
-   direction; a derived edge is undirected in storage, so it is counted ONCE for
-   each end, never as in- or outgoing (a recorded deviation: v0.3.0 counted it in
-   the fence's direction). Relations are ranked, not v0.3.0's first eight (§2.7,
-   PR-T design review M2): written partners first, linked both ways before one
-   way, then the better-connected partner, then by title; then derived partners
-   by weight. A partner appears once; `more` counts the ones past the first five. */
-export function diagnostics(view) {
-  const title = new Map(view.nodes.map((n) => [n.id, n.title]));
-  const links = new Map(view.nodes.map((n) => [n.id, 0]));
-  const acc = new Map(view.nodes.map((n) => [n.id, { incoming: 0, outgoing: 0, derived: 0,
-    low: false, outTo: new Set(), inFrom: new Set(), strongest: new Map() }]));
-  for (const e of view.edges) {
-    const a = acc.get(e.src); const b = acc.get(e.dst);
-    if (!a || !b) continue;
-    links.set(e.src, links.get(e.src) + 1); links.set(e.dst, links.get(e.dst) + 1);
-    if (isWritten(e)) {
-      a.outgoing += 1; b.incoming += 1;
-      a.outTo.add(e.dst); b.inFrom.add(e.src);
-    } else if (e.kind === "derived") {
-      for (const [self, other] of [[a, e.dst], [b, e.src]]) {
-        self.derived += 1;
-        const held = self.strongest.get(other);
-        if (!held || weightOf(e) > weightOf(held)) self.strongest.set(other, e);
-        if (isLowConfidence(e)) self.low = true;
-      }
-    }
-  }
-  const out = new Map();
-  for (const [id, d] of acc) {
-    const relations = rankRelations(d, { title, links });
-    out.set(id, Object.freeze({
-      incoming: d.incoming, outgoing: d.outgoing, derived: d.derived,
-      issues: Object.freeze(issuesOf(id, d)),
-      relations: Object.freeze(relations.slice(0, STRONG_RELATIONS_MAX)),
-      more: Math.max(0, relations.length - STRONG_RELATIONS_MAX),
-    }));
-  }
-  return out;
-}
-
-const weightOf = (e) => (typeof e.weight === "number" ? e.weight : -1);
-
-function issuesOf(id, d) {
-  const issues = [];
-  if (d.incoming === 0) issues.push(ISSUES.noBacklinks);
-  if (d.outgoing === 0 && !id.startsWith("tag:")) issues.push(ISSUES.noOutgoing);
-  if (d.low) issues.push(ISSUES.lowConfidence);
-  return issues;
-}
-
-/* Each relation carries its own line: "written link" (or "…, both ways"), or the
-   tooltip's derivedLine for the strongest derived edge, so the inspector says no
-   more than the tooltip does (the rule alone when evidence is withheld). */
-function rankRelations(d, { title, links }) {
-  const byTitle = (x, y) => title.get(x).localeCompare(title.get(y)) || (x < y ? -1 : 1);
-  const partners = new Set([...d.outTo, ...d.inFrom]);
-  const mutual = (id) => d.outTo.has(id) && d.inFrom.has(id);
-  const written = [...partners].sort((x, y) => Number(mutual(y)) - Number(mutual(x))
-    || links.get(y) - links.get(x) || byTitle(x, y))
-    .map((other) => ({ id: other, title: title.get(other), kind: "written",
-      line: mutual(other) ? "written link, both ways" : "written link" }));
-  const derived = [...d.strongest].filter(([other]) => !partners.has(other))
-    .sort((x, y) => weightOf(y[1]) - weightOf(x[1]) || byTitle(x[0], y[0]))
-    .map(([other, e]) => ({ id: other, title: title.get(other), kind: "derived",
-      line: derivedLine(e) }));
-  return [...written, ...derived];
-}
-
-/* What an empty lens says (PR-T design review m2); keyed by lens name. */
-export const LENS_EMPTY = Object.freeze({
-  incoming: "No written links point to this note.",
-  outgoing: "This note links to no other note in view.",
-  missing: "No thin or unlinked notes in view.",
-  suspicious: "No low-confidence relations in view.",
-  evidence: "No derived relations in view.",
-});
-
-/* GI:963-1000: which nodes and links a lens keeps lit; the rest are drawn at the
-   hover fade. With nothing selected, the selection lenses light everything (as
-   v0.3.0). The selected node stays lit in Incoming and Outgoing (it is what they
-   are about), and Suspicious lights only the low-confidence links (v0.3.0 lit the
-   selection's links there). An unknown lens lights everything: a lens only dims. */
-export function lensActive(name, { view, diagnostics: diag, selectedId }) {
-  const sel = selectedId && diag.has(selectedId) ? selectedId : null;
-  const touches = (e) => e.src === sel || e.dst === sel;
-  /* `dims` says whether the lens dims anything (the labels follow it); `matches`
-     counts the notes it is about, so an empty lens can say so (PR-T design
-     review m2). */
-  const all = { node: () => true, edge: () => true, ring: sel, dims: false, matches: null };
-  /* The lenses about the selection (Overview, Incoming, Outgoing) count the notes
-     beyond it; the lenses about a property of the notes (Missing, Suspicious,
-     Evidence) count every note that has it, the selection included, so a lit,
-     selected orphan never reads "No thin or unlinked notes" (code review round 2). */
-  const count = (node, aboutSel) =>
-    view.nodes.filter((n) => !(aboutSel && n.id === sel) && node(n.id)).length;
-  const by = (node, edge, aboutSel = false) =>
-    ({ node, edge, ring: sel, dims: true, matches: count(node, aboutSel) });
-  const d = (id) => diag.get(id);
-  if (name === "overview" || name === "incoming" || name === "outgoing") {
-    if (!sel) return all;
-    if (name === "overview") {
-      const near = new Set([sel]);
-      for (const e of view.edges) if (touches(e)) { near.add(e.src); near.add(e.dst); }
-      return by((id) => near.has(id), touches, true);
-    }
-    const into = name === "incoming";
-    const edge = (e) => isWritten(e) && (into ? e.dst === sel : e.src === sel);
-    const lit = new Set([sel]);
-    for (const e of view.edges) if (edge(e)) lit.add(into ? e.src : e.dst);
-    return by((id) => lit.has(id), edge, true);
-  }
-  if (name === "missing") {
-    const node = (id) => Boolean(d(id)) && (d(id).incoming === 0 || d(id).outgoing === 0);
-    return by(node, (e) => (sel ? touches(e) : node(e.src) && node(e.dst)));
-  }
-  if (name === "suspicious") {
-    return by((id) => Boolean(d(id)) && d(id).issues.includes(ISSUES.lowConfidence), isLowConfidence);
-  }
-  if (name === "evidence") {
-    return by((id) => Boolean(d(id)) && d(id).derived > 0, (e) => e.kind === "derived");
-  }
-  return all;
 }

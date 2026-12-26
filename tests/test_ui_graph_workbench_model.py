@@ -1,6 +1,6 @@
 """U2-02 §2.7 (rows 45, 46 marked GM): the Workbench's diagnostics and lenses, executed.
 
-``static/graph_model.js`` computes, per render and over the post-filter graph, each
+``static/workbench_model.js`` computes, per render and over the post-filter graph, each
 node's incoming / outgoing written links (wiki and embed, by direction), its derived
 relations (undirected in storage, so counted ONCE, a recorded deviation from v0.3.0),
 its issues, and its five strongest relations (written first, then derived by weight).
@@ -20,9 +20,12 @@ from brain.ui.app import static_dir
 pytestmark = pytest.mark.nodb
 
 GRAPH_MODEL = Path(str(static_dir())) / "graph_model.js"
+WORKBENCH_MODEL = Path(str(static_dir())) / "workbench_model.js"
 
 HARNESS = r"""
-import * as M from "./graph_model.mjs";
+import * as G from "./graph_model.mjs";
+import * as W from "./workbench_model.mjs";
+const M = { ...G, ...W };
 
 const failures = [];
 function eq(actual, expected, what) {
@@ -188,9 +191,14 @@ const lensPlan = plan({ lensLit: new Set([HUB, LONE]) });
 const lone = lensPlan.find((l) => l.id === LONE);
 ok(lone && lone.alpha === 1, "a lit note is labelled at full opacity");
 ok(!lensPlan.some((l) => l.id === IN1), "a dimmed note overlapping a lit one gives way");
+/* Workbench at scale: under the label budget a dimmed note gets no label (it was
+   placed at alpha ~0.03 on a large graph); unbudgeted, it is placed last and faded. */
 const dimPlan = plan({ lensLit: new Set([HUB]) });
-const faded = dimPlan.find((l) => l.id === IN1 || l.id === LONE);
-ok(faded && faded.alpha <= M.labelOpacity(1, C) * 0.2 + 1e-9, "a dimmed note's label is faded");
+ok(!dimPlan.some((l) => l.id === IN1 || l.id === LONE), "a dimmed note is not labelled");
+const unbudgeted = plan({ lensLit: new Set([HUB]), config: { ...C, hubBudget: false } });
+const faded = unbudgeted.find((l) => l.id === IN1 || l.id === LONE);
+ok(faded && faded.alpha <= M.labelOpacity(1, C) * 0.2 + 1e-9,
+   "unbudgeted, a dimmed note's label is faded");
 ok(plan({ lensLit: new Set([HUB]), hoveredId: LONE }).find((l) => l.id === LONE).alpha === 1,
    "hover outranks the lens");
 /* Design review round 2, m7: under a lens the selection (the ring) is named in
@@ -206,6 +214,12 @@ ok(!rootLabel || rootLabel.alpha <= M.labelOpacity(1, C) * 0.2 + 1e-9,
 ok(plan({ positions: far, rootId: HUB }).find((l) => l.id === HUB).alpha === 1,
    "with no lens the open note keeps its full label");
 
+/* Workbench at scale (design review minor 1): the full relation order, for the
+   canvas's lens labels; its head is the inspector's STRONG RELATIONS. */
+const hubDiag = M.diagnostics(graph).get(HUB);
+eq(hubDiag.order.slice(0, hubDiag.relations.length), hubDiag.relations.map((r) => r.id),
+   "order begins with the strong relations");
+eq(hubDiag.order.length, hubDiag.relations.length + hubDiag.more, "order holds every relation");
 if (failures.length) { console.log(failures.join("\n")); process.exit(1); }
 console.log("ok");
 """
@@ -216,6 +230,12 @@ def test_the_workbench_model_behaves(tmp_path: Path) -> None:
     if node is None:
         pytest.skip("node is not installed")
     shutil.copy(GRAPH_MODEL, tmp_path / "graph_model.mjs")
+    # The browser resolves the /static/ specifier; node gets the sibling copy.
+    source = WORKBENCH_MODEL.read_text(encoding="utf-8")
+    specifier = '"/static/graph_model.js"'
+    assert source.count(specifier) == 1
+    (tmp_path / "workbench_model.mjs").write_text(
+        source.replace(specifier, '"./graph_model.mjs"'), encoding="utf-8")
     (tmp_path / "harness.mjs").write_text(HARNESS, encoding="utf-8")
 
     result = subprocess.run(

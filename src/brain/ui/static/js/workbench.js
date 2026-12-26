@@ -9,13 +9,13 @@
  *   render(ctx, shown)    every draw, with the post-filter graph
  *   onHover / onFocus / onSelect(id)   hover, keyboard focus and a tap select
  * A click still opens the note (graph_tab's openNote). The model work (the
- * diagnostics, the lenses) is graph_model.js's; this module only draws it.
+ * diagnostics, the lenses) is workbench_model.js's; this module only draws it.
  * Every string reaches the page through textContent.
  */
 
 import { el } from "/static/js/dom.js";
 import { state } from "/static/js/store.js";
-import * as M from "/static/graph_model.js";
+import * as W from "/static/workbench_model.js";
 
 const EMPTY = "Select a node to inspect relations.";
 const NO_ISSUES = "No obvious graph issues from available data.";
@@ -34,7 +34,7 @@ function buildPanes(ctx) {
   /* The buttons sit in a set of their own, sized by its content, so its rows can
      share the tallest button's height without stretching down the rail. */
   const set = el("div", "graph-lens-set");
-  for (const lens of M.LENSES) {
+  for (const lens of W.LENSES) {
     const button = el("button", "graph-lens");
     button.type = "button";
     button.dataset.lens = lens.name;
@@ -85,10 +85,13 @@ function select(id) {
 
 function apply() {
   const view = wb.ctx && wb.ctx.view;
-  const lens = M.lensActive(wb.lens, { view: wb.shown, diagnostics: wb.diagnostics,
+  const lens = W.lensActive(wb.lens, { view: wb.shown, diagnostics: wb.diagnostics,
     selectedId: wb.selectedId });
-  if (view) view.setLens(lens);
-  const empty = lens.dims && lens.matches === 0 ? M.LENS_EMPTY[wb.lens] : null;
+  /* The subject's relation order (the inspector's), for the lens labels. */
+  const d = wb.selectedId && wb.diagnostics.get(wb.selectedId);
+  const order = d ? new Map(d.order.map((id, i) => [id, i])) : null;
+  if (view) view.setLens({ ...lens, order });
+  const empty = lens.dims && lens.matches === 0 ? W.LENS_EMPTY[wb.lens] : null;
   if (wb.status && wb.status.textContent !== (empty || "")) wb.status.textContent = empty || "";
   renderInspector();
 }
@@ -180,7 +183,7 @@ export const workbenchMode = Object.freeze({
   render(ctx, shown) {
     wb.ctx = ctx;
     wb.shown = shown;
-    wb.diagnostics = M.diagnostics(shown);
+    wb.diagnostics = W.diagnostics(shown);
     const wanted = wb.selectedId || state.selectedId;
     wb.selectedId = wanted && wb.diagnostics.has(wanted) ? wanted : null;
     apply();

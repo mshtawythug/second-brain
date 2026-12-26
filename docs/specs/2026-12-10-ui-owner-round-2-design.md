@@ -1749,15 +1749,19 @@ GET /api/notes/{id}/graph?depth=1..3 ─┴ graph_payload.build_payload ─▶  
 | Hide unconnected (default) | no | yes | yes | no | **yes** (GS-00) |
 | Recency sizing | yes | yes | no | no | no |
 | Search / chips | search | search + chips | search + chips | search + chips | none |
-| Radius multiplier / exponent / ceiling | 1 / 0.5 / 10 | 2.5 / 0.85 / 25 | 2 / 0.85 / **12** (GS-00) | 2 / 0.85 / 30 | 1 / 0.5 / 10 |
+| Radius multiplier / exponent / ceiling | 1 / 0.5 / 10 | 2.5 / 0.85 / 25 | 2 / 0.85 / **12** (GS-00) | 2 / 0.85 / **12** (WB-scale) | 1 / 0.5 / 10 |
 | Hub threshold (incident links) | 6 | 6 | 12 | 8 | — |
-| Hub label multiplier | 1.7 | 1.7 | **1.3** (GS-00) | 1.8 | **1.3** (GS-00) |
-| Label max length | 30 | 10 | 20 | 24 | 20 |
+| Hub label multiplier | 1.7 | 1.7 | **1.3** (GS-00) | **1.3** (WB-scale) | **1.3** (GS-00) |
+| Label max length | 30 | 10 | 20 | **20** (WB-scale) | 20 |
 | Font size / opacity scale | 0.6 / 1 | 1.0 / 6 | 1.0 / 6 | 1.0 / 6 | 0.6 / 1 |
 | Wiki edge alpha | 1 | 0.3 | 0.25 | 0.25 | 1 |
-| Hub label budget (GS-00) | no | no | yes | no (follow-up) | yes |
-| Density-scaled edge alpha (GS-00) | no | no | derived edges | no (follow-up) | every edge |
+| Hub label budget (GS-00) | no | no | yes | **yes** (WB-scale) | yes |
+| Density-scaled edge alpha (GS-00) | no | no | derived edges | **derived edges** (WB-scale) | every edge |
 | Tag nodes (GS-00) | — | — | — | — | Off by default (chip: Off · Small · All) |
+
+**WB-scale** marks the Workbench-at-scale follow-up to GS-00 (§2.7), which gives the Workbench Global's
+values. Its density alpha is on derived edges only. On the clique fixture the written links are 327 of
+10,017, and they are the links the owner wrote.
 
 Forces: charge `−100·repel` (`forceManyBody`), `forceCenter(centre)`, `forceLink.distance(linkDistance)`,
 `forceCollide(radius)` ×3 iterations, optional `forceRadial` (`GI:1036-1043`). Zoom extent [0.25, 4]
@@ -1801,17 +1805,20 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
   centre is labelled"):** in the rail card and in Local
   mode every depth-1 neighbour's label is shown at rest at full opacity, subject only to collision
   culling — a deliberate departure from v0.3.0's resting dim for these two views.
-  **GS-00 label budget (Global and Plain, owner-directed):** only the top-k hubs by degree are labelled
+  **GS-00 label budget (Global, Plain and, since WB-scale, the Workbench; owner-directed):** only the top-k hubs by degree are labelled
   at rest, k = clamp(⌊canvas w·h / 90,000⌋, 6, 16), from those at or above the view's hub threshold
   (Plain: degree ≥ 1), ties by id. Every resting label, a hub's included, is cut at the view's max
   length (20 graphemes) with "…". The full title shows only for the hovered node, the focused node and
-  the root. A budgeted hub label is 1.3× and fades with zoom like the others, floored at 0.7. A
+  the root. Under a Workbench lens it shows for the lens's selection and for the notes the lens lights,
+  not for the root. The lens names at most k of the notes it lights, best connected first, and none of
+  the notes it dims (§2.7). A budgeted hub label is 1.3× and fades with zoom like the others, floored at 0.7. A
   resting non-hub label in a budgeted view is drawn only once the zoom opacity reaches 0.45 (Global's
   resting alpha is then at least 0.45, about 3:1 on the paper; Plain keeps its 0.15 dim), so at fit
   only the budgeted hubs are labelled; the hovered node's neighbours are lit
   at 1 whether or not they are hubs.
   **Density-scaled edge alpha:** an edge's alpha is base × clamp(√(1,500 / drawn edges), 0.08 / base, 1).
-  In Global this applies to derived edges only; in Plain, to every edge.
+  In Global and the Workbench this applies to derived edges only; in Plain, to every edge. An edge a
+  Workbench lens lights is drawn at its full alpha, unscaled (§2.7).
   **"All derived links"** (a switch in the Global and Plain toolbars) re-fetches with `?derived=all`.
   It is shown only where it can change something: derived links are built and the backbone hid some,
   or it is already on.
@@ -1898,6 +1905,38 @@ Ported from `GI:334-385,880-1000,924-961`; `GS:332-490`.
   line under the rail (design review m2), in a live region that stays rendered so the change is
   announced; Missing, Suspicious and Evidence count the selection too, so that line never contradicts a
   lit selection (code review round 2). A relation button moves the keyboard to the new note's title.
+- **At scale (WB-scale, the GS-00 follow-up).** The Workbench takes Global's GS-00 settings (§2.5): a
+  24 px radius ceiling, 1.3× hub labels, the hub label budget with 20-grapheme truncation and the zoom
+  fade, and density-scaled alpha on derived edges.
+  - A lens still says what it is about. Its selection (or the open note, with no lens) and the notes it
+    lights keep their full titles at full strength, ranked above the budget.
+  - The lens names at most k = clamp(⌊canvas w·h / 90,000⌋, 6, 16) of the notes it lights, by degree.
+    Without this cap a hub selected in Overview stacked 21 full titles over the cluster. A lit note past
+    the cap is named on hover or focus. The selection and hover/focus are never capped.
+  - A note the lens dims gets no label. It was placed faded to about 0.03, which was noise: 61 labels at
+    2560. This replaces "inactive labels faded" above for the Workbench.
+  - **The subject stands out (PR #193 design review MAJOR-1).**
+    - Its disc and ring (plus 6 px) are a hard keep-out for every other label, exempt labels and hubs
+      included. The hovered or focused node's disc is a keep-out too, in every view.
+    - A label whose below slot crosses a keep-out moves above. If the slot above crosses one too, the
+      label is culled.
+    - The subject's label is bold (700), one step (1.15×) over a hub label, and in `--accent`, the
+      ring's colour. That is at least 4.5:1 on the paper halo in both themes (browser-tested).
+  - **The lit notes named** follow the subject's relation order: the inspector's STRONG RELATIONS
+    order (written links first, both ways before one way, then derived by weight), passed by
+    workbench.js as `lensOrder`. Degree breaks ties and is the fallback.
+  - **Spacing and width.** When a lens lights more notes than it may name, full-title lens labels
+    (the subject and the lit notes) keep 4 px of vertical air between them. A lens that can name
+    every lit note adds no air, so each one is still named (PR-T M1). A full lens or subject title wider than the canvas less 4 px is cut to
+    fit with "…". A hovered note keeps its full title (the tooltip has it).
+  - **Recorded, unchanged:** Evidence, and Missing or Suspicious with nothing selected, light most
+    derived edges. Those draw at the full 0.4, unthinned, per the "lens-lit edges full" rule, which on
+    a dense graph brings back the derived hairball. A cap or density for lenses that light most of the
+    graph is a follow-up.
+  - The edges a dimming lens lights are drawn at their full alpha with no density factor. Dimmed edges
+    are density-scaled, then faded to 20%.
+  - A lens that dims nothing (Overview with no selection) leaves every edge density-scaled, as in
+    Global.
 
 ### 2.8 The rail's "Graph view" card (the old sidebar)
 
@@ -2192,8 +2231,9 @@ iterations (a G5 change), and the coordinator decides which.
   `?derived=all` behind an "All derived links" switch (§2.3); the cap ranked by `shared_count`, not
   UUID; the hub label budget, truncation and 1.3× fading hub labels; density-scaled edge alpha; Global's
   radius ceiling 30 → 12 (24 px); Plain's tag nodes off by default with a Tags chip, and orphans hidden
-  by default (§2.5, §2.6). The Workbench keeps its own label rules and lens (PR-T #189 shipped without the
-  budget); adopting the budget and density alpha there is a follow-up. The Workbench always reads
+  by default (§2.5, §2.6). PR-T #189 shipped the Workbench without the budget. The Workbench-at-scale
+  follow-up adopted the budget, the ceiling and density alpha there, and kept full titles and
+  full-strength edges for what a lens lights (§2.7). The Workbench always reads
   `?derived=all`, so its diagnostics never count the backbone (§2.3). Research:
   `graph-scale-research.md` rev 2 (owner's plans folder, not in the repo).
 - **G13 GraphRAG entity-graph view: not this round.** Entities come from documents, so an entity node
@@ -2303,7 +2343,7 @@ PR-T then PR-U (after PR-S, in sequence):
 
 | PR | Owns |
 |---|---|
-| PR-T | `js/graph_tab.js` (registers the Workbench mode), `static/graph_model.js` (diagnostics and lenses), `js/graph_canvas.js` (the lens hook: node and link rules, the ring, lens-aware labels), `css/graph_view.css`, new `js/workbench.js`, `.github/workflows/ci.yml` (the browser list), new test files, and the edited `tests/test_ui_browser_graph_tab.py` / `tests/test_ui_browser_graph_tab_states.py` (a fourth mode) |
+| PR-T | `js/graph_tab.js` (registers the Workbench mode), `static/graph_model.js` (diagnostics and lenses; moved to `static/workbench_model.js` by the Workbench-at-scale follow-up when graph_model.js reached its ceiling), `js/graph_canvas.js` (the lens hook: node and link rules, the ring, lens-aware labels), `css/graph_view.css`, new `js/workbench.js`, `.github/workflows/ci.yml` (the browser list), new test files, and the edited `tests/test_ui_browser_graph_tab.py` / `tests/test_ui_browser_graph_tab_states.py` (a fourth mode) |
 | PR-U | `index.html` (one `<link>`), `js/main.js` (`wireGraph` import → `graph_rail.js`), `js/dom.js`, `routes_graph.py` (old shape and `GRAPH_CAP` removed), new `js/graph_rail.js`, `css/graph_rail.css`; deletes `js/graph.js`, `css/graph.css`, `ui/graph_layout.py`, `tests/test_ui_graph_layout.py`, `tests/ui_graph_geometry.py` and the ring browser suites; edits `tests/ui_graph_harness.py` (stub on the new shape), `test_ui_browser_inspector_blocks.py`, `test_ui_browser_refresh.py`, `test_ui_browser_related.py` (ring selectors, `:421-490`), `test_ui_routes_graph.py` (ring parts), `test_ui_confidential_titles_gate.py` (drops the bare-request case; keeps `depth=3`). It opens Graph tab modes through `openGraph(mode, rootId)` and never edits `graph_tab.js` |
 
 Checked pairwise: within wave 2 no source or test file appears twice; T and U run in sequence.

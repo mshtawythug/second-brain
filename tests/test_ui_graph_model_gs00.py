@@ -40,8 +40,8 @@ const node = (n, extra = {}) => ({ id: id(n), title: `Synthetic note ${n}`, tier
 eq([C.global.radiusCeil * C.global.radiusMult, C.global.hubLabelMult], [24, 1.3],
    "Global: 24 px radius ceiling, 1.3x hub labels");
 eq([C.global.hubBudget, C.plain.hubBudget, Boolean(C.local.hubBudget), Boolean(C.rail.hubBudget),
-    Boolean(C.workbench.hubBudget)], [true, true, false, false, false],
-   "the label budget is Global's and Plain's (the Workbench keeps its own: a follow-up)");
+    Boolean(C.workbench.hubBudget)], [true, true, false, false, true],
+   "the label budget is Global's, Plain's and (the follow-up) the Workbench's");
 eq([C.global.densityAlpha, C.plain.densityAlpha, C.local.densityAlpha || null],
    ["derived", "all", null],
    "density alpha: Global derived only, Plain every edge");

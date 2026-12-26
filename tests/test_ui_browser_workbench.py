@@ -219,14 +219,15 @@ def test_the_evidence_lens_lights_derived_links_only(page_for: Any) -> None:
     assert lit == {"derived"} and dim == {"wiki", "embed"}
 
 
-def test_an_inactive_label_is_faded(page_for: Any) -> None:
+def test_an_inactive_note_is_not_labelled(page_for: Any) -> None:
+    """Workbench at scale: under the label budget a note the lens dims gets no label
+    (it used to be placed, faded to ~0.03 on a large graph)."""
     pg = _open(page_for(), note=HUB)
     _lens(pg, "incoming")
     labels = {label["id"]: label["alpha"] for label in H.debug(pg)["labels"]}
 
     assert labels.get(HUB) == 1
-    faded = [a for i, a in labels.items() if i not in (HUB, ROADMAP)]
-    assert faded and max(faded) <= _HOVER_FADE
+    assert set(labels) <= _lit(pg) | {HUB}, set(labels) - _lit(pg)
 
 
 def test_lens_buttons_carry_the_old_hints_and_one_is_pressed(page_for: Any) -> None:
