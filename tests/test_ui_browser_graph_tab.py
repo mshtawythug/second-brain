@@ -630,6 +630,26 @@ def test_the_derived_switch_hides_when_nothing_is_hidden(page_for: Any) -> None:
     assert page.pg.is_hidden("#graph-derived-all")
 
 
+def test_the_workbench_diagnoses_every_derived_link(page_for: Any) -> None:
+    """GS-00 x PR-T: the Workbench's counts and lenses read ``?derived=all``, never the
+    backbone (code review M1 / design MAJOR-W1 @ aa7478c9); no switch, no notice."""
+    api = _clique_api()
+    page = page_for(api)
+    H.open_tab(page.pg)
+    backbone = len(H.debug(page.pg)["edges"])
+
+    page.pg.click('#tab-graph .graph-modes [data-value="workbench"]')
+    page.pg.wait_for_function(
+        "n => import('/static/js/graph_tab.js')"
+        ".then(m => m.currentView().debug().edges.length > n)",
+        arg=backbone, timeout=60_000)
+
+    assert "/api/graph?derived=all" in api.requests
+    assert len(H.debug(page.pg)["edges"]) == len(H.clique_graph(derived="all")["edges"])
+    assert page.pg.is_hidden("#graph-derived-all")
+    assert "weaker shared-participant" not in _notice(page.pg)
+
+
 def test_the_derived_switch_hides_when_derived_links_are_not_built(page_for: Any) -> None:
     """A stale count with ``derived_built`` false still hides the switch (MINOR-3)."""
     graph = {**H.small_graph(), "derived_built": False, "derived_mode": "backbone",

@@ -56,6 +56,7 @@ export const VIEW_CONFIGS = Object.freeze({
     radiusMult: 2, radiusExp: 0.85, radiusCeil: 30, hubThreshold: 8, hubLabelMult: 1.8,
     labelMax: 24, fontSize: 1.0, opacityScale: 6, wikiAlpha: 0.25,
     labelNeighbours: false, restingAlpha: 0.6, restingFloor: 0.5, plain: false, tagNodes: false,
+    derivedDefault: "all", /* GS-00: diagnostics count every derived edge (research §7) */
   }),
   /* "stock" (GI:396,518-543): every brain extension off; tag nodes available but
      off by default, orphans hidden (GS-00 rulings: at corpus scale the stock

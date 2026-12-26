@@ -308,7 +308,10 @@ function buildTags() {
   }
 }
 
-const derivedAllOn = () => Boolean(config().derivedSwitch && session.derivedAll.get(session.mode));
+/* All derived links: a view that always reads them (the Workbench's diagnostics,
+   GS-00 review of the PR-T merge), or the switch where a view has one. */
+const derivedAllOn = () => config().derivedDefault === "all"
+  || Boolean(config().derivedSwitch && session.derivedAll.get(session.mode));
 
 const ALL = "\u0000all";
 

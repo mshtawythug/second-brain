@@ -49,6 +49,9 @@ eq([C.global.derivedSwitch, C.plain.derivedSwitch, Boolean(C.local.derivedSwitch
    [true, true, false],
    "the All derived links switch is in both whole-corpus toolbars");
 eq([C.plain.hideUnconnected, C.plain.tagsDefault], [true, "off"], "Plain: orphans and tags off");
+eq([C.workbench.derivedDefault, C.global.derivedDefault, C.plain.derivedDefault,
+    Boolean(C.workbench.derivedSwitch)], ["all", undefined, undefined, false],
+   "the Workbench always reads every derived link and needs no switch");
 
 /* ---- hub budget: k = clamp(floor(area / 90,000), 6, 16) ---- */
 eq([M.hubBudget(0, 0), M.hubBudget(375, 667), M.hubBudget(1440, 900), M.hubBudget(2560, 1440)],

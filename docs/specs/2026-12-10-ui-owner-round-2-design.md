@@ -1660,7 +1660,9 @@ GET /api/notes/{id}/graph?depth=1..3 ─┴ graph_payload.build_payload ─▶  
   shipped nodes (after the node cap). In a rooted payload at depth 2-3 the backbone runs before the BFS,
   so a note reachable only through a thinned edge falls outside `depth` and is not shipped (the
   research's "star plus backbone"). Local has no "All derived links" switch this round; GS-06's
-  expand-in-place is the way back to it. The edge cap drops the lowest-weight derived edge first, then the lowest `shared_count`,
+  expand-in-place is the way back to it. **The Workbench always requests `?derived=all`**: its
+  diagnostics and lenses (derived counts, low-confidence edges, strongest relations) must read every
+  derived edge (research §7), so it has no switch and no hidden-links notice. The edge cap drops the lowest-weight derived edge first, then the lowest `shared_count`,
   never by UUID. Derived `evidence` is reduced to an allowlisted summary (G14): `shared_count` and `day_delta`
   only, and dropped entirely from an edge with a confidential endpoint unless `serve_confidential_bodies`
   is also on. `sensitivity` is read server-side only: a route test walks both responses at every depth,
@@ -2190,7 +2192,8 @@ iterations (a G5 change), and the coordinator decides which.
   UUID; the hub label budget, truncation and 1.3× fading hub labels; density-scaled edge alpha; Global's
   radius ceiling 30 → 12 (24 px); Plain's tag nodes off by default with a Tags chip, and orphans hidden
   by default (§2.5, §2.6). The Workbench keeps its own label rules and lens (PR-T #189 shipped without the
-  budget); adopting the budget and density alpha there is a follow-up. Research:
+  budget); adopting the budget and density alpha there is a follow-up. The Workbench always reads
+  `?derived=all`, so its diagnostics never count the backbone (§2.3). Research:
   `graph-scale-research.md` rev 2 (owner's plans folder, not in the repo).
 - **G13 GraphRAG entity-graph view: not this round.** Entities come from documents, so an entity node
   can disclose a confidential document's content under the strict lens and needs its own F6 analysis;
