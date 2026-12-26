@@ -442,12 +442,16 @@ function requestKey() {
   return derivedAllOn() ? "all?derived=all" : "all";
 }
 
-/* A backbone that hid nothing already holds every derived link, so a view that
-   wants them all (the Workbench, or the switch) reuses it, layout and all. */
+/* A backbone that hid nothing, with no node cut by the cap, is the all-links
+   payload, so a view that wants them all (the Workbench, or the switch) reuses
+   it, layout and all. Under the node cap the two modes rank nodes differently and
+   hidden_derived counts only shipped pairs, so that payload is refetched (GS-00
+   audit @ 8d47221e). */
 function backboneIsComplete(key) {
   const meta = session.graph.meta;
   return key === "all?derived=all" && session.fetched.key === "all"
-    && meta.derivedMode === "backbone" && meta.hiddenDerived === 0;
+    && meta.derivedMode === "backbone" && meta.hiddenDerived === 0
+    && meta.truncatedNodes === 0;
 }
 
 async function load({ force = false } = {}) {

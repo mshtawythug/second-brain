@@ -665,6 +665,26 @@ def test_a_backbone_that_hid_nothing_is_reused_by_the_workbench(page_for: Any) -
     assert page.api.requests.count("/api/graph") == 1
 
 
+def test_a_node_capped_backbone_is_refetched_for_the_workbench(page_for: Any) -> None:
+    """Audit @ 8d47221e: under the node cap ``hidden_derived`` 0 does not make the
+    backbone the all-links payload (another node set may ship), so it is refetched."""
+    graph = {**H.small_graph(), "derived_mode": "backbone", "hidden_derived": 0,
+             "truncated_nodes": 3, "total_nodes": 10}
+    page = page_for(H.Api(graph=graph))
+    H.open_tab(page.pg)
+
+    page.pg.click('#tab-graph .graph-modes [data-value="workbench"]')
+    page.pg.wait_for_function(
+        "() => document.querySelector('#tab-graph .graph-body').dataset.mode === 'workbench'")
+    page.pg.wait_for_function(H.READY)
+    for _ in range(50):
+        if "/api/graph?derived=all" in page.api.requests:
+            break
+        page.pg.wait_for_timeout(100)
+
+    assert "/api/graph?derived=all" in page.api.requests
+
+
 def test_the_derived_switch_hides_when_derived_links_are_not_built(page_for: Any) -> None:
     """A stale count with ``derived_built`` false still hides the switch (MINOR-3)."""
     graph = {**H.small_graph(), "derived_built": False, "derived_mode": "backbone",
