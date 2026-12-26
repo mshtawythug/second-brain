@@ -2420,8 +2420,9 @@ GUARDS: list[tuple[str, object, str, str, str, int]] = [
      # in js/date_range.js (the popover) and + 2 in js/filters.js (the chips and
      # the idle-filter hint); PR-R: + 3 in js/note_header.js (breadcrumb
      # segments and the "…" item) and + 2 in js/move_dialog.js (the error line,
-     # the new-folder field).
-     "static/*", ".hidden =", ".hiddenFlag =", 51),
+     # the new-folder field); PR-V: + 3 in js/ask.js (the model-down notice) and
+     # + 2 in js/ingest.js (the inbox submit hint).
+     "static/*", ".hidden =", ".hiddenFlag =", 56),
     # The DISCOVERY clause. `toast()`'s element stops being resolvable, the site
     # count is unchanged so the first assertion stays green, and only
     # "cannot tell what this hides" can fire. A guard that skipped the site
