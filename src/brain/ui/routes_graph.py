@@ -18,6 +18,12 @@ and ``brain.ui.queries_graph`` are the only UI modules allowed to hold any; the
 reads these routes need beyond ``graph_data`` (``root_state``, ``corpus_flags``,
 ``graph_node_attributes``) live in ``queries_graph``.
 
+``?derived=backbone|all`` (GS-00) picks the derived-edge set of the new shape:
+``backbone`` (the default) thins R2 to each node's top 3 and keeps a rooted
+payload's every root edge; ``all`` ships every edge. Any other value is a typed
+400 ``invalid_derived``, on either route and either shape; the ring's legacy
+shape validates it and ignores it.
+
 The new shape (``/api/graph``, ``?depth=``) carries no geometry: the Graph tab
 lays it out in the browser (U2-02 §2.4). Only the ring's legacy shape still gets
 server-side ``x/y/r`` from :func:`brain.ui.graph_layout.layout` (ruling R2),
@@ -85,6 +91,21 @@ def _payload(
     }
 
 
+def _derived_of(request: Request) -> graph_payload.DerivedMode:
+    """``?derived=``: absent is the backbone; else one exact allowlisted value or a typed 400.
+
+    A repeated ``derived`` is a 400 too, rather than Starlette's last-value-wins.
+    """
+    values = request.query_params.getlist("derived")
+    if not values:
+        return graph_payload.DEFAULT_DERIVED
+    raw = values[0] if len(values) == 1 else None
+    for mode in graph_payload.DERIVED_MODES:
+        if raw == mode:
+            return mode
+    raise UiBadRequest("derived must be backbone or all", code="invalid_derived")
+
+
 def _depth_of(request: Request) -> int | None:
     """``None`` when ``depth`` is absent (the ring's shape); else 1..3 or a typed 400."""
     raw = request.query_params.get("depth")
@@ -103,6 +124,7 @@ async def all_graph(request: Request) -> JSONResponse:
     """
     ctx = context_of(request)
     strict = not ctx.serve_confidential_titles
+    derived = _derived_of(request)
     try:
         with ctx.connect() as conn, queries_graph.graph_snapshot(conn):
             graph = graph_data(
@@ -112,7 +134,9 @@ async def all_graph(request: Request) -> JSONResponse:
                 exclude_drafts=True,
                 exclude_confidential=strict,
             )
-            payload = _new_shape(conn, ctx, graph, root=None, depth=None, strict=strict)
+            payload = _new_shape(
+                conn, ctx, graph, root=None, depth=None, strict=strict, derived=derived
+            )
     except psycopg.Error as exc:
         raise db_guard(exc) from exc
     except queries_graph.GraphSnapshotError as exc:
@@ -129,6 +153,7 @@ def _new_shape(
     root: str | None,
     depth: int | None,
     strict: bool,
+    derived: graph_payload.DerivedMode,
 ) -> dict[str, Any]:
     attributes = queries_graph.graph_node_attributes(
         conn, [n.document_id for n in graph.nodes], exclude_confidential=strict
@@ -144,6 +169,7 @@ def _new_shape(
         corpus_linked=corpus_linked,
         derived_built=derived_built,
         serve_confidential_bodies=ctx.serve_confidential_bodies,
+        derived=derived,
     )
 
 
@@ -155,7 +181,8 @@ async def note_graph(request: Request) -> JSONResponse:
 
     Fails closed on every axis: an unresolvable prefix is the same typed 400/404
     ``GET /api/notes/{id}`` returns (``notes_service.resolve_id`` owns that
-    mapping), a bad ``depth`` is a 400 ``invalid_depth``, and a database failure
+    mapping), a bad ``depth`` is a 400 ``invalid_depth``, a bad ``derived`` a 400
+    ``invalid_derived``, and a database failure
     is a 503 that leaks neither SQL nor connection details.
 
     A CONFIDENTIAL ROOT in a strict session is a typed 403 ``graph_withheld``.
@@ -184,6 +211,7 @@ async def note_graph(request: Request) -> JSONResponse:
     ctx = context_of(request)
     strict = not ctx.serve_confidential_titles
     depth = _depth_of(request)
+    derived = _derived_of(request)
     prefix = request.path_params["id_prefix"]
     payload: dict[str, Any] | None = None
     try:
@@ -213,7 +241,8 @@ async def note_graph(request: Request) -> JSONResponse:
             )
             if depth is not None:
                 payload = _new_shape(
-                    conn, ctx, graph, root=document_id, depth=depth, strict=strict
+                    conn, ctx, graph, root=document_id, depth=depth, strict=strict,
+                    derived=derived,
                 )
             else:
                 corpus_linked, _ = queries_graph.corpus_flags(

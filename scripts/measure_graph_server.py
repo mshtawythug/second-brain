@@ -15,6 +15,11 @@ Usage::
 
     TEST_DATABASE_URL=postgresql://brain:brain@localhost:5434/second_brain_test_x \\
         python scripts/measure_graph_server.py [--docs 3000 --links 15000 --derived 1500]
+
+GS-00: ``--shape clique`` seeds the synthetic clique+tag corpus instead
+(``tests/graph_clique_fixture.py``: R2 cliques around one prolific participant,
+half the corpus isolated, long-tailed tags) and times ``/api/graph`` in both derived
+modes, the backbone default and ``?derived=all``. ``--docs`` sets its size.
 """
 
 from __future__ import annotations
@@ -29,12 +34,13 @@ import sys
 import tempfile
 import time
 import uuid
+from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "src")]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT)]
 
 TEST_DB_PREFIX = "second_brain_test"
 #: The owner's database (55432) and the old production port (5433, still refused by
@@ -109,6 +115,57 @@ def _seed(conn: Any, docs: int, links: int, derived: int) -> list[str]:
     return ids
 
 
+def _seed_clique(conn: Any, docs: int) -> str:
+    """Seed the GS-00 clique+tag corpus; return its most-connected document (the rooted probe)."""
+    from tests.graph_clique_fixture import clique_corpus
+
+    corpus = clique_corpus(n_docs=docs, seed=SEED)
+    conn.execute("TRUNCATE documents, sources CASCADE")
+    with conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO documents (id, title, content, content_hash, content_type, kind,"
+            " vault_path, tags) VALUES (%s, %s, 'body', %s, 'note', 'vault', %s, %s)",
+            [(doc_id, title, f"h-{doc_id}", f"meetings/note-{n}.md", list(tags))
+             for n, (doc_id, title, tags)
+             in enumerate(zip(corpus.ids, corpus.titles, corpus.tags, strict=True))],
+        )
+        cur.executemany(
+            "INSERT INTO links (src_document_id, dst_document_id, link_text, link_kind,"
+            " display_text) VALUES (%s, %s, '[[x]]', 'wiki', NULL)", corpus.wiki)
+        cur.executemany(
+            "INSERT INTO derived_links (src_document_id, dst_document_id, rule, evidence, weight)"
+            " VALUES (%s, %s, 'shared_participant', %s::jsonb, 0.4)",
+            [(low, high, json.dumps({"shared_count": count})) for low, high, count in corpus.r2])
+    degree: Counter[str] = Counter()
+    for low, high, _ in corpus.r2:
+        degree.update((low, high))
+    return min(degree, key=lambda doc_id: (-degree[doc_id], doc_id))
+
+
+def _report(label: str, times: list[float], body: dict[str, Any]) -> None:
+    print(f"{label}: {len(body['nodes'])} nodes, {len(body['edges'])} edges shipped, "
+          f"hidden_derived {body.get('hidden_derived', 'n/a')}, "
+          f"truncated_edges {body.get('truncated_edges', 'n/a')}; "
+          f"median {statistics.median(times) * 1000:.0f} ms (min {min(times) * 1000:.0f})")
+
+
+def _measure_clique(url: str, docs: int) -> None:
+    import psycopg
+
+    with psycopg.connect(url, autocommit=True, connect_timeout=5) as conn:
+        hub = _seed_clique(conn, docs)
+        try:
+            with tempfile.TemporaryDirectory() as vault:
+                client = _client(url, Path(vault))
+                for path in ("/api/graph", "/api/graph?derived=all"):
+                    _report(f"{path}, clique corpus of {docs} docs", *_time(client, path))
+                for query in ("depth=3", "depth=3&derived=all"):
+                    rooted = f"/api/notes/{hub}/graph?{query}"
+                    _report(f"/api/notes/{{hub}}/graph?{query}", *_time(client, rooted))
+        finally:
+            conn.execute("TRUNCATE documents, sources CASCADE")
+
+
 def _client(url: str, vault: Path) -> Any:
     import psycopg
     from starlette.testclient import TestClient
@@ -150,12 +207,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--docs", type=int, default=3000)
     parser.add_argument("--links", type=int, default=15000)
     parser.add_argument("--derived", type=int, default=1500)
+    parser.add_argument("--shape", choices=("random", "clique"), default="random")
     args = parser.parse_args(argv)
     try:
         url = check_test_database(os.environ.get("TEST_DATABASE_URL", ""))
     except NotATestDatabaseError as exc:
         print(f"measure_graph_server: {exc}", file=sys.stderr)
         return 2
+    if args.shape == "clique":
+        _measure_clique(url, args.docs)
+        return 0
     import psycopg
 
     with psycopg.connect(url, autocommit=True, connect_timeout=5) as conn:

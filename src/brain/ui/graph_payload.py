@@ -16,11 +16,24 @@ What it decides, in order:
 3. **Rooted reachability.** After step 1 a rooted payload recomputes BFS
    reachability and ``distance`` from the root over the surviving edges, within
    ``depth``, so a node reached only through a withheld bridge never ships.
-4. **Caps.** Global 3,000 nodes / 15,000 edges, rooted 400 / 4,000. Nodes are
+4. **Backbone (GS-00).** With ``derived="backbone"`` (the default) every R2
+   ``shared_participant`` edge survives only as one of a node's top
+   :data:`BACKBONE_K`, ranked by ``shared_count`` (highest first), then the other
+   end's degree (lowest first, so a rare link beats a hub link), then the edge
+   key. Every other edge is kept, and a rooted payload keeps every edge incident
+   to its root (the star rule). R2 is pairwise, so a participant shared by most
+   documents makes cliques: the backbone keeps every node that had a link
+   connected while cutting the clique fog. ``derived="all"`` ships every edge.
+   Thinning runs after step 1, so a withheld document never wins a top-k place;
+   ``hidden_derived`` counts the thinned edges among the shipped node set. Every
+   ranking reads the ``shared_count`` the wire would carry (step 6): 0 where the
+   G14 rule withholds an edge's evidence, so the choice of edges cannot disclose it.
+5. **Caps.** Global 3,000 nodes / 15,000 edges, rooted 400 / 4,000. Nodes are
    kept most-connected first (rooted: nearest first); edges are dropped
-   lowest-weight derived first. Degree (distinct neighbours after every gate) is
-   computed only to order the cap and never shipped.
-5. **G14 evidence.** A derived edge's ``evidence`` is an allowlisted summary,
+   lowest-weight derived first, and among equal weights lowest ``shared_count``
+   first (not edge-key, i.e. UUID, order). Degree (distinct neighbours after every
+   gate and the backbone) is computed only to order the cap and never shipped.
+6. **G14 evidence.** A derived edge's ``evidence`` is an allowlisted summary,
    ``shared_count`` and ``day_delta``, and is omitted entirely from an edge with a
    confidential endpoint unless confidential bodies are served.
 
@@ -30,10 +43,10 @@ Every count is taken after the gates, so none can count a withheld document.
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from ..sensitivity import is_confidential
 from ..vault.graph import GraphData, GraphEdge, GraphNode
@@ -42,6 +55,19 @@ GLOBAL_NODE_CAP = 3000
 GLOBAL_EDGE_CAP = 15000
 ROOTED_NODE_CAP = 400
 ROOTED_EDGE_CAP = 4000
+
+#: ``?derived=``: ``backbone`` (default) thins R2 to each node's top-k; ``all`` ships it all.
+DerivedMode = Literal["backbone", "all"]
+DERIVED_MODES: tuple[DerivedMode, ...] = ("backbone", "all")
+DEFAULT_DERIVED: DerivedMode = "backbone"
+
+#: R2 edges each node keeps under the backbone (GS-00; research §1.3: k=3 loses
+#: no connected node on the measured corpus).
+BACKBONE_K = 3
+
+#: The pairwise, clique-forming rule the backbone thins (the Quartz fence drops it
+#: for the same reason, ``brain.vault.derived_links.fence.FENCE_RULES``).
+BACKBONE_RULE = "shared_participant"
 
 #: ``folder`` for a node at the vault root (a path with no ``/``).
 ROOT_FOLDER = "/"
@@ -143,11 +169,77 @@ def _distances(root: str, adjacency: Mapping[str, set[str]], depth: int | None) 
     return dist
 
 
-def _edge_priority(edge: GraphEdge) -> tuple[int, float]:
-    """Written links first, then derived by weight, highest first."""
-    if edge.link_kind != "derived":
-        return (0, 0.0)
-    return (1, -(edge.weight or 0.0))
+SharedCount = Callable[[GraphEdge], int]
+
+
+def _confidential_end(edge: GraphEdge, attributes: Mapping[str, NodeAttributes]) -> bool:
+    return any(
+        is_confidential(attributes[end].sensitivity)
+        for end in (edge.src_document_id, edge.dst_document_id)
+    )
+
+
+def _evidence_shipped(
+    edge: GraphEdge, attributes: Mapping[str, NodeAttributes], *, serve_confidential_bodies: bool
+) -> bool:
+    """G14: a confidential endpoint's evidence follows the bodies lens (the Related rule)."""
+    return serve_confidential_bodies or not _confidential_end(edge, attributes)
+
+
+def _wire_shared_count(
+    attributes: Mapping[str, NodeAttributes], *, serve_confidential_bodies: bool
+) -> SharedCount:
+    """``shared_count`` as the wire would carry it: 0 when absent, malformed or withheld."""
+    def count(edge: GraphEdge) -> int:
+        if not _evidence_shipped(
+            edge, attributes, serve_confidential_bodies=serve_confidential_bodies
+        ):
+            return 0
+        return summarise_evidence(edge.evidence).get("shared_count", 0)
+    return count
+
+
+def _is_backbone_rule(edge: GraphEdge) -> bool:
+    return edge.link_kind == "derived" and edge.rule == BACKBONE_RULE
+
+
+def _backbone(
+    edges: list[GraphEdge], *, root: str | None, shared_count: SharedCount
+) -> list[GraphEdge]:
+    """``edges`` with R2 thinned to each node's top :data:`BACKBONE_K` (module step 4).
+
+    An R2 edge is kept when it is in the top-k of EITHER endpoint, so a node
+    never loses its last link. Ranking: ``shared_count`` desc, the other end's
+    degree asc (degree over every gated edge), edge key. Every edge incident to
+    ``root`` is kept. Order of the input (sorted by key) is preserved.
+    """
+    incident: dict[str, list[GraphEdge]] = {}
+    for e in edges:
+        if _is_backbone_rule(e):
+            incident.setdefault(e.src_document_id, []).append(e)
+            incident.setdefault(e.dst_document_id, []).append(e)
+    if not incident:
+        return edges
+    degree = {node: len(ns) for node, ns in _adjacency(edges).items()}
+
+    def rank(node: str, e: GraphEdge) -> tuple[int, int, tuple[str, str, str, str]]:
+        other = e.dst_document_id if e.src_document_id == node else e.src_document_id
+        return (-shared_count(e), degree[other], _edge_key(e))
+
+    keep: set[tuple[str, str, str, str]] = set()
+    for node, mine in incident.items():
+        chosen = mine if node == root else sorted(mine, key=lambda e: rank(node, e))[:BACKBONE_K]
+        keep.update(_edge_key(e) for e in chosen)
+    return [e for e in edges if not _is_backbone_rule(e) or _edge_key(e) in keep]
+
+
+def _edge_priority(shared_count: SharedCount) -> Callable[[GraphEdge], tuple[int, float, int]]:
+    """Written links first, then derived by weight, then ``shared_count``, highest first."""
+    def priority(edge: GraphEdge) -> tuple[int, float, int]:
+        if edge.link_kind != "derived":
+            return (0, 0.0, 0)
+        return (1, -(edge.weight or 0.0), -shared_count(edge))
+    return priority
 
 
 def _serialise_node(
@@ -183,11 +275,7 @@ def _serialise_edge(
     out["weight"] = edge.weight
     # G14: a count taken from a confidential endpoint's participants is
     # body-level metadata, so it follows the bodies lens (the Related rule).
-    confidential_end = any(
-        is_confidential(attributes[end].sensitivity)
-        for end in (edge.src_document_id, edge.dst_document_id)
-    )
-    if serve_confidential_bodies or not confidential_end:
+    if _evidence_shipped(edge, attributes, serve_confidential_bodies=serve_confidential_bodies):
         out["evidence"] = summarise_evidence(edge.evidence)
     return out
 
@@ -203,8 +291,11 @@ def build_payload(
     serve_confidential_bodies: bool,
     node_cap: int | None = None,
     edge_cap: int | None = None,
+    derived: DerivedMode = DEFAULT_DERIVED,
 ) -> dict[str, Any]:
     """The wire payload of ``GET /api/graph`` (``root=None``) or the rooted route."""
+    if derived not in DERIVED_MODES:
+        raise ValueError(f"derived must be one of {DERIVED_MODES}, not {derived!r}")
     rooted = root is not None
     node_cap = node_cap if node_cap is not None else (
         ROOTED_NODE_CAP if rooted else GLOBAL_NODE_CAP
@@ -213,7 +304,15 @@ def build_payload(
         ROOTED_EDGE_CAP if rooted else GLOBAL_EDGE_CAP
     )
     nodes = {n.document_id: n for n in graph.nodes if n.document_id in attributes}
-    edges = _dedupe(graph.edges, set(nodes))
+    gated = _dedupe(graph.edges, set(nodes))
+    shared_count = _wire_shared_count(
+        attributes, serve_confidential_bodies=serve_confidential_bodies
+    )
+    edges = gated
+    if derived == "backbone":
+        edges = _backbone(
+            gated, root=root if root in nodes else None, shared_count=shared_count
+        )
 
     distance: dict[str, int] = {}
     if root is not None:
@@ -232,7 +331,15 @@ def build_payload(
     kept = ordered[:node_cap]
     kept_set = set(kept)
     among = [e for e in edges if e.src_document_id in kept_set and e.dst_document_id in kept_set]
-    shipped = sorted(sorted(among, key=_edge_priority)[:edge_cap], key=_edge_key)
+    # The backbone's thinned edges between SHIPPED nodes only: a node the cap dropped
+    # takes its hidden edges with it (code review and audit, GS-00 L1 / gap 2).
+    kept_keys = {_edge_key(e) for e in edges}
+    hidden_derived = sum(
+        1 for e in gated
+        if _edge_key(e) not in kept_keys
+        and e.src_document_id in kept_set and e.dst_document_id in kept_set
+    )
+    shipped = sorted(sorted(among, key=_edge_priority(shared_count))[:edge_cap], key=_edge_key)
 
     return {
         "scope": "note" if rooted else "all",
@@ -251,4 +358,6 @@ def build_payload(
         "truncated_edges": len(edges) - len(shipped),
         "corpus_linked": corpus_linked,
         "derived_built": derived_built,
+        "derived_mode": derived,
+        "hidden_derived": hidden_derived,
     }

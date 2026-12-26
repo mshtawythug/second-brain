@@ -380,14 +380,21 @@ def test_local_with_no_note_open_says_so(page_for: Any) -> None:
 
 
 def test_plain_adds_tag_nodes_and_hides_the_chips(page_for: Any) -> None:
-    """BT Plain: notes plus ``#tag`` nodes; the tier/source chips do not apply."""
+    """BT Plain: notes plus ``#tag`` nodes; the tier/source chips do not apply.
+
+    GS-00 ruling (§2.14): tag nodes are off by default, behind the Tags chip.
+    """
     page = page_for()
     H.open_tab(page.pg)
 
     page.pg.click('#tab-graph .graph-modes [data-value="plain"]')
     page.pg.wait_for_function(H.READY)
+    before = {n["id"] for n in H.debug(page.pg)["nodes"]}
+    page.pg.click('#tab-graph .graph-tags [data-value="all"]')
+    page.pg.wait_for_function(H.READY)
     ids = {n["id"] for n in H.debug(page.pg)["nodes"]}
 
+    assert not any(i.startswith("tag:") for i in before)
     assert {"tag:planning", "tag:retro"} <= ids
     assert page.pg.is_hidden("#tab-graph .graph-tiers")
 
@@ -520,3 +527,179 @@ def test_pan_holds_the_ci_fps_floor_at_1500_nodes(page_for: Any) -> None:
 
     fps = (end_draws - start_draws) / elapsed
     assert fps >= FPS_FLOOR, f"{fps:.1f} fps over {elapsed:.2f}s"
+
+
+# ------------------------------------------------- GS-00 corpus-scale stopgap ---
+def _graphemes(text: str, pg: Any) -> int:
+    count: int = pg.evaluate(
+        "t => [...new Intl.Segmenter(undefined, {granularity: 'grapheme'}).segment(t)].length",
+        text)
+    return count
+
+
+def _clique_api() -> H.Api:
+    api = H.Api(graph=H.clique_graph())
+    api.stubs["/api/graph?derived=all"] = H.clique_graph(derived="all")
+    return api
+
+
+def test_global_at_fit_labels_a_budget_of_short_non_overlapping_hubs(page_for: Any) -> None:
+    """GS-00 (§2.6; research: "Global at fit draws <= 16 labels"): at 1440x900 and fit,
+    only the budgeted hubs (at most 14 for that area) are labelled; each <= 20
+    graphemes; none overlapping."""
+    page = page_for(_clique_api())
+    H.open_tab(page.pg)
+
+    labels = H.debug(page.pg)["labels"]
+
+    assert 0 < len(labels) <= 14, labels
+    assert all(lab["hub"] for lab in labels), [lab for lab in labels if not lab["hub"]]
+    assert all(_graphemes(lab["text"], page.pg) <= 20 for lab in labels), labels
+    for i, a in enumerate(labels):
+        for b in labels[i + 1:]:
+            assert (a["x1"] <= b["x0"] or b["x1"] <= a["x0"]
+                    or a["y1"] <= b["y0"] or b["y1"] <= a["y0"]), (a, b)
+
+
+def test_global_ships_the_backbone_and_the_switch_refetches_all_links(page_for: Any) -> None:
+    """GS-00 (§2.3): backbone by default, a notice counts the rest, the switch refetches."""
+    page = page_for(_clique_api())
+    H.open_tab(page.pg)
+    backbone = len(H.debug(page.pg)["edges"])
+    _wait_notice(page.pg, "weaker shared-participant links are hidden")
+    switch = page.pg.locator("#graph-derived-all")
+
+    switch.focus()
+    page.pg.keyboard.press("Space")
+    page.pg.wait_for_function(
+        "n => import('/static/js/graph_tab.js')"
+        ".then(m => m.currentView().debug().edges.length > n)",
+        arg=backbone, timeout=60_000)
+
+    assert switch.is_checked(), "Space toggles the switch from the keyboard"
+    assert switch.get_attribute("role") == "switch", "the state is announced as a switch"
+    assert switch.is_visible(), "an all-links payload hides nothing, but the switch stays"
+    assert "/api/graph?derived=all" in page.api.requests
+    assert "weaker shared-participant" not in _notice(page.pg)
+
+    switch.focus()
+    page.pg.keyboard.press("Space")
+    page.pg.wait_for_function(
+        "n => import('/static/js/graph_tab.js')"
+        ".then(m => m.currentView().debug().edges.length === n)",
+        arg=backbone, timeout=60_000)
+    _wait_notice(page.pg, "weaker shared-participant links are hidden")
+
+    assert not switch.is_checked() and switch.is_visible(), "and it turns back off"
+
+
+def test_plain_hides_tags_and_orphans_until_asked(page_for: Any) -> None:
+    """GS-00 (§2.14): Plain draws no tag nodes and no orphans by default; the Tags chip
+    and "Show unconnected" bring them back from the keyboard, with announced state."""
+    page = page_for(_clique_api())
+    H.open_tab(page.pg)
+    page.pg.click('#tab-graph .graph-modes [data-value="plain"]')
+    page.pg.wait_for_function(H.READY, timeout=60_000)
+    plain = H.debug(page.pg)["nodes"]
+    total = len(H.clique_graph()["nodes"])
+    all_tags = page.pg.locator('#tab-graph .graph-tags [data-value="all"]')
+    unconnected = page.pg.locator("#graph-unconnected")
+
+    all_tags.focus()
+    page.pg.keyboard.press("Enter")
+    page.pg.wait_for_function(H.READY, timeout=60_000)
+    tagged = H.debug(page.pg)["nodes"]
+    unconnected.focus()
+    page.pg.keyboard.press("Space")
+    page.pg.wait_for_function(H.READY, timeout=60_000)
+    everything = H.debug(page.pg)["nodes"]
+
+    assert not any(n["id"].startswith("tag:") for n in plain)
+    assert len(plain) < total, "orphans hidden behind Show unconnected"
+    assert any(n["id"].startswith("tag:") for n in tagged)
+    assert all_tags.get_attribute("aria-pressed") == "true"
+    assert unconnected.is_checked() and unconnected.get_attribute("role") == "switch"
+    assert len([n for n in everything if not n["id"].startswith("tag:")]) == total
+
+
+def test_the_derived_switch_hides_when_nothing_is_hidden(page_for: Any) -> None:
+    """Design MINOR-3: no hidden links (or none built) means the switch changes nothing."""
+    page = page_for()
+    H.open_tab(page.pg)
+
+    assert page.pg.is_hidden("#graph-derived-all")
+
+
+def test_the_workbench_diagnoses_every_derived_link(page_for: Any) -> None:
+    """GS-00 x PR-T: the Workbench's counts and lenses read ``?derived=all``, never the
+    backbone (code review M1 / design MAJOR-W1 @ aa7478c9); no switch, no notice."""
+    api = _clique_api()
+    page = page_for(api)
+    H.open_tab(page.pg)
+    backbone = len(H.debug(page.pg)["edges"])
+
+    page.pg.click('#tab-graph .graph-modes [data-value="workbench"]')
+    page.pg.wait_for_function(
+        "n => import('/static/js/graph_tab.js')"
+        ".then(m => m.currentView().debug().edges.length > n)",
+        arg=backbone, timeout=60_000)
+
+    assert "/api/graph?derived=all" in api.requests
+    assert len(H.debug(page.pg)["edges"]) == len(H.clique_graph(derived="all")["edges"])
+    assert page.pg.is_hidden("#graph-derived-all")
+    assert "weaker shared-participant" not in _notice(page.pg)
+
+
+def test_a_backbone_that_hid_nothing_is_reused_by_the_workbench(page_for: Any) -> None:
+    """No refetch and no new layout when the backbone already holds every link."""
+    page = page_for()
+    H.open_tab(page.pg)
+
+    page.pg.click('#tab-graph .graph-modes [data-value="workbench"]')
+    page.pg.wait_for_function("() => document.querySelector('#tab-graph .graph-body')"
+                              ".dataset.mode === 'workbench'")
+    page.pg.wait_for_function(H.READY)
+    page.pg.wait_for_timeout(500)
+
+    assert "/api/graph?derived=all" not in page.api.requests
+    assert page.api.requests.count("/api/graph") == 1
+
+
+def test_a_node_capped_backbone_is_refetched_for_the_workbench(page_for: Any) -> None:
+    """Audit @ 8d47221e: under the node cap ``hidden_derived`` 0 does not make the
+    backbone the all-links payload (another node set may ship), so it is refetched."""
+    graph = {**H.small_graph(), "derived_mode": "backbone", "hidden_derived": 0,
+             "truncated_nodes": 3, "total_nodes": 10}
+    page = page_for(H.Api(graph=graph))
+    H.open_tab(page.pg)
+
+    page.pg.click('#tab-graph .graph-modes [data-value="workbench"]')
+    page.pg.wait_for_function(
+        "() => document.querySelector('#tab-graph .graph-body').dataset.mode === 'workbench'")
+    page.pg.wait_for_function(H.READY)
+    for _ in range(50):
+        if "/api/graph?derived=all" in page.api.requests:
+            break
+        page.pg.wait_for_timeout(100)
+
+    assert "/api/graph?derived=all" in page.api.requests
+
+
+def test_the_derived_switch_hides_when_derived_links_are_not_built(page_for: Any) -> None:
+    """A stale count with ``derived_built`` false still hides the switch (MINOR-3)."""
+    graph = {**H.small_graph(), "derived_built": False, "derived_mode": "backbone",
+             "hidden_derived": 4}
+    page = page_for(H.Api(graph=graph))
+    H.open_tab(page.pg)
+
+    assert page.pg.is_hidden("#graph-derived-all")
+
+
+def test_one_hidden_link_is_announced_in_the_singular(page_for: Any) -> None:
+    graph = {**H.small_graph(), "derived_mode": "backbone", "hidden_derived": 1}
+    page = page_for(H.Api(graph=graph))
+    H.open_tab(page.pg)
+
+    _wait_notice(page.pg, "1 weaker shared-participant link is hidden.")
+
+    assert page.pg.is_visible("#graph-derived-all")

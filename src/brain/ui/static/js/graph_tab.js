@@ -56,6 +56,9 @@ export function registerMode(name, spec) {
 const session = {
   mode: "global", depth: 1, rootId: null, previousTab: "notes",
   tiers: new Set(), sources: new Set(), unconnected: new Map(), colourBy: "tier",
+  /* GS-00: per-mode "All derived links" (off = the R2 backbone) and Plain's tag
+     policy (null = the view's default). */
+  derivedAll: new Map(), tags: null,
   query: "", pending: null, fetched: { key: null, rev: -1 }, token: 0,
   graph: null, listOpen: false, lastSelected: null, refocus: null,
 };
@@ -141,6 +144,12 @@ function build() {
   const unconnected = switchInput();
   unconnected.id = "graph-unconnected";
   unconnectedLabel.append(unconnected, document.createTextNode("Show unconnected"));
+  /* GS-00: off ships the R2 backbone; on re-fetches with ?derived=all. */
+  const derivedLabel = el("label", "graph-switch");
+  const derivedAll = switchInput();
+  derivedAll.id = "graph-derived-all";
+  derivedLabel.append(derivedAll, document.createTextNode("All derived links"));
+  const tags = group("Tags", "graph-tags");
   const colour = group("Colour by", "graph-colour");
   const tools = el("div", "graph-group graph-tools");
   tools.append(
@@ -155,7 +164,7 @@ function build() {
      and the wrapper is display: contents (graph_view.css), so nothing changes. */
   const filters = el("div", "graph-filters");
   filters.id = "graph-filters";
-  filters.append(tiers, sources, unconnectedLabel, colour);
+  filters.append(tiers, sources, tags, unconnectedLabel, derivedLabel, colour);
   const filtersToggle = el("button", "graph-filters-toggle");
   filtersToggle.type = "button";
   filtersToggle.id = "graph-filters-toggle";
@@ -199,7 +208,7 @@ function build() {
   root.append(toolbar, body, list);
 
   ui = { root, toolbar, modes, depth, search, count, tiers, sources, unconnected,
-    unconnectedLabel, colour, filtersToggle, filtersBadge, host, legend, notice, status, announcer, card, stage, list, body,
+    unconnectedLabel, derivedAll, derivedLabel, tags, colour, filtersToggle, filtersBadge, host, legend, notice, status, announcer, card, stage, list, body,
     listView: mountGraphList(list, { onOpen: openNote }) };
 
   search.addEventListener("input", () => {
@@ -213,9 +222,14 @@ function build() {
     session.unconnected.set(session.mode, unconnected.checked);
     applyFilters();
   });
+  derivedAll.addEventListener("change", () => {
+    session.derivedAll.set(session.mode, derivedAll.checked);
+    load();
+  });
   ui.root.closest("section").addEventListener("keydown", onEscape);
   buildModes();
   buildColour();
+  buildTags();
   showCard(null);
   makeView();
   syncList();
@@ -276,6 +290,29 @@ function buildColour() {
   syncPressed(ui.colour, (v) => v === session.colourBy);
 }
 
+/* GS-00: Plain's Tags chip. Changing it changes the layout universe (tag nodes
+   are laid out), so it re-lays out, keeping the positions of every survivor. */
+const TAG_LABELS = Object.freeze({ off: "Off", small: "Small", all: "All" });
+const TAG_TITLES = Object.freeze({ off: "No tag nodes",
+  small: `Tags used by ${M.TAG_SMALL_MIN}–${M.TAG_SMALL_MAX} notes`, all: "Every tag" });
+function buildTags() {
+  ui.tags.replaceChildren(el("span", "graph-group-label", "Tags"));
+  for (const mode of M.TAG_MODES) {
+    const button = chip(TAG_LABELS[mode], mode, () => {
+      session.tags = mode;
+      syncChips();
+      if (session.graph && session.graph.nodes.length) draw({ keepPositions: true });
+    });
+    button.title = TAG_TITLES[mode];
+    ui.tags.append(button);
+  }
+}
+
+/* All derived links: a view that always reads them (the Workbench's diagnostics,
+   GS-00 review of the PR-T merge), or the switch where a view has one. */
+const derivedAllOn = () => config().derivedDefault === "all"
+  || Boolean(config().derivedSwitch && session.derivedAll.get(session.mode));
+
 const ALL = "\u0000all";
 
 /* The chips follow the payload: the sources present, most frequent first.
@@ -308,17 +345,25 @@ function syncChips() {
   ui.tiers.toggleAttribute("hidden", !cfg.chips);
   const noSources = ui.sources.dataset.count === "0";
   ui.sources.toggleAttribute("hidden", !cfg.chips || noSources);
-  ui.unconnectedLabel.toggleAttribute("hidden", !cfg.chips);
+  ui.unconnectedLabel.toggleAttribute("hidden", !cfg.chips && !cfg.plain);
+  /* Shown only where it can change something: derived links are built and the
+     backbone hid some, or it is already on (design review MINOR-3). */
+  const meta = session.graph ? session.graph.meta : null;
+  const switchUseful = derivedAllOn()
+    || Boolean(meta && meta.derivedBuilt && meta.derivedMode === "backbone" && meta.hiddenDerived > 0);
+  ui.derivedLabel.toggleAttribute("hidden", !cfg.derivedSwitch || !switchUseful);
+  ui.derivedAll.checked = derivedAllOn();
+  ui.tags.toggleAttribute("hidden", !cfg.tagNodes);
+  syncPressed(ui.tags, (v) => v === M.tagModeOf({ tags: session.tags }, cfg));
   ui.colour.toggleAttribute("hidden", cfg.plain);
   searchBox.toggleAttribute("hidden", !cfg.search);
   ui.unconnected.checked = showUnconnected();
-  /* The disclosure names how many chip rows narrow the graph; it goes when the
-     mode has no filter group to fold (Plain). */
+  /* The disclosure names how many chip rows narrow the graph. Every mode has a
+     group to fold now (Plain: Tags, Show unconnected, All derived links; GS-00). */
   const active = (session.tiers.size ? 1 : 0) + (session.sources.size ? 1 : 0);
   ui.filtersBadge.textContent = active ? String(active) : "";
   ui.filtersBadge.toggleAttribute("hidden", !active);
   ui.filtersToggle.setAttribute("aria-label", active ? `Filters, ${active} active` : "Filters");
-  ui.filtersToggle.toggleAttribute("hidden", !cfg.chips && cfg.plain);
 }
 
 function toggle(set, value) {
@@ -360,6 +405,12 @@ function payloadNotices(graph) {
     /* Plain draws no derived styling, so the notice would explain nothing there. */
     lines.push(sentence(["Derived links have not been built (", { code: "brain vault relink-derived" }, ")."]));
   }
+  if (meta.derivedMode === "backbone" && meta.hiddenDerived > 0 && config().derivedSwitch
+    && !derivedAllOn()) {
+    const n = meta.hiddenDerived.toLocaleString("en-US");
+    lines.push(sentence([`${n} weaker shared-participant link${meta.hiddenDerived === 1 ? " is" : "s are"} `
+      + "hidden. Turn on \u201cAll derived links\u201d to show them."]));
+  }
   if (meta.truncatedNodes > 0) {
     const shown = graph.nodes.length.toLocaleString("en-US");
     const total = meta.totalNodes.toLocaleString("en-US");
@@ -387,7 +438,20 @@ function errorNotice(error) {
 
 /* ---------------------------------------------------------------- data --- */
 function requestKey() {
-  return modeSpec().rooted ? `${session.rootId}?depth=${session.depth}` : "all";
+  if (modeSpec().rooted) return `${session.rootId}?depth=${session.depth}`;
+  return derivedAllOn() ? "all?derived=all" : "all";
+}
+
+/* A backbone that hid nothing, with no node cut by the cap, is the all-links
+   payload, so a view that wants them all (the Workbench, or the switch) reuses
+   it, layout and all. Under the node cap the two modes rank nodes differently and
+   hidden_derived counts only shipped pairs, so that payload is refetched (GS-00
+   audit @ 8d47221e). */
+function backboneIsComplete(key) {
+  const meta = session.graph.meta;
+  return key === "all?derived=all" && session.fetched.key === "all"
+    && meta.derivedMode === "backbone" && meta.hiddenDerived === 0
+    && meta.truncatedNodes === 0;
 }
 
 async function load({ force = false } = {}) {
@@ -400,7 +464,9 @@ async function load({ force = false } = {}) {
   }
   const key = requestKey();
   const rev = corpusRevision();
-  if (!force && session.fetched.key === key && session.fetched.rev === rev && session.graph) {
+  if (!force && session.fetched.rev === rev && session.graph
+      && (session.fetched.key === key || backboneIsComplete(key))) {
+    session.fetched = { key, rev };
     draw({ keepPositions: true });
     return;
   }
@@ -410,7 +476,7 @@ async function load({ force = false } = {}) {
   try {
     const url = rooted
       ? `/api/notes/${encodeURIComponent(session.rootId)}/graph?depth=${session.depth}`
-      : "/api/graph";
+      : derivedAllOn() ? "/api/graph?derived=all" : "/api/graph";
     const payload = await api(url);
     if (token !== session.token) return;
     session.graph = M.normalise(payload);
@@ -470,7 +536,7 @@ function draw({ keepPositions }) {
 
 function filters() {
   return { tiers: new Set(session.tiers), sources: new Set(session.sources),
-    showUnconnected: showUnconnected() };
+    showUnconnected: showUnconnected(), tags: M.tagModeOf({ tags: session.tags }, config()) };
 }
 
 function applyFilters() {

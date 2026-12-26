@@ -95,6 +95,7 @@ def test_global_payload_has_the_spec_wire_shape() -> None:
     assert set(payload) == {
         "scope", "root", "depth", "nodes", "edges", "total_nodes",
         "truncated_nodes", "truncated_edges", "corpus_linked", "derived_built",
+        "derived_mode", "hidden_derived",
     }
     assert (payload["scope"], payload["root"], payload["depth"]) == ("all", None, None)
     assert payload["nodes"][0] == {

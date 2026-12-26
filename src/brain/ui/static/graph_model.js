@@ -21,7 +21,11 @@
    Global and Workbench rest at 0.6 (coordinator ruling 2026-12-25, design M1:
    0.15 was about 1.2:1 and unreadable; parity is for features, not for
    unreadable labels), never below `restingFloor` while the zoom opacity
-   allows it. Collision culling still thins them. */
+   allows it. Collision culling still thins them.
+   GS-00 (owner-directed, spec §2.5/§2.6 rulings): Global's radius ceiling drops to
+   12 (24 px) and its hub labels to 1.3×; `hubBudget` labels only the top-k nodes
+   by degree, truncated like every resting label; `densityAlpha` thins edges by
+   how many are drawn; Plain hides orphans and draws tag nodes per `tagsDefault`. */
 const view = (values) => Object.freeze(values);
 export const VIEW_CONFIGS = Object.freeze({
   rail: view({
@@ -41,9 +45,10 @@ export const VIEW_CONFIGS = Object.freeze({
   global: view({
     name: "global", depth: null, scale: 0.9, repel: 4.5, centre: 0.05, linkDistance: 280,
     radial: true, hideUnconnected: true, recency: false, search: true, chips: true,
-    radiusMult: 2, radiusExp: 0.85, radiusCeil: 30, hubThreshold: 12, hubLabelMult: 2.0,
+    radiusMult: 2, radiusExp: 0.85, radiusCeil: 12, hubThreshold: 12, hubLabelMult: 1.3,
     labelMax: 20, fontSize: 1.0, opacityScale: 6, wikiAlpha: 0.25,
     labelNeighbours: false, restingAlpha: 0.6, restingFloor: 0.5, plain: false, tagNodes: false,
+    hubBudget: true, densityAlpha: "derived", derivedSwitch: true,
   }),
   workbench: view({
     name: "workbench", depth: null, scale: 0.9, repel: 4.5, centre: 0.05, linkDistance: 280,
@@ -51,14 +56,18 @@ export const VIEW_CONFIGS = Object.freeze({
     radiusMult: 2, radiusExp: 0.85, radiusCeil: 30, hubThreshold: 8, hubLabelMult: 1.8,
     labelMax: 24, fontSize: 1.0, opacityScale: 6, wikiAlpha: 0.25,
     labelNeighbours: false, restingAlpha: 0.6, restingFloor: 0.5, plain: false, tagNodes: false,
+    derivedDefault: "all", /* GS-00: diagnostics count every derived edge (research §7) */
   }),
-  /* "stock" (GI:396,518-543): every brain extension off, tag nodes on. */
+  /* "stock" (GI:396,518-543): every brain extension off; tag nodes available but
+     off by default, orphans hidden (GS-00 rulings: at corpus scale the stock
+     defaults drew 2,443 nodes and 21,862 edges). */
   plain: view({
     name: "plain", depth: null, scale: 0.9, repel: 4.5, centre: 0.05, linkDistance: 280,
-    radial: true, hideUnconnected: false, recency: false, search: false, chips: false,
-    radiusMult: 1, radiusExp: 0.5, radiusCeil: 10, hubThreshold: null, hubLabelMult: null,
+    radial: true, hideUnconnected: true, recency: false, search: false, chips: false,
+    radiusMult: 1, radiusExp: 0.5, radiusCeil: 10, hubThreshold: null, hubLabelMult: 1.3,
     labelMax: 20, fontSize: 0.6, opacityScale: 1, wikiAlpha: 1,
     labelNeighbours: false, restingAlpha: 0.15, restingFloor: 0, plain: true, tagNodes: true,
+    hubBudget: true, densityAlpha: "all", derivedSwitch: true, tagsDefault: "off",
   }),
 });
 
@@ -72,6 +81,24 @@ const LABEL_GAP = 3;                                   /* GI:177: y + r + 3 */
 /* A label drawn INSIDE a node has no halo, so its ink must stand on the node's own
    fill: WCAG's 4.5:1 for text. When neither ink reaches it, the label goes below. */
 export const INSIDE_LABEL_CONTRAST = 4.5;
+/* GS-00 label budget: k = clamp(⌊canvas area / 90,000⌋, 6, 16) hubs are labelled
+   (≈11 at 1440×900); a hub's label fades with zoom but never below 0.7. */
+export const HUB_BUDGET_AREA = 90_000;
+export const HUB_BUDGET_MIN = 6;
+export const HUB_BUDGET_MAX = 16;
+export const HUB_LABEL_FLOOR = 0.7;
+/* A budgeted view draws a resting non-hub label only once the ZOOM opacity reaches
+   this (Global's resting alpha is then max(0.6, 0.5) × it ≥ 0.45, about 3:1; design
+   review MINOR-1), so at fit only hubs are labelled. Gating the zoom opacity, not the
+   final alpha, keeps Plain's resting 0.15 (M1 ruling) once zoomed in. */
+export const BUDGET_REST_MIN_OPACITY = 0.45;
+/* GS-00 edge density: alpha = base × clamp(√(1,500 / drawn edges), 0.08 / base, 1). */
+export const DENSITY_EDGES = 1500;
+export const MIN_EDGE_ALPHA = 0.08;
+/* GS-00 Plain "Tags" chip: Off · Small (tags on 2-20 notes) · All. */
+export const TAG_MODES = Object.freeze(["off", "small", "all"]);
+export const TAG_SMALL_MIN = 2;
+export const TAG_SMALL_MAX = 20;
 const DAY_MS = 86_400_000;
 
 export class MalformedGraphError extends Error {}
@@ -125,6 +152,9 @@ export function normalise(payload) {
     truncatedEdges: Number.isInteger(payload.truncated_edges) ? payload.truncated_edges : 0,
     corpusLinked: payload.corpus_linked !== false,
     derivedBuilt: payload.derived_built !== false,
+    derivedMode: payload.derived_mode === "all" ? "all" : "backbone",
+    hiddenDerived: Number.isInteger(payload.hidden_derived) && payload.hidden_derived > 0
+      ? payload.hidden_derived : 0,
   };
   return { nodes, edges, byId, meta };
 }
@@ -132,7 +162,8 @@ export function normalise(payload) {
 /* The chip rules (GI:188-224, 764-832): an empty set is no filter, a node
    missing the field passes, and orphans are hidden LAST, after the chips, so a
    note whose only partner was filtered out disappears with it. Plain mode has
-   no chips and no orphan hiding, and adds tag nodes (GI:697-710).
+   no chips; it adds tag nodes (GI:697-710) per `filters.tags` (Off · Small ·
+   All, default `config.tagsDefault`), and hides orphans like Global (GS-00).
    Two exceptions to orphan hiding (§2.12): a corpus with no links at all is drawn
    as its nodes, as dots, and a rooted view never hides its own root (an isolated
    note shows the lone node, as the rail card does, §2.8). */
@@ -141,16 +172,22 @@ export function visible(graph, filters, config) {
   const meta = graph.meta || {};
   const tiers = plain ? new Set() : (filters.tiers || new Set());
   const sources = plain ? new Set() : (filters.sources || new Set());
-  const showUnconnected = plain || filters.showUnconnected !== false || meta.corpusLinked === false;
+  const showUnconnected = filters.showUnconnected !== false || meta.corpusLinked === false;
   let nodes = graph.nodes.filter((n) => (tiers.size === 0 || tiers.has(n.tier))
     && (sources.size === 0 || n.source === null || sources.has(n.source)));
   const kept = new Set(nodes.map((n) => n.id));
   let edges = graph.edges.filter((e) => kept.has(e.src) && kept.has(e.dst));
-  if (config.tagNodes) {
+  const tagMode = tagModeOf(filters, config);
+  if (tagMode !== "off") {
+    const uses = new Map();
+    for (const n of nodes) for (const tag of new Set(n.tags)) uses.set(tag, (uses.get(tag) || 0) + 1);
+    const shown = (tag) => tagMode === "all"
+      || (uses.get(tag) >= TAG_SMALL_MIN && uses.get(tag) <= TAG_SMALL_MAX);
     const tagNodes = new Map();
     const tagEdges = [];
     for (const n of nodes) {
-      for (const tag of n.tags) {
+      for (const tag of new Set(n.tags)) {
+        if (!shown(tag)) continue;
         const id = `tag:${tag}`;
         if (!tagNodes.has(id)) {
           tagNodes.set(id, Object.freeze({ id, title: `#${tag}`, tier: "tag", source: null,
@@ -169,6 +206,15 @@ export function visible(graph, filters, config) {
     nodes = nodes.filter((n) => linked.has(n.id));
   }
   return { nodes, edges };
+}
+
+/* The tag policy in force: "off" outside a tag-node view, else the filter's mode
+   when it is a known one, else the view's `tagsDefault` (Plain: "off"). */
+export function tagModeOf(filters, config) {
+  if (!config.tagNodes) return "off";
+  const asked = filters && filters.tags;
+  if (TAG_MODES.includes(asked)) return asked;
+  return config.tagsDefault;
 }
 
 /* Incident links per node over the VISIBLE graph (post-filter, as v0.3.0). */
@@ -232,13 +278,26 @@ export function nodeColour(node, ctx) {
   return { fill: node.tier === "ingested" ? "--tier-ingested" : "--tier-vault", ring: null };
 }
 
+/* GS-00: the factor a dense drawing scales its edge alpha by, so 3,000 edges read
+   as structure rather than a solid fill. 1 at or below DENSITY_EDGES drawn. */
+export function densityFactor(drawnEdges, base) {
+  if (!Number.isFinite(drawnEdges) || drawnEdges <= 0 || !(base > 0)) return 1;
+  return clamp(Math.sqrt(DENSITY_EDGES / drawnEdges), MIN_EDGE_ALPHA / base, 1);
+}
+
 /* Written links solid at the view's alpha; derived dashed [4,3], 0.5 px, 0.4
-   (GI:1360-1393, 1963-1985). Plain turns the dashes off. */
-export function edgeStyle(edge, config) {
-  if (edge.kind === "derived" && !config.plain) {
-    return { token: "--graph-edge-derived", dash: [4, 3], width: 0.5, alpha: 0.4 };
-  }
-  return { token: "--graph-edge", dash: null, width: 1, alpha: config.wikiAlpha };
+   (GI:1360-1393, 1963-1985). Plain turns the dashes off. With `drawnEdges`, a
+   view's `densityAlpha` scales every edge ("all", Plain) or derived ones only
+   ("derived", Global: written links are the ones the owner wrote). */
+export function edgeStyle(edge, config, drawnEdges = null) {
+  const derived = edge.kind === "derived" && !config.plain;
+  const style = derived
+    ? { token: "--graph-edge-derived", dash: [4, 3], width: 0.5, alpha: 0.4 }
+    : { token: "--graph-edge", dash: null, width: 1, alpha: config.wikiAlpha };
+  const scaled = config.densityAlpha === "all"
+    || (config.densityAlpha === "derived" && edge.kind === "derived");
+  if (scaled && drawnEdges !== null) style.alpha *= densityFactor(drawnEdges, style.alpha);
+  return style;
 }
 
 /* The legend names every colour in use and says what solid and dashed mean —
@@ -328,6 +387,21 @@ export function isHub(deg, config) {
   return config.hubThreshold !== null && deg >= config.hubThreshold;
 }
 
+/* GS-00: how many hubs a canvas of `width` × `height` CSS px labels. */
+export function hubBudget(width, height) {
+  const area = (width > 0 && height > 0) ? width * height : 0;
+  return clamp(Math.floor(area / HUB_BUDGET_AREA), HUB_BUDGET_MIN, HUB_BUDGET_MAX);
+}
+
+/* The hubs a budgeted view labels: the top hubBudget() nodes by degree (ties by
+   id), each at or above the view's hub threshold (1 where it has none). */
+export function budgetHubs(deg, config, width, height) {
+  const floor = config.hubThreshold === null ? 1 : config.hubThreshold;
+  return new Set([...deg.entries()].filter(([, d]) => d >= floor)
+    .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+    .slice(0, hubBudget(width, height)).map(([id]) => id));
+}
+
 /* The labels to draw this frame, in screen space, with no two overlapping.
    Priority (new, §2.6): hovered/focused > root (or, under a Workbench lens, the
    lens's selection) > neighbours of hovered and the notes a lens lights >
@@ -355,13 +429,18 @@ export function labelPlan(input) {
   const subject = lensLit ? input.lensRing || null : rootId;
   const base = labelOpacity(k, config);
   const isActive = (id) => id === hoveredId || id === focusedId;
+  /* GS-00: a budgeted view labels only its top-k hubs, truncated at rest, fading
+     with zoom to HUB_LABEL_FLOOR; the full title is for hover, focus and root. */
+  const budget = config.hubBudget
+    ? budgetHubs(deg, config, input.width, input.height) : null;
+  const hubOf = (id, d) => (budget ? budget.has(id) : isHub(d, config));
   const rank = (n) => {
     if (isActive(n.id)) return 0;
     if (subject && n.id === subject) return 1;
     if (lit.has(n.id)) return 2;
     if (lensLit) return lensLit.has(n.id) ? 2 : 6;
     if (config.labelNeighbours && depth1.has(n.id)) return 3;
-    if (isHub(deg.get(n.id) || 0, config)) return 4;
+    if (hubOf(n.id, deg.get(n.id) || 0)) return 4;
     return 5;
   };
   const ordered = input.nodes.filter((n) => positions.has(n.id))
@@ -370,17 +449,23 @@ export function labelPlan(input) {
   const placed = [];
   const discs = discGrid(input.nodes, positions);
   for (const { n, r: rk, d } of ordered) {
-    const hub = isHub(d, config);
+    const hub = hubOf(n.id, d);
     let alpha;
+    /* A Workbench lens dims what it does not light (PR-T). The hovered node's (or
+       the lens's) lit nodes are at 1, a budgeted hub among them too (GS-00 code
+       review L2); a resting budgeted hub fades with zoom to HUB_LABEL_FLOOR. */
     if (rk === 6) alpha = base * 0.2;
-    else if (rk <= 1 || hub || (rk === 3)) alpha = 1;
-    else if (rk === 2) alpha = 1;
+    else if (rk <= 3) alpha = 1;
+    else if (hub) alpha = budget ? Math.max(base, HUB_LABEL_FLOOR) : 1;
     else if (activeId) alpha = base * 0.2;
     /* The floor keeps a resting label at ≥3:1 at the phone's fitted zoom
        (design review of #179, M2) while the zoom fade still wins far out. */
     else alpha = Math.max(base * config.restingAlpha, Math.min(base, config.restingFloor));
     if (alpha <= 0.01) continue;
-    const full = hub || isActive(n.id);
+    /* GS-00 (§2.6): a budgeted view labels only its hubs at fit; another resting
+       label follows the zoom fade once the zoom opacity reaches 0.45. */
+    if (budget && rk === 5 && base < BUDGET_REST_MIN_OPACITY) continue;
+    const full = budget ? isActive(n.id) || n.id === rootId : hub || isActive(n.id);
     const text = full ? n.title : truncate(n.title, config.labelMax);
     const size = LABEL_BASE_PX * config.fontSize * (hub ? config.hubLabelMult : 1);
     const p = positions.get(n.id);

@@ -23,7 +23,9 @@
  *
  * The layout universe is every node the mode can show (chips off, orphans on);
  * filters only change what is DRAWN, so a chip click moves nothing (§2.11b
- * row 43). Colours are CSS custom properties read from the host and re-read on
+ * row 43). The one exception is Plain's tag policy (GS-00): tag nodes and their
+ * edges are part of the layout, so the universe takes `filters.tags`, and the
+ * tab re-lays out (keeping positions) when it changes. Colours are CSS custom properties read from the host and re-read on
  * a theme change. Titles reach the canvas through fillText and the tooltip
  * through textContent: no HTML string exists anywhere in the graph.
  */
@@ -136,7 +138,8 @@ export function createGraphView(host, options = {}) {
   }
 
   function buildUniverse(keepPositions) {
-    const all = { tiers: new Set(), sources: new Set(), showUnconnected: true };
+    const all = { tiers: new Set(), sources: new Set(), showUnconnected: true,
+      tags: s.filters ? s.filters.tags : undefined };
     s.universe = M.visible(s.graph, all, s.config);
     const deg = M.degree(s.universe);
     const now = Date.now();
@@ -383,10 +386,11 @@ export function createGraphView(host, options = {}) {
 
   function drawEdges() {
     const batches = new Map();
+    const drawnEdges = s.drawn.edges.length;
     for (const e of s.drawn.edges) {
       const a = s.simNodes.get(e.src); const b = s.simNodes.get(e.dst);
       if (!a || !b) continue;
-      const style = M.edgeStyle(e, s.config);
+      const style = M.edgeStyle(e, s.config, drawnEdges);
       const lit = edgeLit(e);
       const token = lit === "active" ? "--accent" : style.token;
       const alpha = lit === "active" ? 1 : lit === "dim" ? style.alpha * 0.2 : style.alpha;
@@ -457,7 +461,7 @@ export function createGraphView(host, options = {}) {
       return p && p.x > -200 && p.x < s.w + 200 && p.y > -50 && p.y < s.h + 50;
     });
     s.labels = M.labelPlan({ config: s.config, degree: s.degree, k: s.cam.k, hoveredId: s.hoveredId,
-      focusedId: s.search && s.search.matches ? null : activeFocus(), width: s.w,
+      focusedId: s.search && s.search.matches ? null : activeFocus(), width: s.w, height: s.h,
       rootId: s.rootId, neighbours: s.adj, depth1, measure, nodes: onScreen, positions,
       lensLit: lensLit(onScreen), lensRing: s.lens ? s.lens.ring : null,
       inkFor: (id) => inkForFill(positions.get(id).fill) })
@@ -657,7 +661,7 @@ export function createGraphView(host, options = {}) {
         lit: edgeLit(e) }));
       return { state: s.state, cam: { ...s.cam }, draws: s.draws, nodes, edges, w: s.w, h: s.h,
         dpr: s.dpr, searchMatches: s.search ? [...s.search.matches] : null,
-        labels: s.labels.map((l) => ({ id: l.id, text: l.text, alpha: l.alpha,
+        labels: s.labels.map((l) => ({ id: l.id, text: l.text, alpha: l.alpha, hub: l.hub,
           inside: l.inside, ink: l.drawnInk, halo: l.halo, haloWidth: l.haloWidth,
           fill: l.fill || null,
           x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y1 })),
