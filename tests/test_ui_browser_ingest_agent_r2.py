@@ -51,7 +51,7 @@ START_COMMAND = "brew services start ollama"
 #: Spec U2-30's Inbox sentence, as rendered (the backticked spans become <code>).
 INBOX_UNCONFIGURED = (
     "No inbox folder is set up yet. Add a manual drop folder to drop-folders.toml in "
-    "your brain home — docs/guides/drop-folders.md explains it."
+    "your brain home\u00a0— docs/guides/drop-folders.md explains it."
 )
 
 #: Box of a selector, or None when it is not rendered.
@@ -251,6 +251,9 @@ def test_the_inbox_not_set_up_state_is_a_plain_sentence(harness: Harness) -> Non
         "drop-folders.toml", "docs/guides/drop-folders.md"]
     for jargon in ("kind =", "auto =", "`"):
         assert jargon not in empty.inner_text(), jargon
+    # Nothing to pick without an inbox: the hint says what comes first.
+    assert page.is_disabled("#ingest-submit")
+    assert page.text_content("#ingest-submit-hint") == "Set up an inbox folder first."
 
 
 def test_ingest_is_disabled_in_inbox_mode_until_a_file_is_picked(harness: Harness) -> None:

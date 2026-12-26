@@ -29,10 +29,11 @@ import { submitJob } from "/static/js/jobs.js";
 import { codeNodes } from "/static/js/inline_code.js";
 
 /* Plain sentences (U2-30): they name the config file and the guide, never the
-   TOML keys' internals. A backticked span is drawn as <code> (inline_code.js). */
+   TOML keys' internals. A backticked span is drawn as <code> (inline_code.js).
+   A no-break space keeps the em dash off the start of a line. */
 const REASONS = {
   inbox_unconfigured: "No inbox folder is set up yet. Add a manual drop folder to "
-    + "`drop-folders.toml` in your brain home — `docs/guides/drop-folders.md` explains it.",
+    + "`drop-folders.toml` in your brain home\u00a0— `docs/guides/drop-folders.md` explains it.",
   inbox_misconfigured: "`drop-folders.toml` has a mistake. Run `brain doctor` to see which entry.",
   inbox_unreadable: "The inbox folder could not be read.",
 };
@@ -113,7 +114,10 @@ export async function showInbox() {
 
 /* The client-side check: a file must be picked. "" when it is. */
 export function inboxProblem() {
-  return pickedName() ? "" : "Pick a file from the inbox.";
+  if (pickedName()) return "";
+  /* With no inbox there is nothing to pick: say what comes first (design L1). */
+  return listing && !listing.available ? "Set up an inbox folder first."
+    : "Pick a file from the inbox.";
 }
 
 function pickedName() {

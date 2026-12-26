@@ -262,7 +262,12 @@
   overflow-y: auto;
 }
 .ingest-pane .ingest-inbox-file label { overflow-wrap: anywhere; }
-.ingest-pane .ingest-inbox .ghost-btn { align-self: flex-start; font-size: var(--t-meta); }
+/* margin-top: the list's note above it gets air (with the choice's gap, --s-2). */
+.ingest-pane .ingest-inbox .ghost-btn {
+  align-self: flex-start;
+  margin-top: var(--s-1);
+  font-size: var(--t-meta);
+}
 .ingest-pane .ingest-inbox .ghost-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
