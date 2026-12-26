@@ -348,6 +348,36 @@ def test_arrowing_on_in_the_tree_while_a_palette_pick_loads_keeps_focus_there(
         page.context.close()
 
 
+def test_a_palette_pick_from_a_tree_folder_focuses_the_title(
+        browser: Any, origin: str) -> None:
+    """#191 design/audit: a folder row has no href; it is still the same tree item
+    after the rebuild (renderTree restores it by tree id), so the palette's
+    pick moves focus to the title rather than leaving the open silent."""
+    filed = note_payload("r-003", "Synthetic result 3", "A filed synthetic body.",
+                         vault_path="synthetic-folder/r-003.md")
+    tree = tree_for([NOTE, OTHER, filed])
+    # The rail drops folders with no vault notes (tree.js pruneIngested).
+    tree["children"] = [{**child, "note_count": 1, "vault_count": 1}
+                        for child in tree["children"]]
+    stubs = {**STUBS, "/api/tree": tree}
+    loaded = boot(browser, origin, stubs=stubs, width=1920)
+    page = loaded.page
+    try:
+        folder = page.locator('#tree div.tree-label[role="treeitem"]').first
+        folder.wait_for(state="visible")
+        folder.focus()
+        page.keyboard.press("Control+p")
+        page.wait_for_selector("dialog.palette[open] input", state="visible")
+        page.keyboard.type("result 2")
+        page.keyboard.press("Enter")
+
+        page.wait_for_function(TITLE_HAS_FOCUS, timeout=5000)
+        assert page.text_content("#inspector .note-title") == "Synthetic result 2"
+        assert page.evaluate(ANNOUNCED) == ""
+    finally:
+        page.context.close()
+
+
 def test_a_failed_open_leaves_no_announcement(browser: Any, origin: str) -> None:
     """Sec (#190): after a tree-column announcement, an open of another note that
     fails leaves no sentence about the note that was open before."""

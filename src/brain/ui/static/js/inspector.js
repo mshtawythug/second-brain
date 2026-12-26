@@ -11,7 +11,7 @@ import { $, el, toast } from "/static/js/dom.js";
 import {
   bumpCorpusRevision, bumpNoteRevision, dispatch, hasUnsavedDraft, state, syncUrl,
 } from "/static/js/store.js";
-import { loadTree } from "/static/js/tree.js";
+import { loadTree, treeItemKey } from "/static/js/tree.js";
 import { withIcon } from "/static/js/icons.js";
 import { isDrawer } from "/static/js/shell.js";
 import { announceOpened } from "/static/js/note_announce.js";
@@ -132,10 +132,10 @@ function focusNoteTitle(id, start) {
     return;
   }
   /* A tree opener is rebuilt with the tree, and renderTree puts focus on the
-     new node for the SAME item (same href): that is not a move. Another tree
-     item is: the user arrowed on while the note loaded (#191 audit LOW-2). */
-  const rebuiltOpener = Boolean(start.openerTreeHref) && Boolean(active?.closest("#tree"))
-    && active.getAttribute("href") === start.openerTreeHref;
+     new node for the SAME item (same tree id, note or folder): not a move.
+     Another tree item is: the user arrowed on while the note loaded (#191). */
+  const rebuiltOpener = start.openerTreeKey !== null
+    && treeItemKey(active) === start.openerTreeKey;
   const stayed = !active || active === document.body || active === start.opener
     || active === inspector || rebuiltOpener;
   if (!stayed) return;
@@ -147,9 +147,9 @@ export async function openNote(id, { origin, landing = false } = {}) {
   /* Before any await: the rebuild detaches the opener. Only the tree COLUMN
      keeps focus; a drawer pick goes to the title (a phone hides #inspector). */
   const opener = document.activeElement;
-  const openerTreeHref = opener?.closest?.("#tree") ? opener.getAttribute("href") : null;
+  const openerTreeKey = treeItemKey(opener);
   const inTree = isTreeOpen() && !isDrawer("tree");
-  const start = { opener, openerTreeHref, acted: hasUserActed(), inTree };
+  const start = { opener, openerTreeKey, acted: hasUserActed(), inTree };
   const from = origin || clickedOrigin;
   clickedOrigin = null;
   /* A7: ask BEFORE the dispatch below, which is what destroys the draft.

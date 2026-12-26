@@ -363,6 +363,13 @@ function isSpaceActivation(event) {
     && !event.altKey;
 }
 
+/* The tree's own id for a rendered item (a note id, or `folder:<path>`), or
+   null for any other node. renderTree restores focus by this id, so it names
+   "the same item" across a rebuild (inspector.js focusNoteTitle). */
+export function treeItemKey(node) {
+  return treeItems.find((item) => item.node === node)?.id ?? null;
+}
+
 export function onTreeKeydown(event) {
   const index = treeItems.findIndex((item) => item.node === event.target);
   if (index === -1) return;
