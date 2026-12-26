@@ -190,6 +190,15 @@ for (const which of [220, 222]) {
   ok(l && l.text.endsWith("\u2026") && l.x1 - l.x0 <= 371 + 1e-9 && l.x0 >= 0 && l.x1 <= 375,
      `a ${which === 222 ? "subject" : "lens"} label is cut to the canvas width`);
 }
+/* The subject is drawn bold, so it is measured bold: a box measured at the regular
+   weight let the bold title run off the canvas at 375 px. */
+const boldMeasure = (text, size, weight) => measure(text, size) * (weight === 700 ? 1.2 : 1);
+const boldPlan = M.labelPlan({ ...wideBase, measure: boldMeasure,
+  lensLit: new Set([id(220), id(222)]), lensRing: id(222) });
+const boldSubject = boldPlan.find((l) => l.id === id(222));
+near(boldSubject.x1 - boldSubject.x0, boldMeasure(boldSubject.text, boldSubject.size, 700),
+     "the subject's box is its bold width");
+ok(boldSubject.x0 >= 0 && boldSubject.x1 <= 375, "and the bold title fits the canvas");
 const wideHover = M.labelPlan({ ...wideBase, hoveredId: id(221) });
 eq(wideHover.find((l) => l.id === id(221)).text, `${long} hovered`,
    "hover keeps the full title (the tooltip has it too)");

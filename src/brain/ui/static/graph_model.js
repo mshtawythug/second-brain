@@ -91,6 +91,7 @@ const LABEL_GAP = 3;                                   /* GI:177: y + r + 3 */
    LENS_LABEL_PAD of vertical air between them when the lens lights more notes
    than it may name. */
 export const SUBJECT_LABEL_STEP = 1.15;
+export const SUBJECT_WEIGHT = 700;   /* measured at this weight too: it is drawn bold */
 export const KEEP_OUT_PAD = 6;
 export const LENS_LABEL_PAD = 4;
 /* A label drawn INSIDE a node has no halo, so its ink must stand on the node's own
@@ -520,9 +521,12 @@ export function labelPlan(input) {
     const size = LABEL_BASE_PX * config.fontSize * (isSubject
       ? Math.max(config.hubLabelMult, 1) * SUBJECT_LABEL_STEP : hub ? config.hubLabelMult : 1);
     let text = full ? n.title : truncate(n.title, config.labelMax);
-    if (lensLabel && full && input.width) text = fitTitle(text, size, measure, input.width - 4);
+    const weight = isSubject ? SUBJECT_WEIGHT : undefined;
+    if (lensLabel && full && input.width) {
+      text = fitTitle(text, size, (s, z) => measure(s, z, weight), input.width - 4);
+    }
     const p = positions.get(n.id);
-    const w = measure(text, size);
+    const w = measure(text, size, weight);
     const ink = hub && !isSubject && w <= 2 * p.r - 2 && input.inkFor ? input.inkFor(n.id) : null;
     const inside = ink !== null;
     /* A label below a node near the canvas edge is slid back inside it (never cut

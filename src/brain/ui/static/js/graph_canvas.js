@@ -338,11 +338,11 @@ export function createGraphView(host, options = {}) {
     s.frame = requestAnimationFrame(() => { s.frame = 0; draw(); });
   }
 
-  function measure(text, size) {
-    const key = `${size}|${text}`;
+  function measure(text, size, weight = 400) {
+    const key = `${weight}|${size}|${text}`;
     let width = s.measured.get(key);
     if (width === undefined) {
-      ctx.font = `${size}px ${getComputedStyle(host).fontFamily}`;
+      ctx.font = `${weight} ${size}px ${getComputedStyle(host).fontFamily}`;
       width = ctx.measureText(text).width;
       s.measured.set(key, width);
     }
@@ -477,7 +477,7 @@ export function createGraphView(host, options = {}) {
       ctx.globalAlpha = label.alpha * (s.search && s.search.matches && !s.search.matches.has(label.id) ? HOVER_FADE : 1);
       /* The lens subject: bold, one step larger (labelPlan) and in --accent, the
          ring's colour, so the ring and its name read as one object. */
-      label.weight = label.subject ? 700 : label.hub ? 600 : 400;
+      label.weight = label.subject ? M.SUBJECT_WEIGHT : label.hub ? 600 : 400;
       ctx.font = `${label.weight} ${label.size}px ${family}`;
       ctx.textAlign = "center";
       ctx.textBaseline = label.inside ? "middle" : "top";

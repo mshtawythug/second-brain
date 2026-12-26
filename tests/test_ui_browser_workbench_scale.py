@@ -255,3 +255,28 @@ def test_the_named_lit_notes_follow_the_inspector_order(page_for: Any, width: in
     # global degree, about cap/151 of the first `cap` would be named.
     assert named, "the lens names some of what it lights"
     assert len(named & set(candidates[:cap])) >= cap // 2, ranks
+
+
+def test_at_375_the_lens_titles_fit_the_canvas(page_for: Any) -> None:
+    """PR #193 design review minor 3: a full lens or subject title wider than the
+    canvas is cut to fit, and the bold subject is measured bold, so none runs off."""
+    pg = _workbench(page_for, 375, 812)
+
+    _select(pg, _HUB)
+    info = H.debug(pg)
+    # The INK as drawn (the label's own weight and size, in the canvas's font), not
+    # the planned box: a box measured at the wrong weight is self-consistent.
+    inked = pg.evaluate(
+        "(labels) => { const c = document.querySelector('#tab-graph .graph-canvas');"
+        " const x = document.createElement('canvas').getContext('2d');"
+        " const family = getComputedStyle(c.parentElement).fontFamily;"
+        " return labels.map((l) => { x.font = `${l.weight} ${l.size}px ${family}`;"
+        " const w = x.measureText(l.text).width;"
+        " const mid = (l.x0 + l.x1) / 2; return [l.text, l.style, mid - w / 2, mid + w / 2];"
+        " }); }",
+        [lab for lab in info["labels"] if lab["alpha"] == 1])
+
+    assert any(style == "subject" for _, style, _, _ in inked)
+    off = [(text, round(x0), round(x1)) for text, _, x0, x1 in inked
+           if x0 < 0 or x1 > info["w"]]
+    assert not off, off
