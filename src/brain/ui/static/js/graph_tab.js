@@ -385,11 +385,7 @@ function syncDerivedText(meta) {
     + "Turn on to show every derived link." : "Every derived link is shown.";
   ui.derivedLabel.title = why;
   ui.derivedAll.setAttribute("aria-description", why);
-  session.hiddenLinks = hidden;
-  const old = ui.legend.querySelector(".graph-legend-hidden");
-  if (old) old.remove();
-  const cue = hiddenCue();
-  if (cue) ui.legend.append(cue);
+  session.hiddenLinks = hidden;  /* the legend's cue, drawn by restyle() */
 }
 
 /* GS-00b design NIT-B: a legend line for the hidden links, shown only where the
