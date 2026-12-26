@@ -24,6 +24,14 @@ resolves.
 
 A check runs no ranking stages (``stages=()``): a watch asks whether a document matches, which a
 reranker cannot change.
+
+**Person filters and the HTTP lens.** :func:`add_watch` takes ``public_only``, passed to
+:func:`~brain.queries.resolve_person_to_keys`, both when it validates the filter and when it seeds
+the watch. MCP ``brain_watch_add`` passes ``McpState.hide_confidential``, so over HTTP without
+``--include-confidential`` a person that only confidential documents name is unknown, and an
+ambiguity's candidate names (carried in the ``INVALID_PARAMS`` text) are public people only. This
+is the same rule as ``brain_search`` / ``brain_recall`` / ``brain_timeline`` (RM-46, sec-118b).
+The CLI and stdio stay permissive: the directory is the local owner's own.
 """
 from __future__ import annotations
 
@@ -207,13 +215,14 @@ def _search(
     *,
     updated_after: datetime | None,
     sensitivity: str | None = None,
+    public_only: bool = False,
 ) -> _Found:
     """The watch's matches, best first; raises :class:`_Skip` when it cannot be checked."""
     filters = watch.filters
     person = None
     if filters.person is not None:
         try:
-            person = resolve_person_to_keys(conn, filters.person)
+            person = resolve_person_to_keys(conn, filters.person, public_only=public_only)
         except (PersonNotFound, PersonAmbiguous) as exc:
             raise _Skip(SKIP_PERSON) from exc
     semantic = watch.mode == MODE_SEMANTIC
@@ -333,6 +342,7 @@ def add_watch(
     filters: WatchFilters,
     mode: str,
     matcher: Matcher,
+    public_only: bool = False,
 ) -> tuple[SavedSearch, int]:
     """Validate, create and seed a watch in one transaction; return it and how many it seeded.
 
@@ -342,6 +352,10 @@ def add_watch(
     seed is every current match (the top :data:`CHECK_LIMIT`) plus every match in the first
     check's window, marked notified, so the first brief is not a flood and an immediate check
     reports nothing.
+
+    ``public_only`` resolves the person through the public directory only (the HTTP lens; see
+    the module docstring), for the validation and for both seed searches, so a probe cannot
+    learn about a confidential-only person from a candidate list or from a seed that fails.
 
     Raises:
         SavedSearchError: a bad name, query or mode, a taken name, or a semantic watch whose seed
@@ -361,15 +375,18 @@ def add_watch(
     )
     with conn.transaction():
         if filters.person is not None:
-            resolve_person_to_keys(conn, filters.person)
+            resolve_person_to_keys(conn, filters.person, public_only=public_only)
         watch = create_watch(conn, name=name, query=query, filters=filters, mode=mode)
         try:
-            current = _search(conn, watch, matcher, updated_after=None)
+            current = _search(
+                conn, watch, matcher, updated_after=None, public_only=public_only
+            )
             window = _search(
                 conn,
                 watch,
                 matcher,
                 updated_after=watch.last_checked_at - WINDOW_OVERLAP,
+                public_only=public_only,
             )
         except _Skip as exc:
             raise SavedSearchError(

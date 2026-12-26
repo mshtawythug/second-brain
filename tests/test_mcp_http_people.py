@@ -6,6 +6,9 @@
   In HTTP hide mode, a person with no non-confidential document is unknown,
   candidate lists hold public people only, and ``person_keys`` is dropped from
   every tool result (``brain.mcp_http_tools``).
+- ``brain_watch_add`` validated and seeded its ``person`` through the whole directory,
+  so an ambiguous probe's error named confidential-only people. It resolves publicly in
+  hide mode too.
 - #2-i: ``brain_timeline`` matched entities by SUBSTRING and returned up to 50
   names. In hide mode only entities a non-confidential document mentions match.
 
@@ -27,6 +30,7 @@ from brain import mcp_server
 from brain.config import Config
 from brain.errors import PersonAmbiguous, PersonNotFound
 from brain.mcp_compat import MCPError
+from brain.mcp_tools import saved_search as watch_tools
 from brain.queries import resolve_person_to_keys
 from brain.vault.derived_links.directory import DirectoryStore
 from tests.conftest import TEST_DATABASE_URL, FakeEmbedder
@@ -189,3 +193,56 @@ def test_timeline_person_is_resolved_publicly_in_http_mode(
         mcp_server.brain_timeline(query="zephyr", person="person-abner-secret")
 
     assert "matched no one" in str(excinfo.value)
+
+
+# ------------------------------------------------------------------ watch add
+
+
+@pytest.mark.usefixtures("people")
+def test_http_mode_watch_add_lists_no_confidential_only_candidate(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # ``brain_watch_add`` validated its person through the whole directory, so an
+    # ambiguous probe's INVALID_PARAMS text named people only confidential notes mention.
+    _state(monkeypatch, tmp_path, hide=True)
+
+    with pytest.raises(MCPError) as probe:
+        watch_tools.brain_watch_add(name="probe", query="call", person="ab")
+    with pytest.raises(MCPError) as secret:
+        watch_tools.brain_watch_add(name="probe", query="call", person="person-abner-secret")
+
+    message = str(probe.value).lower()
+    assert "abner" not in message and "abby" not in message
+    assert "matched no one" in str(secret.value)
+
+
+@pytest.mark.usefixtures("people")
+def test_stdio_watch_add_keeps_the_whole_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _state(monkeypatch, tmp_path, hide=False)
+
+    with pytest.raises(MCPError) as probe:
+        watch_tools.brain_watch_add(name="probe", query="call", person="ab")
+    added = watch_tools.brain_watch_add(name="secret", query="call", person="person-abner-secret")
+
+    message = str(probe.value).lower()
+    assert "abner" in message and "abby" in message
+    assert added["watch"]["filters"] == {"person": "person-abner-secret"}
+
+
+@pytest.mark.usefixtures("people")
+def test_http_mode_watch_add_seeds_through_the_public_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, test_db: psycopg.Connection[Any]
+) -> None:
+    # Publicly "person-alice-p" names one person; with the confidential-only namesake it
+    # is ambiguous. A seed that resolved through the whole directory failed the add, so
+    # the refusal itself told a remote caller that such a person exists.
+    _person(
+        test_db, "person-alice-public-secret", "alicesecret@example.com", sensitivity="confidential"
+    )
+    _state(monkeypatch, tmp_path, hide=True)
+
+    added = watch_tools.brain_watch_add(name="alice", query="call", person="person-alice-p")
+
+    assert added["watch"]["filters"] == {"person": "person-alice-p"}

@@ -59,6 +59,18 @@ to `compare/v0.4.0...HEAD`. -->
    corrected AGE image re-runs setup with the stack stopped (*Fixed — the `full` profile pulled
    the old AGE image*).
 
+### Fixed — an ambiguous `person` names no confidential-only candidate over HTTP
+
+- When a `person` filter matches more than one person, the error lists up to five candidate
+  names. MCP `brain_watch_add` read them from the whole people directory, so over
+  `brain mcp serve --allow-writes` without `--include-confidential` a short probe could name
+  someone only confidential notes mention. It now resolves `person` the way `brain_search`,
+  `brain_recall` and `brain_timeline` already do in that mode: a person no non-confidential
+  document names is unknown, both when the filter is checked and when the new watch is seeded.
+  The terminal and stdio MCP are unchanged; the people directory is the owner's own.
+- `brain ui` search answers an ambiguous person with a fixed 400 message that names no one.
+  Its filters carry no person today, so this is a guard for a future one.
+
 ### Fixed — the daily brief no longer reports itself, and is only made for fresh news (BF-01)
 
 - A brief page written to the vault is synced back in as a document, so the next morning's brief

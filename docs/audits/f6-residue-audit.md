@@ -89,6 +89,13 @@ audit already look.
 - **People and timeline names over HTTP (sec-118b):** `queries.resolve_person_to_keys`
   gains `public_only`. In HTTP hide mode, a person no non-confidential document names is
   unknown (search, recall and timeline), and `person_keys` is dropped from results.
+  `brain_watch_add` joined them on 2026-12-25: `saved_search_check.add_watch` takes
+  `public_only`, used to check the filter and to seed the watch, because its
+  `PersonAmbiguous` text listed confidential-only candidates over HTTP. The watch check that
+  runs later (the daily brief, `brain_watch_check`) still resolves through the whole directory:
+  it maps a failed resolution to a fixed skip reason that quotes no name, and the watch's own
+  filter is already listed by `brain_watch_list`. `brain ui` search maps an ambiguity to a
+  fixed message that quotes no candidate (`ui/routes_search.PERSON_AMBIGUOUS_MESSAGE`).
   `timeline_entities.resolve_entities` (moved out of `timeline.py`) gains a
   public-mention filter on its substring match (`_PUBLIC_MENTION_SQL`). The resolver's own docstring explains why
   stdio stays permissive: identities come from the directory, which the local owner
