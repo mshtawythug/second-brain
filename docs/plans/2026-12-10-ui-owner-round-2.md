@@ -301,8 +301,8 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       styled like Related rows; route + browser tests, including a route test that no shipped row has
       `draft` `None` (spec U2-03).
 - [ ] O6 Screenshots; CHANGELOG "Fixed"; security audit (incl. PRM-D2: the draft and sensitivity gates
-      on `vault_path`/`draft` from `BacklinkRow` and `GraphNode` where they first reach a route) +
-      four-verdict loop.
+      for `BacklinkRow`'s `vault_path`/`draft`, which first reach a route here, in `/links`) +
+      four-verdict loop. (`GraphNode`'s `vault_path`/`draft` first reach a route in PR-S; see S10.)
 
 ## PR-P — middle column (`feat/ui-middle-column`): U2-16, U2-08, U2-09, U2-14, U2-18, U2-24, U2-31, U2-22 (tag view back button)
 
@@ -361,8 +361,8 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       replaces `snippet` in place before `_redact` (test: confidential hit under titles-shown/bodies-
       withheld keeps an empty snippet). U2-31 tag view heading (browser: `h2` with tag and count; back
       button ≥44 px at 375/1024).
-- [ ] P10 Screenshots; CHANGELOG "Changed"; security audit (incl. PRM-D2, as in O6, for any route PR-P
-      adds that carries those fields) + four-verdict loop.
+- [ ] P10 Screenshots; CHANGELOG "Changed"; security audit + four-verdict loop. (PRM-D2 does not
+      apply: PR-P adds no route that carries `vault_path`/`draft` from `BacklinkRow` or `GraphNode`.)
 
 ## PR-Q — tree (`feat/ui-tree`): U2-10
 
@@ -463,7 +463,9 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
       shared participant · 0.70", "3 shared participants · 0.40"), and under titles shown with bodies
       withheld the rule name alone for an edge with a confidential endpoint.
 - [ ] S9 `scripts/measure_graph_view.py`; record the §2.13 numbers in the PR body; CI fps floor test.
-- [ ] S10 Screenshots; CHANGELOG "Added"; security audit + four-verdict loop.
+- [ ] S10 Screenshots; CHANGELOG "Added"; security audit (incl. PRM-D2: the draft and sensitivity gates
+      for `GraphNode`'s `vault_path`/`draft`, which first reach a route here, through the Graph tab's
+      `folder` key and its draft exclusion) + four-verdict loop.
 
 ## PR-V — Ingest and Agent (`feat/ui-ingest-agent`): U2-25, U2-30, U2-22 (their sheets)
 
@@ -520,12 +522,14 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
   - As merged (`c3b8c4db`), `recent_captures` keeps `exclude_briefs: bool = False`; the brief, its
     only caller, passes `True`. The watch reads skip brief pages unconditionally.
   - [ ] BF1 Tests first, each proven to fail and mutation-checked: prior briefs never count as captures;
-        `is_empty` is the single decider, and a duplicates count alone keeps it empty; an open todo
-        alone does not; no stored brief is edited or deleted.
+        `is_empty` is the single decider, and a duplicates count or an open todo alone keeps it empty
+        (standing state; corrected 2026-12-26, see spec §0.6 item 3); no stored brief is edited or
+        deleted.
   - [ ] BF2 The fix, then the E2E proof on the test DB or the `brain demo` sandbox (never prod), quoted
         in the PR body: only a prior brief → no page; a real capture plus a prior brief → a page listing
         only the real capture, with no "review Brain Brief" suggestion; duplicates only → no page; an
-        open todo only → a page. CHANGELOG `## 0.4.0 - 2026-11-08` "Fixed".
+        open todo only → no page (corrected 2026-12-26, see spec §0.6 item 3). CHANGELOG
+        `## 0.4.0 - 2026-11-08` "Fixed".
   - [ ] BF3 Gate: CI 5/5, code review, completion audit and the full security audit (a `.py` change);
         merge to master; then the daemon reinstall and the :8765 restart, owed while any owner hold is
         in force.
