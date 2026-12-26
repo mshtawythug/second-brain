@@ -37,6 +37,10 @@ from brain.saved_search import WatchHit, WatchNote
 from brain.settings.brief_delivery import BriefDeliverySettings
 from brain.todo import TodoRow
 
+# These tests drive gws against their own doubles; the session turns the GWS-T1 switch
+# on (tests/conftest.py), so they opt out of it.
+pytestmark = pytest.mark.usefixtures("gws_switch_off")
+
 OWNER = "owner@example.invalid"
 #: The secret part of the synthetic webhook, searched for in every log record.
 SECRET_PATH = "T0SENTINEL/B0SENTINEL/sentinel-webhook-secret-42"
