@@ -353,16 +353,18 @@ def _seed_graph_community(
     doc: str,
     *,
     summary: str | None = None,
+    names: tuple[str, str] = ("topic-alpha", "project-delta"),
 ) -> str:
-    """Seed a minimal one-doc community; return its community_key."""
+    """Seed a minimal one-doc community; return its community_key. ``names`` are the two
+    entities' canonical keys: a second community in one test needs its own."""
     e1, e2 = str(uuid.uuid4()), str(uuid.uuid4())
     src_id, dst_id = sorted([e1, e2])
     ck = str(uuid.uuid4())
     conn.execute(
         "INSERT INTO graph_entities (id, tenant_id, entity_type, name, canonical_key) "
-        "VALUES (%s,'default','topic','topic-alpha','topic-alpha'),"
-        "       (%s,'default','project','project-delta','project-delta')",
-        (e1, e2),
+        "VALUES (%s,'default','topic',%s,%s),"
+        "       (%s,'default','project',%s,%s)",
+        (e1, names[0], names[0], e2, names[1], names[1]),
     )
     conn.execute(
         "INSERT INTO graph_entity_mentions "
@@ -373,8 +375,8 @@ def _seed_graph_community(
     conn.execute(
         "INSERT INTO graph_communities "
         "(tenant_id, community_key, source_graph_hash, members_hash, member_count, summary) "
-        "VALUES ('default', %s, 'h', 'mh', 2, %s)",
-        (ck, summary),
+        "VALUES ('default', %s, 'h', %s, 2, %s)",
+        (ck, f"mh-{ck}", summary),
     )
     conn.execute(
         "INSERT INTO graph_community_members "
@@ -431,6 +433,58 @@ def test_build_weekly_report_graph_synthesizes_when_summary_missing(
     # No stored summary → best-effort enricher synthesis is used.
     assert report.themes[0].synthesis == "synthetic theme synthesis"
     assert len(enricher.calls) == 1
+
+
+#: A published daily brief's vault path (``brain.brief_page``), inside WEEK.
+_BRIEF_PATH = "daily/2026/2026-06-03-brief.md"
+
+
+def _as_brief_page(conn: psycopg.Connection, doc: str) -> None:
+    conn.execute("UPDATE documents SET vault_path = %s WHERE id = %s", (_BRIEF_PATH, doc))
+
+
+def _mention_in_community(conn: psycopg.Connection, community_key: str, doc: str) -> None:
+    """``doc`` also mentions every member entity of ``community_key``."""
+    conn.execute(
+        "INSERT INTO graph_entity_mentions (tenant_id, entity_id, document_id, source) "
+        "SELECT 'default', entity_id, %s, 'people' FROM graph_community_members "
+        "WHERE tenant_id = 'default' AND community_key = %s",
+        (doc, community_key),
+    )
+
+
+def test_a_brief_page_never_reaches_a_theme_or_its_synthesis(
+    test_db: psycopg.Connection, seed_doc: Callable[..., str]
+) -> None:
+    """BF-03 on the graph path. A published daily brief is synced back in as a document and
+    mentions the week's entities, so without the shared brief signal it was a theme's
+    representative document, a title handed to the synthesis, and could make a community
+    "active" on its own. Community A is active through a real note and also mentioned by a
+    brief; community B is mentioned only by a brief."""
+    real = seed_doc(title="Synthetic planning note", content="planning body", tags=["x"])
+    brief = seed_doc(title="Brain Brief 2026-06-03", content="brief body", tags=["brief"])
+    brief_only = seed_doc(title="Brain Brief 2026-06-04", content="other brief", tags=["brief"])
+    for doc in (real, brief, brief_only):
+        _set_ingested_at(test_db, doc, IN_WINDOW)
+    _as_brief_page(test_db, brief)
+    test_db.execute(
+        "UPDATE documents SET vault_path = 'daily/2026/2026-06-04-brief.md' WHERE id = %s",
+        (brief_only,),
+    )
+    community_a = _seed_graph_community(test_db, real, summary=None)
+    _mention_in_community(test_db, community_a, brief)
+    _seed_graph_community(test_db, brief_only, summary=None,
+                          names=("topic-kappa", "project-sigma"))
+    enricher = _FakeEnricher()
+
+    report = build_weekly_report(
+        test_db, _cfg(), week=WEEK, generated_on=GENERATED_ON,
+        no_graph=False, enricher=enricher,
+    )
+
+    assert [t.key for t in report.themes] == [community_a], "a brief alone made a theme"
+    assert report.themes[0].docs == [(real, "Synthetic planning note")]
+    assert [call[2] for call in enricher.calls] == [["Synthetic planning note"]]
 
 
 def test_build_weekly_report_graph_disabled_falls_back(
