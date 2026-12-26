@@ -41,7 +41,7 @@ export const state = {
 
 /* PER-NOTE REVISIONS — the one invalidation mechanism for every per-note cache.
  *
- * marginalia.js (backlinks), graph.js and related.js each cache what they
+ * marginalia.js (backlinks), graph_rail.js and related.js each cache what they
  * fetched for a note, so a re-render on every dispatch costs no request. The
  * cost of that cache was that it never expired: save a note that adds a
  * `[[wikilink]]` and all three blocks kept showing the old neighbourhood until
@@ -135,7 +135,7 @@ export function noteKey(id) {
  * `serve_confidential_titles` (may a surface name one unprompted). The graph
  * and the related rail are refused by the server on these gates, so each of
  * those modules mirrors its route's gate EXACTLY rather than asking and
- * collecting a 403 — see `graphRefusedHere` (graph.js) and
+ * collecting a 403 — see `graphRefusedHere` (graph_rail.js) and
  * `relatedRefusedHere` (related.js).
  *
  * FAILS CLOSED. Until `/api/health` has answered, if it never does, or if it

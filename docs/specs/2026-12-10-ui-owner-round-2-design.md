@@ -1771,19 +1771,26 @@ GET /api/notes/{id}/graph?depth=1..3 ─┴ graph_payload.build_payload ─▶  
 | Hub threshold (incident links) | 6 | 6 | 12 | 8 | — |
 | Hub label multiplier | 1.7 | 1.7 | **1.3** (GS-00) | **1.3** (WB-scale) | **1.3** (GS-00) |
 | Label max length | 30 | 10 | 20 | **20** (WB-scale) | 20 |
-| Font size / opacity scale | 0.6 / 1 | 1.0 / 6 | 1.0 / 6 | 1.0 / 6 | 0.6 / 1 |
+| Font size / opacity scale | **0.9** (PR-U) / 1 | 1.0 / 6 | 1.0 / 6 | 1.0 / 6 | 0.6 / 1 |
 | Wiki edge alpha | 1 | 0.3 | 0.25 | 0.25 | 1 |
-| Hub label budget (GS-00) | no | no | yes | **yes** (WB-scale) | yes |
-| Density-scaled edge alpha (GS-00) | no | no | derived edges | **derived edges** (WB-scale) | every edge |
+| Hub label budget (GS-00) | **yes** (PR-U) | no | yes | **yes** (WB-scale) | yes |
+| Density-scaled edge alpha (GS-00) | **derived edges** (PR-U) | no | derived edges | **derived edges** (WB-scale) | every edge |
 | Tag nodes (GS-00) | — | — | — | — | Off by default (chip: Off · Small · All) |
 
 **WB-scale** marks the Workbench-at-scale follow-up to GS-00 (§2.7), which gives the Workbench Global's
 values. Its density alpha is on derived edges only. On the clique fixture the written links are 327 of
 10,017, and they are the links the owner wrote.
 
+**PR-U** marks the rail card's owner-scale ruling (the coordinator's "apply the GS-00 budget rules so the
+rail card stays calm at owner scale"). The hub budget and derived density are the Workbench's. Every
+depth-1 neighbour is still named at rest (§2.8), so the budget only thins names past depth 1 at depth 2-3.
+v0.3.0's 0.6 font is 7.2 px, which cannot be read in a 22rem card, so the rail draws at 0.9 (10.8 px). Its
+initial fit may zoom up to **2.0** (`RAIL_FIT_MAX_ZOOM`), not 1.0: at 1.0 a 13-note graph was 120 px across
+in a 250 px canvas. Every other view keeps the 1.0 cap.
+
 Forces: charge `−100·repel` (`forceManyBody`), `forceCenter(centre)`, `forceLink.distance(linkDistance)`,
 `forceCollide(radius)` ×3 iterations, optional `forceRadial` (`GI:1036-1043`). Zoom extent [0.25, 4]
-(`GI:1844-1889`). Initial fit: 12% padding, never zoomed past 1.0 (`GI:1904-1933`).
+(`GI:1844-1889`). Initial fit: 12% padding, never zoomed past 1.0 (`GI:1904-1933`; the rail card: 2.0, PR-U).
 Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency multiplier
 `1 + clamp(1 − days/365, 0, 1)` where on (missing/invalid date → 1.0; future → 2.0) (`GI:245-268,1172-1200`).
 

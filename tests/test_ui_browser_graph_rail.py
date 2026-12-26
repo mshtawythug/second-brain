@@ -3,9 +3,12 @@
 Every §2.11b row marked BR (38 the card, 39 its search, 40 the four buttons),
 the §2.8 test (depth-1 labels at rest: at least 8 of 12 at 1440, the rest culled
 only by an overlap), the depth control, ⌘/Ctrl+wheel, and the rail's degraded
-states. Runs the real ``index.html``, ``css/`` and ``js/`` against stubbed APIs
-(``tests/ui_graph_tab_harness.py``): no Postgres, no Ollama. Every id and title
-is synthetic.
+states. Also the home of the retired ring suites' (PR-U, spec §2.10) rail-side
+behaviours: hover lighting only incident edges, titles as text, the lens gate
+mirrored by ``graphRefusedHere``, a withheld note never asked about, and a
+failed request leaving the note readable. Runs the real ``index.html``, ``css/``
+and ``js/`` against stubbed APIs (``tests/ui_graph_tab_harness.py``): no
+Postgres, no Ollama. Every id and title is synthetic.
 """
 
 from __future__ import annotations
@@ -111,7 +114,7 @@ def test_the_card_is_first_in_the_rail_full_width_and_22rem_tall(page_for: Any) 
     assert "local-graph" in first.split()
     assert h == pytest.approx(22 * rem, abs=1)
     assert w >= rail_w - 48  # the rail's inline padding is the only gutter
-    assert page.pg.inner_text(f"{CARD} .rail-heading") == "Graph view"
+    assert page.pg.text_content(f"{CARD} > .rail-heading") == "Graph view"
     assert not page.errors, page.errors
 
 
@@ -271,11 +274,52 @@ def test_hover_shows_a_text_tooltip_and_a_click_opens_the_note(page_for: Any) ->
     lit = {e["dst"] for e in _debug(page)["edges"] if e["lit"] == "active"}
     assert H.nid(101) in lit or not lit
 
+    page.pg.evaluate("() => { window.__noReload = 1; }")
     page.pg.mouse.click(x, y)
     page.pg.wait_for_function(
         "() => document.querySelector('#note-title, h1')?.textContent.includes('Neighbour 01')",
         timeout=10_000)
     assert f"/api/notes/{H.nid(101)}" in api.requests
+    assert page.pg.evaluate("() => window.__noReload") == 1, "the click reloaded the page"
+
+
+def test_hover_lights_only_the_hovered_notes_edges(page_for: Any) -> None:
+    """Exactly the edges touching the hovered node are lit; every other edge dims."""
+    page = page_for(RailApi())
+    _open(page)
+    target = H.nid(105)
+    x, y = _node_at(page, target)
+    page.pg.mouse.move(x, y)
+    _until(page, f"async id => {RAIL}.debug().hoveredId === id", target, 5)
+    lit = {(e["src"], e["dst"]): e["lit"] for e in _debug(page)["edges"]}
+
+    assert [k for k, v in lit.items() if v == "active"] == [(H.ROOT_ID, target)]
+    assert len(lit) == 12 and all(v == "dim" for k, v in lit.items() if k[1] != target)
+    page.pg.mouse.move(2, 2)
+    _until(page, f"async () => !{RAIL}.debug().hoveredId", None, 5)
+
+
+def test_a_long_title_is_cut_at_rest_and_whole_on_hover(page_for: Any) -> None:
+    """The rail's label cap (``labelMax`` 30): cut with an ellipsis at rest, the
+    whole title while the node is hovered."""
+    long_title = "Neighbour With A Deliberately Long Synthetic Title"
+    body = H.payload([H.node(H.ROOT_ID, "Planning Sync", distance=0),
+                      H.node(H.nid(101), long_title, distance=1)],
+                     [{"src": H.ROOT_ID, "dst": H.nid(101), "kind": "wiki"}],
+                     scope="note", root=H.ROOT_ID, depth=1)
+    page = page_for(RailApi(local=lambda depth: body))
+    _open(page)
+
+    def label() -> str:
+        (found,) = [lab["text"] for lab in _debug(page)["labels"] if lab["id"] == H.nid(101)]
+        return found
+
+    assert label() == long_title[:29] + "…"
+    x, y = _node_at(page, H.nid(101))
+    page.pg.mouse.move(x, y)
+    _until(page, f"async ([id, t]) => {RAIL}.debug().labels"
+           ".some(lab => lab.id === id && lab.text === t)", [H.nid(101), long_title], 5)
+    assert label() == long_title
 
 
 def test_titles_reach_the_card_as_text(page_for: Any) -> None:
@@ -321,6 +365,48 @@ def test_a_draft_root_says_so_without_asking(page_for: Any) -> None:
     assert not api.graph_requests()
 
 
+@pytest.mark.parametrize(
+    ("titles", "bodies", "requested"),
+    [(False, True, False), (True, True, True), (True, False, True)],
+    ids=["titles-off", "titles-and-bodies-on", "titles-on-bodies-off"],
+)
+def test_the_graph_gate_mirrors_the_route_on_the_titles_lens_alone(
+        page_for: Any, titles: bool, bodies: bool, requested: bool) -> None:
+    """``graphRefusedHere`` is ``routes_graph``'s gate and nothing else: a
+    confidential note is graphed exactly when titles are served, whatever the
+    bodies lens says. (``titles-on-bodies-off`` would be withheld by the note
+    route on a real server; it pins that the predicate ignores the bodies lens.)"""
+    api = RailApi(note={"sensitivity": "confidential"})
+    api.stubs["/api/health"] = {**H.BASE_STUBS["/api/health"],
+                                "serve_confidential_titles": titles,
+                                "serve_confidential_bodies": bodies}
+    page = page_for(api)
+    _open(page, ready=requested)
+    if not requested:
+        page.pg.wait_for_selector(f"{CARD} .rail-graph-refused")
+
+    assert bool(api.graph_requests()) is requested, api.graph_requests()
+    assert (page.pg.query_selector(f"{CARD} .rail-graph-refused") is None) is requested
+    assert not page.errors, page.errors
+
+
+def test_a_withheld_note_never_requests_its_graph(page_for: Any) -> None:
+    """Withheld (the body is not served) is stricter than the route's gate: nothing
+    about a withheld note is drawn or asked for, not even who it links with."""
+    api = RailApi(note={"withheld": "Synthetic withheld notice."})
+    page = page_for(api)
+    _open(page, ready=False)
+    page.pg.wait_for_selector("#inspector p.withheld")
+    # A BOUNDED ABSENCE CHECK, not a sleep-to-pass: absence has no event to wait
+    # for, so this only gives a wrongly-issued request time to reach the stub.
+    page.pg.wait_for_timeout(300)
+
+    assert f"/api/notes/{H.ROOT_ID}" in api.requests, "precondition: the note was asked for"
+    assert not api.graph_requests(), api.graph_requests()
+    assert not page.pg.query_selector(CARD)
+    assert not page.errors, page.errors
+
+
 def test_an_isolated_note_shows_the_lone_node_and_says_so(page_for: Any) -> None:
     """§2.8: the lone node and "No links to or from this note"."""
     lone = H.payload([H.node(H.ROOT_ID, "Planning Sync", distance=0)], [],
@@ -346,22 +432,30 @@ def test_an_unlinked_vault_names_the_commands(page_for: Any) -> None:
     assert not page.pg.query_selector(f"{CARD} .rail-graph-notes button")
 
 
-def test_a_capped_payload_says_how_many_more(page_for: Any) -> None:
-    """§2.12: over the cap: "+N more not shown"."""
+@pytest.mark.parametrize("truncated", [0, 7])
+def test_a_capped_payload_says_how_many_more(page_for: Any, truncated: int) -> None:
+    """§2.12: over the cap: "+N more not shown"; under it, no such line."""
     def local(depth: int) -> dict[str, Any]:
-        return {**H.local_graph(depth), "truncated_nodes": 7}
+        return {**H.local_graph(depth), "truncated_nodes": truncated}
 
     page = page_for(RailApi(local=local))
     _open(page)
-    assert page.pg.inner_text(f"{CARD} .rail-graph-more") == "+7 more not shown"
+    more = page.pg.query_selector(f"{CARD} .rail-graph-more")
+    if truncated:
+        assert more is not None and more.inner_text() == f"+{truncated} more not shown"
+    else:
+        assert more is None
 
 
 @pytest.mark.parametrize("reply", [
     (503, {"error": {"code": "db_unavailable", "message": "down"}}),
+    (500, {"error": {"code": "internal", "message": "synthetic failure"}}),
+    (403, {"error": {"code": "graph_withheld", "message": "synthetic refusal"}}),
     (200, {"nodes": "not a list"}),
-])
+], ids=["503", "500", "403-graph-withheld", "malformed"])
 def test_a_failed_or_malformed_graph_is_silent(page_for: Any, reply: Any) -> None:
-    """§2.12: a 503 or a malformed payload draws no card and raises nothing."""
+    """§2.12: a failure, the server's own 403 refusal or a malformed payload
+    draws no card, raises nothing and leaves the note readable."""
     api = RailApi(local=lambda depth: reply)
     page = page_for(api)
     _open(page, ready=False)
@@ -372,6 +466,7 @@ def test_a_failed_or_malformed_graph_is_silent(page_for: Any, reply: Any) -> Non
     page.pg.wait_for_timeout(300)
 
     assert not page.pg.query_selector(CARD)
+    assert page.pg.query_selector(".note-body") is not None, "the note is not readable"
     assert not [e for e in page.errors if "pageerror" in e]
     toasts = page.pg.eval_on_selector_all(".toast", "ts => ts.map(t => t.textContent)")
     assert not [t for t in toasts if t.strip()]

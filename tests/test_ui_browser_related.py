@@ -1,7 +1,7 @@
 """The related-notes rail (``js/related.js``), EXECUTED in a real browser.
 
-Same construction as ``tests/test_ui_browser_graph.py``, and it shares that
-module's harness (``tests/ui_graph_harness.py``): the real ``index.html``, the
+Same construction as the other rail suites, and it shares their harness
+(``tests/ui_graph_harness.py``): the real ``index.html``, the
 real ``css/`` and ``js/`` off disk, every API call stubbed at the network
 layer. No Postgres, no Ollama, no contention for the test-database lock.
 
@@ -39,12 +39,14 @@ from tests.ui_graph_harness import (
     ALPHA_ID,
     BRAVO_ID,
     CHARLIE_ID,
+    GRAPH_READY,
     RELATED,
     ROOT_ID,
     _dispatch,
     _page_fixture,  # noqa: F401 — registers the `page` fixture
     _serve_related_fixture,  # noqa: F401 — registers `serve_related`
     _static_origin_fixture,  # noqa: F401 — registers `static_origin`, which `page` uses
+    asked_for_graph,
     open_without_waiting_on_blocks,
     reboot,
     related_payload,
@@ -269,7 +271,7 @@ def test_a_row_without_a_snippet_has_no_snippet_element(page: Any) -> None:
 
 def test_clicking_a_row_opens_that_note_without_reloading(page: Any) -> None:
     """A marker planted on ``window`` survives an in-place open and is wiped by
-    a reload — the same oracle the graph suite uses, for the same reason."""
+    a reload — the same oracle the rail graph card's click test uses, for the same reason."""
     _open(page)
     page.wait_for_selector(_RAIL)
     page.evaluate("() => { window.__noReload = 1; }")
@@ -545,7 +547,8 @@ def test_the_related_gate_mirrors_the_route_on_both_lenses(
     assert _ERRORS == [], f"uncaught errors: {_ERRORS}"
 
 
-_GRAPH_NOTICE = "#note-aside > figure.local-graph p.graph-withheld"
+#: The rail graph card's refusal (``js/graph_rail.js``, ``graphRefusedHere``).
+_GRAPH_NOTICE = "#note-aside > figure.local-graph p.rail-graph-refused"
 
 #: The two degraded health answers ``servesConfidential`` (store.js) must FAIL
 #: CLOSED on: no health at all (boot() catches the failure and still opens
@@ -590,7 +593,7 @@ def test_a_degraded_health_answer_fails_closed_for_a_confidential_note(
     assert f"/api/notes/{ROOT_ID}" in _REQUESTS, (
         "precondition: the note itself was never requested"
     )
-    assert not any(r.endswith("/graph") for r in _REQUESTS), (
+    assert not asked_for_graph(), (
         f"/graph was requested under a degraded health answer: {_REQUESTS}"
     )
     assert not any(r.endswith("/related") for r in _REQUESTS), (
@@ -611,10 +614,10 @@ def test_a_degraded_health_answer_still_draws_both_blocks_for_a_normal_note(
     reboot(page)
     _assert_health_is_degraded(page, degraded)
     _open(page)
-    page.wait_for_selector("#note-aside > figure.local-graph svg")
+    page.wait_for_selector(GRAPH_READY)
     page.wait_for_selector(_RAIL)
 
-    assert any(r.endswith("/graph") for r in _REQUESTS), _REQUESTS
+    assert asked_for_graph(), _REQUESTS
     assert any(r.endswith("/related") for r in _REQUESTS), _REQUESTS
     assert page.locator(_GRAPH_NOTICE).count() == 0
     assert page.locator(_RELATED_NOTICE).count() == 0

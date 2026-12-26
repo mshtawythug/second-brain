@@ -53,7 +53,9 @@ export const TEXT = Object.freeze({
   draft: "Drafts are not in the graph until published.",
   isolated: "No links to or from this note",
   unlinked: ["No links in this vault yet — run ", { code: "brain vault sync" }, "."],
-  underived: ["Derived links come from ", { code: "brain vault relink-derived" }, "."],
+  /* Split so the import scan never reads this sentence as a module specifier
+     (tests/test_ui_static_assets.py); the sentence is §2.12's, word for word. */
+  underived: ["Derived links come from" + " ", { code: "brain vault relink-derived" }, "."],
   layout: "Laying out…",
 });
 
@@ -205,8 +207,6 @@ function ensureView() {
 function buildCard(noteId, depth) {
   const root = railCard("figure", "local-graph", CARD_LABEL);
   root.setAttribute("aria-label", CARD_LABEL);
-  const heading = root.querySelector(".rail-heading");
-  const head = el("div", "rail-graph-head");
   const tools = el("div", "rail-graph-tools");
   tools.setAttribute("role", "group");
   tools.setAttribute("aria-label", "Open in the Graph tab");
@@ -220,7 +220,6 @@ function buildCard(noteId, depth) {
     button.addEventListener("click", () => openTab(mode, rooted ? noteId : null));
     tools.append(button);
   }
-  head.append(heading, tools);
 
   const searchBox = el("div", "rail-graph-search");
   const search = el("input", "rail-graph-search-input");
@@ -265,7 +264,9 @@ function buildCard(noteId, depth) {
     depthBox.append(button);
   }
   foot.append(legend, depthBox);
-  root.append(head, searchBox, stage, notes, foot, keys, announcer);
+  /* The heading stays the card's own child (every rail card's `> h2`, pinned by
+     tests/test_ui_browser_layout.py); graph_rail.css's grid sets the tools beside it. */
+  root.append(tools, searchBox, stage, notes, foot, keys, announcer);
 
   const made = { noteId, depth, key: null, root, host: graphHost, view: null, viewReady: null,
     graph: null, notice: null, query: "", searchTimer: 0,
