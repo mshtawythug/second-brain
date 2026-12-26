@@ -73,6 +73,8 @@ to `compare/v0.4.0...HEAD`. -->
   that starts with the dotless `ı` gives `I`, which no longer matches.) The terminal
   and stdio MCP are unchanged and save the name as typed; the people directory is the owner's
   own.
+- MCP `brain_watch_check` resolves a watch's `person` the same way in that mode, so whether it
+  reports a watch as skipped no longer depends on someone only confidential notes mention.
 - `brain ui` search answers an ambiguous person with a fixed 400 message that names no one.
   Its filters carry no person today, so this is a guard for a future one.
 

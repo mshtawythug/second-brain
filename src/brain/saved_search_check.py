@@ -38,6 +38,12 @@ watch every time and tell the caller a confidential-only namesake exists. The re
 directory key (``PersonMatch.directory_name``, not the title-cased display name, which does not
 round-trip a word starting ``ı``) resolves to that same person under both lenses. The CLI and
 stdio stay permissive and save the text as given: the directory is the local owner's own.
+
+A peek (:func:`peek_watch`, MCP ``brain_watch_check``) takes ``public_only`` too. A watch added
+at the terminal keeps the owner's typed text, and over HTTP a partial name could otherwise show
+``skipped`` only because a confidential-only namesake makes it ambiguous, a one-bit oracle. The
+recording check (:func:`check_watch`, the daily brief) runs locally and keeps the whole
+directory.
 """
 from __future__ import annotations
 
@@ -221,13 +227,14 @@ def _search(
     *,
     updated_after: datetime | None,
     sensitivity: str | None = None,
+    public_only: bool = False,
 ) -> _Found:
     """The watch's matches, best first; raises :class:`_Skip` when it cannot be checked."""
     filters = watch.filters
     person = None
     if filters.person is not None:
         try:
-            person = resolve_person_to_keys(conn, filters.person)
+            person = resolve_person_to_keys(conn, filters.person, public_only=public_only)
         except (PersonNotFound, PersonAmbiguous) as exc:
             raise _Skip(SKIP_PERSON) from exc
     semantic = watch.mode == MODE_SEMANTIC
@@ -447,10 +454,14 @@ def peek_watch(
     matcher: Matcher,
     *,
     sensitivity: str | None = None,
+    public_only: bool = False,
 ) -> CheckResult:
     """What a check would report now, without recording anything or moving the window.
 
     ``sensitivity`` is the F6 lens in the search predicate (MCP passes ``"normal"``).
+    ``public_only`` resolves the watch's person through the public directory (MCP passes
+    ``McpState.hide_confidential``), so over HTTP whether the peek skips depends on public
+    people only (see the module docstring).
     """
     watch = get_watch(conn, name)
     try:
@@ -460,6 +471,7 @@ def peek_watch(
             matcher,
             updated_after=watch.last_checked_at - WINDOW_OVERLAP,
             sensitivity=sensitivity,
+            public_only=public_only,
         )
     except _Skip as exc:
         return CheckResult(
@@ -496,11 +508,15 @@ def check_enabled(conn: psycopg.Connection[Any], matcher: Matcher) -> list[Check
 
 
 def peek_enabled(
-    conn: psycopg.Connection[Any], matcher: Matcher, *, sensitivity: str | None = None
+    conn: psycopg.Connection[Any],
+    matcher: Matcher,
+    *,
+    sensitivity: str | None = None,
+    public_only: bool = False,
 ) -> list[CheckResult]:
     """Peek at every enabled watch, by name."""
     return [
-        peek_watch(conn, watch.name, matcher, sensitivity=sensitivity)
+        peek_watch(conn, watch.name, matcher, sensitivity=sensitivity, public_only=public_only)
         for watch in list_watches(conn, enabled_only=True)
     ]
 

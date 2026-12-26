@@ -19,7 +19,8 @@ load-bearing.
 default turned fail-closed for the published People Hub. The flag is inert for
 this caller (identities come from ``directory_entries``, not from the doc scan),
 and the comment exists to say so -- an inherited fail-closed default in a
-query-filter resolver would be a policy decision nobody made.
+query-filter resolver would be a policy decision nobody made. (Since RM-46 it
+passes ``public_only`` instead, and the flag is live; see the next paragraph.)
 
 **Why it grew for RM-46 (+5, ``e569ccb2``):** ``resolve_person_to_keys`` takes
 ``public_only``, so over HTTP a person no non-confidential document names is
@@ -283,15 +284,15 @@ def resolve_person_to_keys(
     if not needle:
         raise PersonNotFound(name_or_email)
 
-    # ``exclude_confidential=False`` for the same reason as ``min_docs=0``
-    # and the empty ``owner_keys``: this resolver maps a ``--person`` argument
-    # onto an IDENTITY, and identities come from ``directory_entries``, not
-    # from the doc scan. Narrowing the scan cannot narrow the answer here
-    # (every record is built from a directory key regardless of its doc
-    # count), so the flag is inert — but it is passed explicitly rather than
-    # inherited, because inheriting a fail-closed default into a filter
-    # resolver would be a silent policy decision the day that stops being
-    # true. Display rules must not gate a query filter.
+    # ``exclude_confidential`` is passed explicitly, never inherited: this
+    # resolver maps a ``--person`` argument onto an IDENTITY, and identities
+    # come from ``directory_entries``, not from the doc scan, so on the local
+    # surfaces (``public_only=False``) the flag cannot narrow the answer and
+    # display rules must not gate a query filter. Over HTTP (``public_only``)
+    # it is live: it narrows each record's ``docs`` to non-confidential ones,
+    # which the filter below reads. Inheriting a fail-closed default here
+    # would be a silent policy decision; this states the policy instead.
+    # (Until 2026-12-25 this said the flag was always False and inert.)
     records = aggregate_people(
         conn, owner_keys=frozenset(), min_docs=0, exclude_confidential=public_only
     )

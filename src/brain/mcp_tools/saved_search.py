@@ -181,18 +181,21 @@ def brain_watch_check(
     empty. A check looks at 50 documents at most: ``unrecorded`` counts further lexical matches
     (under the same lens), and ``capped`` says a semantic check reached 50.
 
-    F6: confidential documents are excluded unless ``include_confidential=true``. An unknown
-    ``name`` is ``INVALID_PARAMS``.
+    F6: confidential documents are excluded unless ``include_confidential=true``. Over HTTP
+    without ``--include-confidential``, a watch's ``person`` resolves against people a
+    non-confidential document names. An unknown ``name`` is ``INVALID_PARAMS``.
     """
     ctx = _CONTEXT.get()
     state = ctx.get_state()
     sensitivity = ctx.confidential_lens(include_confidential)
+    # Over HTTP in hide mode, the watch's person resolves publicly (see ``peek_watch``).
+    hide = bool(state.hide_confidential)
     matcher = _matcher(state)
     with _session(ctx, state) as conn:
         results = (
-            [peek_watch(conn, name, matcher, sensitivity=sensitivity)]
+            [peek_watch(conn, name, matcher, sensitivity=sensitivity, public_only=hide)]
             if name is not None
-            else peek_enabled(conn, matcher, sensitivity=sensitivity)
+            else peek_enabled(conn, matcher, sensitivity=sensitivity, public_only=hide)
         )
     return {"results": [_result_json(result) for result in results]}
 
