@@ -67,6 +67,14 @@ to `compare/v0.4.0...HEAD`. -->
   the same text as its heading. A page written before this fix still lacks the title. Add the
   `title:` line by hand to keep the page as it is; running `brain review weekly --week <week>`
   again also fixes it, but rebuilds the whole page from the current data.
+- Now that the page is a document, it never reports itself, the same way a brief page does
+  (BF-01, BF-02): it is not a recent capture in `brain brief` (terminal, `--wiki`, delivery, MCP
+  `brain_brief`), a watch hit (check, seed, peek and `brain watch hits`; a hit recorded earlier
+  is marked notified without being listed), a "New this week" mention, or either end of a
+  possible-duplicate pair. In `brain review weekly` it is neither activity nor a new capture, so
+  re-running a week does not list its own page. The weekly review still lists daily-brief pages,
+  as before. The signal is the path `reviews/<YYYY>-W<ww>.md` at the vault root; a note elsewhere
+  with the same name is unaffected.
 - The other vault-page writers (the daily brief page, People pages and their index, the daily
   notes index, new notes, and the export mirror) already wrote a title; they are unchanged.
 

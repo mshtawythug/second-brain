@@ -2,8 +2,8 @@
 
 A brief page written to ``<vault>/daily/<YYYY>/<date>-brief.md`` is synced back in as a document,
 so without the fix the next brief's only "capture" was yesterday's brief and a self-referential
-page was published every day. ``recent_captures(exclude_briefs=True)``, which only the brief
-passes, leaves such documents out by vault path, and watch checks never record one as a hit.
+page was published every day. ``recent_captures(exclude_generated_pages=True)``, which only the
+brief passes, leaves such documents out by vault path, and watch checks never record one as a hit.
 ``is_empty`` asks for fresh news, a recent capture or a watch hit; standing state (todos, pins,
 new entities, watch notes, the possible-duplicates count) never makes a brief alone. The model
 is a counting double, delivery a recording fake channel, and all data is synthetic.
@@ -151,7 +151,7 @@ def test_the_pattern_leaves_other_notes_alone(path: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# recent_captures(exclude_briefs=...)
+# recent_captures(exclude_generated_pages=...)
 # ---------------------------------------------------------------------------
 
 
@@ -168,14 +168,15 @@ def test_recent_captures_drops_brief_pages_only_when_asked(
 
     default = {r.id for r in recent_captures(test_db, since_hours=24, limit=20)}
     gated = {
-        r.id for r in recent_captures(test_db, since_hours=24, limit=20, exclude_briefs=True)
+        r.id
+        for r in recent_captures(test_db, since_hours=24, limit=20, exclude_generated_pages=True)
     }
 
     assert default == {prior, daily_note, tagged, plain}
     assert gated == {daily_note, tagged, plain}
 
 
-def test_exclude_briefs_composes_with_the_confidential_gate(
+def test_exclude_generated_pages_composes_with_the_confidential_gate(
     test_db: psycopg.Connection[Any],
 ) -> None:
     _prior_brief(test_db)
@@ -183,9 +184,9 @@ def test_exclude_briefs_composes_with_the_confidential_gate(
     plain = insert_doc(test_db, "plain body", title="Plain capture")
 
     both = recent_captures(
-        test_db, since_hours=24, limit=20, exclude_confidential=True, exclude_briefs=True
+        test_db, since_hours=24, limit=20, exclude_confidential=True, exclude_generated_pages=True
     )
-    briefs_only = recent_captures(test_db, since_hours=24, limit=20, exclude_briefs=True)
+    briefs_only = recent_captures(test_db, since_hours=24, limit=20, exclude_generated_pages=True)
 
     assert [r.id for r in both] == [plain]
     assert {r.id for r in briefs_only} == {sealed, plain}
@@ -599,7 +600,7 @@ def test_a_brief_page_synced_by_the_vault_is_neither_a_capture_nor_a_watch_hit(
     ).fetchone()
     assert row is not None and row[1] == PRIOR_PATH
 
-    captures = recent_captures(test_db, since_hours=24, limit=20, exclude_briefs=True)
+    captures = recent_captures(test_db, since_hours=24, limit=20, exclude_generated_pages=True)
     checked = check_watch(test_db, "zephyr", _word_matcher())
 
     assert captures == []

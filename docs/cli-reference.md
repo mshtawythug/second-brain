@@ -2131,7 +2131,8 @@ day and writes the digest to `<vault>/daily/<YYYY>/<date>-brief.md`.
 watch hit (for the page, one not yet sent), counted with confidential documents
 excluded. Open todos, pins, new entities, watch notes and the possible-duplicates
 count are standing state: they are shown beside fresh news but never make a brief
-alone. An earlier brief page synced from the vault is never a capture or a watch hit.
+alone. An earlier brief page or weekly review page synced from the vault is never a
+capture or a watch hit.
 Without fresh news, `--wiki` writes and sends nothing, asks the model for no page
 suggestions, and prints the line
 `No page written for <date>: nothing to publish (confidential documents excluded).`;
@@ -2241,8 +2242,9 @@ brain dedup confirm A B                      # duplicates (a label only)
   rows proposes candidates. A candidate is recorded only when its estimated
   word-5-gram Jaccard similarity is **at least 0.85**. Documents under **50
   words** are skipped, and two documents of one Gmail thread are never paired.
-  A published daily-brief page (`daily/<YYYY>/<YYYY-MM-DD>-brief.md`) is never
-  paired; a pair recorded with one before 0.4.0 is neither listed nor counted.
+  A published daily-brief page (`daily/<YYYY>/<YYYY-MM-DD>-brief.md`) or weekly
+  review page (`reviews/<YYYY>-W<ww>.md`) is never paired; a pair recorded with one
+  before 0.4.0 is neither listed nor counted.
 - **`scan` signs only what is new or edited** (a document whose content hash
   changed since its last signature); `--all` re-signs everything, and `--limit`
   caps one run, reporting how many are left. The daily brief job runs
@@ -2289,6 +2291,10 @@ brain review resolve <id-prefix>             # "I acted on it" → status='resol
 brain review snooze  <id-prefix>             # "not now" → hidden, returns later
 brain review snooze  <id-prefix> --days 30   # default is 7
 ```
+
+The weekly page is synced back in like any vault note, so it is searchable. It
+never counts toward a later review (as activity or a new capture), the daily
+brief, a watch hit, "New this week" or a possible-duplicate pair.
 
 **Pick the verb by what actually happened**, because the queue's usefulness
 degrades if everything is dismissed. `dismiss` is for findings that were never
