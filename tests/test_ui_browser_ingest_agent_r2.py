@@ -264,6 +264,9 @@ def test_a_text_only_answer_says_so_from_the_code(
     assert "`" not in text
     assert notice.locator("code").all_inner_texts() == (
         ["brain doctor"] if code == "permanent" else [])
+    if code == "permanent":   # the command never breaks across lines (design review)
+        assert notice.locator("code").evaluate(
+            "(el) => getComputedStyle(el).whiteSpace") == "nowrap"
 
 
 @pytest.mark.usefixtures("fallbacks")
@@ -453,7 +456,7 @@ def _ingest_modes(harness: Harness) -> list[list[Any]]:
     harness.open_tab()
     found: list[list[Any]] = []
     for mode, ready in (("paste", "#ingest-body"),
-                        ("file", "#ingest-mode-file:checked"),
+                        ("file", "#ingest-drop"),
                         ("inbox", "#ingest-inbox-list li")):
         page.check(f"#ingest-mode-{mode}")
         page.wait_for_selector(ready)

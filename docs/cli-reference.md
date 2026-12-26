@@ -1903,7 +1903,9 @@ confidential bodies is 400 `mode_unavailable`. Poll it with
 `GET /api/jobs/{id}?after=<seq>`: each step is an event (`plan`, `retrieve`,
 `reflect`, `synthesize`, with the iteration as `done`), and the result is
 `brain ask --json`'s shape plus each citation's `sensitivity` and `withheld`, and
-`elapsed_ms`. Cancel it with `POST /api/jobs/{id}/cancel` at any point until it
+`elapsed_ms`, except the fallback: as on `/api/search` (U2-24), a text-only retrieval
+is sent as `fallback` and `fallback_code` (`transient` or `permanent`), never the
+CLI's `fallback_reason`, `fallback_transient` or `fallback_note`. Cancel it with `POST /api/jobs/{id}/cancel` at any point until it
 finishes; a cancelled ask records nothing. An ask that runs past
 `BRAIN_ASK_MAX_ITERATIONS` × 3 × `BRAIN_ASK_TIMEOUT_SECONDS` fails with
 `timeout`; the other error codes are `chat_unavailable`, `context_overflow`,
