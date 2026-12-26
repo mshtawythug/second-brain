@@ -225,19 +225,22 @@ def test_a_title_is_announced_as_text_not_markup(browser: Any, origin: str) -> N
 @pytest.mark.parametrize("width", WIDTHS)
 def test_moving_focus_while_a_note_loads_keeps_it_there(
         browser: Any, origin: str, width: int) -> None:
-    """Design LOW: Tab away during a slow fetch and focus is not pulled back."""
-    loaded = boot(browser, origin, stubs=STUBS, hold=frozenset({NOTE_PATH}), width=width)
+    """Design LOW: a slow deep link, Tab twice while it loads, focus is not pulled back.
+
+    The key presses are the user's first input, so the title WOULD be focused
+    on arrival if it only checked that the user had acted."""
+    loaded = boot(browser, origin, stubs=STUBS, hold=frozenset({NOTE_PATH}), width=width,
+                  query=f"?id={NOTE_ID}")
     page = loaded.page
     try:
-        with page.expect_request(lambda request: request.url.endswith(NOTE_PATH)):
-            page.click(f'#discovery a.disc-row[href="?id={NOTE_ID}"]')
+        # The boot open (main.js) asks for the note; the stub holds it.
+        route = loaded.wait_held(NOTE_PATH)
         page.keyboard.press("Tab")
         page.keyboard.press("Tab")
         page.evaluate("() => { window.__movedTo = document.activeElement; }")
         assert not page.evaluate("() => window.__movedTo === document.body")
 
-        loaded.held.pop().fulfill(status=200, body=json.dumps(NOTE),
-                                  content_type="application/json")
+        route.fulfill(status=200, body=json.dumps(NOTE), content_type="application/json")
 
         page.wait_for_selector("#inspector .note-title", state="attached")
         assert page.evaluate("() => document.activeElement === window.__movedTo")

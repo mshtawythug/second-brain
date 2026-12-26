@@ -33,6 +33,22 @@ class Page:
     def searches(self) -> list[dict[str, list[str]]]:
         return [query for path, query in self.requests if path == "/api/search"]
 
+    def wait_held(self, path: str, timeout_ms: int = 5000) -> Any:
+        """The held route for ``path`` once the page has asked for it.
+
+        For a request made at boot, which ``page.expect_request`` cannot wrap.
+        Playwright's sync API delivers route events only while it is called, so
+        this yields to it in short steps until the route arrives or time is up.
+        """
+        step = 20
+        for _ in range(timeout_ms // step):
+            for route in self.held:
+                if urlparse(route.request.url).path == path:
+                    self.held.remove(route)
+                    return route
+            self.page.wait_for_timeout(step)
+        raise AssertionError(f"{path} was never requested")
+
     def url_params(self) -> dict[str, str]:
         return dict(self.page.evaluate(
             "() => Object.fromEntries(new URLSearchParams(location.search))"))
