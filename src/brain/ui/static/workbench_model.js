@@ -176,7 +176,8 @@ export function lensActive(name, { view, diagnostics: diag, selectedId }) {
 /* The lens edge cap (§2.7, the WB-scale follow-up). Evidence and Suspicious, and
    Missing with nothing selected, light derived links across the whole graph; on a
    dense graph that drew the derived hairball back at full strength. So at most
-   LENS_EDGE_BUDGET of the derived links a lens lights are drawn at full strength:
+   LENS_EDGE_BUDGET of the derived links a lens lights are kept, drawn in the
+   kept-link style (graph_model.STRONG_EDGE):
    the selection's own first, then by weight, then the better-connected pair (the
    sum of the two ends' links in view), then a stable key. The rest stay lit but
    are drawn at the density alpha, and the status line counts them ("+N more
@@ -208,7 +209,7 @@ function rankedLit(view, name, edge) {
   return ranked;
 }
 
-/* The links kept at full strength are held by identity (the canvas draws the same
+/* The kept links are held by identity (the canvas draws the same
    edge objects: graph_model.visible filters, never copies, them), so the per-frame
    test is a Set lookup with no key to build (PR #199 security review). */
 function lensEdgeCap(view, name, edge, sel) {
