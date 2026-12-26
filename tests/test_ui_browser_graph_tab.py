@@ -544,13 +544,15 @@ def _clique_api() -> H.Api:
 
 
 def test_global_at_fit_labels_a_budget_of_short_non_overlapping_hubs(page_for: Any) -> None:
-    """GS-00 (§2.5): at 1440x900, at most 14 labels, each <= 20 graphemes, none overlapping."""
+    """GS-00 (§2.6): at 1440x900 and fit, at most 14 hub labels (the budget for that area);
+    every label, hub or fading non-hub, <= 20 graphemes; none overlapping."""
     page = page_for(_clique_api())
     H.open_tab(page.pg)
 
     labels = H.debug(page.pg)["labels"]
+    hubs = [lab for lab in labels if lab["hub"]]
 
-    assert 0 < len(labels) <= 16
+    assert 0 < len(hubs) <= 14, hubs
     assert all(_graphemes(lab["text"], page.pg) <= 20 for lab in labels), labels
     for i, a in enumerate(labels):
         for b in labels[i + 1:]:

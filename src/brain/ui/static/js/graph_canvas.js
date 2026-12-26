@@ -644,7 +644,7 @@ export function createGraphView(host, options = {}) {
         lit: edgeLit(e) }));
       return { state: s.state, cam: { ...s.cam }, draws: s.draws, nodes, edges, w: s.w, h: s.h,
         dpr: s.dpr, searchMatches: s.search ? [...s.search.matches] : null,
-        labels: s.labels.map((l) => ({ id: l.id, text: l.text, alpha: l.alpha,
+        labels: s.labels.map((l) => ({ id: l.id, text: l.text, alpha: l.alpha, hub: l.hub,
           inside: l.inside, ink: l.drawnInk, halo: l.halo, haloWidth: l.haloWidth,
           fill: l.fill || null,
           x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y1 })),
