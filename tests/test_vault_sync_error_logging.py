@@ -200,8 +200,9 @@ def test_the_watcher_logs_and_counts_a_failed_per_file_sync(
     page = vault / "reviews" / "2026-W23.md"
     note_id = str(uuid.uuid4())
     config = WatchConfig(vault_path=vault, debounce_ms=10)
-    caplog.set_level(logging.INFO, logger=_WATCH_LOGGER)
-    caplog.set_level(logging.WARNING, logger=_SYNC_LOGGER)
+    # One call: each set_level also sets the capture handler's level, so a second call
+    # at WARNING would hide the watcher's INFO summary.
+    caplog.set_level(logging.INFO, logger="brain.vault")
     done: queue.Queue[tuple[str, object]] = queue.Queue()
 
     def _run() -> None:
