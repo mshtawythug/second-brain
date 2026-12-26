@@ -441,3 +441,33 @@ def test_both_sheets_are_at_least_24px_with_a_fine_pointer(
         assert small == [], small
     finally:
         page.context.close()
+
+
+def _ingest_modes(harness: Harness) -> list[list[Any]]:
+    """The Ingest pane's controls in each of its three modes (audit LOW-1).
+
+    The sheet-wide tests see paste mode only; file mode (drop zone, Remove, its
+    title) and inbox mode (Refresh, the file labels, its title) are measured here.
+    """
+    page = harness.page
+    harness.open_tab()
+    found: list[list[Any]] = []
+    for mode, ready in (("paste", "#ingest-body"),
+                        ("file", "#ingest-mode-file:checked"),
+                        ("inbox", "#ingest-inbox-list li")):
+        page.check(f"#ingest-mode-{mode}")
+        page.wait_for_selector(ready)
+        settle(page)
+        measured: list[list[Any]] = page.evaluate(_CONTROLS_JS)
+        assert measured, f"nothing measured in {mode} mode"
+        found += [[mode, *row] for row in measured]
+    assert any("ingest-inbox-file" in row[2] for row in found), "no inbox file label measured"
+    return found
+
+
+@pytest.mark.parametrize(("width", "floor"), [(1024, 43.5), (1280, 23.5)])
+def test_every_ingest_mode_meets_its_target(harness: Harness, width: int, floor: float) -> None:
+    harness.page.set_viewport_size({"width": width, "height": 900})
+    sizes = _ingest_modes(harness)
+    small = [s for s in sizes if s[4] < floor or (floor < 40 and s[3] < floor)]
+    assert small == [], small
