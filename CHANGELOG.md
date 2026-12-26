@@ -117,7 +117,8 @@ to `compare/v0.4.0...HEAD`. -->
   click a node to open it in the Notes tab (behind the unsaved-draft guard).
 - Hub titles are shown in full, other titles are shortened and fade with zoom, and labels that
   would overlap are skipped. In Global, other titles rest at a readable strength (Plain keeps
-  v0.3.0's faint labels), and a title that would sit on another note's circle moves above its own. In Local mode every direct neighbour is labelled.
+  v0.3.0's faint labels), and a title that would sit on another note's circle moves above its
+  own. In Local mode every direct neighbour is labelled.
 - A legend names each colour and says solid lines are written links and dashed lines are derived
   links. Hovering a node lists its derived relations with their real weights, for example
   "3 shared participants · 0.40".

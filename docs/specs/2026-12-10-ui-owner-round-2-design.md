@@ -1768,8 +1768,10 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
   Workbench; hover shows the full title. **Ruling (coordinator, 2026-12-25, design review M1):** v0.3.0's
   0.15 left non-hub labels at about 1.2:1 against the paper, so only hubs could be read and the rest
   looked like a rendering artefact in dark. The owner wants the graph *useful*: parity covers features,
-  not unreadable labels. Global and Workbench rest at 0.6 (≥3:1) and collision culling still thins
-  them; Plain, the stock view, keeps 0.15. **Ruling (the owner's "only the centre is labelled"):** in the rail card and in Local
+  not unreadable labels. Global and Workbench rest at 0.6 (≥3:1), never below 0.5 while the zoom
+  opacity allows it (so the phone's fitted zoom still reads, #179 design review), and collision
+  culling still thins them; Plain, the stock view, keeps 0.15. **Ruling (the owner's "only the
+  centre is labelled"):** in the rail card and in Local
   mode every depth-1 neighbour's label is shown at rest at full opacity, subject only to collision
   culling — a deliberate departure from v0.3.0's resting dim for these two views.
   Placement below the circle (`y + r + 3`), or centred inside a hub that fits it. **Collision culling**

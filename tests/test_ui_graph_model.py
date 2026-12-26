@@ -272,6 +272,12 @@ near((zB || zC).alpha, 1 * 0.6, "Global: a resting non-hub label is 0.6 of the z
 near(M.labelPlan({ ...base, config: C.plain, k: 4, degree: new Map() })
   .find((l) => !l.hub).alpha, M.labelOpacity(4, C.plain) * 0.15,
   "Plain keeps v0.3.0's resting 0.15");
+const far = M.labelOpacity(0.5, C.global);
+near(M.labelPlan({ ...base, k: 0.5, degree: new Map(), nodes: [g.byId.get(D)],
+  positions: new Map([[D, { x: 0, y: 0, r: 4 }]]) })[0].alpha, Math.min(far, 0.5),
+  "Global's resting floor: at a phone's fitted zoom the label stays at the floor, not 0.6x");
+eq([C.global.restingFloor, C.workbench.restingFloor, C.plain.restingFloor], [0.5, 0.5, 0],
+   "the floor is Global/Workbench only");
 const hovered = M.labelPlan({ ...base, k: 4, hoveredId: Cc,
   neighbours: new Map([[Cc, new Set([B])]]) });
 ok(hovered.some((l) => l.id === Cc && l.text === "Budget Review" && l.alpha === 1),
@@ -330,6 +336,18 @@ const boxedIn = M.labelPlan({ ...base, k: 4, degree: new Map(),
   positions: new Map([[D, { x: 0, y: 0, r: 4 }], [B, { x: 0, y: 14, r: 6 }],
     [E, { x: 0, y: -16, r: 6 }]]) });
 ok(!boxedIn.some((l) => l.id === D), "a disc below and above: D's label is culled");
+const boxedPos = new Map([[D, { x: 0, y: 0, r: 4 }], [B, { x: 0, y: 14, r: 6 }],
+  [E, { x: 0, y: -16, r: 6 }]]);
+const boxedNodes = [g.byId.get(D), g.byId.get(B), g.byId.get(E)];
+for (const [why, extra] of [
+  ["hovered", { hoveredId: D, degree: new Map() }],
+  ["a hub", { degree: new Map([[D, 99]]) }],
+  ["Local's depth-1 neighbour", { config: C.local, depth1: new Set([D]), degree: new Map() }],
+]) {
+  const kept = M.labelPlan({ ...base, k: 4, nodes: boxedNodes, positions: boxedPos, ...extra })
+    .find((l) => l.id === D);
+  ok(kept && kept.y0 > 0, `${why}: discs above and below, the label keeps the slot below`);
+}
 ok(M.labelPlan({ ...base, k: 4, degree: new Map(), nodes: [g.byId.get(D), g.byId.get(B)],
   hoveredId: D, positions: new Map([[D, { x: 0, y: 0, r: 4 }], [B, { x: 0, y: 14, r: 6 }]]) })
   .some((l) => l.id === D), "the hovered node's label is never culled by a disc");
