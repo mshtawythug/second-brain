@@ -188,27 +188,23 @@ const ys = wbHover.map((l) => [l.y0, l.y1]).sort((x, y) => x[0] - y[0]);
 ok(wbHover.length > 1 && ys.every((b, i) => i === 0 || b[0] - ys[i - 1][1] >= G.LENS_LABEL_PAD),
    `crowded: 4 px of air between the named neighbours (${JSON.stringify(ys)})`);
 eq(G.HOVER_CAP_FROM, 48, "hover is count-capped past 48 lit neighbours");
-/* #203 design review M1: a 20-neighbour hub is not count-capped, but gets the air. */
-const twenty = ring.slice(0, 20);
-/* 24 px apart: room for each label and the air, so all 20 fit. */
-const roomy = new Map([[HUB, { x: 100, y: 40, r: 8 }],
-  ...ring.map((n, i) => [n.id, { x: 600 + (i % 2) * 20, y: 60 + i * 24, r: 0.5 }])]);
-const twentyIds = new Set(twenty.map((n) => n.id));
-const fewLit = hoverPlan(G.VIEW_CONFIGS.workbench, twenty, roomy)
-  .filter((l) => twentyIds.has(l.id));
-const smallYs = fewLit.map((l) => [l.y0, l.y1]).sort((x, y) => x[0] - y[0]);
-ok(fewLit.length > cap, `20 neighbours: not capped at ${cap} (${fewLit.length} named)`);
-ok(smallYs.every((b, i) => i === 0 || b[0] - smallYs[i - 1][1] >= G.LENS_LABEL_PAD),
-   "20 neighbours: still 4 px of air between them");
-/* #203 code review M1: zoomed in on the 20-neighbour hub, 5 of them on screen
-   (input.nodes is what is on screen): no air, all 5 named. */
-const inFrame = [hoverNodes[0], ...twenty.slice(0, 5)];
-/* 14 px apart: the 12 px labels fit with 2 px between them, not with the air. */
+/* 14 px apart: the 12 px labels of low-degree neighbours fit with 2 px between
+   them, not with the air. */
 const tight = new Map([[HUB, { x: 100, y: 40, r: 8 }],
   ...ring.map((n, i) => [n.id, { x: 600 + (i % 2) * 20, y: 60 + i * 14, r: 0.5 }])]);
-const zoomed = hoverPlan(G.VIEW_CONFIGS.workbench, twenty, tight, inFrame)
+/* #203 design review M1 and m1: a 20-neighbour hub is neither count-capped nor
+   given the air: below HOVER_CAP_FROM a hover names every neighbour that fits. */
+const twenty = ring.slice(0, 20);
+const twentyIds = new Set(twenty.map((n) => n.id));
+const fewLit = hoverPlan(G.VIEW_CONFIGS.workbench, twenty, tight)
   .filter((l) => twentyIds.has(l.id));
-eq(zoomed.length, 5, "zoomed in: every on-screen neighbour of a small hub is named");
+eq(fewLit.length, 20, "20 neighbours: all named, no cap and no air");
+/* #203 code review M1: zoomed in on the 60-neighbour hub, 5 of them on screen
+   (input.nodes is what is on screen): not crowded, so no air, all 5 named. */
+const inFrame = [hoverNodes[0], ...ring.slice(0, 5)];
+const zoomed = hoverPlan(G.VIEW_CONFIGS.workbench, ring, tight, inFrame)
+  .filter((l) => l.id !== HUB);
+eq(zoomed.length, 5, "zoomed in: every on-screen neighbour of a big hub is named");
 const localHover = hoverPlan(G.VIEW_CONFIGS.local).filter((l) => l.id !== HUB).length;
 ok(localHover > cap, `an unbudgeted view (Local) is not capped (${localHover} named)`);
 

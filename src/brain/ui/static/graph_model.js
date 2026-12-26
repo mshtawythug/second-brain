@@ -505,9 +505,11 @@ function labelScene(input) {
      connected first, but only past HOVER_CAP_FROM: hovering a 151-link hub stacked
      every neighbour that fitted into one block (NIT-A, GS-00b design review), while
      a 20-link hub's names never crowded and are what hover is for (#203 design
-     review M1). Either way they keep the air once more are on screen than k. */
+     review M1). Past it they also keep the air once more are on screen than k;
+     below it a hover is unchanged, air included (#203 design review m1). */
   const hubK = budget ? hubBudget(input.width, input.height) : Infinity;
-  const litCap = lensLit || (activeId && lit.size > HOVER_CAP_FROM) ? hubK : Infinity;
+  const hoverCapped = Boolean(activeId) && lit.size > HOVER_CAP_FROM;
+  const litCap = lensLit || hoverCapped ? hubK : Infinity;
   /* The canvas hands the lens only what is on screen; a hover's `lit` is every
      neighbour, so a zoomed-in hover counts only the ones in input.nodes, which is
      what is on screen (#203 code review M1). The cap's threshold above counts them
@@ -524,7 +526,7 @@ function labelScene(input) {
     hubOf: (id, d) => (budget ? budget.has(id) : isHub(d, config)),
     /* Air only when more is lit than can be named: a small lens (or a small
        neighbourhood) still names every lit note (PR-T design review M1). */
-    crowded: litShown > hubK,
+    crowded: (lensLit !== null || hoverCapped) && litShown > hubK,
     discs: discGrid(input.nodes, positions),
   };
 }
