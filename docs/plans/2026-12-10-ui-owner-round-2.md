@@ -18,9 +18,10 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
   `.claude/scripts/assert-base.sh master` passes in the main checkout; then verify with
   `git merge-base --is-ancestor second-brain/master HEAD`. Never touch the main checkout's modified
   files, another session's worktrees, or `daemon-src`.
-- Interim rule (spec §0.6 item 9, GWS-T1): no test, E2E or demo run spawns `gws`. Once the kill switch
-  merges, every shell also exports `BRAIN_GWS_DISABLED=1`.
-- Every shell: `export BRAIN_PROD_DATABASE_URL=postgresql://localhost:1/none BRAIN_SKIP_CANARY=1`. Never
+- GWS-T1 merged (#163): every shell also exports `BRAIN_GWS_DISABLED=1`; the test suite forces it on
+  and shadows `gws` (tests/conftest.py).
+- Every shell: `export BRAIN_PROD_DATABASE_URL=postgresql://localhost:1/none BRAIN_SKIP_CANARY=1
+  BRAIN_GWS_DISABLED=1`. Never
   connect to :55432, with one named exception: ops-merge launches the owner's two `brain ui` instances
   (:8765 master: `env -u BRAIN_PROD_DATABASE_URL -u BRAIN_SKIP_CANARY nohup ~/.local/bin/brain ui
   --no-auto-port --no-open`, log `~/.brain/logs/ui.log`; :8766 read-only preview, run from `~`: `env -u
@@ -483,6 +484,7 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 ## PR-T — Workbench (`feat/ui-graph-workbench`, merged as #189 → `0fd1d10e`): U2-02 §2.7
 
 - [x] T1 `graph_model.js` diagnostics + lenses (GM tests: derived counted once, Suspicious = weight < 0.5).
+      (As built, the lens code lives in `static/workbench_model.js`.)
 - [x] T2 Workbench mode registered in `graph_tab.js`; styles in `graph_view.css`; `js/workbench.js`: lens rail, inspector, metrics, NEEDS REVIEW, ranked STRONG RELATIONS, hover
       and focus select; stacks below 900 px.
 - [x] T3 `tests/test_ui_browser_workbench.py` (parity rows marked BW).
@@ -535,8 +537,9 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
         in force. (2026-12-26: #161 merged to master and reached this branch through #166; the box
         stays open only for the owed daemon reinstall and :8765 restart.)
 - PR-L's deferred notes D1 (redirects in `scripts/vendor_static.py`) and D2 (no `.env` in the preview
-  worktree; IB2 ops rule): post-release backlog unless a later PR touches the file. D1 was fixed early,
-  in #196 (`b41306f1`, `vendor_static` refuses redirects); D2 stays an ops rule.
+  worktree; IB2 ops rule): post-release backlog unless a later PR touches the file. D1 is closed:
+  fixed early in #196 (`b41306f1`, `vendor_static` refuses redirects) and completed in #204
+  (`432bf0c8`, a clean 3xx refusal and loopback-only tests); D2 stays an ops rule.
 - Held for the release discussion: the 55 skipped worktrees, old `data/postgres` copies, every open
   Dependabot PR (currently #157, #144, #134; #71 closed), BL-57 … BL-98, the GraphRAG docs fix.
 - The owner's hold on prod-side actions (spec §0.6 item 7): merges continue; post-merge steps are owed.
@@ -553,16 +556,18 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
         `feat/ui-round-2` (#198, `af92dcfc`).
   - [x] B4 Security review P1 (follow-up PR): `_community_window_docs` called directly over a
         confidential x brief x no-vault-path matrix, so its own confidential gate has a test that
-        fails when the gate is removed (it was masked by the community gate).
+        fails when the gate is removed (it was masked by the community gate) (#201, `62eea910`).
 - GWS-T1 (spec §0.6 item 9): a separate PR to master on `fix/gws-kill-switch`, after #161.
-  - [ ] G1 Tests first: a recording fake runner proves `BRAIN_GWS_DISABLED=1` stops every spawn
+  - [x] G1 Tests first: a recording fake runner proves `BRAIN_GWS_DISABLED=1` stops every spawn
         (`real_gws_runner`, `brief_delivery.run_gws`) with the existing refresh-failure error, and a
         malformed value fails closed; mutation-checked.
-  - [ ] G2 The switch; the implicit krisp refresh is skipped only on a positively identified scratch
+  - [x] G2 The switch; the implicit krisp refresh is skipped only on a positively identified scratch
         database that is also not prod (test both halves: a scratch name on prod, and a non-scratch
         test DB, each still refresh).
-  - [ ] G3 Gate: CI 5/5, code review, completion audit, full security audit; merge to master; add
-        `BRAIN_GWS_DISABLED=1` to the team shell prelude.
+  - [x] G3 Gate: CI 5/5, code review, completion audit, full security audit; merge to master; add
+        `BRAIN_GWS_DISABLED=1` to the team shell prelude. (merged to master as #163 → `addc845d`,
+        2026-12-26; reached `feat/ui-round-2` through #207; `BRAIN_GWS_DISABLED=1` is in the team shell
+        prelude)
 
 ## Order and parallelism
 

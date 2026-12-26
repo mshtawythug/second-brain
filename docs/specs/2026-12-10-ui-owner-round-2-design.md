@@ -333,6 +333,8 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
    - **D1.** `scripts/vendor_static.py` follows HTTP redirects (`urllib`), and its host check applies to
      the first URL only. Harmless, because every file is checked against its pinned sha512; a
      no-redirect opener (or a check on `response.geturl()`) would make "registry only" exact.
+     **Closed:** fixed in #196 (`b41306f1`; `vendor_static` refuses redirects) and #204 (`432bf0c8`; a
+     clean 3xx refusal and loopback-only tests).
    - **D2.** A `.env` in the preview worktree would override `~/.brain/.env` (config layer 2): the
      wrong database, not a leak. Ops rule: never create a `.env` in the preview worktree (plan IB2).
 6. **Held for the release discussion (not round-2 work).** These wait for the owner's go after the
@@ -398,6 +400,8 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
    - Gate: CI 5/5, code review, completion audit and the **full** security audit (a `.py` change).
    - **Interim team rule, until it merges:** no test, E2E or demo run spawns `gws`; every agent shell
      sets `BRAIN_GWS_DISABLED=1` in its prelude once the switch exists.
+     Merged as #163 → `addc845d` (2026-12-26); the interim rule is now the `BRAIN_GWS_DISABLED=1`
+     prelude.
 
 ## 1. Tickets
 
