@@ -174,7 +174,7 @@ to `compare/v0.4.0...HEAD`. -->
   selected note's own links first, and draw the rest faintly. The line under the lenses counts the faint
   ones ("+N more lit"). The selected note's name also keeps 8 px of space around it, so a lit
   note's name no longer sits right under it.
-- Pointing at a very busy note (more than 48 links) in Global, Plain or the Workbench names only
+- Pointing at a very busy note (more than 48 neighbours) in Global, Plain or the Workbench names only
   its best-connected neighbours, with space between them, instead of piling every neighbour's
   name into one block. Pointing at a smaller note is unchanged.
 

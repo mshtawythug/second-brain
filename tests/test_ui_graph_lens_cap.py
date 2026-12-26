@@ -199,6 +199,13 @@ const twentyIds = new Set(twenty.map((n) => n.id));
 const fewLit = hoverPlan(G.VIEW_CONFIGS.workbench, twenty, tight)
   .filter((l) => twentyIds.has(l.id));
 eq(fewLit.length, 20, "20 neighbours: all named, no cap and no air");
+/* The boundary: exactly HOVER_CAP_FROM neighbours is not capped, one more is. */
+const named = (n) => {
+  const ids = new Set(ring.slice(0, n).map((x) => x.id));
+  return hoverPlan(G.VIEW_CONFIGS.workbench, ring.slice(0, n), tight)
+    .filter((l) => ids.has(l.id)).length;
+};
+ok(named(48) > cap && named(49) <= cap, `48 not capped (${named(48)}), 49 capped (${named(49)})`);
 /* #203 code review M1: zoomed in on the 60-neighbour hub, 5 of them on screen
    (input.nodes is what is on screen): not crowded, so no air, all 5 named. */
 const inFrame = [hoverNodes[0], ...ring.slice(0, 5)];
