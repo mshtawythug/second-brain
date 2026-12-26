@@ -363,10 +363,13 @@ def test_a_3xx_urllib_does_not_follow_gets_the_same_clean_refusal(
     with _fake_registry() as (base, hits), pytest.raises(
         vendor.VendorError,
         match=rf"^refusing redirect {code} from .* to {re.escape(target)}: .* never through",
-    ):
+    ) as caught:
         vendor.fetch_url(f"{base}{path}", allowed_prefix=base)
 
     assert hits == [f"/{path}"]
+    # The HTTPError owns the response; the refusal closes it rather than leave
+    # the socket to the garbage collector.
+    assert caught.value.__cause__.fp.closed
 
 
 def test_a_non_redirect_http_error_is_not_called_a_redirect() -> None:

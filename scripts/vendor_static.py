@@ -155,9 +155,10 @@ class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
 
     The registry serves pinned tarballs directly (200). A redirect would move the
     fetch to a host the prefix check never saw, so it stops the run; the sha512
-    integrity check stays the backstop for the bytes themselves. The 3xx urllib
-    never follows (300/304/305, or any without a Location) surface as an
-    ``HTTPError``, which :func:`fetch_url` turns into the same refusal.
+    integrity check stays the backstop for the bytes themselves. Every other 3xx
+    (300/304/305/306 and the rest, one with no Location, or one whose target
+    urllib will not open) surfaces as an ``HTTPError``, which :func:`fetch_url`
+    turns into the same refusal.
     """
 
     def redirect_request(
@@ -194,8 +195,7 @@ def fetch_url(url: str, *, allowed_prefix: str = REGISTRY_PREFIX) -> bytes:
         if not 300 <= error.code < 400:
             raise
         error.close()
-        location = error.headers.get("Location") if error.headers else None
-        raise _redirect_refused(error.code, url, location) from error
+        raise _redirect_refused(error.code, url, error.headers.get("Location")) from error
     return data
 
 
