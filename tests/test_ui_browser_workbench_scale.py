@@ -63,11 +63,16 @@ def _workbench(page_for: Any, width: int, height: int) -> Any:
 
 
 def _next_frame(pg: Any) -> None:
-    """``debug()`` reports the LAST frame: wait for one drawn after the swap."""
+    """``debug()`` reports the LAST frame. A frame drawn mid-layout keeps the last
+    labels, and a settled layout draws no more, so: wait for "ready", then ask for a
+    frame (``setStyle({})`` changes nothing and requests a draw) and wait for it."""
     pg.evaluate("async () => { window.__graphView ="
                 " (await import('/static/js/graph_tab.js')).currentView(); }")
-    drawn = pg.evaluate("() => window.__graphView.debug().draws")
-    pg.wait_for_function("n => window.__graphView.debug().draws > n", arg=drawn,
+    pg.wait_for_function("() => window.__graphView.debug().state === 'ready'", timeout=60_000)
+    drawn = pg.evaluate("() => { const v = window.__graphView; const n = v.debug().draws;"
+                        " v.setStyle({}); return n; }")
+    pg.wait_for_function("n => { const d = window.__graphView.debug();"
+                         " return d.draws > n && d.state === 'ready'; }", arg=drawn,
                          timeout=30_000)
 
 
