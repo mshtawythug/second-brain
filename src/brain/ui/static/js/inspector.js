@@ -5,6 +5,7 @@
  * binding at module-evaluation time, which is what makes that legal.
  */
 
+import { displayTitle } from "/static/display_name.js";
 import { api } from "/static/js/api.js";
 import { $, el, toast } from "/static/js/dom.js";
 import {
@@ -316,7 +317,7 @@ export function renderInspector() {
      folder view (an in-app `?folder=` link, answered by links.js). */
   const crumbs = breadcrumb(note.vault_path);
   if (crumbs) head.appendChild(crumbs);
-  const title = el("h1", "note-title", note.title);
+  const title = el("h1", "note-title", displayTitle(note.title, note.vault_path));
   /* Focusable by script only (focusNoteTitle), never a Tab stop. */
   title.tabIndex = -1;
   head.appendChild(title);

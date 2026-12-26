@@ -23,6 +23,7 @@
  * ever parsed as markup.
  */
 
+import { folderLabel } from "/static/display_name.js";
 import { el, switchInput } from "/static/js/dom.js";
 import { dayIso, formatDay } from "/static/js/dates.js";
 import { sourceIconName, withIcon } from "/static/js/icons.js";
@@ -52,7 +53,9 @@ export function breadcrumb(vaultPath) {
   const nav = el("nav", "crumbs");
   nav.setAttribute("aria-label", "Folder");
   const list = el("ol", "crumb-list");
-  segments.forEach((segment, index) => list.appendChild(crumb(segment, folderHref(segments, index))));
+  segments.forEach((segment, index) => {
+    list.appendChild(crumb(folderLabel(segment), folderHref(segments, index)));
+  });
   const gap = el("li", "crumb crumb-gap");
   gap.append(el("span", "crumb-ellipsis", ELLIPSIS), el("span", "crumb-sep", SEPARATOR));
   gap.lastChild.setAttribute("aria-hidden", "true");

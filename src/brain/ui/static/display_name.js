@@ -1,4 +1,5 @@
-/* Display titles (spec U2-05(d)): one pure function every list uses to show a title.
+/* Display names (spec U2-05(d), U2-10): the pure functions every surface uses to
+ * show a note title or a folder name.
  *
  * DISPLAY ONLY. Stored titles are never rewritten (U2-18: no data change without
  * an owner command); this only decides how a stored title reads on screen.
@@ -49,4 +50,20 @@ export function displayTitle(title, vaultPath) {
     shown = shown.replace(/[-_]+/g, " ").trim() || shown;
   }
   return shown;
+}
+
+/* A folder's label: the stored name, minus ONE leading "_" (`_ingested` ->
+   "ingested"), with no other change of case or spelling (U2-10 ruling). The
+   path, and so every key and link, is unchanged. A non-string name is "". */
+export function folderLabel(name) {
+  if (typeof name !== "string") return "";
+  return name.length > 1 && name.startsWith("_") ? name.slice(1) : name;
+}
+
+/* A folder path as it reads on screen: each segment through `folderLabel`,
+   joined by " / " (`_ingested/gmail` -> "ingested / gmail"), so a heading names
+   the folder exactly as the tree's rows do. A non-string path is "". */
+export function folderPathLabel(path) {
+  if (typeof path !== "string") return "";
+  return path.split("/").filter(Boolean).map(folderLabel).join(" / ");
 }

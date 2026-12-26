@@ -251,6 +251,9 @@ to `compare/v0.4.0...HEAD`. -->
 - In the tree, Space now does what Enter does: it opens the focused note, or opens or closes the
   focused folder. On a wide screen, where the tree is its own column, the keyboard stays in the
   tree, so you can step through notes with the arrow keys and Space.
+- The folder view's heading, the note's folder breadcrumb and the note's title now name things the
+  way the tree does: a folder link to `_ingested/gmail` is headed "ingested / gmail", and a note
+  titled `Kickoff.docx` reads "Kickoff". Links and stored titles keep their real names.
 
 ### Fixed — `brain ui`: the logo and favicon, and the note fills the window (U2-01, U2-34)
 
