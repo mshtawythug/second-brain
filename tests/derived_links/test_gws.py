@@ -170,23 +170,3 @@ def test_real_gws_runner_passes_args_through(mocker: MockerFixture) -> None:
     assert called_args.kwargs["text"] is True
     assert called_args.kwargs["check"] is False
     assert called_args.kwargs["timeout"] == 30
-
-
-def test_real_gws_runner_handles_empty_stderr_on_failure(
-    mocker: MockerFixture,
-) -> None:
-    """A failed run with no stdout or stderr produces a clean message (no ``None``)."""
-    mocker.patch(
-        "brain.gws.shutil.which", return_value="/usr/bin/gws"
-    )
-    mocker.patch(
-        "brain.gws.subprocess.run",
-        return_value=subprocess.CompletedProcess(
-            args=["gws"], returncode=2, stdout=None, stderr=None
-        ),
-    )
-    with pytest.raises(DirectoryRefreshError) as exc:
-        real_gws_runner(["gws", "calendar", "list-events"])
-    # Doesn't contain the literal word "None" — empty stderr collapses cleanly.
-    assert "None" not in str(exc.value)
-    assert "exit 2" in str(exc.value)

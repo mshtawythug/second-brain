@@ -381,9 +381,8 @@ def _parse_gws_pages(raw: str, *, key: str) -> list[Any] | None:
         if isinstance(records, list):
             accumulated.extend(records)
         # Pages that lack the key entirely (e.g. an error envelope) are
-        # treated as zero records but don't fail the whole refresh — gws
-        # itself raises on errors via the runner's CalledProcessError
-        # translation.
+        # treated as zero records but don't fail the whole refresh — a gws
+        # that fails exits non-zero, and the runner raises on that exit.
     if not saw_any_page:
         # ``parsed is None`` and no NDJSON lines parsed — truly garbage.
         return None
