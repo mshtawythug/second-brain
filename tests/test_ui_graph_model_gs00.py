@@ -81,11 +81,15 @@ ok(rest.every((l) => l.hub && [...l.text].length <= 20),
 ok(rest.every((l) => l.alpha === 0.7), "zoomed out, hub labels sit at the 0.7 floor");
 near(rest[0].size, 12 * 1.3, "hub labels at 1.3x");
 /* Audit gap 1 / design MINOR-1: at a fit-like zoom M1's resting floor would draw the
-   other 16 labels at ~0.21; the budget keeps them off until they read (alpha 0.45). */
+   other 16 labels at ~0.21; the budget keeps them off until the zoom opacity is 0.45. */
 const fitLike = M.labelPlan({ ...base, k: 0.3 });
 ok(fitLike.length > 0 && fitLike.every((l) => l.hub),
    `at k 0.3 only hubs are labelled (${fitLike.filter((l) => !l.hub).length} others)`);
-eq(M.BUDGET_RESTING_MIN_ALPHA, 0.45, "the readable-alpha threshold");
+eq(M.BUDGET_REST_MIN_OPACITY, 0.45, "the zoom-opacity threshold");
+const justBelow = (0.449 * 3.75 + 1) / 6, justAbove = (0.451 * 3.75 + 1) / 6;
+ok(M.labelPlan({ ...base, k: justBelow }).every((l) => l.hub), "below 0.45: hubs only");
+ok(M.labelPlan({ ...base, k: justAbove }).some((l) => !l.hub && l.alpha >= 0.45),
+   "from 0.45 the others follow the fade, already at about 3:1 in Global");
 const close = M.labelPlan({ ...base, k: 4 });
 ok(close.filter((l) => l.hub).every((l) => l.alpha === 1),
    "zoomed in, hubs follow the fade up to 1");

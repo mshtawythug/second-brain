@@ -1798,8 +1798,9 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
   (Plain: degree ≥ 1), ties by id. Every resting label, a hub's included, is cut at the view's max
   length (20 graphemes) with "…". The full title shows only for the hovered node, the focused node and
   the root. A budgeted hub label is 1.3× and fades with zoom like the others, floored at 0.7. A
-  resting non-hub label in a budgeted view is drawn only once zoom lifts its alpha to 0.45 (about 3:1
-  on the paper), so at fit only the budgeted hubs are labelled; the hovered node's neighbours are lit
+  resting non-hub label in a budgeted view is drawn only once the zoom opacity reaches 0.45 (Global's
+  resting alpha is then at least 0.45, about 3:1 on the paper; Plain keeps its 0.15 dim), so at fit
+  only the budgeted hubs are labelled; the hovered node's neighbours are lit
   at 1 whether or not they are hubs.
   **Density-scaled edge alpha:** an edge's alpha is base × clamp(√(1,500 / drawn edges), 0.08 / base, 1).
   In Global this applies to derived edges only; in Plain, to every edge.

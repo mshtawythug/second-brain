@@ -86,9 +86,11 @@ export const HUB_BUDGET_AREA = 90_000;
 export const HUB_BUDGET_MIN = 6;
 export const HUB_BUDGET_MAX = 16;
 export const HUB_LABEL_FLOOR = 0.7;
-/* A budgeted view's resting non-hub label is drawn only from this alpha (about 3:1
-   on the paper in light, design review MINOR-1), so at fit only hubs are labelled. */
-export const BUDGET_RESTING_MIN_ALPHA = 0.45;
+/* A budgeted view draws a resting non-hub label only once the ZOOM opacity reaches
+   this (Global's resting alpha is then max(0.6, 0.5) × it ≥ 0.45, about 3:1; design
+   review MINOR-1), so at fit only hubs are labelled. Gating the zoom opacity, not the
+   final alpha, keeps Plain's resting 0.15 (M1 ruling) once zoomed in. */
+export const BUDGET_REST_MIN_OPACITY = 0.45;
 /* GS-00 edge density: alpha = base × clamp(√(1,500 / drawn edges), 0.08 / base, 1). */
 export const DENSITY_EDGES = 1500;
 export const MIN_EDGE_ALPHA = 0.08;
@@ -443,9 +445,9 @@ export function labelPlan(input) {
        (design review of #179, M2) while the zoom fade still wins far out. */
     else alpha = Math.max(base * config.restingAlpha, Math.min(base, config.restingFloor));
     if (alpha <= 0.01) continue;
-    /* GS-00 (§2.6): a budgeted view labels only its hubs at rest; another resting
-       label appears once zoom lifts it to a readable alpha (about 3:1). */
-    if (budget && rk === 5 && alpha < BUDGET_RESTING_MIN_ALPHA) continue;
+    /* GS-00 (§2.6): a budgeted view labels only its hubs at fit; another resting
+       label follows the zoom fade once the zoom opacity reaches 0.45. */
+    if (budget && rk === 5 && base < BUDGET_REST_MIN_OPACITY) continue;
     const full = budget ? isActive(n.id) || n.id === rootId : hub || isActive(n.id);
     const text = full ? n.title : truncate(n.title, config.labelMax);
     const size = LABEL_BASE_PX * config.fontSize * (hub ? config.hubLabelMult : 1);
