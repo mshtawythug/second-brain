@@ -212,7 +212,7 @@ def test_a_related_entry_is_a_44px_target_at_touch_widths(page: Any) -> None:
     rail is a closed drawer at 1024, so the stylesheet's floor is read."""
     page.set_viewport_size({"width": 1024, "height": 700})
     _open(page)
-    page.wait_for_selector(_RAIL)
+    page.wait_for_selector(f"{_RAIL} li", state="attached")
     floors = page.evaluate(
         """(rail) => {
             const li = document.querySelector(rail + " li");
