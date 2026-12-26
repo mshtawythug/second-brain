@@ -334,6 +334,7 @@ def test_the_lens_buttons_are_one_even_set(page_for: Any, width: int) -> None:
     heights = pg.eval_on_selector_all(
         "#tab-graph .graph-lens", "bs => bs.map(b => Math.round(b.getBoundingClientRect().height))")
     assert max(heights) - min(heights) <= 1, heights
+    assert max(heights) <= 6 * _REM, ("even, but not stretched down the rail", heights)
 
 
 def test_a_relation_reads_as_a_button_at_rest(page_for: Any) -> None:

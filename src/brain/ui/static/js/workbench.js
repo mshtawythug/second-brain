@@ -31,6 +31,9 @@ function buildPanes(ctx) {
   const rail = el("div", "graph-lenses");
   rail.setAttribute("role", "group");
   rail.setAttribute("aria-label", "Lens");
+  /* The buttons sit in a set of their own, sized by its content, so its rows can
+     share the tallest button's height without stretching down the rail. */
+  const set = el("div", "graph-lens-set");
   for (const lens of M.LENSES) {
     const button = el("button", "graph-lens");
     button.type = "button";
@@ -42,8 +45,9 @@ function buildPanes(ctx) {
     hint.setAttribute("aria-hidden", "true");
     button.append(el("span", "graph-lens-label", lens.label), hint);
     button.addEventListener("click", () => setLens(lens.name));
-    rail.append(button);
+    set.append(button);
   }
+  rail.append(set);
   /* What an empty lens says (design review m2), read out when it changes. */
   const status = el("p", "graph-lens-status");
   status.setAttribute("role", "status");
