@@ -412,6 +412,15 @@ export function tooltipLines(graph, id) {
     `+${more.toLocaleString("en-US")} more`];
 }
 
+/* GI:1575-1590: max((k·opacityScale − 1)/3.75, 0), capped at 1. */
+export function labelOpacity(k, config) {
+  return clamp((k * config.opacityScale - 1) / 3.75, 0, 1);
+}
+
+export function isHub(deg, config) {
+  return config.hubThreshold !== null && deg >= config.hubThreshold;
+}
+
 /* GS-00b NIT-6: 0 below the band, 1 above it, linear inside. */
 export function restRamp(base) {
   const [lo, hi] = BUDGET_REST_RAMP;

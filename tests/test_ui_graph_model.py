@@ -13,6 +13,7 @@ All ids, titles and tags are synthetic.
 """
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -439,11 +440,19 @@ def test_the_graph_model_behaves(tmp_path: Path) -> None:
     assert result.stdout.strip() == "ok"
 
 
-def test_the_model_is_pure() -> None:
-    """No DOM, no storage, no network, no import: the tab owns all of those (§2.4)."""
-    source = GRAPH_MODEL.read_text(encoding="utf-8")
+#: The one module graph_model.js may import (and re-export): the pure label text,
+#: itself held to the same rule (GS-00b).
+_PURE_IMPORT = re.compile(r'^(?:import|export) \{[^}]*\} from "/static/graph_labels\.js";$')
+
+
+@pytest.mark.parametrize("name", ["graph_model.js", "graph_labels.js"])
+def test_the_model_is_pure(name: str) -> None:
+    """No DOM, no storage, no network, and no import but the pure label text: the tab
+    owns all of those (§2.4)."""
+    source = (GRAPH_MODEL.parent / name).read_text(encoding="utf-8")
     code = "\n".join(
-        line for line in source.splitlines() if not line.lstrip().startswith(("*", "/*", "//"))
+        line for line in source.splitlines()
+        if not line.lstrip().startswith(("*", "/*", "//")) and not _PURE_IMPORT.match(line)
     )
     for word in ("document", "window", "localStorage", "fetch(", "import ", "innerHTML"):
-        assert word not in code, f"graph_model.js uses {word!r}"
+        assert word not in code, f"{name} uses {word!r}"
