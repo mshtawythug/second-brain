@@ -7,8 +7,8 @@
  *   setFilters(filters)       chips + "Show unconnected"; applied IN PLACE (no re-layout)
  *   setStyle({colourBy, visited})
  *   setSearch(result)         graph_model.search() output; null clears
- *   setLens(lens)             the Workbench lens: {node(id), edge(e), ring} (or a node
- *                             predicate); inactive nodes, links and labels fade
+ *   setLens(lens)             the Workbench lens: {node(id), edge(e), ring, strong(e)}
+ *                             (or a node predicate); inactive nodes, links and labels fade
  *   focusNode(id, {zoom})     centre (and optionally zoom) on a node, and focus it
  *   fit(), zoomBy(f), pause(), resume(), destroy(), debug()
  *
@@ -382,7 +382,13 @@ export function createGraphView(host, options = {}) {
     if (focus) return e.src === focus || e.dst === focus ? "active" : "dim";
     /* A lens that dims nothing (Overview with no selection) lights nothing out of
        the crowd: its edges are "on", thinned by density like Global's. */
-    if (s.lens && s.lens.dims) return s.lens.edge(e) ? "lens" : "dim";
+    /* A capped lens (§2.7) draws the derived links it keeps "strong" and leaves the
+       rest lit at the density alpha ("on"); its written links stay "lens". */
+    if (s.lens && s.lens.dims) {
+      if (!s.lens.edge(e)) return "dim";
+      if (!s.lens.strong || e.kind !== "derived") return "lens";
+      return s.lens.strong(e) ? "strong" : "on";
+    }
     if (s.lens) return s.lens.edge(e) ? "on" : "dim";
     return "on";
   }
@@ -398,11 +404,13 @@ export function createGraphView(host, options = {}) {
       const style = M.edgeLook(e, s.config, drawnEdges, edgeLit(e));
       const { token, alpha } = style;
       drawnAlpha.set(e, alpha);   /* what was stroked, for debug() (code review M-1) */
-      const key = `${token}|${alpha}|${style.width}|${style.dash ? 1 : 0}`;
+      const key = `${token}|${alpha}|${style.width}|${style.dash ? style.dash.join(",") : ""}`;
       if (!batches.has(key)) batches.set(key, { token, alpha, style, lines: [] });
       batches.get(key).lines.push(a, b);
     }
-    for (const batch of batches.values()) {
+    /* A layered style (a capped lens's strong links) is stroked over the rest. */
+    const layered = [...batches.values()].sort((x, y) => (x.style.layer || 0) - (y.style.layer || 0));
+    for (const batch of layered) {
       ctx.globalAlpha = batch.alpha;
       ctx.strokeStyle = s.colours[batch.token];
       ctx.lineWidth = batch.style.width;
@@ -627,7 +635,8 @@ export function createGraphView(host, options = {}) {
         s.lens = { node: lens, edge: (e) => lens(e.src) && lens(e.dst), ring: null, dims: true };
       } else {
         s.lens = lens ? { node: lens.node, edge: lens.edge, ring: lens.ring || null,
-          dims: lens.dims !== false, order: lens.order || null } : null;
+          dims: lens.dims !== false, order: lens.order || null, strong: lens.strong || null }
+          : null;
       }
       requestDraw();
     },
@@ -665,12 +674,14 @@ export function createGraphView(host, options = {}) {
         nodes.push({ id: n.id, x: p.x, y: p.y, r: sn.r * s.cam.k, pinned: sn.fx != null, fill,
           alpha: alphaOf(n.id) });
       }
-      /* "lens" reads as "on" (lit); `alpha` is the alpha the last frame stroked
+      /* "lens" and "strong" read as "on" (lit; `strong` says which a capped lens
+         keeps); `alpha` is the alpha the last frame stroked
          (null for an edge it did not draw). */
       const drawnAlpha = s.edgeAlpha || new Map();
       const edges = s.drawn.edges.map((e) => {
         const lit = edgeLit(e);
-        return { src: e.src, dst: e.dst, kind: e.kind, lit: lit === "lens" ? "on" : lit,
+        return { src: e.src, dst: e.dst, kind: e.kind,
+          lit: lit === "lens" || lit === "strong" ? "on" : lit, strong: lit === "strong",
           alpha: drawnAlpha.has(e) ? drawnAlpha.get(e) : null };
       });
       return { state: s.state, cam: { ...s.cam }, draws: s.draws, nodes, edges, w: s.w, h: s.h,
