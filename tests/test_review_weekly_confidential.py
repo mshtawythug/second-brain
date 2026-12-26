@@ -28,7 +28,11 @@ import pytest
 from brain import mcp_server
 from brain.config import Config
 from brain.review.render import render_weekly_md
-from brain.review.weekly import build_weekly_report, weekly_active_communities
+from brain.review.weekly import (
+    _community_window_docs,
+    build_weekly_report,
+    weekly_active_communities,
+)
 from brain.sensitivity import confidential_member_sql
 from tests.conftest import TEST_DATABASE_URL
 
@@ -201,6 +205,56 @@ def test_brain_review_weekly_never_emits_a_confidential_community(
     assert SECRET_SUMMARY not in page and SECRET_NAME not in page
     # The caller who opted in still gets the whole retrospective; the page never.
     assert (SECRET_SUMMARY in blob) is include
+
+
+def _mention(conn: psycopg.Connection[Any], community_key: str, doc_id: str) -> None:
+    """``doc_id`` also mentions every member of ``community_key``."""
+    conn.execute(
+        "INSERT INTO graph_entity_mentions (tenant_id, entity_id, document_id, source) "
+        "SELECT 'default', entity_id, %s, 'people' FROM graph_community_members "
+        "WHERE tenant_id = 'default' AND community_key = %s",
+        (doc_id, community_key),
+    )
+
+
+@pytest.mark.parametrize("exclude", [False, True])
+def test_the_window_docs_gate_its_own_confidential_and_brief_rows(
+    test_db: psycopg.Connection[Any], seed_doc: Callable[..., str], exclude: bool,
+) -> None:
+    """``_community_window_docs`` is called directly, so its OWN confidential gate is proven,
+    not the community gate in front of it (BF-03 security review P1). The matrix:
+    confidential x brief page x no vault path, all mentioning one public community's members.
+    A confidential doc goes only under the lens; a brief page never; a doc with no vault path
+    is never mistaken for a brief."""
+    public_doc = seed_doc(title="Synthetic roadmap call", content="public body")
+    sealed = seed_doc(title="Synthetic sealed memo", content="sealed body")
+    brief = seed_doc(title="Brain Brief 2026-06-03", content="brief body")
+    sealed_brief = seed_doc(title="Brain Brief 2026-06-04", content="sealed brief body")
+    test_db.execute(
+        "UPDATE documents SET sensitivity = 'confidential' WHERE id = ANY(%s::uuid[])",
+        ([sealed, sealed_brief],),
+    )
+    for doc_id, path in ((brief, "daily/2026/2026-06-03-brief.md"),
+                         (sealed_brief, "daily/2026/2026-06-04-brief.md")):
+        test_db.execute("UPDATE documents SET vault_path = %s WHERE id = %s", (path, doc_id))
+    for doc_id in (public_doc, sealed, brief, sealed_brief):
+        test_db.execute(
+            "UPDATE documents SET ingested_at = %s WHERE id = %s", (IN_WINDOW, doc_id))
+    key = _community(test_db, public_doc, (PUBLIC_NAME, "Ben Lark"),
+                     summary=PUBLIC_SUMMARY, weight=2)
+    for doc_id in (sealed, brief, sealed_brief):
+        _mention(test_db, key, doc_id)
+    no_path = test_db.execute(
+        "SELECT vault_path IS NULL FROM documents WHERE id = %s", (public_doc,)
+    ).fetchone()
+    assert no_path == (True,), "precondition: the public doc has no vault path"
+
+    docs = {doc_id for doc_id, _title in _community_window_docs(
+        test_db, tenant_id="default", community_key=key,
+        after=WIN_AFTER, before=WIN_BEFORE, exclude_confidential=exclude,
+    )}
+
+    assert docs == ({public_doc} if exclude else {public_doc, sealed})
 
 
 def test_the_shared_community_predicate_refuses_a_non_identifier_alias() -> None:
