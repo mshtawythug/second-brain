@@ -841,7 +841,7 @@ ingested" off; the selected row's highlight and focus ring overrun and are clipp
   expansion), scrolls its row into view, and makes it the roving tab stop. A folder whose name starts
   with `_` shows without the underscore (`_ingested` → "ingested"); the path is unchanged.
 - No heuristic hides the owner's vault files. The tree's existing exclusion rules stay as they are.
-- **Keyboard (follow-up, 2026-12-25):** where the tree is a column (≥1600 px), Space on a note previews it in the note column with focus kept on the tree item, and Space on a folder toggles it (the file-explorer convention); Enter opens. In the drawer Space keeps its default.
+- **Keyboard (follow-up, 2026-12-25):** Space does what Enter does (the APG tree's "Enter or Space"): it opens the focused note or toggles the focused folder, at every width, and a held Space opens once. Where the tree is a column (≥1600 px) focus stays on the tree item, so the arrows and Space step through notes; in the drawer, opening a note closes it, as Enter does. (Ruling, design review of #188: an earlier draft left Space at its default in the drawer, where it scrolled the focused row out of sight.)
 **Rulings.** Truncate, not hanging-indent wrap (a scannable tree needs one row per item; the tooltip and
 ⌘P recover the full title). Do not invent a tier for files brain did not write: the existing badge
 and collapsed default already keep a large folder to one row; revealing the open note fixes the rest.

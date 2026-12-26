@@ -24,7 +24,6 @@ import {
 } from "/static/js/dom.js";
 import { dispatch, saveExpanded, state } from "/static/js/store.js";
 import { openNote } from "/static/js/inspector.js";
-import { isDrawer } from "/static/js/shell.js";
 import { formatDay, formatMonth } from "/static/js/dates.js";
 import { icon } from "/static/js/icons.js";
 import { displayTitle } from "/static/display_name.js";
@@ -358,25 +357,27 @@ function setFolderOpen(path, open) {
   renderTree();
 }
 
-/* SPACE PREVIEWS, where the tree is a column (>= 1600 px): the file-explorer
-   convention. Space on a note shows it in the note column and focus stays on
-   the tree item, so a keyboard user can walk the notes with the arrows and
-   Space; on a folder it toggles, as Enter does. Enter keeps its meaning: open.
-   In the drawer Space is left alone: picking a note there closes the drawer,
-   so there is nothing to preview beside. Shift/Cmd/Ctrl/Alt+Space belong to
-   the browser or the OS. */
-function isColumnPreview(event) {
+/* SPACE ACTIVATES, as Enter does (the APG tree pattern: "Enter or Space"):
+   it opens the focused note or toggles the focused folder, at every width.
+   Where the tree is a column, focus stays on the tree item (renderTree restores
+   it; inspector.js leaves it there), so a keyboard user steps through notes with
+   the arrows and Space. In the drawer, a pick closes the drawer, as Enter's
+   does. Handled here rather than in tree_nav.js's key map, which is shared
+   with the node-run nav tests and stays Enter-only.
+   Shift/Cmd/Ctrl/Alt+Space belong to the browser or the OS. */
+function isSpaceActivation(event) {
   return event.key === " " && !event.shiftKey && !event.metaKey && !event.ctrlKey
-    && !event.altKey && !isDrawer("tree");
+    && !event.altKey;
 }
 
 export function onTreeKeydown(event) {
   const index = treeItems.findIndex((item) => item.node === event.target);
   if (index === -1) return;
-  if (isColumnPreview(event)) {
-    /* preventDefault: Space on a focused row would otherwise scroll the rail. */
+  if (isSpaceActivation(event)) {
+    /* preventDefault: Space on a focused row would otherwise scroll the rail.
+       A held key auto-repeats: open once, not once per repeat. */
     event.preventDefault();
-    treeItems[index].activate();
+    if (!event.repeat) treeItems[index].activate();
     return;
   }
   const action = treeKeyAction(event.key, index, treeItems, {
