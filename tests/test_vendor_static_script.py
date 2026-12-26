@@ -26,6 +26,7 @@ from types import ModuleType
 from typing import Any, ClassVar
 
 import pytest
+from pytest_mock import MockerFixture
 
 pytestmark = pytest.mark.nodb
 
@@ -79,11 +80,11 @@ def _tarball(files: dict[str, bytes]) -> bytes:
     return buffer.getvalue()
 
 
+# The pins are Any, not object: ``vendor`` is loaded at run time, so its ``Pin``
+# has no static type here, and ``object`` hid every attribute from mypy.
 def _fixture(
     *, force: str = FORCE, bodies: dict[str, str] | None = None
 ) -> tuple[tuple[Any, ...], Callable[[str], bytes]]:
-    # Any, not object: ``vendor`` is loaded at run time, so its ``Pin`` has no
-    # static type here, and ``object`` hid every attribute from mypy.
     """Synthetic pins plus a ``fetch`` that serves their tarballs by URL."""
     bodies = BODIES if bodies is None else bodies
     tarballs: dict[str, bytes] = {}
@@ -266,10 +267,12 @@ class _FakeRegistry(http.server.BaseHTTPRequestHandler):
     ``/ok`` is a direct 200. ``/hop/<code>`` answers that status with a Location of
     ``/ok`` (or of ``?to=`` when given); ``/uri/<code>`` with only a ``URI`` header
     of ``/ok``; ``/bare/<code>`` with neither. ``/short`` promises more bytes than
-    it sends, then hangs up.
+    it sends, then hangs up; ``/stall`` sends part of its body, then goes quiet
+    until the server shuts down.
     """
 
     hits: ClassVar[list[str]]
+    released: ClassVar[threading.Event]
 
     def do_GET(self) -> None:  # noqa: N802 -- BaseHTTPRequestHandler's name
         self.hits.append(self.path)
@@ -279,6 +282,14 @@ class _FakeRegistry(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+            return
+        if self.path == "/stall":
+            self.send_response(200)
+            self.send_header("Content-Length", "100")
+            self.end_headers()
+            self.wfile.write(b"part")
+            self.wfile.flush()
+            self.released.wait(timeout=10)
             return
         if self.path == "/short":
             self.send_response(200)
@@ -308,13 +319,15 @@ TARBALL_BYTES = b"synthetic tarball bytes"
 def _fake_registry() -> Iterator[tuple[str, list[str]]]:
     """Serve :class:`_FakeRegistry` on loopback; yields (base URL, hits)."""
     hits: list[str] = []
-    handler = type("Handler", (_FakeRegistry,), {"hits": hits})
+    released = threading.Event()
+    handler = type("Handler", (_FakeRegistry,), {"hits": hits, "released": released})
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
         yield f"http://127.0.0.1:{server.server_address[1]}/", hits
     finally:
+        released.set()
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
@@ -423,6 +436,28 @@ def test_a_response_cut_short_is_a_clean_fetch_failure() -> None:
         vendor.fetch_url(f"{base}short", allowed_prefix=base)
 
 
+def test_a_read_that_times_out_mid_body_is_a_clean_fetch_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A timeout (an OSError) raised by the READ, after the 200 arrived: the
+    ``OSError`` half of the last except clause, which IncompleteRead never reaches."""
+    monkeypatch.setattr(vendor, "FETCH_TIMEOUT_S", 0.3)
+    with _fake_registry() as (base, _hits), pytest.raises(
+        vendor.VendorError, match=r"^fetch of .*/stall' failed: TimeoutError: "
+    ):
+        vendor.fetch_url(f"{base}stall", allowed_prefix=base)
+
+
+def test_a_followable_redirect_with_only_a_uri_header_names_it() -> None:
+    """urllib follows URI as it does Location, resolving it against the request;
+    the refusal says which header it came from."""
+    with _fake_registry() as (base, _hits), pytest.raises(
+        vendor.VendorError,
+        match=rf"^refusing redirect 302 from .* to '{re.escape(base)}ok' \(URI header\): ",
+    ):
+        vendor.fetch_url(f"{base}uri/302", allowed_prefix=base)
+
+
 def test_main_reports_a_failed_fetch_in_one_line_and_writes_nothing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -443,7 +478,7 @@ def test_main_reports_a_failed_fetch_in_one_line_and_writes_nothing(
 
 
 def test_no_proxy_star_keeps_a_system_proxy_out_of_the_tests(
-    mocker: Any,
+    mocker: MockerFixture,
 ) -> None:
     """With no proxy variable set, macOS urllib falls back to the system proxy
     settings (Windows to the registry); ``no_proxy=*`` is what stops that. That

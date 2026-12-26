@@ -191,7 +191,13 @@ class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
     ) -> None:
         # Raising skips urllib's own close of the response; close it here.
         fp.close()
-        raise _redirect_refused(code, req.full_url, newurl)
+        # ``newurl`` is resolved from Location, else from the older URI header.
+        from_location = bool(headers.get("Location"))
+        raise _redirect_refused(
+            code, req.full_url,
+            newurl if from_location else None,
+            None if from_location else newurl,
+        )
 
 
 def fetch_url(url: str, *, allowed_prefix: str = REGISTRY_PREFIX) -> bytes:
