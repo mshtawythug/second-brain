@@ -236,11 +236,11 @@ def test_a_hostile_failure_message_still_raises_the_notice_without_a_command(
 def _fallbacks_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
     """Answers retrieved text-only, in the route's shape (``ui/fallback_payload``)."""
     for code in ("transient", "permanent"):
-        monkeypatch.setitem(SCRIPTS, f"fb-{code}", [Frame(
+        monkeypatch.setitem(SCRIPTS, f"fb{code}", [Frame(
             "succeeded", [], result(fallback="fts_only", fallback_code=code),
             cancellable=False)])
     # A stale server's shape: the CLI's note, no code. Never rendered.
-    monkeypatch.setitem(SCRIPTS, "fb-stale", [Frame(
+    monkeypatch.setitem(SCRIPTS, "fbstale", [Frame(
         "succeeded", [], {**result(), "fallback_note": "OllamaEmbedError stale note"},
         cancellable=False)])
 
@@ -254,7 +254,7 @@ def test_a_text_only_answer_says_so_from_the_code(
     ask_harness: AskHarness, code: str, words: str
 ) -> None:
     ask_harness.open_tab()
-    ask_harness.ask(f"fb-{code}")
+    ask_harness.ask(f"fb{code}")
     notice = ask_harness.settled().locator(".turn-notice")
 
     assert notice.count() == 1
@@ -269,7 +269,7 @@ def test_a_text_only_answer_says_so_from_the_code(
 @pytest.mark.usefixtures("fallbacks")
 def test_a_note_without_a_fallback_is_never_shown(ask_harness: AskHarness) -> None:
     ask_harness.open_tab()
-    ask_harness.ask("fb-stale")
+    ask_harness.ask("fbstale")
     turn = ask_harness.settled()
 
     assert turn.locator(".turn-notice").count() == 0
