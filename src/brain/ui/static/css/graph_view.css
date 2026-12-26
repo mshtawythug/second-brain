@@ -209,7 +209,16 @@
 .graph-legend-item { display: flex; align-items: center; gap: var(--s-2); }
 /* GS-00b design NIT-B/NIT-D: the hidden-links note, only where the switch folds
    behind Filters (≤780 px, below). No swatch, muted: it is a note, not a line type. */
-.graph-legend-note { display: none; color: var(--ink-muted); font-style: italic; }
+.graph-legend-note { display: none; align-items: center; gap: var(--s-2); color: var(--ink-muted); font-style: italic; }
+/* Its own mark, a struck-through ring ("off"), unlike any line or dot above it. */
+.graph-legend-mark-off {
+  flex: none;
+  width: 0.625rem;
+  height: 0.625rem;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: linear-gradient(135deg, transparent 45%, currentColor 45% 55%, transparent 55%);
+}
 .graph-legend-dot {
   flex: none;
   width: 0.625rem; height: 0.625rem;
@@ -273,6 +282,10 @@
 
 .graph-tooltip {
   position: absolute;
+  /* Above the legend, the notice and the card, which follow the canvas host in
+     the stage and would otherwise paint over it (GS-00b design NIT-C: the
+     Workbench legend covered the tooltip's first rows at 375). */
+  z-index: 1;
   top: 0;
   left: 0;
   display: flex;
@@ -547,7 +560,7 @@
     gap: var(--s-2) var(--s-4);
   }
   .graph-toolbar[data-filters="closed"] .graph-filters { display: none; }
-  .graph-legend-note { display: block; }
+  .graph-legend-note { display: flex; }
   .graph-col-wide { display: none; }
   .graph-list { padding-inline: var(--s-3); }
 }

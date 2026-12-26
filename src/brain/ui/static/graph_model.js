@@ -14,7 +14,7 @@
  * Citations (GI = v0.3.0 quartz/components/scripts/graph.inline.ts) are kept so
  * a later reader can check each value against the graph the owner remembered.
  */
-import { boxTouchesDisc, discGrid, fitTitle, hubLabels, truncate } from "/static/graph_labels.js";
+import { boxTouchesDisc, discGrid, fitLabelStart, fitTitle, hubLabels, truncate } from "/static/graph_labels.js";
 
 /* The label text (cuts, the hubs' distinct labels) is graph_labels.js's (GS-00b);
    these names stay importable from here. */
@@ -610,7 +610,8 @@ function labelLook(n, rk, hub, input, scene) {
   const weight = isSubject ? SUBJECT_WEIGHT : hub ? HUB_WEIGHT : LABEL_WEIGHT;
   /* Any label wider than the canvas is cut to fit it (PR #193 for the lens; GS-00b
      for a hovered hub's full title on a phone). */
-  if (input.width) text = fitTitle(text, size, (s, z) => measure(s, z, weight), input.width - 4);
+  const fit = !full && scene.hubText && scene.hubText.has(n.id) ? fitLabelStart : fitTitle;
+  if (input.width) text = fit(text, size, (s, z) => measure(s, z, weight), input.width - 4);
   const p = input.positions.get(n.id);
   const w = measure(text, size, weight);
   /* Inside its disc only when the whole label is on the canvas too: a hub at the

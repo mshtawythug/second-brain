@@ -203,6 +203,20 @@ const phone = M.labelPlan({ ...base, measure: byWeight, width: 375, height: 700,
 ok(phone[0].x0 >= 2 && phone[0].x1 <= 373 && phone[0].text.endsWith("\u2026"),
    `a full title wider than a 375 px canvas is cut to fit it (${phone[0].x0}-${phone[0].x1})`);
 
+/* GS-00b code L2: at 375 px 16 hubs sharing a long prefix keep distinct, on-canvas
+   labels: a hub's resting label is fitted from its start, not its end. */
+const shared = "Weekly sync with the platform team about the roadmap ".repeat(3);
+const sixteen = Array.from({ length: 16 },
+  (_, i) => node(600 + i, { title: `${shared}item ${i} of the quarterly review` }));
+const narrow = M.labelPlan({ ...base, measure: byWeight, width: 375, height: 4000, k: 0.15,
+  nodes: sixteen, degree: new Map(sixteen.map((n, i) => [n.id, 90 - i])),
+  allTitles: new Map(sixteen.map((n) => [n.id, n.title])),
+  positions: new Map(sixteen.map((n, i) => [n.id, { x: 188, y: 60 + i * 240, r: 6 }])) });
+eq(narrow.length, 16, "every budgeted hub is labelled (4000 px tall: a 16-hub budget)");
+eq(new Set(narrow.map((l) => l.text)).size, 16, "and their 375 px labels stay distinct");
+ok(narrow.every((l) => l.x0 >= 0 && l.x1 <= 375 && l.text.startsWith("\u2026")),
+   "each is cut from its start to fit the canvas");
+
 /* GS-00b NIT-3: a hub's label goes inside its disc only when the whole label is on
    the canvas; at the edge it takes the outside slot, which is slid back inside. */
 const edgeHub = (x) => M.labelPlan({ ...base, measure: byWeight, width: 400, height: 400, k: 2,

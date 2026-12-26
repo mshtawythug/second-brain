@@ -805,6 +805,11 @@ def test_the_toolbar_keeps_two_deliberate_rows_at_781_to_1599(
     assert {"graph-modes", "graph-search", "graph-switch", "graph-colour",
             "graph-tools"} <= first, rows
     assert rows["graph-tiers"] == 1 and rows["graph-sources"] == 1, rows
+    chips = page.pg.eval_on_selector_all(
+        "#tab-graph .graph-tiers .graph-chip, #tab-graph .graph-sources .graph-chip",
+        "cs => cs.map((c) => { const r = c.getBoundingClientRect();"
+        " return c.offsetParent !== null && r.left >= 0 && r.right <= innerWidth; })")
+    assert len(chips) == 3 + 1 + len(_SOURCES) and all(chips), "every chip is visible"
 
 
 @pytest.mark.parametrize(("width", "mode", "shown"), [
@@ -835,6 +840,7 @@ def test_the_legend_notes_hidden_links_only_where_the_switch_is_folded(
     assert note.is_visible() is shown
     assert note.inner_text() == f"{hidden:,} weaker links hidden"
     assert note.locator(".graph-legend-line").count() == 0, "a note, not a line type"
+    assert note.locator(".graph-legend-mark-off").count() == 1, "with its own mark"
 
     page.pg.evaluate("() => { const s = document.querySelector('#graph-derived-all');"
                      " s.click(); }")
@@ -880,3 +886,26 @@ def test_at_375_a_hovered_hub_label_is_measured_as_drawn_and_stays_on_the_canvas
         for b in labels[i + 1:]:
             assert (a["x1"] <= b["x0"] or b["x1"] <= a["x0"]
                     or a["y1"] <= b["y0"] or b["y1"] <= a["y0"]), (a, b)
+
+
+def test_the_hover_tooltip_draws_above_the_legend(page_for: Any) -> None:
+    """GS-00b design NIT-C: at 375 the legend painted over the hover tooltip's first
+    rows. Laid over the legend, the tooltip is what the reader sees."""
+    page = page_for(_clique_api(), viewport={"width": 375, "height": 800})
+    H.open_tab(page.pg)
+    hub = next(lab for lab in H.debug(page.pg)["labels"] if lab["hub"])
+    page.pg.mouse.move(*H.node_at(page.pg, hub["id"]))
+    page.pg.wait_for_selector("#tab-graph .graph-tooltip:not([hidden])")
+
+    on_top = page.pg.evaluate("""() => {
+      const tip = document.querySelector('#tab-graph .graph-tooltip');
+      const legend = document.querySelector('#tab-graph .graph-legend').getBoundingClientRect();
+      const host = tip.offsetParent.getBoundingClientRect();
+      tip.style.left = `${legend.left - host.left}px`;
+      tip.style.top = `${legend.top - host.top}px`;
+      tip.style.transform = 'none';
+      const x = legend.left + 8, y = legend.top + 8;
+      return tip.contains(document.elementFromPoint(x, y));
+    }""")
+
+    assert on_top

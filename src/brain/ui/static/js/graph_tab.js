@@ -390,13 +390,15 @@ function syncDerivedText(meta) {
 }
 
 /* GS-00b design NIT-B: a note that links are hidden, shown only where the switch
-   folds behind Filters (≤780 px, graph_view.css). No swatch: it is not a line
-   type (design NIT-D). */
+   folds behind Filters (≤780 px, graph_view.css), with its own "off" mark, not
+   the Derived link dash (design NIT-D). */
 function hiddenCue() {
   const n = session.hiddenLinks || 0;
   if (!n) return null;
-  return el("span", "graph-legend-note",
-    `${n.toLocaleString("en-US")} weaker link${n === 1 ? "" : "s"} hidden`);
+  const note = el("span", "graph-legend-note");
+  note.append(el("span", "graph-legend-mark-off"),
+    document.createTextNode(`${n.toLocaleString("en-US")} weaker link${n === 1 ? "" : "s"} hidden`));
+  return note;
 }
 
 function toggle(set, value) {

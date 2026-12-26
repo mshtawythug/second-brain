@@ -118,6 +118,22 @@ export function fitTitle(title, size, measure, room) {
   return truncate(title, lo);
 }
 
+/* The longest end of `label` that fits `room`, cut at the start ("…note 0427…"):
+   a hub's distinct label keeps what tells it apart, which is at its end, where
+   fitTitle's end cut would make two of them identical again (GS-00b code L2). */
+export function fitLabelStart(label, size, measure, room) {
+  if (measure(label, size) <= room) return label;
+  const parts = graphemes(label);
+  let lo = 1;
+  let hi = parts.length - 1;
+  const tail = (k) => `\u2026${parts.slice(parts.length - k).join("")}`;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (measure(tail(mid), size) <= room) lo = mid; else hi = mid - 1;
+  }
+  return tail(lo);
+}
+
 /* A uniform grid over the node discs, so the label-on-disc test stays O(labels)
    rather than O(labels × nodes) at 3,000 nodes. */
 const DISC_CELL = 64;
