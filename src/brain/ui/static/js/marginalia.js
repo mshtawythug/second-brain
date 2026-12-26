@@ -20,8 +20,9 @@
  * measures. It is marked with `aria-current="location"` on the link (announced)
  * and `data-current` on its row (the accent mark on the rail line), one at a
  * time. A click scrolls the body, moves focus to the heading, and holds the mark
- * on the clicked entry while that heading is in view: a short section's next
- * heading can sit above the line too, and the reader asked for this one.
+ * on the clicked entry until the reader scrolls: a short section's next heading
+ * can sit above the line too, a last one may never reach it, and the reader
+ * asked for this one.
  *
  * SUBSCRIBER ORDER. main.js wires this after subscribe(renderInspector): this
  * renderer reads the heading anchors renderInspector has just drawn.

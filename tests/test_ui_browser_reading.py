@@ -618,8 +618,8 @@ def test_a_clicked_short_section_stays_marked_though_the_next_is_above_the_line(
 
 
 def test_scrolling_the_clicked_heading_below_the_line_hands_the_mark_back(page: Any) -> None:
-    """The click's hold ends when its heading leaves the band above the line: the
-    30% rule decides again, so scrolling up marks the heading above it."""
+    """The click's hold ends when the reader scrolls: the 30% rule decides
+    again, so scrolling up marks a heading above the clicked one."""
     _dispatch_note(page, _short_sections_note())
     page.locator(".marginalia .toc a").nth(3).click()
     assert _current_titles(page) == ["Short 3"]

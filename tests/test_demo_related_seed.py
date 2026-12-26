@@ -12,11 +12,13 @@ from tests.demo_related_seed import CLUSTER_WORD, ClusterEmbedder, refuse_unless
     "dsn",
     [
         "postgresql://brain:brain@127.0.0.1:55432/second_brain",
-        "postgresql://brain:brain@127.0.0.1:5434/second_brain_test",
+        # The test port with a sibling-style name: the port alone must refuse it
+        # (no test-database DSN literal here; test_database_url_isolation).
+        "postgresql://brain:brain@127.0.0.1:5434/sibling_db",
         "postgresql://brain:brain@127.0.0.1:55433/second_brain",
         "postgresql://brain:brain@127.0.0.1/second_brain_demo",
     ],
-    ids=["prod", "test-db", "demo-port-wrong-db", "no-port"],
+    ids=["prod", "test-port", "demo-port-wrong-db", "no-port"],
 )
 def test_anything_but_the_demo_sandbox_is_refused(dsn: str) -> None:
     with pytest.raises(SystemExit, match="refusing"):

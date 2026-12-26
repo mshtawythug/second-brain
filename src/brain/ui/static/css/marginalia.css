@@ -40,6 +40,9 @@
 
 .marginalia .toc-toggle:hover { color: var(--ink); }
 
+/* Pressed: the accent, as the outline's current entry is, so a press is felt. */
+.marginalia .toc-toggle:active { color: var(--accent); }
+
 .marginalia .toc-toggle:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
