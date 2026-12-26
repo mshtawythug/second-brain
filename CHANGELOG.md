@@ -281,8 +281,10 @@ to `compare/v0.4.0...HEAD`. -->
     label, is not listed by `brain dedup list`, MCP `brain_dedup_list` or the Ingest tab, and is
     not counted by the brief. It is not purged; an open one is dropped, like any open pair that
     no longer verifies, when either end is next re-signed.
-  - It is not a "New capture" in `brain review weekly` (terminal, `--wiki` and MCP
-    `brain_review_weekly`), so the weekly synthesis is not fed the briefs' own summaries (BF-03).
+  - It is not listed under "New captures" in `brain review weekly` (terminal, `--json`, `--wiki`
+    and MCP `brain_review_weekly`), nor counted as one. On the graph path it is never a theme's
+    document or a title given to the theme synthesis, and its links alone never make a theme
+    (BF-03).
   - A brief page moved or renamed elsewhere in the vault is treated as an ordinary note.
 - Owner ruling: a brief is made only for fresh news, meaning a recent capture or a watch hit. For
   the `--wiki` page and the delivered message, the hits are the ones the owner has not yet been

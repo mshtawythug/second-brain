@@ -162,7 +162,7 @@ def iter_ingested_docs(
 
     ``exclude_briefs`` (BF-03) drops published daily-brief pages, by the same signal as
     :func:`recent_captures` (``IS_BRIEF_PAGE_SQL``): ``brain review weekly`` passes True, so its
-    "New captures" and its synthesis are not fed the briefs' own summaries. Defaults False.
+    "New captures" list never shows a brief page. Defaults False.
     """
     where = ["d.ingested_at BETWEEN %s AND %s"]
     if exclude_confidential:

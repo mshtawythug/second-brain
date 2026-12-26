@@ -540,7 +540,9 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
         drops only an anchored brief page; `build_weekly_report` never lists one in `ingested`
         (the flipped `test_the_weekly_review_reader_still_sees_brief_pages`).
   - [x] B2 `iter_ingested_docs` gains `exclude_briefs` composing `IS_BRIEF_PAGE_SQL`; the weekly
-        report passes `True`.
+        report passes `True`. The graph path's `weekly_active_communities` and
+        `_community_window_docs` compose it too (code review M1(b)), tested through
+        `build_weekly_report` with a fake enricher, RED first and mutation-checked.
   - [ ] B3 Gate: CI 5/5, code review, completion audit, security audit; merge into
         `feat/ui-round-2`.
 - GWS-T1 (spec §0.6 item 9): a separate PR to master on `fix/gws-kill-switch`, after #161.

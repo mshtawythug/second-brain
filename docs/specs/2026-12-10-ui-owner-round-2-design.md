@@ -365,10 +365,16 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
      Fixed with the shared brief signal, no new predicate: `activity.iter_ingested_docs` gains
      `exclude_briefs` (default `False`, composing `brief_page.IS_BRIEF_PAGE_SQL` exactly as
      `recent_captures` does) and `review.weekly.build_weekly_report` passes `True`, which covers
-     the terminal, `--wiki` and MCP `brain_review_weekly`. The test that pinned the old behaviour
-     (`test_the_weekly_review_reader_still_sees_brief_pages`) is flipped to assert exclusion through
-     `build_weekly_report`. Not in scope: the graph path's window reads (`weekly_active_communities`,
-     `_community_window_docs`) pick theme documents by entity mentions, not "New captures".
+     the terminal, `--json`, `--wiki` and MCP `brain_review_weekly`. The graph path's two window
+     reads compose the same predicate: `weekly_active_communities` (a brief's edges never make a
+     community "active") and `_community_window_docs` (a brief is never a theme's representative
+     document, so its title never reaches the theme synthesis). The test that pinned the old
+     behaviour (`test_the_weekly_review_reader_still_sees_brief_pages`) is flipped to assert
+     exclusion through `build_weekly_report`. Not changed: a community's STORED summary (written by
+     `brain graphrag communities build` from all its members' documents, not this week's), the
+     activity window (documents the owner opened, which can include a brief they read, and on the
+     no-graph path the tag-cluster themes built from it), and graph extraction itself, which still
+     records a brief's mentions.
 9. **GWS-T1 Google Workspace kill switch (owner-adjacent fix to master, not a UI ticket).** `brain
    ingest-stdin --source krisp` triggers a `gws` calendar and people directory refresh against the
    owner's real Google account even in test and E2E runs (seen in BF-01's fourth scenario; it failed with

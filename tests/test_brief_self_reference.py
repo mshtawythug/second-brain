@@ -200,7 +200,7 @@ def test_iter_ingested_docs_leaves_brief_pages_out_only_when_asked(
     prior = _prior_brief(test_db)
     daily_note = insert_doc(test_db, "daily note body", title="Daily note",
                             vault_path=f"daily/2026/{PRIOR}.md")
-    elsewhere = insert_doc(test_db, "tagged body", title="Tagged brief note",
+    elsewhere = insert_doc(test_db, "brief-named body", title="Brief-named note",
                            vault_path=f"notes/{PRIOR}-brief.md")
     plain = insert_doc(test_db, "plain body", title="Plain capture")
     now = datetime.now(UTC)
@@ -219,7 +219,7 @@ def test_the_weekly_review_leaves_brief_pages_out_of_new_captures(
     test_db: psycopg.Connection[Any], tmp_path: Path,
 ) -> None:
     """BF-03: ``brain review weekly``'s "New captures" (``report.ingested``) never lists a
-    published daily brief, so the weekly synthesis is not fed the briefs' own summaries."""
+    published daily brief."""
     prior = _prior_brief(test_db)
     plain = insert_doc(test_db, "plain body", title="Plain capture")
     year, week, _ = datetime.now(UTC).isocalendar()
