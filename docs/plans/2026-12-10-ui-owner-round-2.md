@@ -534,7 +534,8 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 - Held for the release discussion: the 55 skipped worktrees, old `data/postgres` copies, every open
   Dependabot PR (currently #157, #144, #134; #71 closed), BL-57 … BL-98, the GraphRAG docs fix.
 - The owner's hold on prod-side actions (spec §0.6 item 7): merges continue; post-merge steps are owed.
-- BF-02 (spec §0.6 item 8): `review weekly`'s "New captures" lists brief pages; fix after #161 with the
+- BF-03 (spec §0.6 item 8; formerly BF-02, renamed because #167's BF-02 is the dedup fix):
+  `review weekly`'s "New captures" lists brief pages; fix after #161 with the
   shared brief signal: exclude brief pages via `brief_page.IS_BRIEF_PAGE_SQL` or
   `recent_captures(..., exclude_briefs=True)`.
 - GWS-T1 (spec §0.6 item 9): a separate PR to master on `fix/gws-kill-switch`, after #161.

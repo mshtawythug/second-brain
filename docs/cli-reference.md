@@ -2165,7 +2165,8 @@ entity tables, so it is absent when `BRAIN_GRAPH_ENABLED=false` or those tables
 do not exist. `--json` carries it as `new_entities`.
 
 A **Possible duplicates (N)** line appears when near-duplicate pairs (`brain
-dedup`, below) are open. It is a count, never a title. The terminal counts every
+dedup`, below) are open. It is a count, never a title, and a pair with a brief
+page at either end never counts. The terminal counts every
 open pair; the `--wiki` page, and anything delivered, counts only pairs whose
 two documents are neither confidential nor drafts. The brief never scans; the
 daily brief job runs `brain dedup scan --limit 500` just before it. `--json`
@@ -2243,6 +2244,8 @@ brain dedup confirm A B                      # duplicates (a label only)
   rows proposes candidates. A candidate is recorded only when its estimated
   word-5-gram Jaccard similarity is **at least 0.85**. Documents under **50
   words** are skipped, and two documents of one Gmail thread are never paired.
+  A published daily-brief page (`daily/<YYYY>/<YYYY-MM-DD>-brief.md`) is never
+  paired; a pair recorded with one before 0.4.0 is neither listed nor counted.
 - **`scan` signs only what is new or edited** (a document whose content hash
   changed since its last signature); `--all` re-signs everything, and `--limit`
   caps one run, reporting how many are left. The daily brief job runs
