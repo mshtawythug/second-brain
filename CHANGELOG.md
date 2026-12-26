@@ -59,6 +59,23 @@ to `compare/v0.4.0...HEAD`. -->
    corrected AGE image re-runs setup with the stack stopped (*Fixed — the `full` profile pulled
    the old AGE image*).
 
+### Fixed — `brain ui`: the note's Table of contents, Related and Linked from cards (U2-03, U2-05, U2-13)
+
+- **Table of contents.** The outline is a rail card with a "Table of contents" disclosure (it
+  collapses, and says so with `aria-expanded`). One rail line runs down its left side, and each
+  heading is indented by its depth below the note's shallowest heading. The section you are reading
+  (the last heading above 30% of the note pane) is marked in accent, as wide as its text and no
+  wider. Clicking an entry scrolls to the heading and moves focus to it. A note with no headings
+  shows no card; the folder path is in the note header now.
+- **Related.** Snippets are plain text: no `##`, `**`, list dashes, `_Source:_` or `[[_ingested/…]]`
+  paths, cut at a word with "…". Rows are compact: an icon for the source or note type, the title
+  on one line (a slug title such as `q3-planning-notes` reads as words), and two lines of snippet.
+  Daily briefs, People Hub pages, the home note and the daily index are never related to anything.
+  `brain related` and MCP `brain_related` drop them too; their `snippet` is otherwise unchanged.
+- **Linked from.** A page that links to the note in two ways (`[[X]]` and `[[folder/X|alias]]`, or
+  a link and an embed) is listed once. Two different pages with the same title show their folders.
+  A draft shows the tree's draft dot. The rows look like the Related rows.
+
 ### Fixed — `brain ui`: the Ingest and Agent tabs' layout, wording and states (U2-22, U2-25, U2-30)
 
 - On a wide screen the Ingest tab is centred and at most 80rem wide, and Recent jobs sits directly
