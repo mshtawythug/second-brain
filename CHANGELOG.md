@@ -62,10 +62,12 @@ to `compare/v0.4.0...HEAD`. -->
 ### Fixed — a failed `gws` call no longer shows what `gws` printed (FT-01)
 
 - When a Calendar or Contacts refresh's `gws` call failed, its error quoted up to 200 characters of
-  `gws`'s own error output, which can echo account details, and a traceback also showed the full
-  command line. The error now says only `gws command failed (exit N)` with a fixed hint: run the
-  same `gws` command by hand to see why, or `bin/gws-reauth` for an expired login. Logs were
-  already free of it.
+  `gws`'s own error output, which can echo account details, and a traceback of a failed or timed-out
+  call (and of a timed-out brief email) also showed the full command line. The error now names
+  only the command words, the exit code and a fixed hint, for example `` `gws calendar events
+  list` failed (exit 2); run it by hand to see why; bin/gws-reauth fixes an expired login ``.
+  `gws`'s error output is no longer read at all, and no timeout chains the command line. Every
+  caller already logged by class only, so this was reachable only through an uncaught error.
 
 ### Fixed — a Krisp ingest into a test or demo database no longer reads your Google Calendar and Contacts (GWS-T1)
 

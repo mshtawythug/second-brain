@@ -17,7 +17,7 @@ import pytest
 from typer.testing import CliRunner
 
 from brain.cli import app
-from brain.errors import DirectoryRefreshError, describe_failure
+from brain.errors import DirectoryRefreshError, GwsTimeoutError, describe_failure
 from brain.gws import real_gws_runner
 from tests.gws_stub_fixtures import FAILING, SYNTH_STDERR, gws_on_path
 
@@ -32,17 +32,31 @@ def test_a_failing_gws_error_carries_its_exit_code_and_hint_and_no_stderr(
     cap = {"max_stdout_bytes": 4096} if capped else {}
 
     with pytest.raises(DirectoryRefreshError) as caught:
-        real_gws_runner(ARGV, **cap)  # type: ignore[arg-type]
+        real_gws_runner(ARGV, **cap)
 
     error = caught.value
     assert str(error) == (
-        "gws command failed (exit 3); run the same gws command by hand to see why; "
+        "`gws people otherContacts list` failed (exit 3); run it by hand to see why; "
         "bin/gws-reauth fixes an expired login"
     )
     assert describe_failure(error) == "DirectoryRefreshError[exit 3]"
     shown = "".join(traceback.format_exception(error))
     assert SYNTH_STDERR not in shown and "person-a@" not in shown, shown
     assert error.__cause__ is None
+
+
+def test_a_timed_out_gws_error_does_not_chain_the_argv(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """FT-01: a ``TimeoutExpired``'s text is the full argv; it is not the cause."""
+    gws_on_path(tmp_path, monkeypatch, "exec /bin/sleep 5")
+
+    with pytest.raises(GwsTimeoutError) as caught:
+        real_gws_runner(ARGV, timeout=0.2)
+
+    shown = "".join(traceback.format_exception(caught.value))
+    assert "person-a@" not in shown and "--params" not in shown, shown
+    assert caught.value.__cause__ is None
 
 
 def test_the_directory_refresh_cli_never_shows_gws_stderr(

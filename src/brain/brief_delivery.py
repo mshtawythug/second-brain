@@ -114,8 +114,8 @@ def run_gws(
 ) -> str:
     """Run one ``gws`` command; return its stdout, or raise :class:`DeliveryError`.
 
-    The argv holds the message body, so no message here quotes it, and a timeout's own text
-    (which does) is only the cause. ``which`` is the test seam for the binary's path.
+    The argv holds the message body, so no message here quotes it, and a timeout is not
+    chained: its own text is that argv (FT-01). ``which`` is the test seam for the binary's path.
     """
     if gws_disabled(os.environ):  # GWS-T1: nothing is spawned while the switch is on
         raise DeliveryError("gws is disabled", log_detail=f"gws disabled by {GWS_DISABLED_ENV}")
@@ -132,10 +132,10 @@ def run_gws(
             timeout=timeout_s,
             check=False,
         )
-    except subprocess.TimeoutExpired as exc:
+    except subprocess.TimeoutExpired:
         raise DeliveryError(
             "gws timed out", log_detail=f"timed out after {timeout_s:g}s"
-        ) from exc
+        ) from None
     except OSError as exc:
         raise DeliveryError("could not run gws", log_detail="could not run gws") from exc
     if proc.returncode != 0:
