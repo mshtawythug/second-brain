@@ -81,7 +81,8 @@ def _tree() -> dict[str, Any]:
         _leaf(DEEP_ID, DEEP_TITLE, "zeta/deep/deep.md"),
         _leaf(LONG_ID, LONG_TITLE, "zeta/deep/long.md"),
     ])
-    root = _folder("", [], [ingested, *fillers, media, _folder("zeta", [], [deep])])
+    scratch = _folder("__scratch", [_leaf("n-scratch", "Synthetic Scratch", "__scratch/s.md")])
+    root = _folder("", [], [scratch, ingested, *fillers, media, _folder("zeta", [], [deep])])
     return {**root, "count": root["note_count"], "empty_hint": ""}
 
 
@@ -241,6 +242,55 @@ def test_opening_a_visible_note_does_not_move_the_rail(make_page: Any) -> None:
     assert page.evaluate("() => document.querySelector('.rail').scrollTop") == 0
 
 
+_DISPATCH = """async (patch) => {
+    const { dispatch } = await import('/static/js/store.js');
+    dispatch(patch);
+}"""
+
+
+def test_reopening_the_same_note_after_home_reveals_it_again(make_page: Any) -> None:
+    page = make_page(query=f"?id={DEEP_ID}")
+    _wait_selected(page, DEEP_ID)
+    page.evaluate(f"(n) => ({_FOLDER_JS})(n).click()", "deep")
+    assert _folder_state(page, "deep") == "false"
+    page.evaluate(_DISPATCH, {"selectedId": None, "note": None})  # Home: nothing open
+    open_note(page, DEEP_ID, DEEP_TITLE)                          # Back, ⌘P or search
+    _wait_selected(page, DEEP_ID)
+    assert _folder_state(page, "deep") == "true"
+    assert _note_row(page, DEEP_ID).get_attribute("tabindex") == "0"
+
+
+def test_following_the_same_folder_again_reveals_it_again(make_page: Any) -> None:
+    page = make_page()
+    page.evaluate(_DISPATCH, {"folder": "media"})
+    assert _folder_state(page, "media") == "true"
+    page.evaluate(f"(n) => ({_FOLDER_JS})(n).click()", "media")
+    assert _folder_state(page, "media") == "false"
+    page.evaluate(_DISPATCH, {"folder": ""})
+    page.evaluate(_DISPATCH, {"folder": "media"})
+    assert _folder_state(page, "media") == "true"
+
+
+def test_a_row_hidden_under_the_sticky_head_is_scrolled_clear(make_page: Any) -> None:
+    # The row is inside the rail's box but under the sticky .rail-head: a check
+    # against the rail's own top would call it visible and leave it hidden.
+    page = make_page(init_script=f"localStorage.setItem('brain-ui-expanded', "
+                                 f"'[\"{FILLER[0]}\"]');")
+    hidden = page.evaluate("""(id) => {
+        const rail = document.querySelector('.rail');
+        const row = document.querySelector(`#tree a[href="?id=${id}"]`);
+        const offset = row.getBoundingClientRect().top - rail.getBoundingClientRect().top;
+        rail.scrollTop = rail.scrollTop + offset - 4;
+        const box = row.getBoundingClientRect();
+        const head = document.querySelector('.rail-head').getBoundingClientRect();
+        return box.top >= rail.getBoundingClientRect().top && box.top < head.bottom;
+    }""", FIRST_ID)
+    assert hidden, "the setup must park the row under the sticky head"
+    open_note(page, FIRST_ID, FIRST_TITLE)
+    _wait_selected(page, FIRST_ID)
+    _wait_note_visible(page, FIRST_ID)
+
+
 def test_the_open_notes_folder_can_still_be_collapsed(make_page: Any) -> None:
     page = make_page(query=f"?id={DEEP_ID}")
     _wait_selected(page, DEEP_ID)
@@ -280,7 +330,13 @@ def test_a_leading_underscore_is_dropped_from_folder_names(make_page: Any) -> No
     assert _folder_state(page, "ingested") == "false"
     assert _folder_state(page, "_ingested") is None
     page.evaluate(f"(n) => ({_FOLDER_JS})(n).click()", "ingested")
-    assert _folder_state(page, "manual") == "false"  # only a leading "_" goes
+    assert _folder_state(page, "manual") == "false"
+
+
+def test_only_one_leading_underscore_is_dropped(make_page: Any) -> None:
+    page = make_page()
+    assert _folder_state(page, "_scratch") == "false"
+    assert _folder_state(page, "scratch") is None
 
 
 def test_labels_go_through_display_title(make_page: Any) -> None:
