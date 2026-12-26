@@ -526,7 +526,13 @@
   .graph-chip, .graph-link, .graph-relation { min-block-size: 2.75rem; }
   .graph-search, .graph-switch { min-block-size: 2.75rem; }
 }
-/* 781–1599 px: two deliberate rows (GS-00b design review of MINOR-A). Row 1 holds
+/* 781–1279 px: the filter groups (inside the display: contents wrapper) go after
+   the tools, so mode, search and the tools share the first row and the filters
+   wrap below, instead of five icon buttons stranded on a row of their own. */
+@media (min-width: 781px) and (max-width: 1279px) {
+  .graph-filters > * { order: 1; }
+}
+/* 1280–1599 px: two deliberate rows (GS-00b design review of MINOR-A). Row 1 holds
    the controls of fixed width: mode, search, Tags, Show unconnected, All links,
    Colour by and the tools. Row 2 holds Tier and Source, the groups that grow with
    the corpus (every group on one row needs about 1,650 px with one source, and
@@ -534,7 +540,7 @@
    gap taken back) starts row 2, only when Tier or Source is shown, so a view
    without them (Plain) stays one row. ≤780 px the wrapper is a flex box of its
    own, folded behind Filters, so none of this applies. */
-@media (min-width: 781px) and (max-width: 1599px) {
+@media (min-width: 1280px) and (max-width: 1599px) {
   .graph-filters > .graph-tiers, .graph-filters > .graph-sources { order: 2; }
   .graph-toolbar:has(.graph-tiers:not([hidden]))::after,
   .graph-toolbar:has(.graph-sources:not([hidden]))::after {

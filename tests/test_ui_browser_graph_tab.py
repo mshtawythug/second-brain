@@ -757,12 +757,12 @@ _TOOLBAR_ROWS = """() => {
 _SOURCES = ("krisp", "slack", "gmail", "manual", "calendar")
 
 
-def _five_source_api(hidden: int) -> H.Api:
+def _five_source_api(hidden: int, sources: int = 5) -> H.Api:
     """The clique, spread over five sources (the preview corpus has five), with a
     5-digit hidden count: the widest toolbar a real corpus shows."""
     api = _clique_api()
     graph = H.clique_graph()
-    nodes = [{**n, "source": _SOURCES[i % len(_SOURCES)]} for i, n in enumerate(graph["nodes"])]
+    nodes = [{**n, "source": _SOURCES[i % sources]} for i, n in enumerate(graph["nodes"])]
     api.stubs["/api/graph"] = {**graph, "nodes": nodes, "hidden_derived": hidden}
     return api
 
@@ -776,17 +776,18 @@ def _rows_of(pg: Any) -> dict[str, int]:
             for name, c in rows["items"]}
 
 
-@pytest.mark.parametrize("width", [1280, 1440])
+@pytest.mark.parametrize(("width", "sources"), [(1280, 5), (1440, 5), (1599, 1)])
 @pytest.mark.parametrize("mode", ["global", "plain"])
-def test_the_toolbar_keeps_two_deliberate_rows_at_781_to_1599(
-    page_for: Any, mode: str, width: int
+def test_the_toolbar_keeps_two_deliberate_rows_at_1280_to_1599(
+    page_for: Any, mode: str, width: int, sources: int
 ) -> None:
     """GS-00b design review of MINOR-A (MINOR-6): one row cannot hold every filter
     group for a real corpus, so at 781-1599 px the fixed-width controls share row
     one (mode, search, Show unconnected, All links, Colour by, the tools) and the
-    groups that grow with the corpus (Tier, Source) take row two. Plain, with no
-    Tier or Source, stays one row. Nothing folds above 780."""
-    page = page_for(_five_source_api(33_288), viewport={"width": width, "height": 900})
+    groups that grow with the corpus (Tier, Source) take row two, even at 1599 with
+    one source, where Tier alone would fit row one. Plain, with no Tier or Source,
+    stays one row. Nothing folds above 780."""
+    page = page_for(_five_source_api(33_288, sources), viewport={"width": width, "height": 900})
     H.open_tab(page.pg)
     if mode == "plain":
         page.pg.click('#tab-graph .graph-modes [data-value="plain"]')
@@ -809,7 +810,7 @@ def test_the_toolbar_keeps_two_deliberate_rows_at_781_to_1599(
         "#tab-graph .graph-tiers .graph-chip, #tab-graph .graph-sources .graph-chip",
         "cs => cs.map((c) => { const r = c.getBoundingClientRect();"
         " return c.offsetParent !== null && r.left >= 0 && r.right <= innerWidth; })")
-    assert len(chips) == 3 + 1 + len(_SOURCES) and all(chips), "every chip is visible"
+    assert len(chips) == 3 + 1 + sources and all(chips), "every chip is visible"
 
 
 @pytest.mark.parametrize(("width", "mode", "shown"), [

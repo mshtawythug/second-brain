@@ -1859,14 +1859,14 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
   built and the backbone hid some, or it is already on. While it is off it reads "All links · N
   hidden", and its title and accessible description say "N weaker shared-participant links are
   hidden. Turn on to show every derived link." No canvas notice repeats it: the notice covered the
-  canvas's bottom-left on every default view of a large corpus (GS-00b MINOR-4). At 781–1599 px
+  canvas's bottom-left on every default view of a large corpus (GS-00b MINOR-4). At 1280–1599 px
   Global's and the Workbench's toolbar is two deliberate rows: the controls of fixed width (mode,
   search, Show unconnected, this switch, Colour by, the tools) on the first, and Tier and Source, the
   groups that grow with the corpus, on the second. One row cannot hold every group for a real corpus
   (about 1,650 px with one source, and each source adds a chip), and a fold at ≤1599 was tried and
   rejected by the GS-00b design review: it hid the filter state at the owner's width for 19 px of
-  canvas. Plain, with no Tier or Source, stays one row. The filters still fold behind Filters only
-  at ≤780. There, the legend notes "N weaker links hidden" while the switch is off, in muted text with
+  canvas. Plain, with no Tier or Source, stays one row. At 781–1279 px the filter groups wrap below
+  the tools, as before. The filters still fold behind Filters only at ≤780. There, the legend notes "N weaker links hidden" while the switch is off, in muted text with
   no swatch, and only in a view that has the switch (GS-00b design NIT-B, NIT-D). The Filters badge
   counts the switch when it is on, and a Tags mode other than the default (MINOR-7); at ≤400 px a lit
   badge takes the place of the chevron and the leading icon, so the toggle stays on the modes row
@@ -2306,7 +2306,7 @@ iterations (a G5 change), and the coordinator decides which.
   `?derived=all`, so its diagnostics never count the backbone (§2.3). GS-00b (2026-12-26) applies the
   design review's carried follow-ups in §2.6; MINOR-2 (density by canvas area) stays with GS-12, which
   owns density, and NIT-4 (the fit clipping at 2,200) with GS-04. MINOR-6 (Global's toolbar on one
-  row at 1440) is closed as two deliberate rows at 781–1599 px (§2.3), the honest layout for a real
+  row at 1440) is closed as two deliberate rows at 1280–1599 px (§2.3), the honest layout for a real
   corpus. Research:
   `graph-scale-research.md` rev 2 (owner's plans folder, not in the repo).
 - **G13 GraphRAG entity-graph view: not this round.** Entities come from documents, so an entity node
