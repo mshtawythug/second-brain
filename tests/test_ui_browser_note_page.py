@@ -140,6 +140,45 @@ def test_a_folder_link_opens_the_folder_view_in_app(browser: Any, static_origin:
     page.wait_for_function("() => location.search.includes('folder=projects')")
     assert store_state(page, "state.folder") == "projects"
     assert page.url.split("?")[0] == before
+    # The folder view itself is on screen, not just the state (L5).
+    page.wait_for_selector("#discovery .disc-folder-view", state="visible")
+    assert "projects" in page.text_content("#discovery .view-head").lower()
+
+
+def test_a_folder_link_leaves_a_showing_search_for_the_folder_view(
+    browser: Any, static_origin: str
+) -> None:
+    """L6 ruling: a folder link while results show clears the query and opens the view."""
+    page = boot(browser, static_origin, ApiStub(_notes()))
+    _home_shown(page)
+    page.fill("#q", "synthetic")
+    page.wait_for_selector("#results .result", state="visible")
+
+    page.click('.note-body p a[data-brain-link-kind="folder"]')
+
+    page.wait_for_selector("#discovery .disc-folder-view", state="visible")
+    assert page.input_value("#q") == ""
+    assert store_state(page, "state.q") == ""
+    assert page.locator("#results .result").count() == 0
+    page.wait_for_function("() => !new URLSearchParams(location.search).has('q')")
+    assert "folder=projects" in page.url
+
+
+def test_a_folder_link_on_a_phone_shows_the_list_and_moves_focus(
+    browser: Any, static_origin: str
+) -> None:
+    """At 375 the note page hides the list: the link must show it (design H1)."""
+    page = boot(browser, static_origin, ApiStub(_notes()), width=375, height=900)
+    _home_shown(page)
+    page.evaluate("() => { document.body.dataset.view = 'note'; }")
+
+    page.focus('.note-body p a[data-brain-link-kind="folder"]')
+    page.keyboard.press("Enter")
+
+    page.wait_for_selector("#discovery .disc-folder-view .view-head", state="visible")
+    assert page.evaluate("document.body.dataset.view") == "list"
+    page.wait_for_function(
+        "() => document.activeElement?.classList.contains('disc-back')", timeout=5000)
 
 
 def test_a_tag_link_sets_the_tag_filter(browser: Any, static_origin: str) -> None:
@@ -152,20 +191,20 @@ def test_a_tag_link_sets_the_tag_filter(browser: Any, static_origin: str) -> Non
     assert store_state(page, "state.filters.tag") == "retro"
 
 
-def test_the_tag_index_link_asks_for_the_tag_picker(browser: Any, static_origin: str) -> None:
+def test_the_tag_index_link_opens_the_tag_picker(browser: Any, static_origin: str) -> None:
+    """The real handler (filters.js) answers: the Tag picker's popover opens (L5)."""
     page = boot(browser, static_origin, ApiStub(_notes()))
     _home_shown(page)
-    page.evaluate(
-        """async () => {
-            const store = await import("/static/js/store.js");
-            window.__asked = 0;
-            store.onUiRequest("tag-picker", () => { window.__asked += 1; });
-        }"""
-    )
+    trigger = "#f-tag-picker"
+    popover = "#" + page.get_attribute(trigger, "aria-controls")
+    assert page.locator(popover).is_hidden()
 
     page.click('.note-body a[href="?view=tags"]')
 
-    assert page.evaluate("window.__asked") == 1
+    page.wait_for_selector(popover, state="visible")
+    assert page.get_attribute(trigger, "aria-expanded") == "true"
+    # The stub's two tags are each used once, so the picker folds them (PR-P).
+    assert "Show 2 tags used once" in page.text_content(popover)
 
 
 def test_an_id_link_that_is_not_id_shaped_is_ignored(browser: Any, static_origin: str) -> None:

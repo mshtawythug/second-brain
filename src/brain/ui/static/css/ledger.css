@@ -93,10 +93,6 @@ kbd.hint {
   font-family: var(--font-mono); font-size: var(--t-meta);
   color: var(--ink-muted);
 }
-.meta-sub {
-  font-family: var(--font-mono); font-size: var(--t-meta);
-  color: var(--ink-muted);
-}
 /* The text-only fallback notice (RM-03). Amber, the draft flag's colour,
    because it qualifies the results rather than reporting a failure: the
    oxide danger colour is reserved for destructive actions. No author

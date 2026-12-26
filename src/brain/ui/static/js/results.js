@@ -76,7 +76,6 @@ export function renderResults() {
      disabling the buttons on that render would destroy the focus of the very
      click that started it, on every page turn. The list below it is cleared
      either way, so a live pager over a "searching…" ledger is momentary. */
-  $("meta-sub").textContent = "";
   host.setAttribute("aria-busy", state.searchStatus === "loading" ? "true" : "false");
   if (state.searchStatus === "loading") {
     $("meta").textContent = "Searching…";
