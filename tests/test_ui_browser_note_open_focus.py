@@ -348,22 +348,29 @@ def test_arrowing_on_in_the_tree_while_a_palette_pick_loads_keeps_focus_there(
         page.context.close()
 
 
-def test_a_palette_pick_from_a_tree_folder_focuses_the_title(
-        browser: Any, origin: str) -> None:
-    """#191 design/audit: a folder row has no href; it is still the same tree item
-    after the rebuild (renderTree restores it by tree id), so the palette's
-    pick moves focus to the title rather than leaving the open silent."""
+FOLDER_ROW = '#tree div.tree-label[role="treeitem"]'
+
+
+def _stubs_with_a_folder() -> dict[str, Any]:
+    """STUBS plus a filed note, so the tree has a folder row (which has no href)."""
     filed = note_payload("r-003", "Synthetic result 3", "A filed synthetic body.",
                          vault_path="synthetic-folder/r-003.md")
     tree = tree_for([NOTE, OTHER, filed])
     # The rail drops folders with no vault notes (tree.js pruneIngested).
     tree["children"] = [{**child, "note_count": 1, "vault_count": 1}
                         for child in tree["children"]]
-    stubs = {**STUBS, "/api/tree": tree}
-    loaded = boot(browser, origin, stubs=stubs, width=1920)
+    return {**STUBS, "/api/tree": tree}
+
+
+def test_a_palette_pick_from_a_tree_folder_focuses_the_title(
+        browser: Any, origin: str) -> None:
+    """#191 design/audit: a folder row has no href; it is still the same tree item
+    after the rebuild (renderTree restores it by tree id), so the palette's
+    pick moves focus to the title rather than leaving the open silent."""
+    loaded = boot(browser, origin, stubs=_stubs_with_a_folder(), width=1920)
     page = loaded.page
     try:
-        folder = page.locator('#tree div.tree-label[role="treeitem"]').first
+        folder = page.locator(FOLDER_ROW).first
         folder.wait_for(state="visible")
         folder.focus()
         page.keyboard.press("Control+p")
@@ -373,6 +380,42 @@ def test_a_palette_pick_from_a_tree_folder_focuses_the_title(
 
         page.wait_for_function(TITLE_HAS_FOCUS, timeout=5000)
         assert page.text_content("#inspector .note-title") == "Synthetic result 2"
+        assert page.evaluate(ANNOUNCED) == ""
+    finally:
+        page.context.close()
+
+
+def test_back_from_a_tree_folder_focuses_the_title(browser: Any, origin: str) -> None:
+    """#191 design: Back while a folder row has focus is not a tree open; the
+    folder row is rebuilt as the same tree item, so focus goes to the title of
+    the note Back opened and nothing is announced."""
+    loaded = boot(browser, origin, stubs=_stubs_with_a_folder(), width=1920)
+    page = loaded.page
+    try:
+        page.click(f'#discovery a.disc-row[href="?id={NOTE_ID}"]')
+        page.wait_for_function(TITLE_HAS_FOCUS, timeout=5000)
+        page.keyboard.press("Control+p")
+        page.wait_for_selector("dialog.palette[open] input", state="visible")
+        page.keyboard.type("result 2")
+        page.keyboard.press("Enter")
+        page.wait_for_function(
+            "() => document.querySelector('#inspector .note-title')?.textContent"
+            " === 'Synthetic result 2'", timeout=5000)
+        folder = page.locator(FOLDER_ROW).first
+        folder.wait_for(state="visible")
+        folder.focus()
+
+        page.go_back()
+
+        page.wait_for_function(
+            "() => document.activeElement?.matches('#inspector .note-title')"
+            " && document.activeElement.textContent === 'Synthetic result 1'", timeout=5000)
+        # A keyboard user sees where focus went (design LOW on #194).
+        assert page.evaluate("() => document.activeElement.matches(':focus-visible')")
+        # An announcement is written 50 ms after the open (note_announce.js). A
+        # timer queued now fires after any such timer, so the region is read
+        # once a misfired one would have landed (audit observation on #194).
+        page.evaluate("() => new Promise((resolve) => setTimeout(resolve, 200))")
         assert page.evaluate(ANNOUNCED) == ""
     finally:
         page.context.close()
