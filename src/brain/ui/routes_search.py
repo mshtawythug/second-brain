@@ -168,6 +168,8 @@ async def search(request: Request) -> JSONResponse:
         # the only part that could name someone only confidential notes mention, so the
         # message is fixed. ``filter_kwargs`` carries no person today, so this is
         # defence in depth for a future person filter, like ``_second_layer``.
+        # Such a filter must also resolve with ``public_only`` while titles are withheld:
+        # success versus this 400 would otherwise still tell a namesake apart.
         raise UiBadRequest(PERSON_AMBIGUOUS_MESSAGE, code="person_unresolved") from exc
     except psycopg.Error as exc:
         raise db_guard(exc) from exc
