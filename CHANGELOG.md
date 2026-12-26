@@ -249,6 +249,20 @@ to `compare/v0.4.0...HEAD`. -->
   and captures only from a `brain ui` whose `/api/health` reports `"demo": true` (the `brain
   demo` sandbox).
 
+### Fixed — a Krisp ingest into a test or demo database no longer reads your Google Calendar and Contacts (GWS-T1)
+
+- After it ingests, `brain ingest-stdin --source krisp` refreshes the Calendar and Contacts
+  directory through `gws`. It now skips that refresh when the database is a scratch one: its name
+  ends in `_test` or it is the `brain demo` database, and it is not on a production port or named
+  `second_brain`. Production behaviour is unchanged. The explicit commands (`ingest-gmail`,
+  `ingest-calendar`, `vault directory refresh`, `vault relink-derived`) are unchanged.
+- New `BRAIN_GWS_DISABLED=1`: no `gws` process is started at all, for reads, for brief
+  delivery or by `bin/gws-reauth`. Each command reports the refusal the way it already reports a
+  missing `gws`. A value that is not a boolean also disables `gws`. See `docs/configuration.md`.
+- The test suite can no longer reach the installed `gws`: it runs with the switch on and a
+  recording stand-in `gws` first on `PATH`. Before, an unfaked `vault relink-derived` in two tests
+  read the real Calendar and Contacts.
+
 ### Fixed — an ambiguous `person` names no confidential-only candidate over HTTP
 
 - When a `person` filter matches more than one person, the error lists up to five candidate
