@@ -1364,7 +1364,7 @@ def test_the_ingested_subtree_is_hidden_until_asked_for(page: Any) -> None:
     buries the half that was written by hand.
     """
     _mount_toggle(page)
-    assert "_ingested" not in _folder_names(page), (
+    assert "ingested" not in _folder_names(page), (
         "the ingested mirror is visible on load — the toggle is defaulting ON"
     )
     assert "projects" in _folder_names(page), (
@@ -1404,16 +1404,16 @@ def test_every_folder_count_drops_by_exactly_its_ingested_leaf_count(
     page.locator(".show-ingested input").check()
     page.wait_for_function(
         """() => [...document.querySelectorAll('.tree-folder > .tree-label')]
-              .some((e) => e.textContent.includes('_ingested'))"""
+              .some((e) => e.textContent.includes('ingested'))"""
     )
     shown = _folder_counts(page)
     assert shown.get("projects") == "4", (
         f"with ingested shown, projects must count all 4 of its notes; got "
         f"{shown.get('projects')!r} — the badge is not recounting on toggle"
     )
-    assert shown.get("_ingested") == "3", (
+    assert shown.get("ingested") == "3", (
         f"the ingested mirror should report its 3 leaves; got "
-        f"{shown.get('_ingested')!r}"
+        f"{shown.get('ingested')!r}"
     )
     # The delta is the whole claim, stated as one assertion rather than left
     # for the reader to compute from the two above.
@@ -1430,14 +1430,14 @@ def test_the_arrow_keys_never_walk_into_a_hidden_ingested_note(
     A rail that filtered the DOM but handed the UNFILTERED tree to
     flattenVisible would render correctly and navigate into items that are not
     on screen — focus would appear to vanish. Home lands on the first visible
-    item, which must be "archive" and never "_ingested".
+    item, which must be "archive" and never "ingested".
     """
     _mount_toggle(page)
     page.locator('[role="treeitem"]').first.focus()
     page.keyboard.press("Home")
     assert _focused_label(page) == "archive", (
         f"Home landed on {_focused_label(page)!r}; with ingested hidden the "
-        "first visible item is 'archive'. Landing on '_ingested' means "
+        "first visible item is 'archive'. Landing on 'ingested' means "
         "navigation is reading a different tree than the DOM."
     )
 
@@ -1448,13 +1448,13 @@ def test_the_toggle_survives_a_reload(page: Any) -> None:
     page.locator(".show-ingested input").check()
     page.wait_for_function(
         """() => [...document.querySelectorAll('.tree-folder > .tree-label')]
-              .some((e) => e.textContent.includes('_ingested'))"""
+              .some((e) => e.textContent.includes('ingested'))"""
     )
 
     page.reload()
     page.wait_for_selector('[role="treeitem"]', state="attached")
     _mount_toggle(page)
-    assert "_ingested" in _folder_names(page), (
+    assert "ingested" in _folder_names(page), (
         "the toggle reset to OFF across a reload — the preference is not "
         "persisted, so the reader re-sets it on every visit"
     )
@@ -1476,9 +1476,9 @@ def test_the_krisp_feed_is_grouped_by_month_newest_first(page: Any) -> None:
     page.locator(".show-ingested input").check()
     page.wait_for_function(
         """() => [...document.querySelectorAll('.tree-folder > .tree-label')]
-              .some((e) => e.textContent.includes('_ingested'))"""
+              .some((e) => e.textContent.includes('ingested'))"""
     )
-    page.locator('.tree-label', has_text="_ingested").first.click()
+    page.locator('.tree-label', has_text="ingested").first.click()
     page.wait_for_function(
         """() => [...document.querySelectorAll('.tree-folder > .tree-label')]
               .some((e) => e.textContent.includes('krisp'))"""
@@ -1511,7 +1511,7 @@ def test_a_month_header_is_not_a_stop_on_the_arrow_key_path(page: Any) -> None:
     page.locator(".show-ingested input").check()
     page.wait_for_function(
         """() => [...document.querySelectorAll('.tree-folder > .tree-label')]
-              .some((e) => e.textContent.includes('_ingested'))"""
+              .some((e) => e.textContent.includes('ingested'))"""
     )
     assert page.locator('.month-header[role="treeitem"]').count() == 0, (
         "a month header is exposed as a treeitem"
