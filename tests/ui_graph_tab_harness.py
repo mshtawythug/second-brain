@@ -219,6 +219,8 @@ def open_filters(page: Any) -> None:
         "() => { const t = document.querySelector('#graph-filters-toggle');"
         " if (t && t.offsetParent !== null && t.getAttribute('aria-expanded') !== 'true')"
         " t.click(); }")
+    # The opened row shrinks the canvas; let the resize redraw land first.
+    page.evaluate("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
 
 
 def debug(page: Any) -> dict[str, Any]:
