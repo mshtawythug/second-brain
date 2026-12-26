@@ -178,14 +178,16 @@ def test_the_tag_index_link_opens_the_tag_picker(browser: Any, static_origin: st
     """The real handler (filters.js) answers: the Tag picker's popover opens (L5)."""
     page = boot(browser, static_origin, ApiStub(_notes()))
     _home_shown(page)
-    tag_picker = '.filters .picker:has(#f-tag)'
-    assert page.locator(f"{tag_picker} .picker-popover").is_hidden()
+    trigger = "#f-tag-picker"
+    popover = "#" + page.get_attribute(trigger, "aria-controls")
+    assert page.locator(popover).is_hidden()
 
     page.click('.note-body a[href="?view=tags"]')
 
-    page.wait_for_selector(f"{tag_picker} .picker-popover", state="visible")
-    assert page.get_attribute(f"{tag_picker} .picker-trigger", "aria-expanded") == "true"
-    assert "retro" in page.text_content(f"{tag_picker} .picker-list")
+    page.wait_for_selector(popover, state="visible")
+    assert page.get_attribute(trigger, "aria-expanded") == "true"
+    # The stub's two tags are each used once, so the picker folds them (PR-P).
+    assert "Show 2 tags used once" in page.text_content(popover)
 
 
 def test_an_id_link_that_is_not_id_shaped_is_ignored(browser: Any, static_origin: str) -> None:
