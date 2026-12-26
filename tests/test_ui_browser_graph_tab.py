@@ -740,3 +740,35 @@ def test_one_hidden_link_is_announced_in_the_singular(page_for: Any) -> None:
     assert page.pg.is_visible("#graph-derived-all")
     assert page.pg.get_attribute("#graph-derived-all", "aria-description") == (
         "1 weaker shared-participant link is hidden. Turn on to show every derived link.")
+
+
+_TOOLBAR_ROWS = """() => {
+  const bar = document.querySelector('#tab-graph .graph-toolbar');
+  const items = [...bar.querySelectorAll(':scope > *, :scope > .graph-filters > *')]
+    .filter((e) => getComputedStyle(e).display !== 'contents' && e.offsetParent !== null);
+  return { height: bar.getBoundingClientRect().height,
+    tops: [...new Set(items.map((e) => Math.round(e.getBoundingClientRect().top)))],
+    items: items.map((e) => [e.className, Math.round(e.getBoundingClientRect().top),
+                             Math.round(e.getBoundingClientRect().width)]) };
+}"""
+
+
+@pytest.mark.parametrize("mode", ["global", "plain"])
+def test_at_1440_the_toolbar_is_one_row_with_the_hidden_count_showing(
+    page_for: Any, mode: str
+) -> None:
+    """GS-00b design MINOR-A (MINOR-6): at 1440 the toolbar stays on one row with
+    the longest switch text a large corpus shows ("All links · 33,288 hidden")."""
+    api = _clique_api()
+    graph = H.clique_graph()
+    api.stubs["/api/graph"] = {**graph, "hidden_derived": 33_288}
+    page = page_for(api, viewport={"width": 1440, "height": 900})
+    H.open_tab(page.pg)
+    if mode == "plain":
+        page.pg.click('#tab-graph .graph-modes [data-value="plain"]')
+        page.pg.wait_for_function(H.READY)
+    _wait_switch_text(page.pg, "All links \u00b7 33,288 hidden")
+
+    rows = page.pg.evaluate(_TOOLBAR_ROWS)
+
+    assert len(rows["tops"]) == 1, rows
