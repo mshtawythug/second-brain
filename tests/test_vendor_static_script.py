@@ -22,7 +22,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, TracebackType
 from typing import Any, ClassVar
 
 import pytest
@@ -262,6 +262,9 @@ def test_the_tests_see_no_proxy() -> None:
 
 
 HOSTILE_REASON = "Bad\x1b[31m\rRed"
+MALFORMED_TARGET = "http://["  # urllib's parse raises ValueError("Invalid IPv6 URL")
+# ESC, a C1 CSI, and U+202E's UTF-8 bytes (read back as Latin-1, so \x80 is C1).
+HOSTILE_TARGET = "/x\x1b[2J\x9b31m\xe2\x80\xae"
 
 
 class _FakeRegistry(http.server.BaseHTTPRequestHandler):
@@ -269,8 +272,10 @@ class _FakeRegistry(http.server.BaseHTTPRequestHandler):
 
     ``/ok`` is a direct 200. ``/hop/<code>`` answers that status with a Location of
     ``/ok`` (or of ``?to=`` when given); ``/uri/<code>`` with only a ``URI`` header
-    of ``/ok``; ``/empty/<code>`` with an empty Location beside that URI header;
-    ``/bare/<code>`` with neither. ``/short`` promises more bytes than
+    of ``/ok``; ``/malformed/<code>?to=<header>`` and ``/hostile/<code>?to=<header>``
+    send ``MALFORMED_TARGET`` or ``HOSTILE_TARGET`` in that header;
+    ``/empty/<code>`` has an empty Location beside that URI header;
+    ``/bare/<code>`` has neither. ``/short`` promises more bytes than
     it sends, then hangs up; ``/hostile`` is a 500 whose reason phrase is
     ``HOSTILE_REASON``; ``/stall`` sends part of its body, then goes quiet
     until the server shuts down.
@@ -319,6 +324,10 @@ class _FakeRegistry(http.server.BaseHTTPRequestHandler):
         elif kind == "empty":
             self.send_header("Location", "")
             self.send_header("URI", "/ok")
+        elif kind in ("malformed", "hostile"):
+            # ?to= names the header: Location or URI.
+            value = MALFORMED_TARGET if kind == "malformed" else HOSTILE_TARGET
+            self.send_header(target, value)
         self.send_header("Content-Length", "0")
         self.end_headers()
 
@@ -506,6 +515,80 @@ def test_an_empty_location_is_still_the_location_urllib_follows() -> None:
         rf"to '{re.escape(base)}empty/302': ",
     ):
         vendor.fetch_url(f"{base}empty/302", allowed_prefix=base)
+
+
+@pytest.mark.parametrize("header", ["Location", "URI"])
+@pytest.mark.parametrize("code", [302, 300])
+def test_a_malformed_redirect_target_gets_the_clean_refusal(code: int, header: str) -> None:
+    """A 302's target is parsed by urllib before redirect_request; a malformed
+    one raised a bare ValueError (a traceback). A 300's is never parsed."""
+    label = " (URI header)" if header == "URI" else ""
+    with _fake_registry() as (base, hits), pytest.raises(
+        vendor.VendorError,
+        match=rf"^refusing redirect {code} from '{re.escape(base)}malformed/{code}\?to={header}' "
+        rf"to {re.escape(repr(MALFORMED_TARGET) + label)}: ",
+    ) as caught:
+        vendor.fetch_url(f"{base}malformed/{code}?to={header}", allowed_prefix=base)
+
+    assert hits == [f"/malformed/{code}?to={header}"]
+    # The dropped response is closed: the HTTPError's (300), or the one urllib
+    # handed http_error_302 before its parse raised (302).
+    cause = caught.value.__cause__
+    if isinstance(cause, urllib.error.HTTPError):
+        assert cause.fp.closed
+    else:
+        assert isinstance(cause, ValueError)
+        assert _frame_local(caught.tb, "http_error_302", "fp").closed
+
+
+def _frame_local(tb: TracebackType | None, function: str, name: str) -> Any:
+    """``name`` as ``function`` held it, read from a traceback's frames."""
+    while tb is not None:
+        frame = tb.tb_frame
+        if frame.f_code.co_name == function and name in frame.f_locals:
+            return frame.f_locals[name]
+        tb = tb.tb_next
+    raise AssertionError(f"no {function} frame holding {name!r}")
+
+
+@pytest.mark.parametrize("header", ["Location", "URI"])
+@pytest.mark.parametrize("code", [302, 300])
+def test_a_hostile_redirect_target_reaches_the_message_inert(code: int, header: str) -> None:
+    with _fake_registry() as (base, _hits), pytest.raises(vendor.VendorError) as caught:
+        vendor.fetch_url(f"{base}hostile/{code}?to={header}", allowed_prefix=base)
+
+    message = str(caught.value)
+    assert message.startswith(f"refusing redirect {code} "), message
+    assert message.isprintable(), message
+    assert ("(URI header)" in message) == (header == "URI"), message
+
+
+def test_a_literal_backslash_escape_is_not_mistaken_for_an_escaped_character() -> None:
+    real_esc = vendor._fetch_failed("https://x/y.tgz", "a\x1bb")
+    literal = vendor._fetch_failed("https://x/y.tgz", "a\\x1bb")
+
+    assert str(real_esc).endswith(r"failed: a\x1bb")
+    assert str(literal).endswith(r"failed: a\\x1bb")
+    assert str(real_esc) != str(literal)
+
+
+@pytest.mark.parametrize(
+    ("child", "shown"),
+    [
+        # A foreign namespace carries CR, LF and U+202E into the element name...
+        ('<path xmlns="urn:x&#13;&#10;&#x202e;" d="M0"/>', r"<{urn:x\r\n\u202e}path>"),
+        # ...or into an attribute name.
+        ('<path xmlns:e="urn:&#x202e;&#13;" e:d="M0"/>', r"<path {urn:\u202e\r}d>"),
+    ],
+)
+def test_hostile_svg_names_reach_the_icon_error_escaped(child: str, shown: str) -> None:
+    svg = SVG.replace("{name}", "alpha").replace("{body}", child).encode()
+
+    with pytest.raises(vendor.VendorError) as caught:
+        vendor.parse_icon("alpha", svg)
+
+    assert shown in str(caught.value)
+    assert str(caught.value).isprintable()
 
 
 def test_a_hostile_reason_phrase_reaches_the_message_escaped() -> None:

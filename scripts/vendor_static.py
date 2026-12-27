@@ -37,7 +37,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from email.message import Message
 from pathlib import Path
-from typing import IO
+from typing import IO, Any
 
 REGISTRY_HOST = "registry.npmjs.org"
 REGISTRY_PREFIX = f"https://{REGISTRY_HOST}/"
@@ -175,8 +175,11 @@ def _redirect_refused(
 def _printable(text: str) -> str:
     """``text`` with every non-printable character escaped (``\\x1b``, ``\\r``,
     ``\\u202e``): server-supplied text reaches the terminal as one inert line,
-    never as an ANSI sequence, a carriage return or a bidi override."""
-    return "".join(ch if ch.isprintable() else ascii(ch)[1:-1] for ch in text)
+    never as an ANSI sequence, a carriage return or a bidi override. A backslash
+    is doubled, so a literal ``\\x1b`` in the text never reads as an escaped ESC."""
+    return "".join(
+        "\\\\" if ch == "\\" else ch if ch.isprintable() else ascii(ch)[1:-1] for ch in text
+    )
 
 
 def _fetch_failed(source: str, why: str) -> VendorError:
@@ -197,6 +200,29 @@ class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
     urllib will not open) surfaces as an ``HTTPError``, which :func:`fetch_url`
     turns into the same refusal.
     """
+
+    def http_error_302(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: http.client.HTTPMessage,
+    ) -> Any:  # typeshed: _UrlopenRet (Any) | None
+        """urllib parses the target before :meth:`redirect_request` runs; a
+        malformed one (``http://[``) raises ``ValueError`` there. Refuse it with the
+        same message, naming the raw header value. Otherwise urllib's own handling
+        stands: :meth:`redirect_request` refuses, or (no Location/URI) it returns
+        ``None`` and the 3xx surfaces as the ``HTTPError`` :func:`fetch_url` refuses."""
+        try:
+            return super().http_error_302(req, fp, code, msg, headers)
+        except ValueError as error:
+            fp.close()
+            header = _redirect_header(headers)
+            target = headers.get(header) if header else None
+            raise _redirect_refused(code, req.full_url, target, header) from error
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
 
     def redirect_request(
         self,
@@ -289,11 +315,13 @@ def parse_icon(name: str, svg: bytes) -> list[Element]:
     elements: list[Element] = []
     for child in root:
         tag = child.tag.removeprefix(_SVG_NS)
+        # Names are escaped: a foreign namespace URI can carry CR, LF or U+202E.
+        # (Past these two checks tag and key are allowlisted plain names.)
         if tag not in ICON_ATTRS or len(child):
-            raise VendorError(f"{name}: <{tag}> is not an allowed leaf element")
+            raise VendorError(f"{name}: <{_printable(tag)}> is not an allowed leaf element")
         for key, value in child.attrib.items():
             if key not in ICON_ATTRS[tag]:
-                raise VendorError(f"{name}: <{tag} {key}> is not allowed")
+                raise VendorError(f"{name}: <{tag} {_printable(key)}> is not allowed")
             allowed = value == "currentColor" if key == "fill" else _GEOMETRY.fullmatch(value)
             if not allowed:
                 raise VendorError(f"{name}: <{tag} {key}={value!r}> is not allowed")
