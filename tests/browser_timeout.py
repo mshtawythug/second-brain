@@ -4,9 +4,9 @@ Loaded from ``tests/conftest.py`` (``pytest_plugins``). It lives in its own
 module because conftest is already far past the 800-line ceiling.
 
 **Why the browser tests, and only they.** A page that loops forever, such as
-graph.js's ``fitText`` with its binary search mutated to ``hi = mid``, never
-answers a Playwright call that has no timeout of its own, such as
-``page.evaluate``. Most tests that met that mutant failed at
+the retired ring's (PR-U) ``graph.js`` ``fitText`` with its binary search
+mutated to ``hi = mid``, never answers a Playwright call that has no timeout of
+its own, such as ``page.evaluate``. Most tests that met that mutant failed at
 ``wait_for_selector``'s own 30s timeout. One did not. MEASURED 2026-10-12: the
 CI browser command was still running after 45 minutes, stalled in
 tests/test_ui_browser_inspector_blocks.py, and that module alone was still

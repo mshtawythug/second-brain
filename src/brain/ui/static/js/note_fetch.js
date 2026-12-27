@@ -1,6 +1,6 @@
 /* One fetch-and-cache rule for the per-note blocks after the note.
  *
- * marginalia.js (backlinks), graph.js and related.js each fetch one thing about
+ * marginalia.js (backlinks), graph_rail.js and related.js each fetch one thing about
  * the open note and draw it after the note in `#inspector`. They used to carry
  * the same twenty lines each — a per-note cache, an in-flight set, a failure
  * sentinel, a stale-response guard, the cache key captured at request time —

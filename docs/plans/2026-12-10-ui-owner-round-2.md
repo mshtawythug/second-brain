@@ -492,7 +492,7 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 
 ## PR-U — rail graph card, ring retired (`feat/ui-graph-rail`): U2-02 §2.8, §2.10 (after PR-T and all of wave 2)
 
-- [ ] U1 `js/graph_rail.js` (opens tab modes only via `openGraph(mode, rootId)`; `main.js` import swapped): the rail card (full rail width, 22rem tall per the spec §2.8 ruling;
+- [ ] U1 `js/graph_rail.js` (opens tab modes only via `openGraph(mode, rootId)`; `main.js` import swapped): the rail card (full rail width, a 16rem drawing area per the spec §2.8 ruling as amended in PR-U (was 22rem tall);
       search, four buttons, depth control persisted, legend, ⌘/Ctrl+wheel zoom, states);
       `tests/test_ui_browser_graph_rail.py`: depth-1 labels at rest (≥8 of 12 visible at 1440, the rest
       culled only by overlap), every §2.11b row marked BR.

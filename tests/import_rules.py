@@ -1,8 +1,9 @@
 """Shared helper for the spec §6.5 import rule: a module's imports, as absolute names.
 
 Imported by ``tests/test_ui_routes_graph.py``, which holds the one
-parametrised §6.5 test over every phase-5 surface (``brain.ui.routes_graph``,
-``brain.ui.graph_layout``, ``brain.ui.routes_related``). It used to be two
+parametrised §6.5 test over every graph and related surface
+(``brain.ui.routes_graph``, ``brain.ui.graph_payload``, ``brain.ui.queries_graph``,
+``brain.ui.routes_related``). It used to be two
 copies — one per route test module — that resolved relative imports in two
 different ways; this is the one.
 
