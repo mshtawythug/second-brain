@@ -151,6 +151,22 @@ to `compare/v0.4.0...HEAD`. -->
   Only a click, Enter or Space on the tree itself counts as opening from the tree: a palette pick
   made while the tree has focus moves focus to the note's title like any other open.
 
+### Changed — `brain ui`: the side panel's Graph view card (U2-02 §2.8)
+
+- The **Graph view** card at the top of the note's side panel is drawn the same way as the Graph tab,
+  in place of the old ring of circles. It fills the panel's width, and the graph itself is 16rem tall. At rest it names
+  every note linked to or from the open note, unless two names would overlap.
+- **Search graph…** above the graph lights matching notes; Enter moves to the first match.
+- Four buttons open the Graph tab: **Local graph** and **Workbench** around this note, **Global graph
+  (plain)** and **Global graph**.
+- **Depth 1 · 2 · 3** under the graph shows notes one, two or three links away. Your choice is kept.
+- A plain mouse wheel scrolls the side panel; hold ⌘ or Ctrl to zoom the graph.
+- At depth 2 and 3 only the busiest notes past the first ring are named, and derived links fade as more
+  are drawn, so a busy note's card stays readable.
+- The card says when a note has no links, when the vault has none yet (and which command builds them),
+  and "+N more not shown" when a note has more neighbours than it can draw. A draft or a confidential
+  note says why it has no graph, and nothing is asked of the server for it.
+
 ### Added — `brain ui`: the Graph tab's Workbench mode (U2-02 §2.7)
 
 - A **Workbench** mode joins the Graph tab, between Local and Plain. It brings back v0.3.0's graph
@@ -262,9 +278,10 @@ to `compare/v0.4.0...HEAD`. -->
 
 - After it ingests, `brain ingest-stdin --source krisp` refreshes the Calendar and Contacts
   directory through `gws`. It now skips that refresh when the database is a scratch one: its name
-  ends in `_test` or it is the `brain demo` database, and it is not on a production port or named
-  `second_brain`. Production behaviour is unchanged. The explicit commands (`ingest-gmail`,
-  `ingest-calendar`, `vault directory refresh`, `vault relink-derived`) are unchanged.
+  ends in `_test`, is a per-worktree test suite database (`second_brain_test_<suffix>`) or is the
+  `brain demo` database, and it is not on a production port or named `second_brain`. Production
+  behaviour is unchanged. The explicit commands (`ingest-gmail`, `ingest-calendar`,
+  `vault directory refresh`, `vault relink-derived`) are unchanged.
 - New `BRAIN_GWS_DISABLED=1`: no `gws` process is started at all, for reads, for brief
   delivery or by `bin/gws-reauth`. Each command reports the refusal the way it already reports a
   missing `gws`. A value that is not a boolean also disables `gws`. See `docs/configuration.md`.

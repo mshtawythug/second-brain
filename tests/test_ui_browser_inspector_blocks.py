@@ -1,6 +1,6 @@
 """The ORDER of the cards in the note's rail (``#note-aside``), EXECUTED.
 
-Four modules draw a card into the rail (U2-12): ``js/graph.js``
+Four modules draw a card into the rail (U2-12): ``js/graph_rail.js``
 (``figure.local-graph``, "Graph view"), ``js/marginalia.js``
 (``section.marginalia``, "Table of contents"), ``js/related.js``
 (``nav.related-rail``) and ``js/backlinks.js`` (``nav.backlinks-rail``, "Linked
@@ -15,7 +15,7 @@ holds the note alone. This file exercises EVERY arrival order of the three
 fetches, by parking each response (``_HOLD``) and releasing them in turn. The
 refresh after a save is ``tests/test_ui_browser_refresh.py``.
 
-Same construction and the same harness as the graph and related suites
+Same construction and the same harness as the related and refresh suites
 (``tests/ui_graph_harness.py``); everything is reached through ``boot()``.
 Every id, title and snippet is synthetic. Run it by path:
 
@@ -31,6 +31,7 @@ import pytest
 from tests.ui_graph_harness import (
     _ERRORS,
     _HOLD,
+    GRAPH_READY,
     KINDS,
     ROOT_ID,
     _dispatch,
@@ -63,7 +64,7 @@ def test_blocks_keep_one_order_whatever_order_their_fetches_land(
 
     release_held(page, list(order))
     page.wait_for_selector("#note-aside > nav.related-rail")
-    page.wait_for_selector("#note-aside > figure.local-graph svg")
+    page.wait_for_selector(GRAPH_READY)
     page.wait_for_selector("#note-aside > .backlinks-rail a")
     assert_canonical_blocks(page, f"after arrival order {order}")
 

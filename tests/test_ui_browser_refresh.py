@@ -1,14 +1,15 @@
 """The note rail's blocks REFRESH after a save, EXECUTED in a real browser.
 
-``js/backlinks.js`` (Linked from), ``js/graph.js`` and ``js/related.js`` each
-cache per note, so before this a saved ``[[wikilink]]`` showed up in none of
-them until a full reload. ONE mechanism fixes all three: a successful save
-bumps the saved note's revision (``bumpNoteRevision`` in ``js/store.js``) and
-each module keys its cache on ``noteKey(id)`` — ``id`` plus that revision. So
-the saved note's entries stop matching and its blocks refetch; no other note's
-key moves, and nothing refetches on an ordinary dispatch.
+``js/backlinks.js`` (Linked from), ``js/graph_rail.js`` (the "Graph view" card)
+and ``js/related.js`` each cache per note, so before this a saved
+``[[wikilink]]`` showed up in none of them until a full reload. ONE mechanism
+fixes all three: a successful save bumps the saved note's revision
+(``bumpNoteRevision`` in ``js/store.js``) and each module keys its cache on
+``noteKey(id)`` — ``id`` plus that revision. So the saved note's entries stop
+matching and its blocks refetch; no other note's key moves, and nothing
+refetches on an ordinary dispatch.
 
-Same construction and harness as the graph and related suites
+Same construction and harness as the related and card-order suites
 (``tests/ui_graph_harness.py``); everything is reached through ``boot()``. The
 save is stubbed at the network layer (``PUT /api/notes/{id}``, the request
 ``saveNote`` in ``js/inspector.js`` sends). Every id, title and snippet is
@@ -30,10 +31,11 @@ from tests.ui_graph_harness import (
     _LINKS,
     _PUTS,
     _RELATED,
-    _REQUESTS,
     ALPHA_ID,
+    BIND_RAIL,
     BRAVO_ID,
     CHARLIE_ID,
+    GRAPH_READY,
     KINDS,
     LINKS_PAYLOAD,
     ROOT_ID,
@@ -42,9 +44,11 @@ from tests.ui_graph_harness import (
     _serve_related_fixture,  # noqa: F401 — registers `serve_related`
     _static_origin_fixture,  # noqa: F401 — registers `static_origin`, which `page` uses
     assert_canonical_blocks,
+    graph_neighbour_ids,
     graph_payload,
     related_payload,
     release_held,
+    requested,
     settle,
     start_open,
     wait_for_held,
@@ -74,37 +78,40 @@ def _open_settled(page: Any, note_id: str) -> None:
     """Open a note and wait until all three blocks are drawn from their fetches."""
     start_open(page, note_id)
     page.wait_for_selector("#note-aside > nav.related-rail")
-    page.wait_for_selector("#note-aside > figure.local-graph svg")
+    page.wait_for_selector(GRAPH_READY)
     page.wait_for_selector("#note-aside > .backlinks-rail a")
     settle(page)
 
 
 def _fetches(note_id: str) -> dict[str, int]:
-    return {k: _REQUESTS.count(f"/api/notes/{note_id}/{k}") for k in KINDS}
+    return {k: requested(note_id, k) for k in KINDS}
 
 
 def _shown(page: Any) -> dict[str, list[str]]:
-    return page.evaluate(
+    shown: dict[str, list[str]] = page.evaluate(
         """() => ({
             links: [...document.querySelectorAll('.backlinks-rail a')].map(a => a.textContent),
-            graph: [...document.querySelectorAll('.local-graph a.node')]
-                .map(a => a.getAttribute('data-note-id')),
             related: [...document.querySelectorAll('.related-rail a[data-note-id]')]
                 .map(a => a.getAttribute('data-note-id')),
         })"""
     )
+    return {**shown, "graph": graph_neighbour_ids(page)}
 
 
 #: True once ALL THREE blocks show the post-save neighbourhood. One condition
 #: over the three, because the three refetches are independent: waiting on one
-#: block and then settling two frames would race the other two.
-_SHOWS_N2_JS = """([linker, id]) => {
+#: block and then settling two frames would race the other two. The graph is a
+#: canvas, so its part reads the card's view (``window.__graphRail``, bound by
+#: :data:`BIND_RAIL`): the drawn ids other than the open note's, laid out.
+_SHOWS_N2_JS = """([linker, id, root]) => {
     const texts = (sel) => [...document.querySelectorAll(sel)].map((e) => e.textContent);
     const ids = (sel) => [...document.querySelectorAll(sel)]
         .map((e) => e.getAttribute("data-note-id"));
     const one = (list, value) => list.length === 1 && list[0] === value;
+    const view = window.__graphRail && window.__graphRail.railView();
+    const drawn = view ? view.debug().nodes.map((n) => n.id).filter((n) => n !== root) : [];
     return one(texts(".backlinks-rail a"), linker)
-        && one(ids(".local-graph a.node"), id)
+        && one(drawn, id)
         && one(ids(".related-rail a[data-note-id]"), id);
 }"""
 
@@ -115,8 +122,11 @@ def _wait_for_n2(page: Any) -> None:
     refresh goes red there, with the evidence, rather than as a bare timeout."""
     from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
+    page.evaluate(BIND_RAIL)
     with contextlib.suppress(PlaywrightTimeout):
-        page.wait_for_function(_SHOWS_N2_JS, arg=[N2_LINKER, BRAVO_ID], timeout=3000)
+        page.wait_for_function(
+            _SHOWS_N2_JS, arg=[N2_LINKER, BRAVO_ID, ROOT_ID], timeout=10_000
+        )
 
 
 def _save_an_edit(page: Any, text: str) -> None:
@@ -184,7 +194,7 @@ def test_an_unsaved_edit_does_not_refetch_and_other_notes_keep_their_cache(
         arg="Alpha Synthetic Note",
     )
     page.wait_for_selector("#note-aside > nav.related-rail")
-    page.wait_for_selector("#note-aside > figure.local-graph svg")
+    page.wait_for_selector(GRAPH_READY)
     page.wait_for_selector("#note-aside > .backlinks-rail a")
     settle(page)
     _open_settled(page, ROOT_ID)
@@ -229,7 +239,7 @@ def test_a_pre_save_response_landing_after_the_save_never_paints(page: Any) -> N
     """
     _HOLD.update({"related", "links"})
     start_open(page, ROOT_ID)
-    page.wait_for_selector("#note-aside > figure.local-graph svg")
+    page.wait_for_selector(GRAPH_READY)
     wait_for_held(page, 2)  # the PRE-save /related and /links, parked with N1 bodies
 
     _HOLD.clear()  # the post-save refetches are delivered as they arrive
@@ -238,7 +248,8 @@ def test_a_pre_save_response_landing_after_the_save_never_paints(page: Any) -> N
     _RELATED["payload"] = N2_RELATED
     _save_an_edit(page, "# Synthetic Root Note\n\nNow links [[Bravo Synthetic Note]].\n")
     assert len(_PUTS) == 1, f"precondition: the save never reached the server: {_PUTS}"
-    page.wait_for_function(_SHOWS_N2_JS, arg=[N2_LINKER, BRAVO_ID], timeout=5000)
+    page.evaluate(BIND_RAIL)
+    page.wait_for_function(_SHOWS_N2_JS, arg=[N2_LINKER, BRAVO_ID, ROOT_ID], timeout=10_000)
 
     # NOW deliver the two answers that were asked for before the save.
     release_held(page, ["related", "links"])

@@ -40,7 +40,7 @@ import {
 } from "/static/js/store.js";
 
 /* What a row with an empty title is called: a link with no text has no
-   accessible name. Same word graph.js uses. */
+   accessible name. */
 const UNTITLED = "Untitled";
 
 const RAIL_LABEL = "Related notes";
@@ -191,7 +191,7 @@ export function railRow({ id, title, vaultPath, iconName, detail = null, extra =
 
 /* Imported lazily, at click time, to keep this module out of the
    inspector <-> tree import cycle that store.js's header documents, the same
-   pattern, for the same reason, as backlinks.js and graph.js. */
+   pattern, for the same reason, as backlinks.js and graph_rail.js. */
 async function openNoteById(id) {
   const inspector = await import("/static/js/inspector.js");
   inspector.openNote(id);

@@ -2,13 +2,15 @@
 
 Split from ``tests/test_ui_routes_graph.py`` so that file stays under the 800-line
 ceiling; it reuses that module's seeding helpers and its ``client`` fixture rather
-than copying them. The ring's old shape stays tested there until PR-U retires it.
+than copying them. A request without ``depth`` is depth 1 (PR-U retired the
+ring's shape), so the cases parametrized over a bare URL pin that default.
 
-Covers: depth-3 traversal never crossing a confidential or draft bridge (both
-shapes), typed 400 ``invalid_depth``, the draft-root 403 ``graph_draft`` (both
-shapes), ``corpus_linked`` from the gated ``corpus_flags``, the withheld-bridge
-reachability recompute, the global graph, the one REPEATABLE READ snapshot, no
-``sensitivity`` anywhere, and the G14 evidence allowlist under both lenses.
+Covers: depth-3 traversal never crossing a confidential or draft bridge (with
+and without ``depth``), typed 400 ``invalid_depth``, the draft-root 403
+``graph_draft`` (with and without ``depth``), ``corpus_linked`` from the gated
+``corpus_flags``, the withheld-bridge reachability recompute, the global graph,
+the one REPEATABLE READ snapshot, no ``sensitivity`` anywhere, and the G14
+evidence allowlist under both lenses.
 
 All ids and titles are synthetic.
 """
@@ -156,7 +158,7 @@ def test_an_invalid_depth_is_a_typed_400(
 
 
 @pytest.mark.parametrize("url_suffix", ["/graph?depth=1", "/graph"])
-def test_a_draft_root_is_a_typed_403_on_both_shapes(
+def test_a_draft_root_is_a_typed_403_with_or_without_depth(
     test_db: psycopg.Connection, tmp_path: Path, fake_embedder: Any, url_suffix: str
 ) -> None:
     _set_draft(test_db, _make_doc(test_db, doc_id=DRAFT_ID, title="Unpublished Draft"))
