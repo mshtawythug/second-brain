@@ -17,6 +17,7 @@ import os
 
 import psycopg
 
+from brain.demo_identity import DEMO_DB_NAME
 from brain.errors import BrainError
 
 #: The prod database's ports (55432 current, 5433 historical) and name.
@@ -75,11 +76,9 @@ def effective_dbname(params: dict[str, str]) -> str:
 
 
 #: The names a scratch database carries: the test instances' ``*_test`` and the
-#: ``brain demo`` sandbox's database (``brain.demo.DEMO_DB_NAME``, restated here
-#: because ``brain.demo`` imports this module; ``tests/test_db_identity.py`` pins
-#: the two equal).
+#: ``brain demo`` sandbox's database (:data:`brain.demo_identity.DEMO_DB_NAME`, read
+#: from that import-free leaf because ``brain.demo`` itself imports this module).
 _SCRATCH_DB_SUFFIX = "_test"
-_DEMO_DB_NAME = "second_brain_demo"
 
 
 def is_prod_target(ports: list[int], dbname: str) -> bool:
@@ -110,4 +109,4 @@ def is_scratch_db(database_url: str) -> bool:
         return False
     if is_prod_target(ports, dbname):
         return False
-    return dbname.endswith(_SCRATCH_DB_SUFFIX) or dbname == _DEMO_DB_NAME
+    return dbname.endswith(_SCRATCH_DB_SUFFIX) or dbname == DEMO_DB_NAME
