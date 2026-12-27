@@ -34,7 +34,7 @@ from ..activity import (
     iter_ingested_docs,
     week_bounds,
 )
-from ..brief_page import IS_BRIEF_PAGE_SQL
+from ..brief_page import IS_BRIEF_PAGE_SQL, IS_REVIEW_PAGE_SQL
 from ..config import Config
 from ..enrichment import OllamaEnricher
 from ..people import _doc_participant_keys
@@ -229,9 +229,10 @@ def weekly_active_communities(
     its members' names and its stored summary, both drawn from every member's
     documents, so a filter on the block's ``docs`` alone was not enough.
 
-    A published daily brief's edges never count (BF-03, the shared ``IS_BRIEF_PAGE_SQL``): a
-    brief is synced back in and mentions the week's entities, so it alone could make a
-    community "active".
+    An edge from a weekly review page (:mod:`brain.brief_page`) never counts: once synced, the
+    page names the week's theme entities, so a re-run would weigh its own page. Nor does a
+    published daily brief's (BF-03, the shared ``IS_BRIEF_PAGE_SQL``): a brief is synced back in
+    and mentions the week's entities, so it alone could make a community "active".
     """
     gate = f"AND NOT {confidential_member_sql('gcm')}" if exclude_confidential else ""
     rows = conn.execute(
@@ -251,6 +252,7 @@ def weekly_active_communities(
             JOIN   documents d ON d.id = gec.document_id
             WHERE  gec.tenant_id = %s
               AND  d.ingested_at BETWEEN %s AND %s
+              AND  NOT {IS_REVIEW_PAGE_SQL}
               AND  NOT {IS_BRIEF_PAGE_SQL}
               {gate}
         ) AS edge_community
@@ -359,10 +361,13 @@ def _community_window_docs(
     outer scan is sufficient, since a document dropped here contributes neither
     an id, a title, nor a synthesis input.
 
-    A published daily brief is never a representative document, so its title never reaches the
-    synthesis either (BF-03, the shared ``IS_BRIEF_PAGE_SQL``; a frozen literal, no parameter).
+    A weekly review page (:mod:`brain.brief_page`) is never a theme's document, so a re-run does
+    not list its own page. Nor is a published daily brief, so its title never reaches the
+    synthesis either (BF-03, the shared ``IS_BRIEF_PAGE_SQL``; frozen literals, no parameter).
     """
-    where = ["d.ingested_at BETWEEN %s AND %s", f"NOT {IS_BRIEF_PAGE_SQL}"]
+    where = [
+        "d.ingested_at BETWEEN %s AND %s", f"NOT {IS_REVIEW_PAGE_SQL}", f"NOT {IS_BRIEF_PAGE_SQL}",
+    ]
     if exclude_confidential:
         where.append(not_confidential_sql("d"))
     where.append(

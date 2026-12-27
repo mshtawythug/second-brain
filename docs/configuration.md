@@ -670,11 +670,25 @@ a shell script and reads the switch from the shell's environment only, never fro
 `.env`: to stop it, export the variable. Each refuses before anything is
 spawned and reports it the way it already reports a missing `gws`: the Krisp and
 directory refreshes log a warning and carry on, `ingest-gmail` stops with one
-line, and delivery is skipped with one warning. A value that is not a boolean
-also disables `gws`, and is never quoted. An **empty** value counts as unset
-(`gws` allowed), and because it is set it also stops a `BRAIN_GWS_DISABLED=1` in
-`.env` from applying, so write the `1` literally rather than through a shell
-variable that may be empty. Use it in test, demo and agent shells.
+line, and delivery is skipped with one warning. Use it in test, demo and agent
+shells.
+
+`brain` and `bin/gws-reauth` read the value by the same rule, and it fails
+closed (`gws` disabled) whenever the value is not clearly off. The value is never
+quoted in any message.
+
+1. **Unset, or exactly empty** (`BRAIN_GWS_DISABLED=`): `gws` allowed. Because
+   an empty variable is still set, it also stops a `BRAIN_GWS_DISABLED=1` in
+   `.env` from applying, so write the `1` literally rather than through a shell
+   variable that may be empty.
+2. **Any non-ASCII character** anywhere in the value (a no-break space, a
+   zero-width space, a full-width space): disabled.
+3. **Any ASCII control character** other than space, tab, newline, vertical tab,
+   form feed and carriage return (for example `\x1c` or `\x7f`): disabled.
+4. **Only those six ASCII whitespace characters** are ignored, and only at the
+   ends. A value made of whitespace alone is **not** empty: it disables `gws`.
+5. What remains, in any case: `1`, `true`, `yes`, `on` disable; `0`, `false`,
+   `no`, `off` allow; anything else disables.
 
 Separately, a Krisp ingest into a **scratch database** never runs its implicit
 directory refresh, switch or not. Scratch means the database's name ends in
