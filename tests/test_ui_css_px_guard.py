@@ -50,7 +50,6 @@ FROZEN = frozenset({
     ("note.css", ".frontmatter", "gap", "2px"),
     ("components.css", ".modal", "box-shadow", "0 12px 40px oklch(0% 0 0 / 0.28)"),
     ("palette.css", ".palette", "box-shadow", "0 12px 40px oklch(0% 0 0 / 0.28)"),
-    ("graph.css", ".local-graph .node text", "font-size", "13.5px"),
 })
 
 def _allowed(decl: _Decl, px: float) -> bool:

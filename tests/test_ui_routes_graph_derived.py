@@ -1,7 +1,7 @@
 """`?derived=backbone|all` on both graph routes (GS-00).
 
 The routes parse ``derived`` against an exact allowlist (typed 400
-``invalid_derived`` otherwise, on either shape), default to the R2 backbone, keep
+``invalid_derived`` otherwise, with or without ``depth``), default to the R2 backbone, keep
 every root edge in a rooted payload, and count ``hidden_derived`` after the
 confidential gate. No ``sensitivity`` key or value appears under either mode.
 All ids, titles and evidence values are synthetic.

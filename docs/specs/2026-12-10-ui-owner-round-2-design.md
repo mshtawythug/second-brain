@@ -1769,21 +1769,34 @@ GET /api/notes/{id}/graph?depth=1..3 ─┴ graph_payload.build_payload ─▶  
 | Search / chips | search | search + chips | search + chips | search + chips | none |
 | Radius multiplier / exponent / ceiling | 1 / 0.5 / 10 | 2.5 / 0.85 / 25 | 2 / 0.85 / **12** (GS-00) | 2 / 0.85 / **12** (WB-scale) | 1 / 0.5 / 10 |
 | Hub threshold (incident links) | 6 | 6 | 12 | 8 | — |
-| Hub label multiplier | 1.7 | 1.7 | **1.3** (GS-00) | **1.3** (WB-scale) | **1.3** (GS-00) |
+| Hub label multiplier | **1.3** (PR-U) | 1.7 | **1.3** (GS-00) | **1.3** (WB-scale) | **1.3** (GS-00) |
 | Label max length | 30 | 10 | 20 | **20** (WB-scale) | 20 |
-| Font size / opacity scale | 0.6 / 1 | 1.0 / 6 | 1.0 / 6 | 1.0 / 6 | 0.6 / 1 |
+| Font size / opacity scale | **0.9** (PR-U) / 1 | 1.0 / 6 | 1.0 / 6 | 1.0 / 6 | 0.6 / 1 |
 | Wiki edge alpha | 1 | 0.3 | 0.25 | 0.25 | 1 |
-| Hub label budget (GS-00) | no | no | yes | **yes** (WB-scale) | yes |
-| Density-scaled edge alpha (GS-00) | no | no | derived edges | **derived edges** (WB-scale) | every edge |
+| Hub label budget (GS-00) | **yes** (PR-U) | no | yes | **yes** (WB-scale) | yes |
+| Density-scaled edge alpha (GS-00) | **derived edges** (PR-U) | no | derived edges | **derived edges** (WB-scale) | every edge |
 | Tag nodes (GS-00) | — | — | — | — | Off by default (chip: Off · Small · All) |
 
 **WB-scale** marks the Workbench-at-scale follow-up to GS-00 (§2.7), which gives the Workbench Global's
 values. Its density alpha is on derived edges only. On the clique fixture the written links are 327 of
 10,017, and they are the links the owner wrote.
 
+**PR-U** marks the rail card's owner-scale ruling (the coordinator's "apply the GS-00 budget rules so the
+rail card stays calm at owner scale"). The hub budget, derived density and 1.3x hub names are the
+Workbench's (a 1.7x hub name spanned half the 272 px card on the demo sandbox). Every
+depth-1 neighbour is still named at rest (§2.8), so the budget only thins names past depth 1 at depth 2-3.
+v0.3.0's 0.6 font is 7.2 px, which cannot be read in the card, so the rail draws at 0.9 (10.8 px). Its
+initial fit may zoom up to **2.0** (`RAIL_FIT_MAX_ZOOM`), not 1.0: at 1.0 a 13-note graph was 120 px across
+in a 250 px canvas. Its discs stop growing at zoom 1.0 (`discZoomMax`), so the fit spreads the notes
+without swelling their discs over their neighbours' names. It keeps 14 px free over and under the fitted
+nodes (`fitLabelRoom`), so no name is cut by the canvas's top or bottom edge. **The rail centres on the
+open note** (`anchorRoot`): the root alone feels a `forceX`/`forceY` of 0.5 towards the layout centre, so
+at depth 2-3 its own neighbours keep the inner ring. Every other view keeps the 1.0 fit cap, discs that
+scale with the zoom, no label room and no root anchor.
+
 Forces: charge `−100·repel` (`forceManyBody`), `forceCenter(centre)`, `forceLink.distance(linkDistance)`,
 `forceCollide(radius)` ×3 iterations, optional `forceRadial` (`GI:1036-1043`). Zoom extent [0.25, 4]
-(`GI:1844-1889`). Initial fit: 12% padding, never zoomed past 1.0 (`GI:1904-1933`).
+(`GI:1844-1889`). Initial fit: 12% padding, never zoomed past 1.0 (`GI:1904-1933`; the rail card: 2.0, PR-U).
 Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency multiplier
 `1 + clamp(1 − days/365, 0, 1)` where on (missing/invalid date → 1.0; future → 2.0) (`GI:245-268,1172-1200`).
 
@@ -1985,7 +1998,8 @@ Ported from `GI:334-385,880-1000,924-961`; `GS:332-490`.
 
 ### 2.8 The rail's "Graph view" card (the old sidebar)
 
-- Top of the right rail (U2-12), full rail width (18-20rem) and **22rem tall** — **ruling:** taller than the
+- Top of the right rail (U2-12), full rail width (18-20rem), with a **drawing area 16rem tall** (the card
+  about 26rem; PR-U's design review: a 22rem card left a 194 px canvas) — **ruling:** taller than the
   old `.graph-outer`'s 250 px (`GS:246-253`) because every depth-1 neighbour is now labelled at rest;
   the "bigger" the owner asked for is the full-pane Local mode, one button or ⌘G away. The card,
   in the Rail view config (§2.5): local graph of the open note, labels with hub boost and collision

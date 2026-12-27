@@ -72,7 +72,7 @@ export function watchTruncation(host, rowSelector, textSelector) {
 /* THE NOTE'S RAIL: its host, its card shape, and the order of its cards,
  * DEFINED ONCE (U2-12).
  *
- * Four modules draw a card into the rail, `#note-aside` — graph.js, marginalia.js
+ * Four modules draw a card into the rail, `#note-aside` — graph_rail.js, marginalia.js
  * (the table of contents), related.js and backlinks.js — and each re-renders
  * when ITS OWN fetch resolves. With a bare `appendChild` the order on screen
  * would be the order the network answered in. This list is the one source of

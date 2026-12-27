@@ -4,7 +4,8 @@ Imported by ``tests/test_ui_browser_layout.py`` (the grid, the rail cards, overf
 and ``tests/test_ui_browser_shell.py`` (the pane toggles, the drawers, the narrow
 top bar, the new-note dialog). One stub router serving a note whose rail has all
 four cards — Graph view, Table of contents, Related, Linked from — reusing the
-graph harness's payloads, so the two suites and the graph suites agree on the data.
+rail harness's payloads (``tests/ui_graph_harness.py``), so these suites and the rail suites
+agree on the data.
 
 **Deliberately not a ``test_*`` module and deliberately unmarked**, like
 ``tests/ui_graph_harness.py``: it holds no tests, so pytest never collects it, and
@@ -100,7 +101,7 @@ def _route(knobs: Knobs, route: Any) -> None:
     if supplementary is not None:
         note_id, kind = supplementary.groups()
         if kind == "graph":
-            ok({**graph_payload(), "id": note_id})
+            ok(graph_payload(root_id=note_id))
         elif kind == "links":
             ok({**LINKS_PAYLOAD, "id": note_id})
         else:

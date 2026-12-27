@@ -56,11 +56,16 @@ import { wireWatcherStatus } from "/static/js/watcher.js";
    document.body and subscribes to nothing, so it is order-free. wireMarginalia()
    subscribes to the store and draws INTO #inspector — see boot(). */
 import { wireMarginalia } from "/static/js/marginalia.js";
-/* graph.js has the SAME wiring constraint as marginalia.js: it subscribes and
-   draws into #inspector, so it is wired after subscribe(renderInspector). See
-   boot(). */
-import { wireGraph } from "/static/js/graph.js";
-/* related.js has the same wiring constraint as graph.js: it subscribes and
+/* graph_rail.js (the rail's Graph view card, PR-U) has the SAME wiring
+   constraint as marginalia.js: it subscribes and draws into the rail, so it is
+   wired after subscribe(renderInspector). See boot(). Nothing graph-related is a
+   static import of main.js (tests/test_ui_tabs_static.py): the card's module and
+   graph_model.js load beside boot, not in it, and the canvas and its vendored
+   modules only when a note with a rail graph is shown. A failed load leaves the
+   rail without the card, as a failed graph fetch does (§2.12: silent). */
+const wireGraph = () => import("/static/js/graph_rail.js")
+  .then((rail) => rail.wireGraph(), () => {});
+/* related.js has the same wiring constraint as graph_rail.js: it subscribes and
    draws into #inspector, so it is wired after subscribe(renderInspector). See
    boot(). */
 import { wireRelated } from "/static/js/related.js";

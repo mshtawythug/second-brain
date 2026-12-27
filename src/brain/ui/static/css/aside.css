@@ -70,12 +70,4 @@
 /* Related's list scrolls inside its card past 32vh, as the TOC does past 40vh. */
 .note-aside > .related-rail ul { max-height: 32vh; overflow-y: auto; }
 
-/* THE GRAPH IN ITS CARD (U2-12; PR-U redraws the card). The rail is 18-20rem,
-   so graph.css's 8% rim gutter would scale the drawing until its labels render
-   under 10px (8.4px at 1280, measured). In the card the drawing takes the
-   card's full content width instead (still capped at graph.css's 24rem and
-   centred, so a full-width phone drawer does not blow it up), and the card's
-   own padding is the gutter: js/graph.js fits every label inside the CARD (its
-   padding box), so a rim label is cut at the card's edge rather than run over
-   its border. */
-.note-aside > .local-graph svg { padding-inline: 0; }
+/* The Graph view card's own layout (16rem canvas, buttons) is graph_rail.css's. */
