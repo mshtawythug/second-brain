@@ -813,6 +813,34 @@ def test_the_toolbar_keeps_two_deliberate_rows_at_1280_to_1599(
     assert len(chips) == 3 + 1 + sources and all(chips), "every chip is visible"
 
 
+@pytest.mark.parametrize("width", [1280, 1360, 1599])
+def test_local_keeps_two_deliberate_rows_with_depth_on_the_second(
+    page_for: Any, width: int
+) -> None:
+    """GS-00b design re-review MINOR-1: Local adds the Depth group, which pushed the
+    tools off row one at 1280-1390 (three rows). Depth goes to row two, ahead of
+    Tier and Source, so Local keeps the same two deliberate rows."""
+    api = _five_source_api(0)
+
+    def local(depth: int) -> dict[str, Any]:
+        graph = H.local_graph(depth)
+        nodes = [{**n, "source": _SOURCES[i % 5]} for i, n in enumerate(graph["nodes"])]
+        return {**graph, "nodes": nodes}
+
+    api.local = local
+    page = page_for(api, viewport={"width": width, "height": 900})
+    page.pg.evaluate(f"async () => (await import('/static/js/graph_tab.js'))"
+                     f".openGraph('local', '{H.ROOT_ID}')")
+    page.pg.wait_for_function(H.READY)
+
+    rows = _rows_of(page.pg)
+
+    assert set(rows.values()) == {0, 1}, rows
+    assert {"graph-modes", "graph-search", "graph-tools"} <= {
+        k for k, r in rows.items() if r == 0}, rows
+    assert rows["graph-depth"] == 1 and rows["graph-sources"] == 1, rows
+
+
 @pytest.mark.parametrize(("width", "mode", "shown"), [
     (375, "global", True), (1440, "global", False), (375, "local", False)])
 def test_the_legend_notes_hidden_links_only_where_the_switch_is_folded(
