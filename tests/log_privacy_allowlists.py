@@ -100,3 +100,12 @@ STORE_ALLOWLIST: dict[tuple[str, str, str], str] = {
         "the same _SyncError message as sync_vault's entry, for the single-file path"
     ),
 }
+
+#: ``detail`` hits (FT-03) a reviewer judged content-free, keyed by
+#: ``(module, function, ast.unparse(log_detail value))``.
+DETAIL_ALLOWLIST: dict[tuple[str, str, str], str] = {
+    ("gws.py", "real_gws_runner", "f'exit {exc.returncode}'"): (
+        "CalledProcessError.returncode is the child's exit status, an int; the stderr "
+        "the exception also holds goes only into the message, never into log_detail"
+    ),
+}

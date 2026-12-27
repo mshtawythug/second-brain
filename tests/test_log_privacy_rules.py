@@ -26,7 +26,12 @@ from pathlib import Path
 
 import pytest
 
-from tests.log_privacy_allowlists import RAW_ALLOWLIST, STORE_ALLOWLIST, TRACEBACK_ALLOWLIST
+from tests.log_privacy_allowlists import (
+    DETAIL_ALLOWLIST,
+    RAW_ALLOWLIST,
+    STORE_ALLOWLIST,
+    TRACEBACK_ALLOWLIST,
+)
 from tests.log_privacy_rules import (
     EXCEPTION_CLASS_NAMES,
     exception_class_names,
@@ -91,8 +96,8 @@ def test_n1_flags_a_shared_exception_name_even_through_an_imported_base() -> Non
 
 @pytest.mark.parametrize(
     "table",
-    [RAW_ALLOWLIST, TRACEBACK_ALLOWLIST, STORE_ALLOWLIST],
-    ids=["raw", "traceback", "store"],
+    [RAW_ALLOWLIST, TRACEBACK_ALLOWLIST, STORE_ALLOWLIST, DETAIL_ALLOWLIST],
+    ids=["raw", "traceback", "store", "detail"],
 )
 def test_every_allowlist_entry_has_a_written_reason(table: dict[tuple[str, ...], str]) -> None:
     """G4: no entry is admitted without its reason."""
@@ -104,7 +109,7 @@ def test_a_stale_allowlist_entry_is_reported() -> None:
     """S7: with no site matched, every entry of every allowlist is stale."""
     stale = stale_entries(set())
 
-    assert {kind for kind, _ in stale} == {"raw", "traceback", "store"}
+    assert {kind for kind, _ in stale} == {"raw", "traceback", "store", "detail"}
 
 
 def _handler(body: str) -> str:
@@ -638,4 +643,34 @@ def test_v4_flags_the_remaining_store_shapes(body: str) -> None:
 )
 def test_v4_spares_a_clean_or_class_only_store(body: str) -> None:
     """V4: the new shapes pass when the stored value is untainted or class-only."""
+    assert log_privacy_violations(_handler(body)) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "raise SyncError('x', log_detail=str(e)) from e",
+        "raise SyncError('x', log_detail=f'bad {e}') from e",
+        "raise SyncError('x', log_detail=constraint_of(e)) from e",
+        "d = str(e)\nraise SyncError('x', log_detail=d) from e",
+    ],
+    ids=["str", "fstring", "helper", "alias"],
+)
+def test_ft03_flags_a_log_detail_built_from_the_exception(body: str) -> None:
+    """FT-03: ``describe_failure`` logs ``log_detail``, so a tainted one is a hit."""
+    hits = log_privacy_violations(_handler(body))
+    assert any(hit.endswith(" detail") for hit in hits), f"missed: {body!r}"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "raise SyncError('x', log_detail='mirror drift') from e",
+        "raise SyncError('x', log_detail=type(e).__name__) from e",
+        "raise SyncError(str(e), log_detail=f'exit {code}') from e",
+    ],
+    ids=["literal", "class-only", "clean-fstring"],
+)
+def test_ft03_spares_a_content_free_log_detail(body: str) -> None:
+    """FT-03: a fixed code, a class name or an untainted value passes."""
     assert log_privacy_violations(_handler(body)) == []

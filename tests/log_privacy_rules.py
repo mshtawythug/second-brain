@@ -2,7 +2,7 @@
 
 G1 and its self-tests live in ``tests/test_log_privacy_rules.py``;
 ``tests/test_log_privacy.py`` keeps the leak reproductions. The guard reports
-three kinds of hit in ``src/brain``:
+four kinds of hit in ``src/brain``:
 
 - ``raw``: a logger call any of whose arguments can carry a caught exception's
   MESSAGE, which can quote document content;
@@ -13,7 +13,12 @@ three kinds of hit in ``src/brain``:
   str(e)``), ``setattr``/``object.__setattr__``, or an attribute container's
   ``append``/``appendleft``/``extend``/``add``/``insert``/``update``/``setdefault``/
   ``put``/``put_nowait``, the receiver's subscripts peeled (``report.errors.append(…)``,
-  ``self.d[k].append(…)``).
+  ``self.d[k].append(…)``);
+- ``detail`` (FT-03): a tainted ``log_detail=`` keyword in any call. ``describe_failure``
+  writes an exception's ``log_detail`` into log lines, so it must be as content-free
+  as a logger argument (``log_detail=f"exit {code}"`` is; ``log_detail=str(e)`` is not).
+  ``DETAIL_ALLOWLIST`` holds the reviewed exceptions (an exit status read off the
+  exception).
 
 A value is *tainted* when it can hold an exception's message:
 
@@ -84,7 +89,12 @@ import re
 from collections import defaultdict
 from collections.abc import Iterator
 
-from tests.log_privacy_allowlists import RAW_ALLOWLIST, STORE_ALLOWLIST, TRACEBACK_ALLOWLIST
+from tests.log_privacy_allowlists import (
+    DETAIL_ALLOWLIST,
+    RAW_ALLOWLIST,
+    STORE_ALLOWLIST,
+    TRACEBACK_ALLOWLIST,
+)
 
 _LEVELS = {"debug", "info", "warning", "warn", "error", "critical", "fatal", "exception", "log"}
 #: Calls that reduce their first argument to content-free text, a bool or a count.
@@ -416,6 +426,11 @@ def scan(source: str, module: str = "<src>") -> tuple[list[str], set[tuple[str, 
             "traceback", TRACEBACK_ALLOWLIST, (module, func, ast.unparse(node))
         ):
             hits.append(f"{module}:{line} {func} traceback")
+        for kw in node.keywords if isinstance(node, ast.Call) else []:
+            tainted_detail = kw.arg == "log_detail" and uses(kw.value, tainted)
+            detail_key = (module, func, ast.unparse(kw.value))
+            if tainted_detail and not allowed("detail", DETAIL_ALLOWLIST, detail_key):
+                hits.append(f"{module}:{line} {func} detail")  # FT-03
         if not _is_log_call(node):
             return
         assert isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
@@ -464,7 +479,12 @@ def scan(source: str, module: str = "<src>") -> tuple[list[str], set[tuple[str, 
 
 def stale_entries(used: set[tuple[str, tuple[str, ...]]]) -> list[tuple[str, tuple]]:
     """Allowlist entries no site in ``used`` matched (S7): G1 fails on any."""
-    tables = {"raw": RAW_ALLOWLIST, "traceback": TRACEBACK_ALLOWLIST, "store": STORE_ALLOWLIST}
+    tables = {
+        "raw": RAW_ALLOWLIST,
+        "traceback": TRACEBACK_ALLOWLIST,
+        "store": STORE_ALLOWLIST,
+        "detail": DETAIL_ALLOWLIST,
+    }
     return [
         (kind, key) for kind, table in tables.items() for key in table if (kind, key) not in used
     ]

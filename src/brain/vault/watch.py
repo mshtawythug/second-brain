@@ -333,8 +333,13 @@ def run_watcher(
             graph_syncer=lane,
         )
         _count_sync_errors(state, report)
-        logger.info(
-            "vault watcher: startup sync done (%d sync error(s))", len(report.errors)
+        # WARNING when nonzero: the daemon configures no logging, so only WARNING and
+        # above reach its launchd err.log (``logging.lastResort``).
+        logger.log(
+            logging.WARNING if report.errors else logging.INFO,
+            "vault watcher: startup sync done (%d sync error%s)",
+            len(report.errors),
+            "" if len(report.errors) == 1 else "s",
         )
         if owed_journal is not None:  # after the sync, so a rename keeps its row
             replay_owed(startup_conn, config.vault_path, lane, journal=owed_journal)
@@ -495,7 +500,8 @@ def run_watcher(
                 LOST_REMOVES_REPAIR,
             )
 
-    logger.info(
+    logger.log(
+        logging.WARNING if state.sync_errors or state.errors else logging.INFO,
         "vault watcher: stopped after %d events (%d errors, %d sync error%s)",
         state.processed,
         state.errors,

@@ -47,8 +47,9 @@ sync and the dry run). Reasoned at the chunk call and at :func:`_link_body`.
 **Grew again (FT-03):** a failed file used to be recorded in ``report.errors`` and nothing
 else, so under the launchd watcher it left no trace. :func:`_sync_one` now logs each
 ``_SyncError`` at WARNING by vault path, id and title with a content-free reason
-(``_SyncError.log_detail``), and :func:`_refuse` does the same for ``sync_one_file``'s path
-checks. Reasoned at both.
+(``_SyncError.log_detail``; an id only as a UUID, :func:`_loggable_id`), and :func:`_refuse`
+does the same for the path checks. A non-UTF-8 note is now one such error, not an aborted
+walk. Reasoned at each.
 """
 from __future__ import annotations
 
@@ -99,6 +100,8 @@ logger = logging.getLogger(__name__)
 #: to anything active would change all of their behaviour silently. Callers opt
 #: in by passing ``cfg.secret_guard`` explicitly.
 _GUARD_OFF = "off"
+
+_NO_VAULT = "vault path does not exist or is not a directory"
 
 #: Marker prefix on the ``_SyncError`` message a guard refusal raises. Lets the
 #: per-file handlers count refusals separately from genuine failures without a
@@ -227,7 +230,7 @@ def sync_vault(
     """
     report = SyncReport()
     if not vault_path.is_dir():
-        return _refuse(report, vault_path, "vault path does not exist or is not a directory")
+        return _refuse(report, vault_path, _NO_VAULT, vault_path)
 
     walked: list[_WalkedFile] = list(_walk_vault(vault_path))
     seen_doc_ids: set[str] = set()
@@ -362,7 +365,7 @@ def sync_one_file(
     """
     report = SyncReport()
     if not vault_path.is_dir():
-        return _refuse(report, vault_path, "vault path does not exist or is not a directory")
+        return _refuse(report, vault_path, _NO_VAULT, vault_path)
 
     abs_path = (
         file_path
@@ -372,22 +375,27 @@ def sync_one_file(
     try:
         relative = abs_path.relative_to(vault_path.resolve())
     except ValueError:
-        return _refuse(report, abs_path, "file is not under the vault path")
+        return _refuse(report, abs_path, "file is not under the vault path", vault_path)
 
     if abs_path.suffix.lower() != ".md":
-        return _refuse(report, abs_path, "not a .md file")
+        return _refuse(report, abs_path, "not a .md file", vault_path)
     if not abs_path.is_file():
-        return _refuse(report, abs_path, "file does not exist")
+        return _refuse(report, abs_path, "file does not exist", vault_path)
 
     parts = relative.parts
     if not parts:
-        return _refuse(report, abs_path, "empty relative path")
+        return _refuse(report, abs_path, "empty relative path", vault_path)
     first = parts[0]
     if first in {_TEMPLATE_DIR_NAME, _ATTACHMENTS_DIR_NAME}:
-        return _refuse(report, abs_path, f"path is under {first}/ — not a syncable note")
+        return _refuse(
+            report, abs_path, f"path is under {first}/ — not a syncable note", vault_path
+        )
     if _has_hidden_component(parts):
         return _refuse(
-            report, abs_path, "path contains a hidden directory component (starts with '.')"
+            report,
+            abs_path,
+            "path contains a hidden directory component (starts with '.')",
+            vault_path,
         )
 
     classification = "ingested" if first == _INGESTED_DIR_NAME else "vault"
@@ -482,15 +490,35 @@ class _FileIdent:
     document_id: str | None = None
 
 
-def _refuse(report: SyncReport, path: Path, reason: str) -> SyncReport:
-    """Record a path ``sync_one_file`` will not sync, log it at WARNING, return ``report``.
+def _refuse(report: SyncReport, path: Path, reason: str, vault_path: Path) -> SyncReport:
+    """Record a path the sync will not take, log it at WARNING, return ``report``.
 
     FT-03: every ``report.errors`` entry is logged once, where it is recorded. ``reason``
-    is a fixed sentence about the path, never file text.
+    is a fixed sentence about the path, never file text. A path under the vault is
+    named vault-relative, like :func:`_sync_one`'s line; any other is named in full.
     """
     report.errors.append((path, reason))
-    logger.warning("vault sync: could not sync %s: %s", path, reason)
+    try:
+        shown = path.relative_to(vault_path.resolve()).as_posix()
+    except ValueError:
+        shown = ""
+    shown = "" if shown == "." else shown  # the vault itself: name it in full
+    logger.warning("vault sync: could not sync %s: %s", shown or path, reason)
     return report
+
+
+def _loggable_id(raw: object) -> str | None:
+    """A frontmatter ``id`` fit for a log line: a UUID, ``"invalid"``, or ``None``.
+
+    The id is author text until it is proven a UUID, and a log line names a file by
+    title and id only, never by free text (a forged multi-line ``id`` included).
+    """
+    if not isinstance(raw, str) or not raw:
+        return None
+    try:
+        return str(uuid.UUID(raw))
+    except ValueError:
+        return "invalid"
 
 
 def _violation_constraint(exc: psycopg.errors.UniqueViolation) -> str:
@@ -667,7 +695,7 @@ def _sync_one_file_body(
     """
     try:
         text = walked.abs_path.read_text(encoding="utf-8")
-    except OSError as e:
+    except (OSError, UnicodeDecodeError) as e:  # not UTF-8 used to abort the whole walk
         raise _SyncError(
             f"could not read file: {describe_failure(e)}", log_detail="unreadable"
         ) from e
@@ -693,8 +721,7 @@ def _sync_one_file_body(
     # Validate / coerce the frontmatter mapping into a strongly typed view.
     title = frontmatter.get("title")
     ident.title = title if isinstance(title, str) and title.strip() else None
-    frontmatter_id = frontmatter.get("id")
-    ident.document_id = frontmatter_id if isinstance(frontmatter_id, str) else None
+    ident.document_id = _loggable_id(frontmatter.get("id"))
     if not isinstance(title, str) or not title.strip():
         raise _SyncError("missing or empty 'title' in frontmatter", log_detail="missing title")
 
@@ -732,7 +759,6 @@ def _sync_one_file_body(
             needs_disk_write = True
     else:
         document_id = raw_id
-    ident.document_id = document_id
 
     # ``content_hash`` mirrors ``body_hash`` (frontmatter-stripped, normalized);
     # this is what makes export → sync a no-op on unchanged content. We also

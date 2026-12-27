@@ -20,11 +20,11 @@ from typing import Any
 
 import psycopg
 import pytest
-from watchdog.events import FileModifiedEvent
+from watchdog.events import FileDeletedEvent, FileModifiedEvent, FileMovedEvent
 
 from brain.vault.frontmatter import dump_frontmatter
 from brain.vault.sync import sync_one_file, sync_vault
-from brain.vault.watch import WatchConfig, _WatcherState, run_watcher
+from brain.vault.watch import WatchConfig, _Job, _WatcherState, run_watcher
 from tests.conftest import FakeEmbedder
 from tests.thread_wait import WAIT_FOR_BACKSTOP_S, wait_for
 
@@ -112,7 +112,8 @@ def test_a_secret_guard_refusal_is_logged_without_the_secret(
 
     assert report.secrets_refused == 1
     (line,) = _warnings(caplog, _SYNC_LOGGER)
-    assert "keys.md" in line and "'Synthetic keys note'" in line
+    # No frontmatter id: the id sync would mint is not a document, so none is named.
+    assert "keys.md (id none, title 'Synthetic keys note')" in line
     assert "_SyncError[secret guard]" in line
     assert fake_key not in _all_logged(caplog)
 
@@ -131,8 +132,62 @@ def test_a_rejected_path_is_logged_once(
 
     assert report.errors == [((tmp_path / "gone.md").resolve(), "file does not exist")]
     assert _warnings(caplog, _SYNC_LOGGER) == [
-        f"vault sync: could not sync {(tmp_path / 'gone.md').resolve()}: file does not exist"
+        "vault sync: could not sync gone.md: file does not exist"
     ]
+
+
+def test_a_missing_vault_is_logged_by_its_full_path(
+    test_db: psycopg.Connection[Any],
+    fake_embedder: FakeEmbedder,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    vault = tmp_path / "no-such-vault"
+    caplog.set_level(logging.WARNING, logger=_SYNC_LOGGER)
+
+    report = sync_vault(test_db, embedder=fake_embedder, vault_path=vault)
+
+    assert len(report.errors) == 1
+    # The vault itself is named in full, not as ".".
+    assert _warnings(caplog, _SYNC_LOGGER) == [
+        f"vault sync: could not sync {vault}: vault path does not exist or is not a directory"
+    ]
+
+
+def test_a_non_utf8_note_is_logged_and_the_walk_goes_on(
+    test_db: psycopg.Connection[Any],
+    fake_embedder: FakeEmbedder,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    (tmp_path / "latin1.md").write_bytes(b"---\ntitle: caf\xe9\n---\nbody\n")
+    (tmp_path / "fine.md").write_text(dump_frontmatter({"title": "Fine"}, "fine body\n"))
+    caplog.set_level(logging.WARNING, logger=_SYNC_LOGGER)
+
+    report = sync_vault(test_db, embedder=fake_embedder, vault_path=tmp_path)
+
+    assert [path.name for path, _ in report.errors] == ["latin1.md"]
+    assert report.created == 1
+    (line,) = _warnings(caplog, _SYNC_LOGGER)
+    assert "latin1.md (id none, title None)" in line
+    assert "_SyncError[unreadable] from UnicodeDecodeError" in line
+
+
+def test_an_id_that_is_not_a_uuid_is_logged_as_invalid(
+    test_db: psycopg.Connection[Any],
+    fake_embedder: FakeEmbedder,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    forged = "x\n2026-01-01 WARNING forged line " + _SECRET
+    (tmp_path / "odd.md").write_text(dump_frontmatter({"id": forged}, "body\n"))
+    caplog.set_level(logging.WARNING, logger=_SYNC_LOGGER)
+
+    sync_vault(test_db, embedder=fake_embedder, vault_path=tmp_path)
+
+    (line,) = _warnings(caplog, _SYNC_LOGGER)
+    assert "odd.md (id invalid, title None)" in line
+    assert "\n" not in line and _SECRET not in _all_logged(caplog)
 
 
 def test_a_clean_sync_logs_no_warning(
@@ -189,6 +244,43 @@ def _conn_factory() -> psycopg.Connection[Any]:
     return connect_raw(TEST_DATABASE_URL)
 
 
+class _Running:
+    """A ``run_watcher`` on a thread with a fake observer, stopped by :meth:`stop`."""
+
+    def __init__(self, vault: Path, embedder: FakeEmbedder) -> None:
+        self._done: queue.Queue[str] = queue.Queue()
+        config = WatchConfig(vault_path=vault, debounce_ms=10)
+
+        def _run() -> None:
+            try:
+                run_watcher(
+                    _conn_factory, embedder=embedder, config=config,
+                    observer_factory=_FakeObserver, install_signal_handlers=False,
+                )
+                self._done.put("ok")
+            except Exception as exc:  # pragma: no cover - surfaced by stop()
+                self._done.put(f"err {type(exc).__name__}")
+
+        self._thread = threading.Thread(target=_run, daemon=True)
+        self._thread.start()
+        wait_for(lambda: bool(_FakeObserver.instances) and _FakeObserver.instances[0].started)
+        self.handler = _FakeObserver.instances[0].handler
+        self.state: _WatcherState = self.handler._state
+
+    def stop(self) -> None:
+        self.state.stop_event.set()
+        self._thread.join(timeout=WAIT_FOR_BACKSTOP_S)
+        assert not self._thread.is_alive() and self._done.get_nowait() == "ok"
+
+
+def _summary(caplog: pytest.LogCaptureFixture, prefix: str) -> list[tuple[int, str]]:
+    return [
+        (r.levelno, r.getMessage())
+        for r in caplog.records
+        if r.name == _WATCH_LOGGER and r.getMessage().startswith(prefix)
+    ]
+
+
 def test_the_watcher_logs_and_counts_a_failed_per_file_sync(
     test_db: psycopg.Connection[Any],
     fake_embedder: FakeEmbedder,
@@ -199,42 +291,72 @@ def test_the_watcher_logs_and_counts_a_failed_per_file_sync(
     vault.mkdir()
     page = vault / "reviews" / "2026-W23.md"
     note_id = str(uuid.uuid4())
-    config = WatchConfig(vault_path=vault, debounce_ms=10)
     # One call: each set_level also sets the capture handler's level, so a second call
-    # at WARNING would hide the watcher's INFO summary.
+    # at WARNING would hide the watcher's INFO lines.
     caplog.set_level(logging.INFO, logger="brain.vault")
-    done: queue.Queue[tuple[str, object]] = queue.Queue()
-
-    def _run() -> None:
-        try:
-            done.put(("ok", run_watcher(
-                _conn_factory, embedder=fake_embedder, config=config,
-                observer_factory=_FakeObserver, install_signal_handlers=False,
-            )))
-        except Exception as exc:  # pragma: no cover - surfaced below
-            done.put(("err", exc))
-
-    thread = threading.Thread(target=_run, daemon=True)
-    thread.start()
-    wait_for(lambda: bool(_FakeObserver.instances) and _FakeObserver.instances[0].started)
-    observer = _FakeObserver.instances[0]
-    state: _WatcherState = observer.handler._state
+    watcher = _Running(vault, fake_embedder)
     _untitled(page, note_id)  # after the startup sync, so only the live path sees it
 
-    observer.handler.on_any_event(FileModifiedEvent(str(page)))
-    wait_for(lambda: state.sync_errors == 1)
-    state.stop_event.set()
-    thread.join(timeout=WAIT_FOR_BACKSTOP_S)
+    watcher.handler.on_any_event(FileModifiedEvent(str(page)))
+    wait_for(lambda: watcher.state.sync_errors == 1)
+    watcher.stop()
 
-    assert not thread.is_alive() and done.get_nowait()[0] == "ok"
     (line,) = _warnings(caplog, _SYNC_LOGGER)
     assert "reviews/2026-W23.md" in line and note_id in line
     assert "_SyncError[missing title]" in line
-    assert state.errors == 0 and state.processed == 1
-    summary = [
-        r.getMessage()
-        for r in caplog.records
-        if r.name == _WATCH_LOGGER and r.getMessage().startswith("vault watcher: stopped")
+    assert watcher.state.errors == 0 and watcher.state.processed == 1
+    assert _summary(caplog, "vault watcher: startup") == [
+        (logging.INFO, "vault watcher: startup sync done (0 sync errors)")
     ]
-    assert summary == ["vault watcher: stopped after 1 events (0 errors, 1 sync error)"]
+    assert _summary(caplog, "vault watcher: stopped") == [
+        (logging.WARNING, "vault watcher: stopped after 1 events (0 errors, 1 sync error)")
+    ]
     assert _SECRET not in _all_logged(caplog)
+
+
+def test_the_watcher_counts_the_startup_syncs_errors(
+    test_db: psycopg.Connection[Any],
+    fake_embedder: FakeEmbedder,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    vault = tmp_path / "vault"
+    _untitled(vault / "reviews" / "2026-W23.md", str(uuid.uuid4()))
+    _untitled(vault / "reviews" / "2026-W24.md", str(uuid.uuid4()))
+    caplog.set_level(logging.INFO, logger="brain.vault")
+
+    watcher = _Running(vault, fake_embedder)
+    watcher.stop()
+
+    assert watcher.state.sync_errors == 2
+    assert _summary(caplog, "vault watcher: startup") == [
+        (logging.WARNING, "vault watcher: startup sync done (2 sync errors)")
+    ]
+    assert _summary(caplog, "vault watcher: stopped") == [
+        (logging.WARNING, "vault watcher: stopped after 0 events (0 errors, 2 sync errors)")
+    ]
+
+
+@pytest.mark.parametrize("route", ["overflow", "stale-delete", "move"])
+def test_every_live_sync_path_counts_its_errors(
+    route: str,
+    test_db: psycopg.Connection[Any],
+    fake_embedder: FakeEmbedder,
+    tmp_path: Path,
+) -> None:
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    page = vault / "reviews" / "2026-W23.md"
+    watcher = _Running(vault, fake_embedder)
+    _untitled(page, str(uuid.uuid4()))
+
+    if route == "overflow":  # what the debounce cap enqueues: a full sync of the vault
+        watcher.state.jobs.put(_Job(action="upsert", abs_path=vault))
+    elif route == "stale-delete":  # a delete event for a file that is still there
+        watcher.handler.on_any_event(FileDeletedEvent(str(page)))
+    else:  # a rename onto the untitled page
+        watcher.handler.on_any_event(FileMovedEvent(str(vault / "old.md"), str(page)))
+    wait_for(lambda: watcher.state.sync_errors == 1)
+    watcher.stop()
+
+    assert watcher.state.sync_errors == 1 and watcher.state.errors == 0
