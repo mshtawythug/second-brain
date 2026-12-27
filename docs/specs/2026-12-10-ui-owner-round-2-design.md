@@ -334,7 +334,9 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
      the first URL only. Harmless, because every file is checked against its pinned sha512; a
      no-redirect opener (or a check on `response.geturl()`) would make "registry only" exact.
      **Closed:** fixed in #196 (`b41306f1`; `vendor_static` refuses redirects) and #204 (`432bf0c8`; a
-     clean 3xx refusal and loopback-only tests).
+     clean 3xx refusal and loopback-only tests), with follow-ups #211 (`e8b1383a`; clean fetch
+     failures, the URI header, a proxy fallback test) and #214 (`526c2695`; the header read by
+     presence, escaped reasons, a hermetic proxy test, a race-free dead port).
    - **D2.** A `.env` in the preview worktree would override `~/.brain/.env` (config layer 2): the
      wrong database, not a leak. Ops rule: never create a `.env` in the preview worktree (plan IB2).
 6. **Held for the release discussion (not round-2 work).** These wait for the owner's go after the

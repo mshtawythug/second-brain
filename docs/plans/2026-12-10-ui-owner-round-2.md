@@ -539,7 +539,8 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 - PR-L's deferred notes D1 (redirects in `scripts/vendor_static.py`) and D2 (no `.env` in the preview
   worktree; IB2 ops rule): post-release backlog unless a later PR touches the file. D1 is closed:
   fixed early in #196 (`b41306f1`, `vendor_static` refuses redirects) and completed in #204
-  (`432bf0c8`, a clean 3xx refusal and loopback-only tests); D2 stays an ops rule.
+  (`432bf0c8`, a clean 3xx refusal and loopback-only tests), with follow-ups #211 (`e8b1383a`) and
+  #214 (`526c2695`); D2 stays an ops rule.
 - Held for the release discussion: the 55 skipped worktrees, old `data/postgres` copies, every open
   Dependabot PR (currently #157, #144, #134; #71 closed), BL-57 … BL-98, the GraphRAG docs fix.
 - The owner's hold on prod-side actions (spec §0.6 item 7): merges continue; post-merge steps are owed.
