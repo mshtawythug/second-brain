@@ -687,9 +687,9 @@ row of the shared parity table in `tests/test_gws_switch_parity.py`.
 | Exactly empty (`BRAIN_GWS_DISABLED=`) | `""` | allowed | Counts as unset. It is still *set*, so it also stops a `BRAIN_GWS_DISABLED=1` in `.env` from applying: write the `1` literally, not through a shell variable that may be empty. |
 | Any non-ASCII character anywhere: Unicode whitespace such as a no-break space or a full-width space, or an invisible character such as a zero-width space | `"\u00a0"`, `"0\u00a0"`, `"yes\u200b"` | disabled | Fails closed. Only ASCII is parsed, so the Python and shell readers cannot disagree. |
 | Any ASCII control character other than space, tab, newline, vertical tab, form feed and carriage return | `"\x1c"`, `"0\x1f"`, `"\x7f"` | disabled | Fails closed. Python's `str.strip()` would remove `\x1c`-`\x1f`, so `"0\x1f"` would otherwise read as `0`. |
-| Only space, `\t`, `\n`, `\v`, `\f`, `\r` (non-empty) | `"  "`, `"\t\n"` | disabled | Whitespace alone is **not** empty. Unicode whitespace alone (a lone no-break space) is disabled one row up. |
-| `1`, `true`, `yes`, `on`, in any case, with those six ASCII whitespace characters at the ends | `"1"`, `" true "`, `"On"` | disabled | The switch is on. |
-| `0`, `false`, `no`, `off`, likewise | `"0"`, `" off\t"`, `"Off"` | allowed | The switch is explicitly off. |
+| Only space, `\t`, `\n`, `\v`, `\f`, `\r` (non-empty) | `"  "`, `"\t\n"` | disabled | Whitespace alone is **not** empty. Unicode whitespace alone (a lone no-break space) is disabled by the non-ASCII row above. |
+| `1`, `true`, `yes`, `on`, in any case, optionally with space, `\t`, `\n`, `\v`, `\f` or `\r` at the ends | `"1"`, `" true "`, `"On"` | disabled | The switch is on. |
+| `0`, `false`, `no`, `off`, in any case, optionally with space, `\t`, `\n`, `\v`, `\f` or `\r` at the ends | `"0"`, `" off\t"`, `"Off"` | allowed | The switch is explicitly off. |
 | Anything else | `"maybe"`, `"2"` | disabled | Fails closed. |
 
 Separately, a Krisp ingest into a **scratch database** never runs its implicit
