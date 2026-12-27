@@ -763,6 +763,22 @@ def test_ci_browser_job_starts_no_database() -> None:
     )
 
 
+#: The `test` job's floor. The same suite ran 25-26 min on fast runner hosts and up to 41 min
+#: on slow ones (1.6-1.9x slower per file); at 45 two runs were cancelled at 94% (about 48 min).
+TEST_JOB_MIN_TIMEOUT = 60
+
+
+def test_ci_test_job_timeout_leaves_room_for_a_slow_runner_host() -> None:
+    """The `test` job's timeout-minutes stays at or above the floor."""
+    job = _jobs(load_workflow("ci.yml"))["test"]
+
+    timeout = job.get("timeout-minutes")
+    assert isinstance(timeout, int) and timeout >= TEST_JOB_MIN_TIMEOUT, (
+        f"the 'test' job's timeout-minutes is {timeout!r}; it must be at least "
+        f"{TEST_JOB_MIN_TIMEOUT}, or a slow runner host cancels a green suite"
+    )
+
+
 #: The `browser` job's floor. The apt install-deps step is not covered by the
 #: chromium cache and has at times taken 11 to 13 min on a runner; at 20 the job was cancelled.
 BROWSER_JOB_MIN_TIMEOUT = 35
