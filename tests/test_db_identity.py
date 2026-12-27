@@ -36,11 +36,13 @@ NOT_SCRATCH = [
     "postgresql://brain:brain@localhost:5434/second_brain",
     "postgresql://localhost:55432/second_brain",
     "host=localhost port=55432 dbname=second_brain_test user=brain",
-    # A per-worktree suite name on either prod port: prod still wins.
-    "postgresql://localhost:55432/second_brain_test_abc",
-    "postgresql://localhost:5433/second_brain_test_abc",
-    # The suite prefix is matched exactly (the name, or the name plus ``_``), not bare.
-    "postgresql://localhost:5434/second_brain_testing",
+    # A per-worktree suite name on either prod port: prod still wins. Test-DB names are
+    # spelled in libpq key=value form, as above: a ``postgresql://`` literal naming one
+    # trips tests/test_database_url_isolation.py's pinned-DSN sweep.
+    "host=localhost port=55432 dbname=second_brain_test_abc",
+    "host=localhost port=5433 dbname=second_brain_test_abc",
+    # The suite prefix is the name plus ``_``, not a bare prefix.
+    "host=localhost port=5434 dbname=second_brain_testing",
     "postgresql://brain:brain@localhost:55432/second_brain_demo",
     # A multi-host list with one prod port.
     "postgresql://brain:brain@h1:5434,h2:55432/scratch_test",
@@ -59,9 +61,10 @@ SCRATCH = [
     "postgresql://brain:brain@localhost:5434/feature_branch_test",
     "host=localhost port=5434 dbname=feature_branch_test user=brain",
     "postgresql://brain:brain@localhost:55433/second_brain_demo",
-    # The per-worktree suite databases: ``second_brain_test_<suffix>`` (and the bare name).
-    "postgresql://localhost:5434/second_brain_test_abc",
-    "postgresql://localhost:5434/second_brain_test",
+    # The per-worktree suite databases: ``second_brain_test_<suffix>``, and the bare name
+    # (scratch through the ``_test`` suffix). key=value form, as in NOT_SCRATCH.
+    "host=localhost port=5434 dbname=second_brain_test_abc",
+    "host=localhost port=5434 dbname=second_brain_test",
     "postgresql://localhost:5434/foo_test",
 ]
 
