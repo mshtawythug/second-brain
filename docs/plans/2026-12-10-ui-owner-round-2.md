@@ -490,20 +490,20 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 - [x] T3 `tests/test_ui_browser_workbench.py` (parity rows marked BW).
 - [x] T4 Screenshots; CHANGELOG "Added"; security review + four-verdict loop.
 
-## PR-U — rail graph card, ring retired (`feat/ui-graph-rail`): U2-02 §2.8, §2.10 (after PR-T and all of wave 2)
+## PR-U — rail graph card, ring retired (`feat/ui-graph-rail`, merged as #208 → `7e1cdba2`): U2-02 §2.8, §2.10 (after PR-T and all of wave 2)
 
-- [ ] U1 `js/graph_rail.js` (opens tab modes only via `openGraph(mode, rootId)`; `main.js` import swapped): the rail card (full rail width, a 16rem drawing area per the spec §2.8 ruling as amended in PR-U (was 22rem tall);
+- [x] U1 `js/graph_rail.js` (opens tab modes only via `openGraph(mode, rootId)`; `main.js` import swapped): the rail card (full rail width, a 16rem drawing area per the spec §2.8 ruling as amended in PR-U (was 22rem tall);
       search, four buttons, depth control persisted, legend, ⌘/Ctrl+wheel zoom, states);
       `tests/test_ui_browser_graph_rail.py`: depth-1 labels at rest (≥8 of 12 visible at 1440, the rest
       culled only by overlap), every §2.11b row marked BR.
-- [ ] U2 Port the ring suites per §2.10; keep `ui_graph_harness.py` with its stub on the new shape;
+- [x] U2 Port the ring suites per §2.10; keep `ui_graph_harness.py` with its stub on the new shape;
       rewrite the ring selectors in `test_ui_browser_related.py:421-490` and the ring parts of
       `test_ui_routes_graph.py`; drop the gate test's bare-request case.
-- [ ] U3 Delete `graph_layout.py`, `GRAPH_CAP`, the route's old shape (and default `depth` to 1),
+- [x] U3 Delete `graph_layout.py`, `GRAPH_CAP`, the route's old shape (and default `depth` to 1),
       `js/graph.js`, `css/graph.css`, `tests/ui_graph_geometry.py`, `tests/test_ui_graph_layout.py`, the
       ring suites; move `ui_graph_harness.py`'s stub to the new shape. The PR body lists every removed
       test function as ported (new name) or retired (reason).
-- [ ] U4 Screenshots; CHANGELOG "Changed"; security audit + four-verdict loop.
+- [x] U4 Screenshots; CHANGELOG "Changed"; security audit + four-verdict loop.
 
 ## FIN — `feat/ui-round-2` → master (spec §0.5)
 
