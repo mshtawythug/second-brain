@@ -518,7 +518,7 @@ def test_an_empty_location_is_still_the_location_urllib_follows() -> None:
 
 
 @pytest.mark.parametrize("header", ["Location", "URI"])
-@pytest.mark.parametrize("code", [302, 300])
+@pytest.mark.parametrize("code", [301, 302, 303, 307, 308, 300])
 def test_a_malformed_redirect_target_gets_the_clean_refusal(code: int, header: str) -> None:
     """A 302's target is parsed by urllib before redirect_request; a malformed
     one raised a bare ValueError (a traceback). A 300's is never parsed."""
@@ -570,6 +570,15 @@ def test_a_literal_backslash_escape_is_not_mistaken_for_an_escaped_character() -
     assert str(real_esc).endswith(r"failed: a\x1bb")
     assert str(literal).endswith(r"failed: a\\x1bb")
     assert str(real_esc) != str(literal)
+
+
+def test_an_svg_declaring_an_encoding_expat_refuses_is_a_clean_error() -> None:
+    svg = b'<?xml version="1.0" encoding="utf-7"?>' + SVG.replace("{name}", "alpha").replace(
+        "{body}", BODIES["alpha"]
+    ).encode()
+
+    with pytest.raises(vendor.VendorError, match=r"^alpha: not well-formed SVG \(multi-byte"):
+        vendor.parse_icon("alpha", svg)
 
 
 @pytest.mark.parametrize(

@@ -198,7 +198,8 @@ class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
     integrity check stays the backstop for the bytes themselves. Every other 3xx
     (300/304/305/306 and the rest, one with no Location, or one whose target
     urllib will not open) surfaces as an ``HTTPError``, which :func:`fetch_url`
-    turns into the same refusal.
+    turns into the same refusal. A followable one whose target urllib cannot even
+    parse (``http://[``) is refused the same way by :meth:`http_error_302`.
     """
 
     def http_error_302(
@@ -305,7 +306,8 @@ def parse_icon(name: str, svg: bytes) -> list[Element]:
     """The icon's child elements, each checked against the allowlist."""
     try:
         root = ET.fromstring(svg)  # noqa: S314 -- integrity-pinned input
-    except ET.ParseError as exc:
+    except (ET.ParseError, ValueError) as exc:
+        # ValueError: expat refuses a declared multi-byte encoding (utf-7).
         raise VendorError(f"{name}: not well-formed SVG ({exc})") from exc
     if root.tag != f"{_SVG_NS}svg":
         raise VendorError(f"{name}: root is {root.tag!r}")
