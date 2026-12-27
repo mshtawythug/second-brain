@@ -220,7 +220,10 @@ def test_krisp_ingest_on_a_scratch_database_skips_the_refresh(
     boundaries: dict[str, _Boundary],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The SHOULD: with the switch OFF, a *_test database still starts no gws."""
+    """The SHOULD: with the switch OFF, a scratch test database still starts no gws.
+
+    Scratch here is the suite's own database: ``*_test`` or ``second_brain_test_<suffix>``.
+    """
     monkeypatch.setenv(GWS_DISABLED_ENV, "0")
 
     with caplog.at_level(logging.INFO, logger="brain"):

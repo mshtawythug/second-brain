@@ -269,9 +269,10 @@ to `compare/v0.4.0...HEAD`. -->
 
 - After it ingests, `brain ingest-stdin --source krisp` refreshes the Calendar and Contacts
   directory through `gws`. It now skips that refresh when the database is a scratch one: its name
-  ends in `_test` or it is the `brain demo` database, and it is not on a production port or named
-  `second_brain`. Production behaviour is unchanged. The explicit commands (`ingest-gmail`,
-  `ingest-calendar`, `vault directory refresh`, `vault relink-derived`) are unchanged.
+  ends in `_test`, is a per-worktree test suite database (`second_brain_test_<suffix>`) or is the
+  `brain demo` database, and it is not on a production port or named `second_brain`. Production
+  behaviour is unchanged. The explicit commands (`ingest-gmail`, `ingest-calendar`,
+  `vault directory refresh`, `vault relink-derived`) are unchanged.
 - New `BRAIN_GWS_DISABLED=1`: no `gws` process is started at all, for reads, for brief
   delivery or by `bin/gws-reauth`. Each command reports the refusal the way it already reports a
   missing `gws`. A value that is not a boolean also disables `gws`. See `docs/configuration.md`.
