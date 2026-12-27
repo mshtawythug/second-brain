@@ -34,7 +34,13 @@ NOT_SCRATCH = [
     "postgresql://brain:brain@localhost:5433/second_brain",
     # The prod NAME on a test port, and a test NAME on a prod port: prod wins both ways.
     "postgresql://brain:brain@localhost:5434/second_brain",
+    "postgresql://localhost:55432/second_brain",
     "host=localhost port=55432 dbname=second_brain_test user=brain",
+    # A per-worktree suite name on either prod port: prod still wins.
+    "postgresql://localhost:55432/second_brain_test_abc",
+    "postgresql://localhost:5433/second_brain_test_abc",
+    # The suite prefix is matched exactly (the name, or the name plus ``_``), not bare.
+    "postgresql://localhost:5434/second_brain_testing",
     "postgresql://brain:brain@localhost:55432/second_brain_demo",
     # A multi-host list with one prod port.
     "postgresql://brain:brain@h1:5434,h2:55432/scratch_test",
@@ -53,6 +59,10 @@ SCRATCH = [
     "postgresql://brain:brain@localhost:5434/feature_branch_test",
     "host=localhost port=5434 dbname=feature_branch_test user=brain",
     "postgresql://brain:brain@localhost:55433/second_brain_demo",
+    # The per-worktree suite databases: ``second_brain_test_<suffix>`` (and the bare name).
+    "postgresql://localhost:5434/second_brain_test_abc",
+    "postgresql://localhost:5434/second_brain_test",
+    "postgresql://localhost:5434/foo_test",
 ]
 
 
@@ -76,6 +86,24 @@ def test_the_prod_name_from_pgdatabase_is_prod(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setenv("PGDATABASE", "second_brain")
 
     assert is_scratch_db("postgresql://brain:brain@localhost:5434") is False
+
+
+def test_a_suite_name_from_pgdatabase_off_the_prod_ports_is_scratch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PGDATABASE", "second_brain_test_abc")
+    monkeypatch.setenv("PGPORT", "5434")
+
+    assert is_scratch_db("postgresql://localhost") is True
+
+
+def test_a_suite_name_from_pgdatabase_on_a_prod_pgport_is_prod(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PGDATABASE", "second_brain_test_abc")
+    monkeypatch.setenv("PGPORT", "55432")
+
+    assert is_scratch_db("postgresql://localhost") is False
 
 
 def test_a_service_from_the_environment_is_not_scratch(monkeypatch: pytest.MonkeyPatch) -> None:

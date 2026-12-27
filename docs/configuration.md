@@ -678,10 +678,12 @@ variable that may be empty. Use it in test, demo and agent shells.
 
 Separately, a Krisp ingest into a **scratch database** never runs its implicit
 directory refresh, switch or not. Scratch means the database's name ends in
-`_test` or is the `brain demo` database (`second_brain_demo`), it is not named
-`second_brain`, and no port it may connect to is a production port (55432, or
-5433). Anything doubtful (an unparseable URL, a `service=` or `PGSERVICE`) is not
-scratch, so production is never mistaken for one. The explicit commands above are
+`_test`, is a per-worktree test suite database (`second_brain_test` or
+`second_brain_test_<suffix>`, but not, say, `second_brain_testing`), or is the
+`brain demo` database (`second_brain_demo`); it is not named `second_brain`; and
+no port it may connect to is a production port (55432, or 5433). Anything
+doubtful (an unparseable URL, a `service=` or `PGSERVICE`) is not scratch, so
+production is never mistaken for one. The explicit commands above are
 not affected: you asked for them.
 
 ## Search and retrieval trust boundaries
