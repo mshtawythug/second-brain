@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import http.client
 import io
 import json
 import re
@@ -141,13 +142,31 @@ def integrity_of(data: bytes) -> str:
     return "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode("ascii")
 
 
-def _redirect_refused(code: int, source: str, target: str | None) -> VendorError:
-    """The one message every refused 3xx carries, followed or not by urllib."""
-    where = repr(target) if target else "no Location"
+def _redirect_refused(
+    code: int, source: str, location: str | None, uri: str | None = None
+) -> VendorError:
+    """The one message every refused 3xx carries, followed or not by urllib.
+
+    The target is the ``Location`` header, else the older ``URI`` header (which
+    urllib also follows), named as such; with neither it says so.
+    """
+    if location:
+        where = repr(location)
+    elif uri:
+        where = f"{uri!r} (URI header)"
+    else:
+        where = "no Location/URI"
     return VendorError(
         f"refusing redirect {code} from {source!r} to {where}: "
         "pinned tarballs are fetched directly, never through a redirect"
     )
+
+
+def _fetch_failed(source: str, why: str) -> VendorError:
+    """The one message every other failed fetch carries: an HTTP error status, a
+    network or TLS failure, a timeout, or a response cut short. ``main`` prints it
+    as one line and exits 1; nothing has been written by then."""
+    return VendorError(f"fetch of {source!r} failed: {why}")
 
 
 class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
@@ -172,7 +191,14 @@ class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
     ) -> None:
         # Raising skips urllib's own close of the response; close it here.
         fp.close()
-        raise _redirect_refused(code, req.full_url, newurl)
+        # ``newurl`` is resolved from Location, else from the older URI header;
+        # urllib picks by presence, not value (an empty Location still wins).
+        from_location = "Location" in headers
+        raise _redirect_refused(
+            code, req.full_url,
+            newurl if from_location else None,
+            None if from_location else newurl,
+        )
 
 
 def fetch_url(url: str, *, allowed_prefix: str = REGISTRY_PREFIX) -> bytes:
@@ -192,10 +218,19 @@ def fetch_url(url: str, *, allowed_prefix: str = REGISTRY_PREFIX) -> bytes:
         with opener.open(url, timeout=FETCH_TIMEOUT_S) as response:
             data: bytes = response.read()
     except urllib.error.HTTPError as error:
-        if not 300 <= error.code < 400:
-            raise
+        # Caught before URLError, its base class. The error owns the response.
         error.close()
-        raise _redirect_refused(error.code, url, error.headers.get("Location")) from error
+        if 300 <= error.code < 400:
+            raise _redirect_refused(
+                error.code, url, error.headers.get("Location"), error.headers.get("URI")
+            ) from error
+        raise _fetch_failed(url, f"HTTP {error.code} {error.reason}") from error
+    except urllib.error.URLError as error:
+        raise _fetch_failed(url, str(error.reason)) from error
+    except (OSError, http.client.HTTPException) as error:
+        # OSError: a timeout or reset during the read. HTTPException: a response
+        # cut short (IncompleteRead) or malformed.
+        raise _fetch_failed(url, f"{type(error).__name__}: {error}") from error
     return data
 
 
