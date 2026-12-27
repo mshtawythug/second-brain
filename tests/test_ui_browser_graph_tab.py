@@ -782,7 +782,7 @@ def test_the_toolbar_keeps_two_deliberate_rows_at_1280_to_1599(
     page_for: Any, mode: str, width: int, sources: int
 ) -> None:
     """GS-00b design review of MINOR-A (MINOR-6): one row cannot hold every filter
-    group for a real corpus, so at 781-1599 px the fixed-width controls share row
+    group for a real corpus, so at 1280-1599 px the fixed-width controls share row
     one (mode, search, Show unconnected, All links, Colour by, the tools) and the
     groups that grow with the corpus (Tier, Source) take row two, even at 1599 with
     one source, where Tier alone would fit row one. Plain, with no Tier or Source,
