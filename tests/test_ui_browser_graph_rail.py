@@ -458,7 +458,8 @@ def test_hover_lights_only_the_hovered_notes_edges(page_for: Any) -> None:
 
 def test_a_long_title_is_cut_at_rest_and_whole_on_hover(page_for: Any) -> None:
     """The rail's label cap (``labelMax`` 30): cut with an ellipsis at rest, the
-    whole title while the node is hovered."""
+    whole title while the node is hovered, cut only where the card is narrower than
+    it (GS-00b §2.6: any label wider than the canvas is cut to fit it)."""
     long_title = "Neighbour With A Deliberately Long Synthetic Title"
     body = H.payload([H.node(H.ROOT_ID, "Planning Sync", distance=0),
                       H.node(H.nid(101), long_title, distance=1)],
@@ -474,9 +475,15 @@ def test_a_long_title_is_cut_at_rest_and_whole_on_hover(page_for: Any) -> None:
     assert label() == long_title[:29] + "…"
     x, y = _node_at(page, H.nid(101))
     page.pg.mouse.move(x, y)
-    _until(page, f"async ([id, t]) => {RAIL}.debug().labels"
-           ".some(lab => lab.id === id && lab.text === t)", [H.nid(101), long_title], 5)
-    assert label() == long_title
+    _until(page, f"async ([id, n]) => {RAIL}.debug().labels"
+           ".some(lab => lab.id === id && [...lab.text].length > n)", [H.nid(101), 30], 5)
+    info = _debug(page)
+    (hovered,) = [lab for lab in info["labels"] if lab["id"] == H.nid(101)]
+
+    text = hovered["text"]
+    assert text == long_title or (
+        text.endswith("\u2026") and long_title.startswith(text[:-1])), text
+    assert hovered["x0"] >= 0 and hovered["x1"] <= info["w"], "the hovered name fits the card"
 
 
 def test_titles_reach_the_card_as_text(page_for: Any) -> None:
