@@ -1516,7 +1516,9 @@ def _complex_rule_applies(
     return True
 
 
-_MAX_WIDTH = re.compile(r"^@media \((?:max|min)-width: \d+px\)$")
+_WIDTH_BOUND = r"\((?:max|min)-width: \d+px\)"
+# One bound, or a band of two (`(min-width: 781px) and (max-width: 1279px)`).
+_MAX_WIDTH = re.compile(rf"^@media {_WIDTH_BOUND}(?: and {_WIDTH_BOUND})?$")
 _FEATURE = re.compile(r"^@media \(([a-z-]+): ([a-z-]+)\)$")
 
 
@@ -1530,9 +1532,11 @@ def _can_co_apply(one: tuple[str, ...], other: tuple[str, ...]) -> bool:
     viewport at or below the smaller bound satisfies both — so they are, and
     that is exactly the pair the ``.shell`` overlap is made of.
 
-    Discrete ``prefers-*`` features are compared by value; width bounds always
-    share their small end. An at-rule this does not model is a hard error rather
-    than a default answer: guessing would silently re-group real conflicts.
+    Discrete ``prefers-*`` features are compared by value; width bounds are
+    assumed to co-apply, one-sided or a two-sided band alike (the stricter
+    answer: a real overlap is never split off, a disjoint pair is only checked).
+    An at-rule this does not model is a hard error rather than a default
+    answer: guessing would silently re-group real conflicts.
     """
     def features(context: tuple[str, ...]) -> dict[str, str]:
         out: dict[str, str] = {}
