@@ -31,6 +31,9 @@ CASES: tuple[tuple[str | None, bool, bool], ...] = (
     ("daily/2026/2026-12-09-brief.md.bak", False, True),  # a suffix after .md
     ("daily/2026/2026-12-09-brief.md\n", False, True),  # `$` is the end of the string
     ("daily/2026/standup-brief.md", False, True),  # not a date
+    # A weekly review page (#205) is a generated page, but never a daily brief: the newest-brief
+    # read must not pick one. Browse still lists it; only the brief clause is pinned here.
+    ("reviews/2026-W50.md", False, True),
     (None, False, False),  # an un-exported row
 )
 
