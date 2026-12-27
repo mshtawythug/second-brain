@@ -259,6 +259,33 @@ def test_mirror_drift_on_update_is_logged_by_reason_only(
     assert _SECRET not in _all_logged(caplog)
 
 
+def test_mirror_drift_on_create_is_logged_by_reason_only(
+    test_db: psycopg.Connection[Any],
+    fake_embedder: FakeEmbedder,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    old_id, new_id = str(uuid.uuid4()), str(uuid.uuid4())
+    note = tmp_path / "note.md"
+    note.write_text(dump_frontmatter({"id": old_id, "title": "Note"}, "a\n"))
+    assert sync_vault(test_db, embedder=fake_embedder, vault_path=tmp_path).errors == []
+    # A fresh id on the same file: inserting a new row at note.md's vault_path
+    # collides with the row that already holds it.
+    note.write_text(dump_frontmatter({"id": new_id, "title": "Note"}, f"{_SECRET}\n"))
+    caplog.set_level(logging.WARNING, logger=_SYNC_LOGGER)
+
+    report = sync_one_file(test_db, embedder=fake_embedder, vault_path=tmp_path, file_path=note)
+
+    ((_, reason),) = report.errors
+    assert reason.startswith("unique constraint violation (mirror drift): ")
+    (line,) = _warnings(caplog, _SYNC_LOGGER)
+    assert line == (
+        f"vault sync: could not sync 'note.md' (id {new_id}, title 'Note'): "
+        "_SyncError[mirror drift] from UniqueViolation"
+    )
+    assert _SECRET not in _all_logged(caplog)
+
+
 def test_a_clean_sync_logs_no_warning(
     test_db: psycopg.Connection[Any],
     fake_embedder: FakeEmbedder,
