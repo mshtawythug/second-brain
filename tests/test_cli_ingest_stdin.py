@@ -602,11 +602,12 @@ def test_cli_krisp_ingest_threads_real_runner(
 ) -> None:
     """Smoke test: ``brain ingest-stdin --source krisp`` ingests and materializes keys.
 
-    On the ``*_test`` database the krisp refresh gets no runner at all (GWS-T1,
-    ``tests/test_gws_kill_switch.py``). ``shutil.which`` is still forced to ``None`` so
-    that, were a runner ever threaded, it would raise ``DirectoryRefreshError``, which
-    ``refresh_calendar`` downgrades to a warning, rather than shell out. The ingest
-    succeeds and ``_participant_keys`` is materialized.
+    On the scratch test database (``*_test`` or ``second_brain_test_<suffix>``) the
+    krisp refresh gets no runner at all (GWS-T1, ``tests/test_gws_kill_switch.py``).
+    ``shutil.which`` is still forced to ``None`` so that, were a runner ever threaded, it
+    would raise ``DirectoryRefreshError``, which ``refresh_calendar`` downgrades to a
+    warning, rather than shell out. The ingest succeeds and ``_participant_keys`` is
+    materialized.
     """
     # Sandbox vault so mirror writes don't touch ~/brain-vault.
     _patch_embedder(monkeypatch, fake_embedder)
