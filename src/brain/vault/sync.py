@@ -503,7 +503,8 @@ def _refuse(report: SyncReport, path: Path, reason: str, vault_path: Path) -> Sy
     except ValueError:
         shown = ""
     shown = "" if shown == "." else shown  # the vault itself: name it in full
-    logger.warning("vault sync: could not sync %s: %s", shown or path, reason)
+    # %r, like _sync_one's line: a newline in a file name cannot split the log line.
+    logger.warning("vault sync: could not sync %r: %s", shown or str(path), reason)
     return report
 
 
@@ -666,7 +667,7 @@ def _sync_one(
         )
     except _SyncError as e:
         logger.warning(
-            "vault sync: could not sync %s (id %s, title %r): %s",
+            "vault sync: could not sync %r (id %s, title %r): %s",  # %r: a newline in a name
             walked.relative_posix,
             ident.document_id or "none",
             ident.title,

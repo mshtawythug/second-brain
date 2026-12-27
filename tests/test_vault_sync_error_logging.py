@@ -113,7 +113,7 @@ def test_a_secret_guard_refusal_is_logged_without_the_secret(
     assert report.secrets_refused == 1
     (line,) = _warnings(caplog, _SYNC_LOGGER)
     # No frontmatter id: the id sync would mint is not a document, so none is named.
-    assert "keys.md (id none, title 'Synthetic keys note')" in line
+    assert "'keys.md' (id none, title 'Synthetic keys note')" in line
     assert "_SyncError[secret guard]" in line
     assert fake_key not in _all_logged(caplog)
 
@@ -132,7 +132,7 @@ def test_a_rejected_path_is_logged_once(
 
     assert report.errors == [((tmp_path / "gone.md").resolve(), "file does not exist")]
     assert _warnings(caplog, _SYNC_LOGGER) == [
-        "vault sync: could not sync gone.md: file does not exist"
+        "vault sync: could not sync 'gone.md': file does not exist"
     ]
 
 
@@ -150,7 +150,8 @@ def test_a_missing_vault_is_logged_by_its_full_path(
     assert len(report.errors) == 1
     # The vault itself is named in full, not as ".".
     assert _warnings(caplog, _SYNC_LOGGER) == [
-        f"vault sync: could not sync {vault}: vault path does not exist or is not a directory"
+        f"vault sync: could not sync {str(vault)!r}: "
+        "vault path does not exist or is not a directory"
     ]
 
 
@@ -169,7 +170,7 @@ def test_a_non_utf8_note_is_logged_and_the_walk_goes_on(
     assert [path.name for path, _ in report.errors] == ["latin1.md"]
     assert report.created == 1
     (line,) = _warnings(caplog, _SYNC_LOGGER)
-    assert "latin1.md (id none, title None)" in line
+    assert "'latin1.md' (id none, title None)" in line
     assert "_SyncError[unreadable] from UnicodeDecodeError" in line
 
 
@@ -186,8 +187,76 @@ def test_an_id_that_is_not_a_uuid_is_logged_as_invalid(
     sync_vault(test_db, embedder=fake_embedder, vault_path=tmp_path)
 
     (line,) = _warnings(caplog, _SYNC_LOGGER)
-    assert "odd.md (id invalid, title None)" in line
+    assert "'odd.md' (id invalid, title None)" in line
     assert "\n" not in line and _SECRET not in _all_logged(caplog)
+
+
+def test_a_path_outside_the_vault_is_logged_in_full(
+    test_db: psycopg.Connection[Any],
+    fake_embedder: FakeEmbedder,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    stray = tmp_path / "elsewhere" / "stray.md"
+    stray.parent.mkdir()
+    stray.write_text(dump_frontmatter({"title": "Stray"}, f"{_SECRET}\n"))
+    caplog.set_level(logging.WARNING, logger=_SYNC_LOGGER)
+
+    report = sync_one_file(test_db, embedder=fake_embedder, vault_path=vault, file_path=stray)
+
+    assert report.errors == [(stray.resolve(), "file is not under the vault path")]
+    assert _warnings(caplog, _SYNC_LOGGER) == [
+        f"vault sync: could not sync {str(stray.resolve())!r}: file is not under the vault path"
+    ]
+    assert _SECRET not in _all_logged(caplog)
+
+
+def test_a_newline_in_a_file_name_cannot_split_the_log_line(
+    test_db: psycopg.Connection[Any],
+    fake_embedder: FakeEmbedder,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    note_id = str(uuid.uuid4())
+    _untitled(tmp_path / "two\nlines.md", note_id)
+    caplog.set_level(logging.WARNING, logger=_SYNC_LOGGER)
+
+    report = sync_vault(test_db, embedder=fake_embedder, vault_path=tmp_path)
+
+    assert len(report.errors) == 1
+    (line,) = _warnings(caplog, _SYNC_LOGGER)
+    assert "\n" not in line
+    assert line.startswith("vault sync: could not sync 'two\\nlines.md' (id ")
+
+
+def test_mirror_drift_on_update_is_logged_by_reason_only(
+    test_db: psycopg.Connection[Any],
+    fake_embedder: FakeEmbedder,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    first_id, second_id = str(uuid.uuid4()), str(uuid.uuid4())
+    (tmp_path / "first.md").write_text(dump_frontmatter({"id": first_id, "title": "First"}, "a\n"))
+    second = tmp_path / "second.md"
+    second.write_text(dump_frontmatter({"id": second_id, "title": "Second"}, "b\n"))
+    assert sync_vault(test_db, embedder=fake_embedder, vault_path=tmp_path).errors == []
+    # second.md now claims first.md's id: updating that row onto second.md's
+    # vault_path collides with the row that already holds it.
+    second.write_text(dump_frontmatter({"id": first_id, "title": "Second"}, f"{_SECRET}\n"))
+    caplog.set_level(logging.WARNING, logger=_SYNC_LOGGER)
+
+    report = sync_one_file(test_db, embedder=fake_embedder, vault_path=tmp_path, file_path=second)
+
+    ((_, reason),) = report.errors
+    assert reason.startswith("unique constraint violation (mirror drift): ")
+    (line,) = _warnings(caplog, _SYNC_LOGGER)
+    assert line == (
+        f"vault sync: could not sync 'second.md' (id {first_id}, title 'Second'): "
+        "_SyncError[mirror drift] from UniqueViolation"
+    )
+    assert _SECRET not in _all_logged(caplog)
 
 
 def test_a_clean_sync_logs_no_warning(
