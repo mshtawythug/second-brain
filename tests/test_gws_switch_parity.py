@@ -18,10 +18,14 @@ follow (fail closed):
 Every case runs through both readers, and bash runs under ``LC_ALL=C`` and a UTF-8 locale to
 prove the parse does not depend on the locale. The bash side runs the real script against a
 decoy cache and a fake ``gws`` (``tests/gws_reauth_harness.py``). All values are synthetic.
+The table in ``docs/configuration.md`` is checked against this one: each of its examples
+must be a row here with the same verdict.
 """
 
 from __future__ import annotations
 
+import ast
+import re
 import subprocess
 from pathlib import Path
 
@@ -49,6 +53,8 @@ PARITY_CASES: list[tuple[str, str | None, bool]] = [
     ("no", "no", ALLOWED),
     ("false", "false", ALLOWED),
     ("mixed-case-off", "Off", ALLOWED),
+    ("mixed-case-On", "On", DISABLED),
+    ("mixed-case-oN", "oN", DISABLED),
     ("all-six-ascii-ws-around-0", "\v\f\r 0\t\n", ALLOWED),
     ("ascii-spaces-only", "  ", DISABLED),
     ("tab-newline-only", "\t\n", DISABLED),
@@ -61,10 +67,23 @@ PARITY_CASES: list[tuple[str, str | None, bool]] = [
     ("yes-zwsp", "yes\u200b", DISABLED),
     ("fs-control-only", "\x1c", DISABLED),
     ("0-fs-control", "0\x1c", DISABLED),
+    ("gs-control-only", "\x1d", DISABLED),
+    ("0-gs-control", "0\x1d", DISABLED),
+    ("rs-control-only", "\x1e", DISABLED),
+    ("0-rs-control", "0\x1e", DISABLED),
+    ("us-control-only", "\x1f", DISABLED),
+    ("0-us-control", "0\x1f", DISABLED),
     ("del-only", "\x7f", DISABLED),
     ("maybe", "maybe", DISABLED),
     ("two", "2", DISABLED),
 ]
+#: The docs table: ``docs/configuration.md``, section ``BRAIN_GWS_DISABLED``.
+_CONFIGURATION = Path(__file__).resolve().parents[1] / "docs" / "configuration.md"
+_DOCS_SECTION_HEADING = "### `BRAIN_GWS_DISABLED`"
+_DOCS_TABLE_ROWS = 8
+_VERDICTS = {"allowed": ALLOWED, "disabled": DISABLED}
+_BACKTICKED = re.compile(r"`([^`]*)`")
+
 _IDS = [case_id for case_id, _value, _expected in PARITY_CASES]
 _PARAMS = [(value, expected) for _case_id, value, expected in PARITY_CASES]
 
@@ -141,3 +160,31 @@ def test_bash_reader_follows_the_parity_table(
         assert result.returncode == 0, (result.returncode, result.stderr)
         assert reauth.gws_log.exists(), "gws was not called with the switch off"
         assert not reauth.cache.exists()
+
+
+def _docs_table_examples() -> list[tuple[str | None, bool]]:
+    """Each example of the docs table's Examples column, with that row's verdict."""
+    text = _CONFIGURATION.read_text(encoding="utf-8")
+    section = text[text.index(_DOCS_SECTION_HEADING) :]
+    section = section[: section.index("\n#", len(_DOCS_SECTION_HEADING))]
+    rows = [line for line in section.splitlines() if line.startswith("| ")][1:]  # no header
+    assert len(rows) == _DOCS_TABLE_ROWS, rows
+    examples: list[tuple[str | None, bool]] = []
+    for row in rows:
+        cells = [cell.strip() for cell in row.strip("|").split("|")]
+        literals = _BACKTICKED.findall(cells[1])
+        assert literals, row
+        examples.extend((ast.literal_eval(literal), _VERDICTS[cells[2]]) for literal in literals)
+    return examples
+
+
+def test_every_docs_table_example_is_a_parity_row_with_the_same_verdict() -> None:
+    """The docs table and the parity table cannot drift: each docs example is a parity row."""
+    parity = {value: expected for _case_id, value, expected in PARITY_CASES}
+    examples = _docs_table_examples()
+
+    for value, expected in examples:
+        assert value in parity, f"docs example {value!r} is not in PARITY_CASES"
+        assert parity[value] is expected, value
+        env = {} if value is None else {GWS_DISABLED_ENV: value}
+        assert gws_disabled(env) is expected, value

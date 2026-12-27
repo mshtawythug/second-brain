@@ -677,18 +677,20 @@ shells.
 closed (`gws` disabled) whenever the value is not clearly off. The value is never
 quoted in any message.
 
-1. **Unset, or exactly empty** (`BRAIN_GWS_DISABLED=`): `gws` allowed. Because
-   an empty variable is still set, it also stops a `BRAIN_GWS_DISABLED=1` in
-   `.env` from applying, so write the `1` literally rather than through a shell
-   variable that may be empty.
-2. **Any non-ASCII character** anywhere in the value (a no-break space, a
-   zero-width space, a full-width space): disabled.
-3. **Any ASCII control character** other than space, tab, newline, vertical tab,
-   form feed and carriage return (for example `\x1c` or `\x7f`): disabled.
-4. **Only those six ASCII whitespace characters** are ignored, and only at the
-   ends. A value made of whitespace alone is **not** empty: it disables `gws`.
-5. What remains, in any case: `1`, `true`, `yes`, `on` disable; `0`, `false`,
-   `no`, `off` allow; anything else disables.
+Read the table top to bottom; the first row that matches decides. The examples
+are Python string literals (`\u00a0` is a no-break space), and every one is a
+row of the shared parity table in `tests/test_gws_switch_parity.py`.
+
+| Value | Examples | `gws` | Why |
+|---|---|---|---|
+| Unset | `None` | allowed | The switch is off. |
+| Exactly empty (`BRAIN_GWS_DISABLED=`) | `""` | allowed | Counts as unset. It is still *set*, so it also stops a `BRAIN_GWS_DISABLED=1` in `.env` from applying: write the `1` literally, not through a shell variable that may be empty. |
+| Any non-ASCII character anywhere, including Unicode whitespace (a no-break space, a zero-width space, a full-width space) | `"\u00a0"`, `"0\u00a0"`, `"yes\u200b"` | disabled | Fails closed. Only ASCII is parsed, so the Python and shell readers cannot disagree. |
+| Any ASCII control character other than space, tab, newline, vertical tab, form feed and carriage return | `"\x1c"`, `"0\x1f"`, `"\x7f"` | disabled | Fails closed. Python's `str.strip()` would remove `\x1c`-`\x1f`, so `"0\x1f"` would otherwise read as `0`. |
+| Only space, `\t`, `\n`, `\v`, `\f`, `\r` (non-empty) | `"  "`, `"\t\n"` | disabled | Whitespace alone is **not** empty. Unicode whitespace alone (a lone no-break space) is disabled one row up. |
+| `1`, `true`, `yes`, `on`, in any case, with those six ASCII whitespace characters at the ends | `"1"`, `" true "`, `"On"` | disabled | The switch is on. |
+| `0`, `false`, `no`, `off`, likewise | `"0"`, `" off\t"`, `"Off"` | allowed | The switch is explicitly off. |
+| Anything else | `"maybe"`, `"2"` | disabled | Fails closed. |
 
 Separately, a Krisp ingest into a **scratch database** never runs its implicit
 directory refresh, switch or not. Scratch means the database's name ends in
