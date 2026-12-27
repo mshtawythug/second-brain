@@ -142,31 +142,49 @@ def integrity_of(data: bytes) -> str:
     return "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode("ascii")
 
 
+def _redirect_header(headers: Message) -> str | None:
+    """The header urllib takes a redirect target from: ``Location`` when present,
+    even empty, else ``URI``; ``None`` with neither. Presence, not value, as urllib
+    decides it, for every 3xx whether urllib follows it or not."""
+    for name in ("Location", "URI"):
+        if name in headers:
+            return name
+    return None
+
+
 def _redirect_refused(
-    code: int, source: str, location: str | None, uri: str | None = None
+    code: int, source: str, target: str | None, header: str | None
 ) -> VendorError:
     """The one message every refused 3xx carries, followed or not by urllib.
 
-    The target is the ``Location`` header, else the older ``URI`` header (which
-    urllib also follows), named as such; with neither it says so.
+    ``header`` names where ``target`` came from (see :func:`_redirect_header`): a
+    ``URI`` target is labelled as such; with neither header it says so.
     """
-    if location:
-        where = repr(location)
-    elif uri:
-        where = f"{uri!r} (URI header)"
-    else:
+    if header is None:
         where = "no Location/URI"
+    elif header == "URI":
+        where = f"{target!r} (URI header)"
+    else:
+        where = repr(target)
     return VendorError(
         f"refusing redirect {code} from {source!r} to {where}: "
         "pinned tarballs are fetched directly, never through a redirect"
     )
 
 
+def _printable(text: str) -> str:
+    """``text`` with every non-printable character escaped (``\\x1b``, ``\\r``,
+    ``\\u202e``): server-supplied text reaches the terminal as one inert line,
+    never as an ANSI sequence, a carriage return or a bidi override."""
+    return "".join(ch if ch.isprintable() else ascii(ch)[1:-1] for ch in text)
+
+
 def _fetch_failed(source: str, why: str) -> VendorError:
     """The one message every other failed fetch carries: an HTTP error status, a
     network or TLS failure, a timeout, or a response cut short. ``main`` prints it
-    as one line and exits 1; nothing has been written by then."""
-    return VendorError(f"fetch of {source!r} failed: {why}")
+    as one line and exits 1; nothing has been written by then. ``why`` can carry
+    server text (an HTTP reason phrase), so it is escaped."""
+    return VendorError(f"fetch of {source!r} failed: {_printable(why)}")
 
 
 class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
@@ -191,14 +209,8 @@ class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
     ) -> None:
         # Raising skips urllib's own close of the response; close it here.
         fp.close()
-        # ``newurl`` is resolved from Location, else from the older URI header;
-        # urllib picks by presence, not value (an empty Location still wins).
-        from_location = "Location" in headers
-        raise _redirect_refused(
-            code, req.full_url,
-            newurl if from_location else None,
-            None if from_location else newurl,
-        )
+        # ``newurl`` is urllib's resolution of the header _redirect_header names.
+        raise _redirect_refused(code, req.full_url, newurl, _redirect_header(headers))
 
 
 def fetch_url(url: str, *, allowed_prefix: str = REGISTRY_PREFIX) -> bytes:
@@ -221,9 +233,9 @@ def fetch_url(url: str, *, allowed_prefix: str = REGISTRY_PREFIX) -> bytes:
         # Caught before URLError, its base class. The error owns the response.
         error.close()
         if 300 <= error.code < 400:
-            raise _redirect_refused(
-                error.code, url, error.headers.get("Location"), error.headers.get("URI")
-            ) from error
+            header = _redirect_header(error.headers)
+            target = error.headers.get(header) if header else None
+            raise _redirect_refused(error.code, url, target, header) from error
         raise _fetch_failed(url, f"HTTP {error.code} {error.reason}") from error
     except urllib.error.URLError as error:
         raise _fetch_failed(url, str(error.reason)) from error

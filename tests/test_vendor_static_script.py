@@ -261,6 +261,9 @@ def test_the_tests_see_no_proxy() -> None:
     assert not {"http", "https", "all"} & proxies.keys(), proxies
 
 
+HOSTILE_REASON = "Bad\x1b[31m\rRed"
+
+
 class _FakeRegistry(http.server.BaseHTTPRequestHandler):
     """A local stand-in for the registry, recording every request path it answers.
 
@@ -268,7 +271,8 @@ class _FakeRegistry(http.server.BaseHTTPRequestHandler):
     ``/ok`` (or of ``?to=`` when given); ``/uri/<code>`` with only a ``URI`` header
     of ``/ok``; ``/empty/<code>`` with an empty Location beside that URI header;
     ``/bare/<code>`` with neither. ``/short`` promises more bytes than
-    it sends, then hangs up; ``/stall`` sends part of its body, then goes quiet
+    it sends, then hangs up; ``/hostile`` is a 500 whose reason phrase is
+    ``HOSTILE_REASON``; ``/stall`` sends part of its body, then goes quiet
     until the server shuts down.
     """
 
@@ -283,6 +287,12 @@ class _FakeRegistry(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+            return
+        if self.path == "/hostile":
+            # A reason phrase carrying an ANSI sequence and a bare carriage return.
+            self.send_response(500, HOSTILE_REASON)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
             return
         if self.path == "/stall":
             self.send_response(200)
@@ -387,6 +397,9 @@ def test_fetch_url_refuses_a_redirect_and_never_follows_it(code: int) -> None:
         ("uri/300", 300, "'/ok' (URI header)"),
         ("bare/301", 301, "no Location/URI"),
         ("bare/302", 302, "no Location/URI"),
+        # Present but empty, beside a URI header: still the Location (by presence).
+        ("empty/300", 300, "''"),
+        ("empty/304", 304, "''"),
     ],
 )
 def test_a_3xx_urllib_does_not_follow_gets_the_same_clean_refusal(
@@ -417,20 +430,39 @@ def test_an_http_error_status_is_a_clean_fetch_failure_not_a_redirect(code: int)
     assert caught.value.__cause__.fp.closed  # the HTTPError owned the response
 
 
-def _dead_base() -> str:
-    """A loopback base URL nothing listens on: bound, then closed."""
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    return f"http://127.0.0.1:{port}/"
+@contextlib.contextmanager
+def _dead_base() -> Iterator[str]:
+    """A loopback base URL nobody answers, its port held for the whole block.
+
+    The socket is bound but never listens (a listening one, even with backlog 0,
+    would complete the handshake). It stays bound until the block ends, so no
+    other process can take the port between choosing it and connecting to it.
+    Linux refuses the connect at once; macOS leaves it unanswered until the
+    connect times out, so callers shorten ``FETCH_TIMEOUT_S``."""
+    with socket.socket() as holder:
+        holder.bind(("127.0.0.1", 0))
+        yield f"http://127.0.0.1:{holder.getsockname()[1]}/"
 
 
-def test_a_refused_connection_is_a_clean_fetch_failure() -> None:
-    base = _dead_base()
+def test_the_dead_port_stays_reserved_while_in_use() -> None:
+    with _dead_base() as base, socket.socket() as rival:
+        port = int(base.rsplit(":", 1)[1].rstrip("/"))
+        with pytest.raises(OSError):
+            rival.bind(("127.0.0.1", port))
+
+
+# A failed connect's URLError reason: refused (Linux) or timed out (macOS).
+UNREACHABLE = r"(\[Errno \d+\] Connection refused|timed out)"
+
+
+def test_an_unreachable_port_is_a_clean_fetch_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(vendor, "FETCH_TIMEOUT_S", 1.0)
     # The URL error's own reason, not urllib's "<urlopen error ...>" wrapping.
-    with pytest.raises(
+    with _dead_base() as base, pytest.raises(
         vendor.VendorError,
-        match=rf"^fetch of '{re.escape(base)}ok' failed: \[Errno \d+\] Connection refused$",
+        match=rf"^fetch of '{re.escape(base)}ok' failed: {UNREACHABLE}$",
     ):
         vendor.fetch_url(f"{base}ok", allowed_prefix=base)
 
@@ -476,17 +508,34 @@ def test_an_empty_location_is_still_the_location_urllib_follows() -> None:
         vendor.fetch_url(f"{base}empty/302", allowed_prefix=base)
 
 
+def test_a_hostile_reason_phrase_reaches_the_message_escaped() -> None:
+    with _fake_registry() as (base, _hits), pytest.raises(vendor.VendorError) as caught:
+        vendor.fetch_url(f"{base}hostile", allowed_prefix=base)
+
+    message = str(caught.value)
+    assert message.endswith(r"failed: HTTP 500 Bad\x1b[31m\rRed"), message
+    assert "\x1b" not in message and "\r" not in message
+
+
+def test_a_failed_fetch_message_is_one_inert_line_whatever_it_carries() -> None:
+    error = vendor._fetch_failed("https://x/y.tgz", "a\x1b[2J\r\nb\u202ec")
+
+    assert str(error) == r"fetch of 'https://x/y.tgz' failed: a\x1b[2J\r\nb\u202ec"
+    assert str(error).isprintable()
+
+
 def test_main_reports_a_failed_fetch_in_one_line_and_writes_nothing(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    base = _dead_base()
+    monkeypatch.setattr(vendor, "FETCH_TIMEOUT_S", 1.0)
     pins, _fetch = _fixture()
     (tmp_path / "kept.js").write_bytes(b"kept\n")
 
-    status = vendor.main(
-        [], fetch=lambda _url: vendor.fetch_url(f"{base}ok", allowed_prefix=base),
-        dest=tmp_path, pins=pins, icons=ICONS,
-    )
+    with _dead_base() as base:
+        status = vendor.main(
+            [], fetch=lambda _url: vendor.fetch_url(f"{base}ok", allowed_prefix=base),
+            dest=tmp_path, pins=pins, icons=ICONS,
+        )
 
     err = capsys.readouterr().err
     assert status == 1
@@ -501,7 +550,12 @@ def test_no_proxy_star_keeps_a_system_proxy_out_of_the_tests(
     """With no proxy variable set, macOS urllib falls back to the system proxy
     settings (Windows to the registry); ``no_proxy=*`` is what stops that. That
     fallback is reproduced here on every platform, pointed at a second fake
-    server, and that server must see nothing."""
+    server, and that server must see nothing.
+
+    Both halves are faked, so the host's own settings never decide the result:
+    the system proxies, and the system bypass list, which here bypasses nothing
+    (a real one that bypasses 127.0.0.1 would otherwise hide a missing
+    ``no_proxy=*``)."""
     with _fake_registry() as (base, hits), _fake_registry() as (proxy, proxy_hits):
         system = {"http": proxy, "https": proxy}
         # macOS's getproxies, on every platform: the environment if it names any
@@ -509,6 +563,16 @@ def test_no_proxy_star_keeps_a_system_proxy_out_of_the_tests(
         mocker.patch.object(
             urllib.request, "getproxies",
             lambda: urllib.request.getproxies_environment() or dict(system),
+        )
+        # And its proxy_bypass: the environment's no_proxy if any proxy variable
+        # is set, else the (faked) system list, which bypasses nothing.
+        mocker.patch.object(
+            urllib.request, "proxy_bypass",
+            lambda host: bool(
+                urllib.request.getproxies_environment()
+                # Real urllib (macOS, Linux, Windows); typeshed omits it.
+                and urllib.request.proxy_bypass_environment(host)  # type: ignore[attr-defined]
+            ),
         )
 
         data = vendor.fetch_url(f"{base}ok", allowed_prefix=base)
@@ -518,6 +582,13 @@ def test_no_proxy_star_keeps_a_system_proxy_out_of_the_tests(
     assert proxy_hits == []
 
 
+def _headers(**fields: str) -> email.message.Message:
+    message = email.message.Message()
+    for name, value in fields.items():
+        message[name] = value
+    return message
+
+
 def test_the_refusing_handler_closes_the_response_it_drops() -> None:
     """Raising skips urllib's own close; an unclosed response holds its socket."""
     response = io.BytesIO(b"redirect body")
@@ -525,7 +596,7 @@ def test_the_refusing_handler_closes_the_response_it_drops() -> None:
 
     with pytest.raises(vendor.VendorError, match="refusing redirect 302"):
         vendor._RefuseRedirects().redirect_request(
-            request, response, 302, "Found", email.message.Message(), "http://127.0.0.1:9/y"
+            request, response, 302, "Found", _headers(Location="/y"), "http://127.0.0.1:9/y"
         )
 
     assert response.closed
