@@ -1865,7 +1865,8 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
   groups that grow with the corpus, on the second. One row cannot hold every group for a real corpus
   (about 1,650 px with one source, and each source adds a chip), and a fold at ≤1599 was tried and
   rejected by the GS-00b design review: it hid the filter state at the owner's width for 19 px of
-  canvas. Plain, with no Tier or Source, stays one row. At 781–1279 px the filter groups wrap below
+  canvas. Local's Depth leads the second row, so Local is the same two rows. Plain, with no Tier or
+  Source, stays one row. At 781–1279 px the filter groups wrap below
   the tools, as before. The filters still fold behind Filters only at ≤780. There, the legend notes "N weaker links hidden" while the switch is off, in muted text with
   no swatch, and only in a view that has the switch (GS-00b design NIT-B, NIT-D). The Filters badge
   counts the switch when it is on, and a Tags mode other than the default (MINOR-7); at ≤400 px a lit

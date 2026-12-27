@@ -220,7 +220,7 @@ to `compare/v0.4.0...HEAD`. -->
   zoom instead of all appearing at once, and unrelated hub labels dim while you hover a note. The
   Filters badge counts "All links" and a changed Tags choice. The hover tooltip lists 8 relations,
   then "+N more". Plain's hub labels are larger. Between 1280 and 1599 px wide, the toolbar is two
-  tidy rows, with Tier and Source on the second; on a phone the legend notes how many links are hidden.
+  tidy rows, with Tier and Source (and Local's Depth) on the second; on a phone the legend notes how many links are hidden.
   Hub labels are measured at the weight they are drawn at, so they no longer overlap or run off a
   phone's edge.
 
