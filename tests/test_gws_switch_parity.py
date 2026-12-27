@@ -83,6 +83,8 @@ _DOCS_SECTION_HEADING = "### `BRAIN_GWS_DISABLED`"
 _DOCS_TABLE_ROWS = 8
 _VERDICTS = {"allowed": ALLOWED, "disabled": DISABLED}
 _BACKTICKED = re.compile(r"`([^`]*)`")
+#: A Markdown table separator row, in any spacing or alignment (``|---|``, ``| :--: |``).
+_SEPARATOR_ROW = re.compile(r"^\|\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$")
 
 _IDS = [case_id for case_id, _value, _expected in PARITY_CASES]
 _PARAMS = [(value, expected) for _case_id, value, expected in PARITY_CASES]
@@ -167,8 +169,16 @@ def _docs_table_examples() -> list[tuple[str | None, bool]]:
     text = _CONFIGURATION.read_text(encoding="utf-8")
     section = text[text.index(_DOCS_SECTION_HEADING) :]
     section = section[: section.index("\n#", len(_DOCS_SECTION_HEADING))]
-    rows = [line for line in section.splitlines() if line.startswith("| ")][1:]  # no header
-    assert len(rows) == _DOCS_TABLE_ROWS, rows
+    table = [
+        line.strip()
+        for line in section.splitlines()
+        if line.lstrip().startswith("|") and not _SEPARATOR_ROW.match(line.strip())
+    ]
+    rows = table[1:]  # drop the header row
+    assert len(rows) == _DOCS_TABLE_ROWS, (
+        f"expected {_DOCS_TABLE_ROWS} body rows in the {_DOCS_SECTION_HEADING} table of "
+        f"{_CONFIGURATION.name}, found {len(rows)}"
+    )
     examples: list[tuple[str | None, bool]] = []
     for row in rows:
         cells = [cell.strip() for cell in row.strip("|").split("|")]
