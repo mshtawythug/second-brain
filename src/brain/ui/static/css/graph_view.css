@@ -538,9 +538,11 @@
    the corpus (every group on one row needs about 1,650 px with one source, and
    each source adds a chip). A zero-height break (the ::after, order 1, one row
    gap taken back) starts row 2, only when Tier or Source is shown, so a view
-   without them (Plain) stays one row. ≤780 px the wrapper is a flex box of its
-   own, folded behind Filters, so none of this applies. */
+   without them (Plain) stays one row. Local's Depth leads row 2 (it pushed the
+   tools to a third row at 1280-1390: design re-review MINOR-1). ≤780 px the
+   wrapper is a flex box of its own, folded behind Filters, so none of this applies. */
 @media (min-width: 1280px) and (max-width: 1599px) {
+  .graph-toolbar > .graph-depth,
   .graph-filters > .graph-tiers, .graph-filters > .graph-sources { order: 2; }
   .graph-toolbar:has(.graph-tiers:not([hidden]))::after,
   .graph-toolbar:has(.graph-sources:not([hidden]))::after {
