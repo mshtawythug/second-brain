@@ -169,12 +169,14 @@ const longIds = Array.from({ length: 16 }, (_, i) => id(200 + i));
 const longTitles = new Map(longIds.map((x, i) => [x, `${prefix}item ${i} and more`]));
 const longLabels = M.hubLabels(longTitles, longIds);
 eq(new Set(longLabels.values()).size, 16, "16 hubs sharing a 159-grapheme prefix read apart");
-/* One step: the head runs past the shared prefix to the end of the first word that
-   differs, so each label keeps "item N" whole. (A wall-clock bound was flaky on CI,
-   112 ms against 50, and the old 4-at-a-time search was fast here too; the cut
-   point is what tells them apart: it read "…m 0 and more".) */
-ok(longIds.every((x, i) => longLabels.get(x).startsWith(`${prefix}item ${i}`)),
-   "separating them is one step: each head runs to the end of its differing word");
+/* One step: a label the default cut leaves distinct keeps it ("…6 and more"); one
+   that collides gets a head run past the shared prefix to the end of the first
+   word that differs, keeping "item N" whole. The old search grew the length 4 at a
+   time instead ("Weekly sync with th…m 0 and more", 32). A wall-clock bound was
+   flaky on CI (112 ms against 50), and the old search was fast here too. */
+ok(longIds.every((x, i) => [...longLabels.get(x)].length <= M.HUB_LABEL_MAX
+   || longLabels.get(x).startsWith(`${prefix}item ${i}`)),
+   "separating them is one step: the default cut, or a head to the differing word's end");
 ok(M.hubLabels(new Map(longTitles), [...longIds]) === longLabels,
    "the same hubs and titles reuse the last result (one key per frame)");
 ok(M.hubLabels(new Map([...longTitles, [id(200), "Renamed"]]), longIds) !== longLabels,
