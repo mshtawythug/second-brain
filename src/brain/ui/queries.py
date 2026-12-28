@@ -255,9 +255,9 @@ def source_kind_buckets(
 #:   so the day a migration relaxes it — the day this clause starts to matter —
 #:   turns red rather than silent.
 #: - ``vault_path <> 'index.md'`` — the home note. This clause and the next are
-#:   now two of the four in :data:`brain.generated_pages.NOT_GENERATED_PAGE_SQL`
-#:   (U2-05(b)), which adds the daily digests and ``daily/index.md``; the
-#:   reasoning below still holds for these two.
+#:   part of :data:`brain.generated_pages.NOT_GENERATED_PAGE_SQL`
+#:   (U2-05(b)), which also excludes daily briefs, weekly reviews and
+#:   ``daily/index.md``. The reasoning below still holds for these two.
 #: - ``vault_path NOT LIKE 'people/%'`` — the People-Hub namespace, every page
 #:   of which (``people/<slug>.md`` + ``people/index.md``) is machine-generated
 #:   and re-stamped on each regeneration, so it would swamp a date-ranked rail.

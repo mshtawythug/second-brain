@@ -3,14 +3,14 @@
 A *generated page* is a vault note no person wrote: the People Hub
 (``people/<slug>.md`` and ``people/index.md``, re-emitted by ``relink-derived``),
 the home note (``index.md``), the daily digests ``brain brief`` writes
-(``daily/<YYYY>/<date>-brief.md``) and the daily folder's index
-(``daily/index.md``). Vault sync stores every one of them as an ordinary vault
-note, and each relates to everything by construction (a digest is a list of
+(``daily/<YYYY>/<date>-brief.md``), weekly reviews (``reviews/<YYYY>-W<ww>.md``)
+and the daily folder's index (``daily/index.md``). Vault sync stores them as
+ordinary vault notes, and each relates to everything by construction (a digest is a list of
 other titles) or is re-stamped on every regeneration, so a date-ranked rail or a
 similarity list fills with them.
 
 A **core** module rather than part of :mod:`brain.ui`, because the related
-candidates (:mod:`brain.related_candidates`, shared with MCP and the CLI) compose
+candidates (:mod:`brain.related_candidates`, shared with MCP) compose
 the same fragment (spec U2-05(b)) and must not import the UI package; so does
 :mod:`brain.ui.queries`.
 
@@ -19,7 +19,7 @@ one signal (PR-M2, spec §0.6 item 8), and :data:`DAILY_BRIEF_SQL` is that predi
 """
 from __future__ import annotations
 
-from .brief_page import IS_BRIEF_PAGE_SQL
+from .brief_page import IS_BRIEF_PAGE_SQL, IS_REVIEW_PAGE_SQL
 
 #: True for a daily digest ``brain brief`` wrote: exactly
 #: :data:`brain.brief_page.IS_BRIEF_PAGE_SQL`, the anchored
@@ -53,5 +53,6 @@ NOT_GENERATED_PAGE_SQL = f"""(
           d.vault_path NOT LIKE 'people/%%'
       AND d.vault_path <> 'index.md'
       AND NOT ({DAILY_BRIEF_SQL})
+      AND NOT ({IS_REVIEW_PAGE_SQL})
       AND d.vault_path <> 'daily/index.md'
 )"""

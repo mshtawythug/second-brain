@@ -70,8 +70,9 @@ to `compare/v0.4.0...HEAD`. -->
 - **Related.** Snippets are plain text: no `##`, `**`, list dashes, `_Source:_` or `[[_ingested/…]]`
   paths, cut at a word with "…". Rows are compact: an icon for the source or note type, the title
   on one line (a slug title such as `q3-planning-notes` reads as words), and two lines of snippet.
-  Daily briefs, People Hub pages, the home note and the daily index are never related to anything.
-  `brain related` and MCP `brain_related` drop them too; their `snippet` is otherwise unchanged.
+  Daily briefs, weekly reviews, People Hub pages, the home note and the daily index stay out
+  of Related. Generated weekly reviews also stay out of Recent, tag lists and browse tag counts.
+  MCP `brain_related` uses the same exclusions and keeps its existing snippet format.
 - **Linked from.** A page that links to the note in two ways (`[[X]]` and `[[folder/X|alias]]`, or
   a link and an embed) is listed once. Two different pages with the same title show their folders.
   A draft shows the tree's draft dot. The rows look like the Related rows.
@@ -289,8 +290,8 @@ to `compare/v0.4.0...HEAD`. -->
   is marked notified without being listed), a "New this week" mention, or either end of a
   possible-duplicate pair. In `brain review weekly` it is neither activity, a new capture, nor a
   graph theme's document or weight, so re-running a week does not list its own page. A
-  daily-brief page still counts as weekly activity; it is not a new capture or a theme's
-  document (BF-03, under the brief entry below). The signal is the path
+  daily brief still counts as weekly activity. It stays out of new captures, graph theme
+  documents and theme weights (BF-03). The signal for a weekly review is the path
   `reviews/<YYYY>-W<ww>.md` at the vault root; a note elsewhere with the same name is unaffected.
 - The other vault-page writers (the daily brief page, People pages and their index, the daily
   notes index, new notes, and the export mirror) already wrote a title; they are unchanged.

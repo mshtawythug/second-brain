@@ -442,11 +442,14 @@ GENERATED_PATHS = (
     "index.md",
     "daily/2026/2026-12-09-brief.md",
     "daily/index.md",
+    "reviews/2026-W50.md",
 )
 
 #: Lookalikes that are ordinary notes: the anchored brief pattern and the
 #: root-only ``people/`` and ``index.md`` must not catch them.
 LOOKALIKE_PATHS = (
+    "archive/reviews/2026-W50.md",
+    "reviews/2026-W50-notes.md",
     "daily/2026/2026-12-09.md",
     "notes/people/Sam Sample.md",
     "projects/index.md",

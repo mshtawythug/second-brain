@@ -584,18 +584,19 @@ type, a title, a 2-line clean snippet. (d) Some titles render as raw slugs (`che
   confidential hit under "titles shown, bodies withheld" keeps an empty snippet. Output is text, rendered
   with `textContent`.
 - (b) One shared SQL fragment for **generated pages**, defined once in a new **core** module,
-  `src/brain/generated_pages.py` (so `brain.related_candidates`, used by MCP and the CLI, never imports
+  `src/brain/generated_pages.py` (so `brain.related_candidates`, used by MCP, never imports
   the `brain.ui` package), parenthesised and written against `d.vault_path`, reused by
   `related_candidates.py` and the **shared base** `_DISCOVERABLE_ANY_SENSITIVITY` (`ui/queries.py:316-322`),
   so the strict `_DISCOVERABLE` and every permissive variant (`_RECENT_SQL_ANY`, `:351`; the tag reads,
   `:359`, `:444`) inherit it. Side effect, intended: the tag counts and the tag view lose tags that only
   generated pages carry (`brief`, `daily`). The fragment: `vault_path NOT LIKE 'people/%%'`, `vault_path <>
-  'index.md'`, `NOT (generated_pages.DAILY_BRIEF_SQL)`, `vault_path <> 'daily/index.md'` (with the `%%`
-  doubling rule, `queries.py` comment at `_DISCOVERABLE`). Since PR-M2, `DAILY_BRIEF_SQL` is
+  'index.md'`, `NOT (generated_pages.DAILY_BRIEF_SQL)`, `NOT (brief_page.IS_REVIEW_PAGE_SQL)`,
+  `vault_path <> 'daily/index.md'`. Weekly reviews match only the root-level
+  `reviews/YYYY-Www.md` path. Since PR-M2, `DAILY_BRIEF_SQL` is
   `brief_page.IS_BRIEF_PAGE_SQL`, the anchored `daily/YYYY/YYYY-MM-DD-brief.md` (§0.6 item 8). Related candidates exclude generated pages
   inside the SQL, so `LIMIT CANDIDATE_LIMIT` still counts correctly. Because the candidates are shared, the
-  exclusion also applies to MCP `brain_related` and `brain related`: a deliberate improvement, recorded
-  here, not an accident. `brain connect` has its own candidate SQL (`connect.py`, 1,089 lines, in the
+  exclusion also applies to MCP `brain_related`.
+  `brain connect` has its own candidate SQL (`connect.py`, 1,089 lines, in the
   ceiling table) and is **out of scope** (§4). Fix the false docstring at `brief.py:340-342`.
 - (c) Compact rows (the old `RelatedDocs`, `v0.3.0:quartz/components/RelatedDocs.tsx:19-34`,
   `quartz/styles/brain/_related_docs.scss:82-130`): a 2-column grid (icon 1.25rem, `minmax(0,1fr)`), the source
