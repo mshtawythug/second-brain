@@ -111,8 +111,13 @@ export function createGraphView(host, options = {}) {
   OS_DARK.addEventListener("change", onScheme);
 
   /* ------------------------------------------------------------- sizing --- */
+  let tooltipRoom = null;
+  const pane = host.closest(".graph-pane");
+  const onScroll = () => { if (!tooltip.hidden) requestDraw(); };
+  pane?.addEventListener("scroll", onScroll);
   function resize() {
     const rect = host.getBoundingClientRect();
+    tooltipRoom = null;
     s.w = Math.max(1, Math.round(rect.width));
     s.h = Math.max(1, Math.round(rect.height));
     s.dpr = window.devicePixelRatio || 1;
@@ -217,6 +222,7 @@ export function createGraphView(host, options = {}) {
     s.drawn = M.visible(s.graph, s.filters, s.config);
     s.drawnIds = new Set(s.drawn.nodes.map((n) => n.id));
     s.degree = M.degree(s.drawn);
+    s.titles = new Map(s.drawn.nodes.map((n) => [n.id, n.title]));
     s.adj = M.adjacency(s.drawn);
     s.ranks = M.sourceColours(s.drawn.nodes);
     s.tree = null;
@@ -326,6 +332,7 @@ export function createGraphView(host, options = {}) {
      (design review m3). A node with no derived relation gets no tooltip. */
   function showTooltip(id) {
     tooltip.replaceChildren();
+    tooltipRoom = null;
     s.tooltipId = id || null;
     const lines = id && s.graph ? M.tooltipLines(s.graph, id).slice(1) : [];
     if (!id || !lines.length) { tooltip.toggleAttribute("hidden", true); return; }
@@ -341,12 +348,25 @@ export function createGraphView(host, options = {}) {
     if (tooltip.hidden || !sn) return;
     const p = toScreen(sn);
     const r = screenR(sn);
+    /* On a stacked phone Workbench the canvas extends below the viewport.
+       Measure against its visible slice, including after scrolling the pane. */
+    const box = canvas.getBoundingClientRect();
+    const top = Math.max(0, Math.ceil(-box.top));
+    const bottom = Math.floor(Math.min(box.height, window.innerHeight - box.top));
+    const room = bottom - top;
+    if (tooltipRoom !== room) {
+      tooltipRoom = room;
+      delete tooltip.dataset.lines;
+      if (tooltip.offsetHeight > room) tooltip.dataset.lines = "2";
+      if (tooltip.offsetHeight > room) tooltip.dataset.lines = "1";
+    }
     const width = tooltip.offsetWidth;
-    const height = tooltip.offsetHeight;
+    const height = Math.ceil(tooltip.getBoundingClientRect().height);
     const right = p.x + r + TOOLTIP_OFFSET;
     const x = right + width > s.w ? Math.max(0, p.x - r - TOOLTIP_OFFSET - width) : right;
     const above = p.y - r - TOOLTIP_OFFSET - height;
-    const y = above >= 0 ? above : Math.min(Math.max(0, s.h - height), p.y + r + TOOLTIP_OFFSET);
+    const below = p.y + r + TOOLTIP_OFFSET;
+    const y = Math.max(top, Math.min(bottom - height, above >= top ? above : below));
     tooltip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   }
 
@@ -493,6 +513,7 @@ export function createGraphView(host, options = {}) {
     s.labels = M.labelPlan({ config: s.config, degree: s.degree, k: s.cam.k, hoveredId: s.hoveredId,
       focusedId: s.search && s.search.matches ? null : activeFocus(), width: s.w, height: s.h,
       rootId: s.rootId, neighbours: s.adj, depth1, measure, nodes: onScreen, positions,
+      allTitles: s.titles,
       lensLit: lensLit(onScreen), lensRing: s.lens ? s.lens.ring : null,
       lensOrder: s.lens ? s.lens.order : null,
       inkFor: (id) => inkForFill(positions.get(id).fill) })
@@ -503,7 +524,7 @@ export function createGraphView(host, options = {}) {
       ctx.globalAlpha = label.alpha * (s.search && s.search.matches && !s.search.matches.has(label.id) ? HOVER_FADE : 1);
       /* The lens subject: bold, one step larger (labelPlan) and in --accent, the
          ring's colour, so the ring and its name read as one object. */
-      label.weight = label.subject ? M.SUBJECT_WEIGHT : label.hub ? 600 : 400;
+      /* Drawn at the weight labelPlan measured it at (GS-00b). */
       ctx.font = `${label.weight} ${label.size}px ${family}`;
       ctx.textAlign = "center";
       ctx.textBaseline = label.inside ? "middle" : "top";
@@ -676,6 +697,7 @@ export function createGraphView(host, options = {}) {
       if (s.sim) s.sim.stop();
       cancelAnimationFrame(s.frame); cancelAnimationFrame(s.tween);
       themeObserver.disconnect(); resizeObserver.disconnect();
+      pane?.removeEventListener("scroll", onScroll);
       OS_DARK.removeEventListener("change", onScheme);
       input.destroy();
       canvas.remove(); tooltip.remove();

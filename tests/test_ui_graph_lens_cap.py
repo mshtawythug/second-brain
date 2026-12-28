@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_ui_graph_workbench_model import GRAPH_MODEL, WORKBENCH_MODEL
+from tests.graph_model_node import stage_graph_modules
 
 pytestmark = pytest.mark.nodb
 
@@ -224,13 +224,8 @@ def test_the_lens_edge_cap_and_subject_air(tmp_path: Path) -> None:
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
-    shutil.copy(GRAPH_MODEL, tmp_path / "graph_model.mjs")
-    # The browser resolves the /static/ specifier; node gets the sibling copy.
-    source = WORKBENCH_MODEL.read_text(encoding="utf-8")
-    specifier = '"/static/graph_model.js"'
-    assert source.count(specifier) == 1
-    (tmp_path / "workbench_model.mjs").write_text(
-        source.replace(specifier, '"./graph_model.mjs"'), encoding="utf-8")
+    # The browser resolves the /static/ specifiers; node gets the sibling copies.
+    stage_graph_modules(tmp_path)
     (tmp_path / "harness.mjs").write_text(HARNESS, encoding="utf-8")
 
     result = subprocess.run(

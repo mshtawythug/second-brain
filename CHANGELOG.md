@@ -223,13 +223,24 @@ to `compare/v0.4.0...HEAD`. -->
   carries no evidence unless bodies are served. A derived link's evidence is reduced to a count
   and a day gap; participant names and thread ids never leave the server.
 - Global and Plain stay readable on a large brain (GS-00). Shared-participant links form dense
-  clumps, so by default each note keeps only its three strongest. A notice says how many weaker
-  links are hidden, and an "All derived links" switch shows them all
+  clumps, so by default each note keeps only its three strongest. An "All links" switch says how
+  many weaker links are hidden and shows them all
   (`?derived=all`; anything other than `backbone` or `all` is 400 `invalid_derived`). Only the
   largest hubs are labelled at rest: 6 to 16 of them, depending on the canvas size. Their labels
   are shortened to 20 characters and fade with zoom. Lines grow fainter as there are more of
   them, and Global's biggest circles are 24 px. Plain hides tag nodes until you pick Small or All
   under Tags, and hides unconnected notes until you turn on "Show unconnected".
+- The graph's labels and controls are tidier (GS-00b). The hidden-link count moved from the canvas
+  onto the switch, now "All links · N hidden", so nothing covers the graph. Hub labels keep up to
+  28 characters, cut in the middle, and two hubs never share a label. Other labels fade in as you
+  zoom instead of all appearing at once, and unrelated hub labels dim while you hover a note. The
+  Filters badge counts "All links" and a changed Tags choice. The hover tooltip lists 8 relations,
+  then "+N more". On phones that count stays in view, and the legend shows how many links are hidden.
+  At ≥1280 px, Global, Local and Workbench keep the tools on the first toolbar row and put Tier and
+  Source on a second row just below it. Depth comes first in Local. Plain has larger hub labels and
+  keeps a single toolbar row at ≥781 px. Filters fold only at ≤780 px.
+  Hub labels are measured at the weight they are drawn at, so they no longer overlap or run off a
+  phone's edge.
 
 ### Changed — `brain ui`: the page layout and the note's side panel (U2-06, U2-12, U2-19, U2-21, U2-22, U2-27)
 

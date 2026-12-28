@@ -228,3 +228,38 @@ def test_nothing_overflows_sideways(page_for: Any, width: int, theme: str) -> No
     on_list = page.pg.evaluate(_OVERFLOW)
 
     assert on_canvas == [] and on_list == []
+
+
+@pytest.mark.parametrize("width", [320, 375])
+def test_the_filters_badge_does_not_push_filters_onto_its_own_row(
+    page_for: Any, width: int
+) -> None:
+    """GS-00b design MINOR-C: in Plain on a phone, a changed Tags choice lights the
+    badge without moving the Filters toggle to a new row or growing the toolbar.
+
+    The lit toggle is never wider than the unlit one: the badge takes the place of
+    the chevron and the leading icon. That holds on any font; CI's wider fonts
+    moved the toggle when the badge only replaced the chevron (#200 @ a1113f75)."""
+    page = page_for(viewport={"width": width, "height": 812})
+    H.open_tab(page.pg)
+    page.pg.click('#tab-graph .graph-modes [data-value="plain"]')
+    page.pg.wait_for_function(H.READY)
+    toggle = "#graph-filters-toggle"
+    height = ("() => document.querySelector('#tab-graph .graph-toolbar')"
+              ".getBoundingClientRect().height")
+    top = "s => document.querySelector(s).getBoundingClientRect().top"
+    wide = "s => document.querySelector(s).getBoundingClientRect().width"
+    before = page.pg.evaluate(height)
+    toggle_top = page.pg.evaluate(top, toggle)
+    toggle_width = page.pg.evaluate(wide, toggle)
+
+    page.pg.click(toggle)
+    page.pg.click('#tab-graph .graph-tags [data-value="all"]')
+    page.pg.wait_for_function(H.READY)
+    page.pg.click(toggle)
+    page.pg.wait_for_function(
+        "() => !document.querySelector('#tab-graph .graph-filters-badge').hidden")
+
+    assert page.pg.evaluate(wide, toggle) <= toggle_width
+    assert page.pg.evaluate(height) == before
+    assert page.pg.evaluate(top, toggle) == toggle_top
