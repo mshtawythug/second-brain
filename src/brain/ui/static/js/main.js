@@ -33,7 +33,7 @@ import { loadFacets, mountFilterRow, syncFilterControls } from "/static/js/filte
 import { closeDrawer, showTab, wireShell } from "/static/js/shell.js";
 import { wireNoteAnnounce } from "/static/js/note_announce.js";
 /* What boot shows with no note in the URL (PR-N seam, U2-07 builds on it). */
-import { showLanding } from "/static/js/landing.js";
+import { homeNoteId, showLanding } from "/static/js/landing.js";
 import {
   loadTree, onTreeKeydown, renderTree, wireIngestedToggle,
 } from "/static/js/tree.js";
@@ -217,6 +217,11 @@ async function onPopState() {
       history.replaceState(null, "", target);
     }
   }
+  /* History describes Notes. Only leave another tab once the draft guards
+     accept the move. The tab handler also pauses Graph and updates the panes. */
+  if (document.body.dataset.tab !== "notes") {
+    document.querySelector('.tab[data-tab="notes"]').click();
+  }
   readUrl();
   seedControls();
   /* Clear first. The outgoing note must not sit on screen while the incoming
@@ -243,9 +248,8 @@ async function onPopState() {
    (UI-13): held while a confirm dialog is open or a Replace is in flight, and
    an unsaved draft is asked about first; Cancel leaves everything as it was.
    Held during a Replace, the click says why, as opening a note does.
-   Home is the Notes tab with no note, query or filter, reached in-app (one
-   pushed entry, so Back returns to the note) rather than by a reload, which
-   would drop the draft without asking. A modified or middle click is left to
+   Home is the same landing as boot, with the query and filters cleared.
+   A different destination gets one history entry so Back returns to the note. A modified or middle click is left to
    the browser: it opens a new tab and this page loses nothing. */
 async function goHome(event) {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
@@ -258,13 +262,15 @@ async function goHome(event) {
   document.querySelector('.tab[data-tab="notes"]').click();
   state.q = "";
   for (const key of Object.keys(state.filters)) state.filters[key] = "";
-  state.selectedId = null;
   state.folder = "";
   state.offset = 0;
   seedControls();
-  document.body.dataset.view = "list";
-  dispatch({ note: null });
+  /* Push the final target before landing replaces the current entry. Pushing
+     an empty URL first would add a duplicate when already on the home note. */
+  const home = homeNoteId();
+  dispatch({ selectedId: home, note: null });
   restoreUrl();
+  showLanding(home);
   runSearch();
 }
 

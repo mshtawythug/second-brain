@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from tests import ui_graph_tab_harness as graph
 from tests.ui_note_page_harness import (
     DEEP_ID,
     HOME_ID,
@@ -112,6 +113,84 @@ def test_the_landing_opens_the_home_note_without_a_history_entry(
     assert page.evaluate("document.body.dataset.view") != "note"
 
 
+class _RailApi(ApiStub):
+    """An isolated graph root for each note, independent of the current selection."""
+
+    def _read(self, path: str) -> Any:
+        if path.startswith("/api/notes/") and path.endswith("/graph"):
+            root = path.split("/")[3]
+            node = graph.node(root, self.notes[root]["title"], distance=0)
+            return graph.payload([node], [], scope="note", root=root, depth=1)
+        return super()._read(path)
+
+
+def _visible_note(page: Any, note_id: str, title: str) -> None:
+    page.wait_for_function(
+        "(title) => document.querySelector('#inspector .note-title')?.textContent === title",
+        arg=title, timeout=4000,
+    )
+    assert page.is_visible("#tab-notes") and page.is_visible("#inspector .note-title")
+    assert page.locator('.tab[data-tab="notes"]').get_attribute("aria-current") == "page"
+    assert page.evaluate("document.body.dataset.tab") == "notes"
+    assert page.evaluate("location.search") == f"?id={note_id}"
+
+
+def test_brand_restores_home_and_rail_with_one_back_step(
+    browser: Any, static_origin: str,
+) -> None:
+    notes = _notes()
+    notes[HOME_ID]["headings"] = [{"level": 1, "text": "Welcome", "id": "welcome"}]
+    notes[DEEP_ID]["headings"] = [{"level": 1, "text": "One", "id": "one"}]
+    page = boot(browser, static_origin, _RailApi(notes))
+    _home_shown(page)
+    open_note(page, DEEP_ID, "Deep")
+    page.wait_for_selector("#note-aside .local-graph")
+    assert "One" in page.inner_text("#note-aside .marginalia")
+    page.click(".brand")
+
+    _visible_note(page, HOME_ID, "Home")
+    page.wait_for_selector("#note-aside .local-graph")
+    assert "Welcome" in page.inner_text("#note-aside .marginalia")
+    assert page.is_enabled("#aside-toggle")
+    page.click(".brand")
+    page.go_back()
+    _visible_note(page, DEEP_ID, "Deep")
+    page.go_forward()
+    _visible_note(page, HOME_ID, "Home")
+
+
+def test_brand_on_phone_restores_the_list_with_home_selected(
+    browser: Any, static_origin: str,
+) -> None:
+    page = boot(browser, static_origin, ApiStub(_notes()), width=375, query=f"?id={OTHER_ID}")
+    page.wait_for_selector("#inspector .note-title")
+    page.click(".brand")
+    _home_shown(page)
+    assert page.is_visible(".ledger") and not page.is_visible("#inspector")
+    assert page.evaluate("location.search") == f"?id={HOME_ID}"
+
+
+@pytest.mark.parametrize("tab", ["graph", "ingest", "agent"])
+def test_history_from_another_tab_displays_the_requested_note(
+    browser: Any, static_origin: str, tab: str,
+) -> None:
+    page = boot(browser, static_origin, ApiStub(_notes()))
+    _home_shown(page)
+    page.click(f'.note-body p a[href="?id={OTHER_ID}"]')
+    _visible_note(page, OTHER_ID, "Other Note")
+    page.evaluate("window.__sameDocument = true")
+
+    for navigate, note_id, title in (
+        (page.go_back, HOME_ID, "Home"), (page.go_forward, OTHER_ID, "Other Note"),
+    ):
+        page.click(f'.tab[data-tab="{tab}"]')
+        assert page.is_hidden("#tab-notes")
+        navigate()
+        _visible_note(page, note_id, title)
+        assert page.is_hidden(f"#tab-{tab}")
+        assert page.evaluate("window.__sameDocument") is True
+
+
 def test_with_no_home_note_the_welcome_panel_says_how_to_make_one(
     browser: Any, static_origin: str
 ) -> None:
@@ -121,6 +200,12 @@ def test_with_no_home_note_the_welcome_panel_says_how_to_make_one(
     page.wait_for_selector("#inspector .welcome", timeout=8000)
 
     text = page.text_content("#inspector .welcome")
+
+    open_note(page, OTHER_ID, "Other Note")
+    page.click(".brand")
+    page.wait_for_selector("#inspector .welcome", timeout=4000)
+    assert page.evaluate("location.search") == ""
+    assert page.is_disabled("#aside-toggle")
 
     assert "No home note yet" in text
     assert "index.md" in text
