@@ -84,6 +84,8 @@ to `compare/v0.4.0...HEAD`. -->
   daily index) now also print that WARNING line on stderr, next to their own `error:` line.
 - A note that is not valid UTF-8 no longer stops `brain vault sync` and the watcher's startup
   sync partway: it is one logged error and the rest of the vault syncs.
+- When a live edit or rename introduces invalid UTF-8, the watcher records one sync error,
+  clears the cached note and picks up the next valid edit without a worker traceback.
 
 ### Fixed — `BRAIN_GWS_DISABLED` reads the same in `brain` and `bin/gws-reauth`
 

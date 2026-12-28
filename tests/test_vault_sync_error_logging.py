@@ -456,3 +456,46 @@ def test_every_live_sync_path_counts_its_errors(
     watcher.stop()
 
     assert watcher.state.sync_errors == 1 and watcher.state.errors == 0
+
+
+@pytest.mark.parametrize("route", ["upsert", "move"])
+def test_live_invalid_utf8_counts_once_and_recovers(
+    route: str,
+    test_db: psycopg.Connection[Any],
+    fake_embedder: FakeEmbedder,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    page = tmp_path / "note.md"
+    fields = {"id": str(uuid.uuid4()), "title": "Note"}
+    caplog.set_level(logging.WARNING, logger="brain.vault")
+    watcher = _Running(tmp_path, fake_embedder)
+    state = watcher.state
+    emit = watcher.handler.on_any_event
+    try:
+        page.write_text(dump_frontmatter(fields, "original\n"))
+        emit(FileModifiedEvent(str(page)))
+        wait_for(lambda: state.processed == 1)
+        assert page in state.body_cache
+
+        page.write_bytes(_SECRET.encode() + b"\xff")
+        if route == "move":
+            emit(FileMovedEvent(str(tmp_path / "old.md"), str(page)))
+        else:
+            emit(FileModifiedEvent(str(page)))
+        wait_for(lambda: state.processed + state.errors == 2)
+        assert state.errors == 0 and state.sync_errors == 1
+        assert page not in state.body_cache
+
+        page.write_text(dump_frontmatter(fields, "recovered\n"))
+        emit(FileModifiedEvent(str(page)))
+        wait_for(lambda: state.processed + state.errors == 3)
+    finally:
+        watcher.stop()
+
+    assert state.processed == 3 and state.errors == 0 and state.sync_errors == 1
+    row = test_db.execute("SELECT content FROM documents WHERE id = %s", (fields["id"],)).fetchone()
+    assert row is not None and row[0].strip() == "recovered"
+    (line,) = _warnings(caplog, _SYNC_LOGGER)
+    assert "_SyncError[unreadable] from UnicodeDecodeError" in line
+    assert _SECRET not in _all_logged(caplog)

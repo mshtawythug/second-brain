@@ -1202,7 +1202,7 @@ def _is_fence_only_write(state: _WatcherState, abs_path: Path) -> bool:
     """
     try:
         current = abs_path.read_text(encoding="utf-8")
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return False
     cached = state.body_cache.get(abs_path)
     if cached is None:
@@ -1218,12 +1218,12 @@ def _refresh_body_cache(state: _WatcherState, abs_path: Path) -> None:
     next watch event for the same path can then detect a fence-only
     rewrite and short-circuit.
 
-    If the file vanished between sync and this read, the stale entry is
+    If the file vanished or became unreadable since sync, the stale entry is
     evicted rather than left out of sync with disk.
     """
     try:
         current = abs_path.read_text(encoding="utf-8")
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         state.body_cache.pop(abs_path, None)
         return
     state.body_cache[abs_path] = strip_fence(current)
