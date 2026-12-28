@@ -549,10 +549,16 @@ GWS_STAND_IN_MARKER = "# Test-session stand-in for gws: records argv, never reac
 GWS_STAND_IN_LOG = "gws.calls"
 
 
+def gws_safe_subprocess_env(env: dict[str, str], stand_in_dir: Path) -> dict[str, str]:
+    """Restore both GWS guards on a rebuilt child environment without inheriting the shell."""
+    path = os.pathsep.join(part for part in (str(stand_in_dir), env.get("PATH", "")) if part)
+    return {**env, "BRAIN_GWS_DISABLED": "1", "PATH": path}
+
+
 @pytest.fixture(autouse=True, scope="session")
 def _gws_unreachable_from_the_suite(
     tmp_path_factory: pytest.TempPathFactory,
-) -> Iterator[None]:
+) -> Iterator[Path]:
     """Make the operator's real ``gws`` unreachable from the suite, in two layers (GWS-T1).
 
     * ``BRAIN_GWS_DISABLED=1`` for the whole session, whatever the shell says, so
@@ -584,12 +590,9 @@ def _gws_unreachable_from_the_suite(
         "BRAIN_GWS_DISABLED": os.environ.get("BRAIN_GWS_DISABLED"),
         "PATH": os.environ.get("PATH"),
     }
-    os.environ["BRAIN_GWS_DISABLED"] = "1"
-    os.environ["PATH"] = os.pathsep.join(
-        part for part in (str(path_dir), os.environ.get("PATH", "")) if part
-    )
+    os.environ.update(gws_safe_subprocess_env({"PATH": os.environ.get("PATH", "")}, path_dir))
     try:
-        yield
+        yield path_dir
     finally:
         for key, original in originals.items():
             if original is None:

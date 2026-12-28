@@ -114,14 +114,16 @@ def run_gws(
 ) -> str:
     """Run one ``gws`` command; return its stdout, or raise :class:`DeliveryError`.
 
-    The argv holds the message body, so no message here quotes it, and a timeout's own text
-    (which does) is only the cause. ``which`` is the test seam for the binary's path.
+    The argv holds the message body, so no message here quotes it, and a timeout is
+    raised with no cause or context: its own text is that argv (FT-01). ``which`` is the
+    test seam for the binary's path.
     """
     if gws_disabled(os.environ):  # GWS-T1: nothing is spawned while the switch is on
         raise DeliveryError("gws is disabled", log_detail=f"gws disabled by {GWS_DISABLED_ENV}")
     executable = which(argv[0])
     if executable is None:
         raise DeliveryError("gws CLI not found", log_detail="gws CLI not found on PATH")
+    proc: subprocess.CompletedProcess[str] | None
     try:
         proc = subprocess.run(
             [executable, *argv[1:]],
@@ -132,12 +134,14 @@ def run_gws(
             timeout=timeout_s,
             check=False,
         )
-    except subprocess.TimeoutExpired as exc:
-        raise DeliveryError(
-            "gws timed out", log_detail=f"timed out after {timeout_s:g}s"
-        ) from exc
+    except subprocess.TimeoutExpired:
+        proc = None
     except OSError as exc:
         raise DeliveryError("could not run gws", log_detail="could not run gws") from exc
+    if proc is None:
+        # Raised outside the ``except``: the TimeoutExpired (whose argv holds the body) is
+        # neither its cause nor its context (FT-01).
+        raise DeliveryError("gws timed out", log_detail=f"timed out after {timeout_s:g}s")
     if proc.returncode != 0:
         if _GWS_AUTH_FAILURE.search(proc.stderr or ""):
             raise DeliveryAuthError()

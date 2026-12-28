@@ -298,8 +298,11 @@ def test_a_part_with_neither_data_nor_an_id_is_malformed(tmp_path: Path) -> None
 
 def test_a_gws_failure_is_failed(tmp_path: Path) -> None:
     def failing(argv: list[str]) -> str:
-        raise DirectoryRefreshError("gws command failed (exit 2): account text",
-                                    log_detail="exit 2")
+        raise DirectoryRefreshError(
+            "`gws gmail users messages attachments get` failed (exit 2); "
+            "run it by hand to see why; bin/gws-reauth fixes an expired login",
+            log_detail="exit 2",
+        )
 
     out, run = _run_one(tmp_path, _pdf_part(attachment_id=AID), failing,
                         extract=_never_extract)  # type: ignore[arg-type]

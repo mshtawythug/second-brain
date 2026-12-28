@@ -48,6 +48,8 @@ Concurrency invariants worth restating:
   (``owed_work``, RM-26), as are the lane's removes after a setup failure and a
   worker past its join's queue and in-flight job (it then starts no job); every
   job settles its captured ids (``settle_capture``). docs/ceiling-table.md records that wiring.
+  Every sync's ``report.errors`` is counted in ``state.sync_errors`` and the shutdown
+  summary (FT-03; sync logs each one); docs/ceiling-table.md records that growth.
   These are the 2026-10-22 race fixes, reasoned at ``_fire``,
   ``_supersede_pending`` and the drain; docs/ceiling-table.md records them.
 - The debounce buffer is capped (``_MAX_PENDING``) so a runaway editor
@@ -237,6 +239,9 @@ class _WatcherState:
     # error". Only the worker thread touches them, so no lock is needed.
     processed: int = 0
     errors: int = 0
+    # FT-03: files a sync recorded in ``report.errors`` (sync logs each one). Kept apart
+    # from ``errors``, which counts jobs that raised.
+    sync_errors: int = 0
     skipped_fence_only: int = 0
     # Cache of the fence-stripped body last observed AFTER a successful
     # sync, keyed by absolute path. Lets the worker detect fence-only
@@ -326,6 +331,15 @@ def run_watcher(
             link_rewrite=config.link_rewrite,
             owner_participants=config.owner_participants,
             graph_syncer=lane,
+        )
+        _count_sync_errors(state, report)
+        # WARNING when nonzero: the daemon configures no logging, so only WARNING and
+        # above reach its launchd err.log (``logging.lastResort``).
+        logger.log(
+            logging.WARNING if report.errors else logging.INFO,
+            "vault watcher: startup sync done (%d sync error%s)",
+            len(report.errors),
+            "" if len(report.errors) == 1 else "s",
         )
         if owed_journal is not None:  # after the sync, so a rename keeps its row
             replay_owed(startup_conn, config.vault_path, lane, journal=owed_journal)
@@ -486,10 +500,13 @@ def run_watcher(
                 LOST_REMOVES_REPAIR,
             )
 
-    logger.info(
-        "vault watcher: stopped after %d events (%d errors)",
+    logger.log(
+        logging.WARNING if state.sync_errors or state.errors else logging.INFO,
+        "vault watcher: stopped after %d events (%d errors, %d sync error%s)",
         state.processed,
         state.errors,
+        state.sync_errors,
+        "" if state.sync_errors == 1 else "s",
     )
     return report
 
@@ -1039,7 +1056,7 @@ def _run_job(
     """Run one job on ``conn``; False when it was a no-op that must not be counted."""
     if job.abs_path == config.vault_path and job.action == "upsert":
         # Overflow-recovery: do a full sync.
-        sync_vault(
+        overflow_report = sync_vault(
             conn,
             embedder=embedder,
             vault_path=config.vault_path,
@@ -1049,6 +1066,7 @@ def _run_job(
             owner_participants=config.owner_participants,
             graph_syncer=graph_syncer,
         )
+        _count_sync_errors(state, overflow_report)
         # The full sync may have rewritten any number of fences;
         # the cache entries from before the overflow window are
         # now stale. Clearing forces the next per-file event to
@@ -1101,6 +1119,7 @@ def _run_job(
                     owner_participants=config.owner_participants,
                     graph_syncer=graph_syncer,
                 )
+                _count_sync_errors(state, report)
                 _cache_after_sync(state, job.abs_path, report)
         else:
             _handle_delete(
@@ -1157,6 +1176,7 @@ def _run_job(
             # excluded by strip_fence, and a user edit that raced
             # sync's write must NOT be baselined in (which would mask
             # its follow-up event as fence-only). See _cache_after_sync.
+            _count_sync_errors(state, report)
             _cache_after_sync(state, job.abs_path, report)
     return True
 
@@ -1182,7 +1202,7 @@ def _is_fence_only_write(state: _WatcherState, abs_path: Path) -> bool:
     """
     try:
         current = abs_path.read_text(encoding="utf-8")
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return False
     cached = state.body_cache.get(abs_path)
     if cached is None:
@@ -1198,15 +1218,25 @@ def _refresh_body_cache(state: _WatcherState, abs_path: Path) -> None:
     next watch event for the same path can then detect a fence-only
     rewrite and short-circuit.
 
-    If the file vanished between sync and this read, the stale entry is
+    If the file vanished or became unreadable since sync, the stale entry is
     evicted rather than left out of sync with disk.
     """
     try:
         current = abs_path.read_text(encoding="utf-8")
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         state.body_cache.pop(abs_path, None)
         return
     state.body_cache[abs_path] = strip_fence(current)
+
+
+def _count_sync_errors(state: _WatcherState, report: SyncReport) -> None:
+    """Add a sync's per-file failures to ``state.sync_errors`` (FT-03).
+
+    The watcher used to drop ``report.errors``, so a file that failed to sync left no
+    trace. Sync logs each failure at WARNING; this counts them for the summary. Growth
+    in an over-ceiling file, recorded in the module docstring and docs/ceiling-table.md.
+    """
+    state.sync_errors += len(report.errors)
 
 
 def _cache_after_sync(
@@ -1363,4 +1393,5 @@ def _handle_move(
     # read) so a racing edit isn't masked while the follow-up event from
     # sync's own write is still recognized as fence-only.
     state.body_cache.pop(src_abs, None)
+    _count_sync_errors(state, report)
     _cache_after_sync(state, dst_abs, report)
