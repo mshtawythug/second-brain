@@ -572,13 +572,16 @@ def test_a_literal_backslash_escape_is_not_mistaken_for_an_escaped_character() -
     assert str(real_esc) != str(literal)
 
 
-def test_an_svg_declaring_an_encoding_expat_refuses_is_a_clean_error() -> None:
-    svg = b'<?xml version="1.0" encoding="utf-7"?>' + SVG.replace("{name}", "alpha").replace(
-        "{body}", BODIES["alpha"]
-    ).encode()
+@pytest.mark.parametrize("encoding", ["utf-7", "nonesuch", "rot13", "idna"])
+def test_an_svg_declaring_an_unsupported_encoding_is_a_clean_error(encoding: str) -> None:
+    declaration = f'<?xml version="1.0" encoding="{encoding}"?>'
+    body = SVG.replace("{name}", "alpha").replace("{body}", BODIES["alpha"])
+    svg = (declaration + body).encode()
 
-    with pytest.raises(vendor.VendorError, match=r"^alpha: not well-formed SVG \(multi-byte"):
+    with pytest.raises(vendor.VendorError, match=r"^alpha: not well-formed SVG \(") as caught:
         vendor.parse_icon("alpha", svg)
+
+    assert str(caught.value).isprintable()
 
 
 @pytest.mark.parametrize(

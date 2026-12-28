@@ -306,9 +306,10 @@ def parse_icon(name: str, svg: bytes) -> list[Element]:
     """The icon's child elements, each checked against the allowlist."""
     try:
         root = ET.fromstring(svg)  # noqa: S314 -- integrity-pinned input
-    except (ET.ParseError, ValueError) as exc:
-        # ValueError: expat refuses a declared multi-byte encoding (utf-7).
-        raise VendorError(f"{name}: not well-formed SVG ({exc})") from exc
+    except (ET.ParseError, ValueError, LookupError) as exc:
+        # Expat can reject a multibyte encoding (ValueError), while an unknown
+        # or non-text codec fails during Python codec lookup (LookupError).
+        raise VendorError(f"{name}: not well-formed SVG ({_printable(str(exc))})") from exc
     if root.tag != f"{_SVG_NS}svg":
         raise VendorError(f"{name}: root is {root.tag!r}")
     kept = {k: v for k, v in root.attrib.items() if k not in _ROOT_DROPPED}
