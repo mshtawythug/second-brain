@@ -160,7 +160,8 @@ def is_empty(brief: BriefData) -> bool:
     payload carries is its caller's choice: the published payload carries the unnotified ones
     (``build_brief`` swaps in ``unnotified_view``), so a hit held over from a failed delivery
     still makes a page; the terminal and MCP payloads carry every hit first seen in the window,
-    sent or not. A prior brief page is neither a capture nor a hit (:mod:`brain.brief_page`).
+    sent or not. A prior brief page or weekly review page is neither a capture nor a hit
+    (:mod:`brain.brief_page`).
     Everything else is standing state, the same morning after morning until the owner acts: open
     todos, pins (no window at all), new entities (a 7-day window), watch notes (a skipped watch,
     e.g. while the embedder is down) and the possible-duplicates count. Those are shown whenever
@@ -207,8 +208,8 @@ def assemble_brief(
         since_hours=since_hours,
         limit=cfg.brief_capture_limit,
         exclude_confidential=exclude_confidential,
-        # BF-01: a prior brief page, synced back in from the vault, is never a capture.
-        exclude_briefs=True,
+        # BF-01: a prior brief or weekly review page, synced back in, is never a capture.
+        exclude_generated_pages=True,
     )
     open_todos = list(
         iter_action_item_docs(

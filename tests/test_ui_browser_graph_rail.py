@@ -379,9 +379,14 @@ def test_discs_stop_growing_while_the_fit_zooms_on(page_for: Any) -> None:
 
 
 def test_escape_clears_the_search(page_for: Any) -> None:
-    """Escape in "Search graph…" empties it and lifts the highlight."""
+    """Escape in "Search graph…" empties it and lifts the highlight, and that
+    Escape stops at the box: nothing above it (a page-level Escape) sees it. With
+    the box already empty, Escape goes on up as usual. Chromium clears a search
+    box on Escape by itself, so the bubbling is what pins the card's handler."""
     page = page_for(RailApi())
     _open(page)
+    page.pg.evaluate("() => { window.__escapes = 0; window.addEventListener('keydown',"
+                     " (e) => { if (e.key === 'Escape') window.__escapes += 1; }); }")
     box = f"{CARD} .rail-graph-search-input"
     page.pg.fill(box, "Neighbour 05")
     _until(page, f"async () => ({RAIL}.debug().searchMatches || []).length === 1", None, 5)
@@ -390,6 +395,9 @@ def test_escape_clears_the_search(page_for: Any) -> None:
     assert page.pg.input_value(box) == ""
     _until(page, f"async () => {RAIL}.debug().searchMatches === null", None, 5)
     assert page.pg.inner_text(f"{CARD} .rail-graph-count") == ""
+    assert page.pg.evaluate("() => window.__escapes") == 0, "the clearing Escape bubbled"
+    page.pg.press(box, "Escape")
+    assert page.pg.evaluate("() => window.__escapes") == 1, "an Escape on an empty box is kept"
 
 
 def test_the_legend_names_the_tiers_and_link_kinds_drawn(page_for: Any) -> None:
