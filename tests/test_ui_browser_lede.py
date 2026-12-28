@@ -45,7 +45,7 @@ moved or dropped, which is exactly the regression the exact-match roster exists
 to catch elsewhere.
 
 What that changes about the claims below: the link-kind tests prove the file
-parses and that its rules paint four distinguishable treatments, and the
+parses and that its rules paint five distinguishable treatments, and the
 ``<link>`` now also puts it in front of a real user. What it does NOT change is
 :func:`test_reading_css_never_uses_the_failing_ink_token`, which still earns
 its place — see its own docstring.
@@ -79,23 +79,17 @@ READING_CSS = static_dir() / "css" / "reading.css"
 #: survives the mutation completely and is deliberately not asserted anywhere.
 SEARCH_QUERY = "quarterly"
 ROWS: list[dict[str, Any]] = [
-    # U+FE0F is part of the glyph, not decoration on this line. U+1F399 alone
-    # is the TEXT presentation of the studio microphone — a monochrome pictograph
-    # — and the overlay's `sourceIcons.ts` spells it with the emoji variation
-    # selector, so the two strings are unequal and the app would look different
-    # from the wiki it is consolidating. Written as an escape rather than a
-    # pasted literal precisely so the selector is visible; a copy-paste of the
-    # overlay's character carries it invisibly and the next reader cannot tell
-    # whether it is there.
+    # "glyph" is the Lucide icon name js/icons.js draws for the row (spec §2.9's
+    # Sources list): the one icon set replaced the emoji tables, so the oracle
+    # reads the rendered <svg>'s data-icon, not a character.
     {"id": "r-krisp", "title": "Quarterly Planning Recording",
-     "source_kind": "krisp",
-     "glyph": "\N{STUDIO MICROPHONE}\N{VARIATION SELECTOR-16}"},
+     "source_kind": "krisp", "glyph": "mic"},
     {"id": "r-gmail", "title": "Quarterly Contract Follow-Up",
-     "source_kind": "gmail", "glyph": "\N{E-MAIL SYMBOL}"},
+     "source_kind": "gmail", "glyph": "mail"},
     {"id": "r-slack", "title": "Quarterly Channel Digest",
-     "source_kind": "slack", "glyph": "\N{SPEECH BALLOON}"},
+     "source_kind": "slack", "glyph": "message-square"},
     {"id": "r-other", "title": "Quarterly Vendor Notebook",
-     "source_kind": "carrier-pigeon", "glyph": "\N{SEEDLING}"},
+     "source_kind": "carrier-pigeon", "glyph": "file"},
 ]
 
 SEARCH_PAYLOAD: dict[str, Any] = {
@@ -117,13 +111,14 @@ SUMMARY_TEXT = (
     "LLM-generated documents.summary column."
 )
 
-#: The four kinds ``brain.ui.render.classify_link_kind`` actually emits. There
-#: are FOUR, not five: the overlay's ``derived`` kind is stripped out of
-#: ``documents.content`` by ``vault.sync`` before anything reaches the renderer,
-#: so no derived link exists on this path and a rule for one could never be
-#: exercised. :func:`test_reading_css_styles_exactly_the_four_emitted_kinds`
-#: keeps the stylesheet honest about that.
-LINK_KINDS = ("wiki", "ingested", "tag", "external")
+#: The five kinds ``brain.ui.render_links.classify_link_kind`` actually emits
+#: (``folder`` joined in U2-07). The overlay's sixth is absent: the overlay's
+#: ``derived`` kind is stripped out of ``documents.content`` by ``vault.sync``
+#: before anything reaches the renderer, so no derived link exists on this
+#: path and a rule for one could never be exercised.
+#: :func:`test_reading_css_styles_exactly_the_emitted_kinds` keeps the
+#: stylesheet honest about that.
+LINK_KINDS = ("wiki", "ingested", "tag", "external", "folder")
 
 _LINKS_HTML = "".join(
     f'<p><a href="#l-{kind}" data-brain-link-kind="{kind}" '
@@ -242,7 +237,7 @@ def page(static_origin: str) -> Iterator[Any]:
             pg.goto(f"{static_origin}/static/index.html")
             # Short timeout on purpose: a page that did not boot is a blank
             # page, and waiting 30s to learn that wastes a run.
-            pg.wait_for_selector('[role="treeitem"]', timeout=8000)
+            pg.wait_for_selector('[role="treeitem"]', state="attached", timeout=8000)
             yield pg
         finally:
             browser.close()
@@ -270,7 +265,8 @@ def _glyph_by_title(page: Any) -> dict[str, str]:
         """() => Object.fromEntries(
             [...document.querySelectorAll("#results .result")].map((row) => [
               row.querySelector(".result-title").textContent,
-              (row.querySelector(".source-icon") || {}).textContent || "",
+              (row.querySelector("svg.source-icon") || { getAttribute: () => "" })
+                .getAttribute("data-icon") || "",
             ])
         )"""
     )
@@ -319,14 +315,13 @@ def _attach_reading_css(page: Any) -> int:
 def test_each_known_source_row_shows_its_own_glyph(page: Any) -> None:
     """The named minority the icon mutation must redden.
 
-    Asserts the glyph BESIDE THE RIGHT ROW, three times. "A glyph exists"
+    Asserts the icon BESIDE THE RIGHT ROW, three times. "An icon exists"
     survives a map collapsed to one default; three per-row equalities do not,
     because krisp, gmail and slack must each differ from the fallback and from
     each other.
 
-    The vocabulary is ported from ``quartz/util/sourceIcons.ts``, which four
-    overlay components already share, rather than invented here — the wiki and
-    the app must not disagree about what a krisp row looks like.
+    The vocabulary is ``SOURCE_ICONS`` in ``js/icons.js``, the one map that
+    replaced the two emoji tables (spec gate 3, §2.9).
     """
     _run_search(page)
     glyphs = _glyph_by_title(page)
@@ -337,7 +332,7 @@ def test_each_known_source_row_shows_its_own_glyph(page: Any) -> None:
         )
 
 
-def test_an_unrecognised_source_falls_back_to_the_vault_glyph(page: Any) -> None:
+def test_an_unrecognised_source_falls_back_to_the_file_icon(page: Any) -> None:
     """The fallback is a stated value, not "whatever the map does".
 
     Separate from the test above so a collapsed map reddens a NAMED minority:
@@ -353,23 +348,23 @@ def test_an_unrecognised_source_falls_back_to_the_vault_glyph(page: Any) -> None
 def test_the_glyph_is_hidden_from_assistive_tech(page: Any) -> None:
     """The source is already spelled out in words one line below the glyph.
 
-    An emoji announced by a screen reader as "studio microphone" beside the
-    word "krisp" is duplication, not information, so the decorative half is
-    marked as such.
+    An icon announced by a screen reader as "microphone" beside the word
+    "krisp" is duplication, not information, so the decorative half is marked
+    as such (and is never a tab stop).
     """
     _run_search(page)
     hidden = page.eval_on_selector_all(
         "#results .result .source-icon",
-        "els => els.map(e => e.getAttribute('aria-hidden'))",
+        "els => els.map(e => [e.getAttribute('aria-hidden'), e.getAttribute('focusable')])",
     )
-    assert hidden == ["true"] * len(ROWS), hidden
+    assert hidden == [["true", "false"]] * len(ROWS), hidden
 
 
 def test_the_source_kind_is_still_spelled_out_beside_the_glyph(page: Any) -> None:
     """The glyph is added TO the gutter, not instead of its text.
 
     Pins that this change is additive: an icon-only gutter would be a
-    regression for anyone who does not read the emoji, and it is exactly what a
+    regression for anyone who does not read the icon, and it is exactly what a
     careless implementation of "put an icon in the row" produces.
     """
     _run_search(page)
@@ -529,14 +524,16 @@ def test_reading_css_parses(page: Any) -> None:
     )
 
 
-def test_the_four_link_kinds_are_painted_distinguishably(page: Any) -> None:
-    """Four kinds, four treatments — asserted pairwise, not "some rule exists".
+def test_every_link_kind_is_painted_distinguishably(page: Any) -> None:
+    """Five kinds, five treatments — asserted pairwise, not "some rule exists".
 
     The fingerprint spans colour, the underline's style, the chip ground and
-    the ``::after`` glyph, because that is the axis each kind actually differs
-    on: ``wiki`` and ``external`` share a colour and are told apart only by the
-    trailing mark, so a fingerprint reading ``color`` alone would call them
-    identical and this test would fail for the wrong reason.
+    the trailing mark (the ``arrow-up-right`` icon js/inspector.js appends to an
+    external link, which replaced reading.css's ``::after`` glyph under gate 3),
+    because that is the axis each kind actually differs on: ``wiki`` and
+    ``external`` share a colour and are told apart only by the trailing mark, so
+    a fingerprint reading ``color`` alone would call them identical and this
+    test would fail for the wrong reason.
     """
     _attach_reading_css(page)
     _open(page, "n-links")
@@ -545,9 +542,11 @@ def test_the_four_link_kinds_are_painted_distinguishably(page: Any) -> None:
             const node = document.getElementById(`a-${kind}`);
             const own = getComputedStyle(node);
             const after = getComputedStyle(node, "::after");
+            const mark = node.querySelector(":scope > svg.link-out");
             return [kind, [own.color, own.textDecorationLine,
                            own.textDecorationStyle, own.backgroundColor,
-                           after.content].join("|")];
+                           after.content,
+                           mark ? mark.getAttribute("data-icon") : ""].join("|")];
         }))""",
         list(LINK_KINDS),
     )
@@ -562,7 +561,7 @@ def test_the_four_link_kinds_are_painted_distinguishably(page: Any) -> None:
             )
 
 
-def test_reading_css_styles_exactly_the_four_emitted_kinds() -> None:
+def test_reading_css_styles_exactly_the_emitted_kinds() -> None:
     """No rule for a kind nothing emits — and no kind left unstyled.
 
     COMMENTS ARE STRIPPED FIRST, and that is the point rather than tidiness: a

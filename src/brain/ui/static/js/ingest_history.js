@@ -33,7 +33,7 @@ const EMPTY = "No recent jobs on this server.";
 let inFlight = null;
 let again = false;
 
-/* "Finished 10:00:09" once a job ended, else when it was submitted. */
+/* "Finished 6:41 PM" once a job ended, else when it was submitted (jobs.js timeLabel). */
 function timeNode(job) {
   const stamp = job.finished_at || job.created_at;
   const label = timeLabel(stamp);

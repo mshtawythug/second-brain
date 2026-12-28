@@ -10,9 +10,10 @@
  * are written by a model that read the user's documents, so a note can steer
  * them. Therefore:
  *   1. Every string from the server becomes a TEXT node: `el(..., text)` sets
- *      `textContent`, and `answerNodes` appends `createTextNode`. This file and
- *      ask.js contain no HTML sink at all; tests/test_ui_static_behaviour.py
- *      fails the build if one appears.
+ *      `textContent`, and `answerNodes` appends `createTextNode` (a failure's
+ *      backticked span is a `<code>` with `textContent`, inline_code.js).
+ *      This file and ask.js contain no HTML sink at all;
+ *      tests/test_ui_static_behaviour.py fails the build if one appears.
  *   2. Citation markers are parsed here, from the answer STRING. `[n]` becomes a
  *      link only when `n` is a `ref` in the server's citations, that citation is
  *      not withheld, and its id is a canonical UUID. The server already drops
@@ -31,9 +32,18 @@
  * confidential bodies, a citation of a non-normal note arrives with no id, title
  * or snippet, and the answer and sub-queries arrive as null because they could
  * paraphrase it. The turn says so and offers no "Open in Notes" link.
+ *
+ * A TEXT-ONLY RETRIEVAL IS NAMED BY ITS CODE. When the query embed failed the
+ * ask still answers, from full-text matching alone. The result carries
+ * `fallback` and a content-free `fallback_code` (ui/fallback_payload.py, as
+ * /api/search does, U2-24); the turn maps the code to fixed copy
+ * (fallback_copy.js, shared with the Notes ledger) and never prints a server
+ * string here. An unknown code reads as the transient case.
  */
 
 import { el } from "/static/js/dom.js";
+import { ASK_FALLBACK, fallbackCopy } from "/static/js/fallback_copy.js";
+import { codeNodes } from "/static/js/inline_code.js";
 import { CANCELLING, isActive, isTerminal, timeLabel } from "/static/js/jobs.js";
 
 /* Canonical, as Postgres prints a uuid. Anchored: nothing else may ride along. */
@@ -245,8 +255,10 @@ function detailNodes(record) {
   if (text) nodes.push(el("p", "turn-outcome", text));
   if (record.gone) nodes.push(el("p", "turn-message", GONE));
   if (record.state === "failed" && record.error) {
-    const message = el("p", "turn-message", record.error.message);
-    message.append(" ", el("code", "turn-code", record.error.code));
+    /* U2-30: a backticked command is a <code> node, and the error's code is for
+       ask.js's model-down notice, never shown. */
+    const message = el("p", "turn-message");
+    message.append(...codeNodes(String(record.error.message || "")));
     nodes.push(message);
   }
   if (record.state === "succeeded" && record.result) nodes.push(...resultNodes(record.result));
@@ -270,7 +282,11 @@ function detailNodes(record) {
 
 function resultNodes(result) {
   const nodes = [];
-  if (result.fallback_note) nodes.push(el("p", "turn-notice", result.fallback_note));
+  if (result.fallback) {
+    const notice = el("p", "turn-notice");
+    notice.append(...codeNodes(fallbackCopy(ASK_FALLBACK, result.fallback_code)));
+    nodes.push(notice);
+  }
   if (typeof result.answer === "string") {
     const answer = el("p", "turn-answer");
     answer.append(...answerNodes(result.answer, result.citations));
@@ -280,7 +296,9 @@ function resultNodes(result) {
   }
   const citations = result.citations || [];
   if (citations.length) nodes.push(citationList(citations));
-  else nodes.push(el("p", "turn-note", "No note was cited."));
+  // A fact about the answer, not a warning: plain, so the amber rule stays
+  // the turn's one caveat (the text-only notice) when both apply.
+  else nodes.push(el("p", "turn-uncited", "No note was cited."));
   if (Array.isArray(result.sub_queries) && result.sub_queries.length) {
     nodes.push(subQueryList(result.sub_queries));
   }

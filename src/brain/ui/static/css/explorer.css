@@ -46,11 +46,9 @@
   cursor: pointer;
 }
 
-/* NO `accent-color` and NO restyled box. A native checkbox already follows the
-   `color-scheme` the theme sets (tokens.css), so it repaints itself in dark
-   mode for free; replacing it with a styled span would mean re-implementing
-   focus, the indeterminate state and the screen-reader semantics that
-   tree.js's comment says it chose a real checkbox to get. */
+/* The checkbox itself is drawn as a switch by controls.css (`.ui-switch`, gate
+   3): still the real checkbox, so focus, Space and the screen-reader semantics
+   tree.js chose it for are kept; only its paint is ours. */
 
 .folder-count {
   /* `margin-left: auto` pushes the count to the trailing edge of the flex

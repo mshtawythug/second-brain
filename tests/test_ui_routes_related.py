@@ -8,7 +8,9 @@ here is what the ROUTE decides:
   ``brain search`` reads), passed through and echoed, never a literal.
 * R6 — ``snippet`` is chunk content, so a confidential candidate is served
   only when BOTH the title lens and the body lens are permissive.
-* R7 — ``snippet`` is capped at ``ctx.cfg.snippet_max_chars`` and a cut is
+* R7 / U2-05(a) — ``snippet`` is plain text (no markdown syntax, no wikilink
+  path), capped at the smaller of ``SNIPPET_LENGTH`` and
+  ``ctx.cfg.snippet_max_chars``, cut on a word boundary with "…", and a cut is
   flagged with ``snippet_truncated``, never silent.
 * §6.5 — the module imports nothing from the maintenance / graph / wiki layers.
 
@@ -31,8 +33,9 @@ from starlette.testclient import TestClient
 
 from brain.config import Config
 from brain.queries import sync_chunk_search_metadata
-from brain.related import DEFAULT_RELATED_LIMIT, RelatedDoc
+from brain.related import DEFAULT_RELATED_LIMIT, SNIPPET_LENGTH, RelatedDoc
 from brain.sensitivity import CONFIDENTIAL
+from brain.snippet_text import ELLIPSIS, plain_snippet
 from brain.ui import routes_related
 from brain.ui.app import create_app
 from brain.ui.context import UiContext
@@ -206,11 +209,13 @@ def test_related_candidates_are_ranked_and_counted(
     assert payload["count"] == len(related) == 2
     top = related[0]
     assert set(top) == {
-        "id", "title", "vault_path", "source", "score", "snippet", "snippet_truncated",
+        "id", "title", "vault_path", "source", "content_type", "score", "snippet",
+        "snippet_truncated",
     }
     assert top["title"] == "ZZQUARK canonical guide"
     assert top["vault_path"] == "notes/b-title-overlap.md"
     assert top["source"] == "vault"
+    assert top["content_type"] == "note"
     assert "ZZQUARK" in top["snippet"]
 
 
@@ -292,11 +297,73 @@ def test_a_long_snippet_is_cut_and_flagged_a_short_one_is_not(
     rows = {row["id"]: row for row in _related_of(client, ids["A"])["related"]}
 
     long_row, short_row = rows[ids["B"]], rows[ids["C"]]
-    assert long_row["snippet"] == LONG_BODY[:cap]
-    assert len(long_row["snippet"]) == cap
+    assert long_row["snippet"] == plain_snippet(LONG_BODY, cap)[0]
+    assert long_row["snippet"].endswith(ELLIPSIS)
+    assert len(long_row["snippet"]) <= cap
+    assert LONG_BODY.startswith(long_row["snippet"][: -len(ELLIPSIS)].rstrip())
     assert long_row["snippet_truncated"] is True
     assert short_row["snippet"] == SHORT_BODY
     assert short_row["snippet_truncated"] is False
+
+
+#: A matching chunk written the way vault notes are: every construct the owner
+#: saw raw in the old rail (U2-05(a)). Synthetic.
+MARKDOWN_BODY = (
+    "## ZZQUARK review notes\n\n"
+    "- **Owner:** [[_ingested/manual/zzquark-plan|the plan]] and [[people/Sam Sample]]\n"
+    "- _Source:_ a `config` value\n"
+    "> quoted line\n\n"
+    "1. numbered step\n"
+)
+
+
+def _seed_markdown_neighbour(conn: psycopg.Connection[Any], body: str) -> str:
+    return _insert_doc(
+        conn,
+        doc_id=DOC_D,
+        title="QXBMARKDOWN neighbour",
+        vault_path="notes/d-markdown.md",
+        chunk_contents=[body],
+        chunk_vectors=[_vector(0.99, 0.05)],
+    )
+
+
+def test_the_snippet_is_plain_text_with_no_markdown_syntax(
+    test_db: psycopg.Connection[Any], tmp_path: Path, fake_embedder: Any
+) -> None:
+    ids = _seed(test_db)
+    d = _seed_markdown_neighbour(test_db, MARKDOWN_BODY)
+    client = _client(test_db, tmp_path, fake_embedder, vector_sim_floor=0.0)
+
+    row = next(r for r in _related_of(client, ids["A"])["related"] if r["id"] == d)
+
+    assert row["snippet"] == (
+        "ZZQUARK review notes Owner: the plan and Sam Sample Source: a config value "
+        "quoted line numbered step"
+    )
+    for raw in ("#", "**", "- ", "[[", "]]", "_ingested", "_Source", "`", "> ", "1."):
+        assert raw not in row["snippet"], raw
+    assert row["snippet_truncated"] is False
+
+
+def test_a_snippet_past_the_related_length_is_cut_at_a_word_and_flagged(
+    test_db: psycopg.Connection[Any], tmp_path: Path, fake_embedder: Any
+) -> None:
+    """The default cap (``snippet_max_chars``) is above ``SNIPPET_LENGTH``, so the
+    rail's own length is the one that cuts."""
+    ids = _seed(test_db)
+    words = " ".join(f"word{n}" for n in range(120))
+    d = _seed_markdown_neighbour(test_db, f"## ZZQUARK\n\n**{words}**")
+    client = _client(test_db, tmp_path, fake_embedder, vector_sim_floor=0.0)
+
+    row = next(r for r in _related_of(client, ids["A"])["related"] if r["id"] == d)
+
+    assert row["snippet_truncated"] is True
+    assert row["snippet"].endswith(ELLIPSIS)
+    assert len(row["snippet"]) <= SNIPPET_LENGTH
+    kept = row["snippet"][: -len(ELLIPSIS)].rstrip().split(" ")
+    assert kept[0] == "ZZQUARK"
+    assert kept[1:] == [f"word{n}" for n in range(len(kept) - 1)]  # whole words only
 
 
 def test_with_the_default_cap_nothing_is_flagged(

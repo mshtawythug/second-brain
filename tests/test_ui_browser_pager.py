@@ -159,7 +159,7 @@ class _Ledger:
         and can only be in or leaving that state.
         """
         self.page.wait_for_function(
-            "() => document.getElementById('meta').textContent !== 'searching…'",
+            "() => document.getElementById('meta').textContent !== 'Searching…'",
             timeout=5000,
         )
 

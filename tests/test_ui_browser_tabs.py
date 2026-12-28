@@ -30,12 +30,16 @@ _STUBS: dict[str, Any] = {
                   "children": [], "notes": []},
     "/api/facets": {"sources": [{"value": "manual", "count": 1}],
                     "content_types": [], "tags": []},
+    # The Graph tab fetches the whole graph the first time it is shown.
+    "/api/graph": {"scope": "all", "root": None, "depth": None, "nodes": [], "edges": [],
+                   "total_nodes": 0, "truncated_nodes": 0, "truncated_edges": 0,
+                   "corpus_linked": False, "derived_built": False},
 }
 
 #: Chromium logs every non-2xx fetch as a console error; that is the network, not the app.
 _NETWORK_NOISE = "Failed to load resource"
 
-_TABS = ("notes", "ingest", "agent")
+_TABS = ("notes", "graph", "ingest", "agent")
 
 
 @pytest.fixture(scope="module", name="static_origin")

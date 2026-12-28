@@ -1,37 +1,70 @@
-/* The ledger: the result list, the latency line, and the debounced search. */
+/* The ledger: the result list, the count line, and the debounced search.
+ *
+ * DESIGNED STATES (U2-16): loading is a three-row skeleton in the rows' own
+ * shape, so nothing shifts when the rows land; no results names the query, shows
+ * the active filters as removable chips and "Clear filters" (the "try fewer
+ * filters" hint only when a filter is set); an error gives the reason and Retry.
+ * The meta line is the count alone (U2-24): no phase timing ships to the browser.
+ */
 
 import { api } from "/static/js/api.js";
-import { $, el } from "/static/js/dom.js";
+import { $, el, syncTruncationTitles, watchTruncation } from "/static/js/dom.js";
+import { dayTime } from "/static/js/dates.js";
+import { icon, rowIconName, withIcon } from "/static/js/icons.js";
+import { displayTitle } from "/static/display_name.js";
 import { dispatch, state } from "/static/js/store.js";
 import { openNote } from "/static/js/inspector.js";
-import { ceilingNote, emptyLedgerMessage } from "/static/js/ledger_status.js";
+import { activeChips } from "/static/js/filters.js";
+import {
+  ceilingNote, emptyLedgerMessage, fallbackNotice, resultCount, searchErrorText,
+} from "/static/js/ledger_status.js";
 import { pagerModel } from "/static/js/pager.js";
 
-/* The source vocabulary, PORTED from `quartz/util/sourceIcons.ts` rather than
-   invented here. Four overlay components already share that table (Search,
-   TagContent, RelatedDocs, CommandPalette); a krisp row that looks like a
-   microphone in the wiki and like something else in the app is the kind of
-   divergence a consolidation is supposed to remove, not create.
-   Adding a source is one line — and, per the overlay's own note, necessary but
-   not sufficient: a source-specific chip style would need the same entry. */
-const SOURCE_ICONS = {
-  krisp: "🎙️", slack: "💬", gmail: "📧", calendar: "📅", manual: "✍️", vault: "🌱",
-  jira: "🎫",
-  github: "🔀",
-  applenotes: "🗒️",
-  notion: "📓",
-  screenshot: "📸",
-  voice: "🎙️",
-  code: "💻",
-  web: "🌐",
-  social: "🔖",
-};
+/* Row icons come from the ONE map in js/icons.js (spec gate 3): the emoji table
+   this file and discovery.js each used to carry is gone. `rowIconName` gives a
+   source its icon, a vault note its content type, and an unknown source the
+   generic `file`. */
 
-/* `vault` is the fallback, matching `sourceIconFor`. It is a real glyph rather
-   than a blank because the gutter is a fixed-width column: an empty cell on the
-   rows whose source is unrecognised ragged the whole list, and "unknown source"
-   is information the reader can act on only if it is drawn. */
-const sourceIconFor = (kind) => SOURCE_ICONS[kind] || SOURCE_ICONS.vault;
+/* What an undated gutter shows. Defensive only: /api/search never serves a
+   dateless row, because documents.ingested_at is NOT NULL so the coalesce
+   always resolves. The reachable null is a graph-shaped SearchResult, which
+   this route does not return. */
+const NO_DATE = "—";
+
+/* Rows in the loading skeleton (U2-16). */
+const SKELETON_ROWS = 3;
+
+function renderSkeleton(host) {
+  for (let i = 0; i < SKELETON_ROWS; i += 1) {
+    const item = el("li", "result-skeleton");
+    item.setAttribute("aria-hidden", "true");
+    item.append(el("span", "skeleton-bar skeleton-gutter"), el("span", "skeleton-bar skeleton-title"),
+      el("span", "skeleton-bar skeleton-line"));
+    host.appendChild(item);
+  }
+}
+
+function renderError(host) {
+  const item = el("li", "error-state");
+  item.setAttribute("role", "alert");
+  item.appendChild(el("p", "state-text", state.searchError || "Search failed."));
+  const retry = withIcon(el("button", "ghost-btn state-retry"), "refresh-cw", "Retry");
+  retry.type = "button";
+  retry.addEventListener("click", () => { runSearch(); });
+  item.appendChild(retry);
+  host.appendChild(item);
+}
+
+/* No results: the query and why (U2-16). The filters that may be the cause,
+   with "Clear filters", are the row's chips just above, so neither is drawn a
+   second time here. */
+function renderEmpty(host, meta) {
+  const item = el("li", "empty-state");
+  const filtered = activeChips(state.filters).length > 0;
+  item.appendChild(el("p", "state-text",
+    emptyLedgerMessage(meta, { filtered, query: state.q.trim() })));
+  host.appendChild(item);
+}
 
 export function renderResults() {
   const host = $("results");
@@ -43,38 +76,35 @@ export function renderResults() {
      disabling the buttons on that render would destroy the focus of the very
      click that started it, on every page turn. The list below it is cleared
      either way, so a live pager over a "searching…" ledger is momentary. */
-  if (state.searchStatus === "loading") { $("meta").textContent = "searching…"; return; }
+  host.setAttribute("aria-busy", state.searchStatus === "loading" ? "true" : "false");
+  if (state.searchStatus === "loading") {
+    $("meta").textContent = "Searching…";
+    renderSkeleton(host);
+    return;
+  }
   if (state.searchStatus === "error") {
     $("meta").textContent = "";
-    host.appendChild(el("li", "error-state", state.searchError || "search failed"));
+    renderError(host);
     /* No payload means no page to be on. Offering Next beside an error would
        advertise navigation through results that were never returned. */
     renderPager(null);
     return;
   }
   if (state.searchStatus === "idle") {
-    $("meta").textContent = ""; $("meta-sub").textContent = "";
+    $("meta").textContent = "";
     renderPager(null);
     return;
   }
 
   const meta = state.meta || {};
-  const timing = meta.timing_ms || {};
-  const total = meta.total_documents != null ? meta.total_documents : state.results.length;
-  const seconds = timing.total != null ? (timing.total / 1000).toFixed(1) : "?";
-  $("meta").textContent = `${total} notes · ${seconds} s`;
-
-  /* The honest phase split. A search on a real corpus is dominated by the
-     embedding round-trip, so showing only a total would imply a speed the
-     product does not have. In FTS-only mode the embed phase disappears. */
-  const parts = [];
-  if (timing.embed != null) parts.push(`embed ${(timing.embed / 1000).toFixed(1)}`);
-  if (timing.sql != null) parts.push(`rank ${(timing.sql / 1000).toFixed(1)}`);
-  /* Present only when the reranker stage ran (RM-14a); applied or skipped, it
-     cost the time. */
-  if (timing.rerank != null) parts.push(`rerank ${(timing.rerank / 1000).toFixed(1)}`);
-  if (meta.fts_only) parts.push("fts-only");
-  $("meta-sub").textContent = parts.join(" · ");
+  /* The count alone (U2-24): the route ships no timings, and a stub or an older
+     server that still sends `timing_ms` is ignored. */
+  /* No rows: the empty state says so, so no "0 notes" above it. With rows, the
+     count is never below the rows shown (`total_documents` counts lexical
+     matches only, so vector-only hits report 0). */
+  const rows = state.results.length;
+  const counted = { ...meta, total_documents: Math.max(meta.total_documents ?? 0, rows) };
+  $("meta").textContent = rows === 0 ? "" : resultCount(counted, rows);
 
   if (state.results.length === 0) {
     /* WHICH empty page this is (#27). Both ranking legs cap their candidate
@@ -83,7 +113,7 @@ export function renderResults() {
        hardcoded sentence that used to live here told the second reader to go
        and broaden a query that was already over-matching. The server says which
        ending happened; `ledger_status.js` only picks the words. */
-    host.appendChild(el("li", "empty", emptyLedgerMessage(meta)));
+    renderEmpty(host, meta);
     return;
   }
 
@@ -103,33 +133,32 @@ export function renderResults() {
       row.classList.add("is-selected");
       row.setAttribute("aria-current", "true");
     }
-    /* The id is still one hover away — but it is not what belongs in the widest
-       column of every row. Eight hex characters told the reader nothing; the
-       date tells them which of four similarly-titled notes this is. */
-    row.title = result.id;
+    /* No id tooltip (U2-17): the date in the gutter tells the reader which of
+       four similarly-titled notes this is, and the id stays reachable through
+       Copy path and the URL. The row's `title` is the full title, set by
+       syncTruncationTitles below only when the one-line title is cut. */
 
     const gutter = el("div", "gutter");
-    /* ADDITIVE — the glyph goes beside the word, never instead of it. An
+    /* ADDITIVE — the icon goes beside the word, never instead of it. An
        icon-only gutter reads as decoration to anyone who does not know the
        vocabulary, and reads as nothing at all to a screen reader, which is why
-       the glyph is aria-hidden: "studio microphone" announced next to the word
-       "krisp" is duplication, not information. */
-    const icon = el("span", "source-icon", sourceIconFor(result.source_kind));
-    icon.setAttribute("aria-hidden", "true");
+       the icon is aria-hidden: "microphone" announced next to the word "krisp"
+       is duplication, not information. */
     const source = el("div", "source-cell");
-    source.appendChild(icon);
-    source.appendChild(el("span", null, result.source_kind || "—"));
+    source.appendChild(icon(rowIconName(result), { className: "source-icon" }));
+    /* A null source kind is the vault tier: its word is "vault", never a dash
+       (the search payload carries no vault_path to ask). */
+    source.appendChild(el("span", null, result.source_kind || "vault"));
     gutter.appendChild(source);
-    /* "—" matches the gutter's existing empty spelling one line above. It is
-       defensive only: /api/search never serves a dateless row, because
-       documents.ingested_at is NOT NULL so the coalesce always resolves. The
-       reachable null is a graph-shaped SearchResult, which this route does not
-       return. */
-    gutter.appendChild(el("div", null, result.date || "—"));
+    /* One line, the app's one format (U2-04): `<time>` via formatDay, never a
+       raw timestamp. */
+    const when = el("div");
+    when.appendChild(dayTime(result.date) || document.createTextNode(NO_DATE));
+    gutter.appendChild(when);
     row.appendChild(gutter);
 
-    const main = el("div");
-    main.appendChild(el("div", "result-title", result.title));
+    const main = el("div", "result-main");
+    main.appendChild(el("div", "result-title", displayTitle(result.title, result.vault_path)));
     main.appendChild(el("div", "result-snippet",
       result.withheld ? "— snippet withheld (confidential) —" : (result.snippet || "")));
     if (result.tags && result.tags.length) {
@@ -153,6 +182,9 @@ export function renderResults() {
      empty, so the branch above never sees it, and without this line it would
      read as an ordinary end of list. Empty string when there is nothing to
      say, so an ordinary result set gains no row. */
+  syncTruncationTitles(host, ".result", ".result-title");
+  watchTruncation(host, ".result", ".result-title");
+
   const note = ceilingNote(meta);
   if (note) host.appendChild(el("li", "ledger-note", note));
 
@@ -163,14 +195,13 @@ export function renderResults() {
 /* The text-only notice (RM-03). Shown only beside the results of a READY
    answer whose `fallback` is set; every other render (loading, error, idle, a
    normal answer) hides AND empties it, so a notice can never outlive the
-   search it describes. The note is server-built and class-only, and it is
-   still set as textContent, never parsed: the one innerHTML in the front end
-   is the server-rendered note body. */
+   search it describes. Since U2-24 the server sends a code, never its own text
+   (which named exception classes): `fallbackNotice` words it plainly. */
 function renderFallbackNotice() {
   const notice = $("search-fallback");
   const meta = state.meta || {};
   const shown = state.searchStatus === "ready" && meta.fallback != null;
-  notice.textContent = shown ? (meta.fallback_note || "") : "";
+  notice.textContent = shown ? fallbackNotice(meta.fallback_code) : "";
   notice.hidden = !shown;
 }
 
@@ -284,7 +315,7 @@ export async function runSearch() {
     });
   } catch (error) {
     if (error.name === "AbortError") return;
-    state.searchError = error.message;
+    state.searchError = searchErrorText(error);
     dispatch({ searchStatus: "error" });
   }
 }

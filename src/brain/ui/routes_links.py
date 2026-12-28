@@ -26,6 +26,18 @@ gates on ``serve_confidential_titles`` like the other listing surfaces — see
 
 Lower-severity than the unprompted rails only because reaching it takes opening
 a note; it is the same disclosure once you are there.
+
+ONE ROW PER LINKING DOCUMENT (U2-03). ``links`` is unique on ``(src, dst,
+link_text, link_kind)``, so a page linking here as ``[[X]]`` and as
+``[[folder/X|alias]]`` (or as a link and an embed, or authored and derived) came
+back as two rows and the rail listed it twice. :func:`_dedupe_backlinks` collapses
+them HERE, in the route payload, not in ``backlinks_for``: that read's
+``fetch_limit`` prefix guarantee serves MCP and the CLI and stays as it is. Each
+row now also carries the document's ``vault_path`` (so two documents with one
+title can be told apart by folder) and ``draft`` (the badge). Both are
+title-tier facts behind the same ``serve_confidential_titles`` gate as the title
+itself: a strict session never receives a confidential row at all (PRM-D2).
+Drafts linking here were always listed; the flag only says so.
 """
 from __future__ import annotations
 
@@ -39,24 +51,48 @@ from ..vault.graph import BacklinkRow, OutgoingLinkRow, backlinks_for, outgoing_
 from . import notes_service
 from ._http import context_of, db_guard, ok
 
+#: The kind ``backlinks_for`` gives a computed edge; every other kind is authored.
+DERIVED_KIND = "derived"
 
-def _backlink_payload(row: BacklinkRow) -> dict[str, Any]:
-    """One "links to me" row.
 
-    ``rule`` and ``weight`` are populated only for ``link_kind='derived'``
-    edges; they are emitted as ``None`` on wiki rows rather than omitted, so
-    every element of the list has the same keys and the client needs no
-    per-kind branching to read one.
+def _backlink_payload(rows: list[BacklinkRow]) -> dict[str, Any]:
+    """One "links to me" row for one linking document, from all of its rows.
+
+    The row kept is the first AUTHORED one when any is authored (a link the
+    reader wrote outranks one the rules computed), else the first. ``link_texts``
+    lists every distinct non-empty text the document links here with, in order;
+    ``link_text`` stays the kept row's own. ``rule`` and ``weight`` are populated
+    only when the kept row is ``derived``; they are emitted as ``None`` otherwise
+    rather than omitted, so every element of the list has the same keys.
     """
+    authored = [row for row in rows if row.link_kind != DERIVED_KIND]
+    kept = authored[0] if authored else rows[0]
+    texts = list(dict.fromkeys(row.link_text for row in rows if row.link_text))
     return {
-        "id": row.src_document_id,
-        "title": row.src_title,
-        "kind": row.src_kind,
-        "link_text": row.link_text,
-        "link_kind": row.link_kind,
-        "rule": row.rule,
-        "weight": None if row.weight is None else float(row.weight),
+        "id": kept.src_document_id,
+        "title": kept.src_title,
+        "kind": kept.src_kind,
+        "vault_path": kept.vault_path,
+        "draft": kept.draft,
+        "link_text": kept.link_text,
+        "link_texts": texts,
+        "link_kind": kept.link_kind,
+        "rule": kept.rule,
+        "weight": None if kept.weight is None else float(kept.weight),
     }
+
+
+def _dedupe_backlinks(rows: list[BacklinkRow]) -> list[dict[str, Any]]:
+    """``rows`` collapsed to one payload row per linking document.
+
+    Order is each document's first appearance in ``rows``: ``backlinks_for``
+    sorts the authored block by title and appends the derived block, so a
+    document both authored and derived keeps its authored position.
+    """
+    by_document: dict[str, list[BacklinkRow]] = {}
+    for row in rows:
+        by_document.setdefault(row.src_document_id, []).append(row)
+    return [_backlink_payload(group) for group in by_document.values()]
 
 
 def _outgoing_payload(row: OutgoingLinkRow) -> dict[str, Any]:
@@ -88,8 +124,9 @@ async def note_links(request: Request) -> JSONResponse:
 
     ``strict`` is passed to BOTH reads, and through them to the derived-partner
     query behind each — three statements, one flag. ``counts`` is then taken
-    from the filtered lists rather than from a second unfiltered read, so it
-    cannot report how many neighbours were withheld.
+    from the filtered, deduplicated lists rather than from a second unfiltered
+    read, so it cannot report how many neighbours were withheld, and it always
+    equals the number of rows the rail draws.
     """
     ctx = context_of(request)
     strict = not ctx.serve_confidential_titles
@@ -97,12 +134,9 @@ async def note_links(request: Request) -> JSONResponse:
     try:
         with ctx.connect() as conn:
             document_id = notes_service.resolve_id(conn, prefix)
-            backlinks = [
-                _backlink_payload(row)
-                for row in backlinks_for(
-                    conn, document_id, exclude_confidential=strict
-                )
-            ]
+            backlinks = _dedupe_backlinks(
+                backlinks_for(conn, document_id, exclude_confidential=strict)
+            )
             outgoing = [
                 _outgoing_payload(row)
                 for row in outgoing_links_for(

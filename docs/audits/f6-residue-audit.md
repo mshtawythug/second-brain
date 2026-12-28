@@ -172,3 +172,61 @@ inline.
 - Residue, accepted: a document marked confidential *after* a hosted embed keeps that old vector,
   as its chunks keep theirs. The vector never leaves the machine again, and the stage compares it
   only inside Postgres. A future `--stale`-on-sensitivity rule could drop it (plan D15 follow-up).
+
+**PR-M (U2-03, U2-05(b), U2-11, U2-14), 2026-12-24: statements judged.** Re-derived with the grep
+above; the two `ui/queries.py` hits are this PR's, the rest are unchanged.
+
+- `ui/queries._DISCOVERABLE_ANY_SENSITIVITY` (the shared base): changed, not newly ungated. Its
+  two path clauses became `generated_pages.NOT_GENERATED_PAGE_SQL`, which also drops the daily
+  digests and `daily/index.md`. It stays the deliberate permissive half of the frozen pair
+  (outcome 2 above); `_DISCOVERABLE` adds the sensitivity predicate, and every statement composing
+  either (`_RECENT_SQL*`, `_TAG_DOCS_SQL*`, `_BROWSEABLE_TAG_COUNTS_SQL*`) is unchanged in how it
+  picks one. The change only removes rows.
+- `ui/queries._NEWEST_BRIEF_SQL` / `_NEWEST_BRIEF_SQL_ANY` (new, `newest_brief`): a frozen pair.
+  The strict variant is **gated** (`d.sensitivity <> 'confidential'`); the permissive one is
+  **ungated with a reason**: it is chosen only when the caller passes
+  `exclude_confidential=False`, which a UI route does exactly when `ctx.serve_confidential_titles`
+  is true (`/api/recent` passes `strict`, wired in PR-P), the same rule as `_RECENT_SQL_ANY`.
+  The function's default is the strict one. It returns a title and path, no body.
+- `vault/graph._BACKLINKS_SELECT` and `_DERIVED_SELECT`: now also **project** `draft` and
+  `vault_path`. Neither filters `draft`, so the grep does not list them; recorded because they
+  carry the draft flag to a new consumer. Their existing sensitivity pairs are unchanged, and
+  draft rows were already returned (the rail shows them with a draft badge, U2-03).
+- `queries.fetch_document`: now also selects `doc_date`. No `draft` filter; it already returns
+  `sensitivity` with the body so callers gate in the same fetch.
+
+**PR-M2 (M10b, one brief signal), 2026-12-25: statements judged.** Re-derived with the grep above.
+No statement gains or loses a `draft` or `sensitivity` predicate. `generated_pages.DAILY_BRIEF_SQL`
+became an alias of `brief_page.IS_BRIEF_PAGE_SQL` (the anchored brief-page regex), so two hits
+change only in which rows their path clause names a brief:
+
+- `ui/queries._DISCOVERABLE_ANY_SENSITIVITY` (and every statement composing it or `_DISCOVERABLE`):
+  still the permissive half of the frozen pair (outcome 2). A path that is not the brief writer's
+  exact `daily/<YYYY>/<YYYY-MM-DD>-brief.md` (for example `daily/<date>-brief.md` or a deeper
+  nesting) is now browseable rather than hidden; it is an authored note and goes through the same
+  draft and sensitivity gates as any other. A NULL path is still dropped.
+- `ui/queries._NEWEST_BRIEF_SQL` / `_NEWEST_BRIEF_SQL_ANY`: unchanged gating (strict gated,
+  permissive ungated with the reason above); they select only rows at the writer's exact path.
+
+**PR-S (U2-02 §2.3, the Graph tab's server), 2026-12-25: statements judged.** Re-derived with the
+grep above; the `vault/graph.py` and `ui/queries_graph.py` hits are this PR's, the rest are unchanged.
+
+- `vault/graph.graph_data`'s document fetch (`exclude_drafts=True` adds the literal `draft = FALSE`):
+  **gated** when `exclude_confidential` is on (`documents.sensitivity <> 'confidential'` in the same
+  statement). The permissive variant, `exclude_confidential=False`, is **ungated with a reason**: both
+  graph routes pass `exclude_confidential = not ctx.serve_confidential_titles`, so it runs only when
+  the owner turned the titles lens on, under which confidential nodes are listable by the owner's
+  choice. The CLI export, its only other caller, keeps `exclude_drafts=False` (unchanged behaviour).
+  Edges are reconciled against this fetch, so no edge or BFS step crosses a withheld document.
+- `ui/queries_graph._NODE_ATTRS_SQL` / `_NODE_ATTRS_SQL_ANY` (`graph_node_attributes`): a frozen
+  pair, both with `d.draft = FALSE`. The strict variant is **gated**; the permissive one is
+  **ungated with the same titles-lens reason**. It selects `sensitivity`, which stays server-side
+  (it decides the G14 evidence rule); a route test walks every response and finds no sensitivity
+  key or value. A node with no row is dropped with its edges (fail closed).
+- `ui/queries_graph._CORPUS_FLAGS_SQL` / `_CORPUS_FLAGS_SQL_ANY` (`corpus_flags`): `EXISTS` over
+  `links` and `derived_links` with **both endpoints** gated on `draft = FALSE` and, in the strict
+  variant, the sensitivity predicate; the permissive variant is ungated on sensitivity for the
+  titles-lens reason. Two booleans, no title, so links that exist only among withheld documents
+  report `false`. Replaces `queries.corpus_has_links` (ungated, unchanged) on every graph route.
+- `ui/queries_graph._ROOT_STATE_SQL` (`root_state`): reads `sensitivity, draft` of the resolved root
+  to refuse it (403 `graph_withheld` / `graph_draft`); it filters nothing and returns no title.

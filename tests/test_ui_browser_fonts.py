@@ -129,7 +129,8 @@ def _open_note(
     with sync_api.sync_playwright() as p:
         browser = p.chromium.launch()
         try:
-            page = browser.new_page()
+            # 1600px: the vault tree is a column from 1600 (U2-12); below it, a closed drawer.
+            page = browser.new_page(viewport={"width": 1600, "height": 900})
             requests: list[str] = []
             fonts: dict[str, tuple[int, str]] = {}
             page.on("request", lambda r: requests.append(r.url))
@@ -150,7 +151,7 @@ def _open_note(
             if shell_route is not None:
                 page.route(re.compile(re.escape(origin) + "/$"), shell_route)
             page.goto(f"{origin}/")
-            page.wait_for_selector('[role="treeitem"]', timeout=8000)
+            page.wait_for_selector('[role="treeitem"]', state="attached", timeout=8000)
             page.locator('[role="treeitem"]', has_text="A Synthetic Note").first.click()
             page.wait_for_selector("#probe")
             yield _Opened(page, requests, fonts)
@@ -350,7 +351,7 @@ def test_the_page_default_is_the_system_stack(opened: _Opened) -> None:
         (".tab", "ui-sans-serif"),
         ('[role="treeitem"]', "ui-sans-serif"),
         (".result-title", "ui-sans-serif"),
-        # The date, because the gutter's other cell holds an emoji glyph and the
+        # The date, because the gutter's other cell holds the source icon and the
         # platform-font query reads a node's own text.
         (".gutter > div:last-child", "ui-monospace"),
     ],

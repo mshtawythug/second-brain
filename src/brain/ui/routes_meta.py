@@ -9,6 +9,7 @@ from starlette.responses import JSONResponse
 from ..queries import summary_counts
 from . import queries as ui_queries
 from ._http import context_of, db_guard, ok
+from .demo_marker import is_demo_database
 from .ingest_service import unavailable_reason
 from .schemas import SOURCE_NONE, VALID_SOURCE_KINDS
 
@@ -51,6 +52,10 @@ async def health(request: Request) -> JSONResponse:
             # `GET /api/ingest/config` carries the reason.
             "ingest_enabled": unavailable_reason(ctx) is None,
             "notices": list(ctx.notices),
+            # PRM-D1: true only when this server's database is the `brain demo`
+            # sandbox, so the screenshot script can refuse real data. A boolean,
+            # never the URL (demo_marker.py).
+            "demo": is_demo_database(ctx.cfg.database_url),
         }
     )
 
@@ -125,9 +130,11 @@ async def facets(request: Request) -> JSONResponse:
 
     These are the *unfiltered* vocabularies used to populate the controls before
     a query runs. Once a search has run, F5's ``compute_facets`` supplies
-    match-scoped counts on the search response itself, and the UI prefers those
-    — a dropdown showing corpus totals next to a filtered result set would be
-    actively misleading.
+    match-scoped counts on the search response itself, and the Tag picker
+    refills from those (``static/js/filters.js``, U2-08), so its counts describe
+    the results. The Source and Type pickers keep these corpus vocabularies. (This
+    said "the UI prefers those" before any UI code read them; PR-P made the Tag
+    half of it true and narrowed the sentence to what is.)
 
     GATED ON ``serve_confidential_titles``, because this IS a listing surface.
     The spec's Appendix B-18 concluded it was not — "``ui/routes_meta.py:32``

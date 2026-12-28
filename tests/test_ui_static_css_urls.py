@@ -16,7 +16,7 @@ from tests.test_ui_static_assets import _IGNORED_PARTS, _glob_matches, _package_
 pytestmark = pytest.mark.nodb
 
 #: ``/* … */`` comments, stripped before any ``url(`` is looked for:
-#: ``css/graph.css`` and ``css/related.css`` say "no url()" in a comment.
+#: ``css/graph_rail.css`` and ``css/related.css`` say "no url()" in a comment.
 _CSS_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
 
 #: One ``url(…)`` and its target: double-quoted, single-quoted or bare.

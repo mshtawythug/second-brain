@@ -1,21 +1,44 @@
-/* The right column: view/edit toggle, save indicator, frontmatter, modals.
+/* The note pane: the header (note_header.js), view/edit toggle, save indicator, modals.
  *
  * Imports `loadTree` from tree.js while tree.js imports `openNote` from here —
  * see the cycle note at the top of tree.js. Nothing here calls an imported
  * binding at module-evaluation time, which is what makes that legal.
  */
 
+import { displayTitle } from "/static/display_name.js";
 import { api } from "/static/js/api.js";
 import { $, el, toast } from "/static/js/dom.js";
 import {
-  bumpNoteRevision, dispatch, hasUnsavedDraft, state, syncUrl,
+  bumpCorpusRevision, bumpNoteRevision, dispatch, hasUnsavedDraft, state, syncUrl,
 } from "/static/js/store.js";
-import { loadTree } from "/static/js/tree.js";
+import { loadTree, treeItemKey } from "/static/js/tree.js";
+import { withIcon } from "/static/js/icons.js";
+import { isDrawer } from "/static/js/shell.js";
+import { announceOpened } from "/static/js/note_announce.js";
+import { hasUserActed, isTreeOpen } from "/static/js/open_intent.js";
+import { applyTag, decorateLinks, wireLinks } from "/static/js/links.js";
+import { homeNoteId, welcomePanel } from "/static/js/landing.js";
+import { openMoveDialog } from "/static/js/move_dialog.js";
+import { captureAnchor, placeCaret, revealHeading } from "/static/js/reading_position.js";
+import { breadcrumb, draftSwitch, metaLine, tagChips } from "/static/js/note_header.js";
 
+/* U2-26: a refused clipboard write, said in a toast. */
+const COPY_FAILED = "Couldn't copy — your browser blocked clipboard access.";
+
+/* The save indicator: an icon from the one set beside the word (gate 3). The
+   word carries the meaning; the icon is decorative and inherits the state's ink. */
 const SAVE_LABELS = {
-  saved: "● Saved", dirty: "● Unsaved", saving: "Saving…",
-  error: "● Error", conflict: "● Conflict",
+  saved: ["circle-check", "Saved"], dirty: ["circle-dot", "Unsaved"],
+  saving: ["loader-circle", "Saving…"], error: ["circle-alert", "Error"],
+  conflict: ["circle-alert", "Conflict"],
 };
+
+/* Draw save status `name` into `node`, replacing whatever it showed. */
+function drawSaveState(node, name) {
+  const [glyph, words] = SAVE_LABELS[name];
+  node.replaceChildren();
+  withIcon(node, glyph, words);
+}
 
 /* Update the save indicator WITHOUT a dispatch.
  *
@@ -43,10 +66,92 @@ function setSaveStatus(next) {
   const node = document.querySelector(".save-state");
   if (!node) return;
   node.dataset.state = next;
-  node.textContent = SAVE_LABELS[next];
+  drawSaveState(node, next);
 }
 
-export async function openNote(id) {
+/* WHERE A NOTE WAS OPENED FROM (U2-21), for the narrow view's back control:
+   "Results", "Recent", "Home", else "Back". A caller that knows says so
+   (`openNote(id, {origin: "Home"})`); otherwise the click that led here is
+   read by a capture listener, so the ledger's modules need not pass anything.
+   Read once per open and cleared, so a stale click never labels a later open. */
+const ORIGIN_BY_REGION = [["#results", "Results"], ["#discovery", "Recent"]];
+let clickedOrigin = null;
+document.addEventListener("click", (event) => {
+  const target = event.target instanceof Element ? event.target : null;
+  const hit = target && ORIGIN_BY_REGION.find(([sel]) => target.closest(sel));
+  clickedOrigin = hit ? hit[1] : null;
+}, true);
+
+/* Back on a phone (U2-21): the list again, with focus on the row of the note
+   just left (results or recent, both `?id=` links), else on the search box, so
+   keyboard and screen-reader users land where they were, not on the page. */
+function returnToList() {
+  document.body.dataset.view = "list";
+  const href = `?id=${encodeURIComponent(state.selectedId || "")}`;
+  const row = [...document.querySelectorAll("#results a.result, #discovery a.disc-row")]
+    .find((link) => link.getAttribute("href") === href);
+  (row || $("q")).focus({ preventScroll: false });
+}
+
+export function backLabel(origin) {
+  return ["Results", "Recent", "Home"].includes(origin) ? origin : "Back";
+}
+
+/* `landing` (U2-07): the home note opened at boot. Its URL is written in place
+   (`syncUrl({replace: true})`), so Back leaves the app rather than stopping on
+   an empty page, and a narrow screen stays on the list view. */
+/* A text field the user may be typing in: focus is never taken from one. */
+function isTextEntry(node) {
+  if (!node || node === document.body) return false;
+  if (node.isContentEditable) return true;
+  const tag = node.tagName;
+  if (tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (tag !== "INPUT") return false;
+  return !["button", "checkbox", "radio", "submit", "reset", "range", "color", "file"]
+    .includes((node.type || "text").toLowerCase());
+}
+
+/* `start` is taken when the open STARTS (what had focus; had the user acted):
+   - an open before any input (boot, a `?id=` deep link) never moves focus,
+     even if a key is pressed while it loads;
+   - focus moves only if it is still on the opener, on <body> (the row was
+     redrawn away) or on #inspector (shell.js after a drawer pick); focus the
+     user moved while the note loaded stays put (#178 design LOW);
+   - an open STARTED in the tree column (a click, Enter or Space there; see
+     open_intent.js) keeps focus in the tree (renderTree restores it, tree.js) and
+     is announced instead; a drawer pick lands on #inspector, so it gets the
+     title. */
+function focusNoteTitle(id, start) {
+  if (!start.acted) return;
+  const active = document.activeElement;
+  const inspector = document.getElementById("inspector");
+  if (isTextEntry(active)) return;
+  if (start.inTree && active !== inspector) {
+    /* What the heading shows (the display title), not the raw note title. */
+    announceOpened(id, document.querySelector("#inspector .note-title")?.textContent);
+    return;
+  }
+  /* A tree opener is rebuilt with the tree, and renderTree puts focus on the
+     new node for the SAME item (same tree id, note or folder): not a move.
+     Another tree item is: the user arrowed on while the note loaded (#191). */
+  const rebuiltOpener = start.openerTreeKey !== null
+    && treeItemKey(active) === start.openerTreeKey;
+  const stayed = !active || active === document.body || active === start.opener
+    || active === inspector || rebuiltOpener;
+  if (!stayed) return;
+  const title = document.querySelector("#inspector .note-title");
+  if (title) title.focus({ preventScroll: true });
+}
+
+export async function openNote(id, { origin, landing = false } = {}) {
+  /* Before any await: the rebuild detaches the opener. Only the tree COLUMN
+     keeps focus; a drawer pick goes to the title (a phone hides #inspector). */
+  const opener = document.activeElement;
+  const openerTreeKey = treeItemKey(opener);
+  const inTree = isTreeOpen() && !isDrawer("tree");
+  const start = { opener, openerTreeKey, acted: hasUserActed(), inTree };
+  const from = origin || clickedOrigin;
+  clickedOrigin = null;
   /* A7: ask BEFORE the dispatch below, which is what destroys the draft.
      Only when there is something to lose — a guard that prompted on every
      reopen would make the app unusable and would be the over-reaching form of
@@ -54,9 +159,9 @@ export async function openNote(id) {
      note it is replacing must stay the open one. */
   if (refuseWhileReplacing()) return;
   if (!(await confirmDiscardDraft())) return;
-  dispatch({ selectedId: id, editing: false, saveStatus: "saved" });
-  syncUrl();
-  document.body.dataset.view = "note";
+  dispatch({ selectedId: id, editing: false, saveStatus: "saved", noteOrigin: backLabel(from) });
+  syncUrl({ replace: landing });
+  if (!landing) document.body.dataset.view = "note";
   try {
     const query = state.sessionId ? `?session_id=${encodeURIComponent(state.sessionId)}` : "";
     const note = await api(`/api/notes/${encodeURIComponent(id)}${query}`);
@@ -76,6 +181,7 @@ export async function openNote(id) {
        prompt, and the token notice offers a copy box of nothing.
        tests/test_ui_browser_draft_safety.py pins both. */
     dispatch({ note, draftBody: note.body ?? "" });
+    focusNoteTitle(id, start);
   } catch (error) {
     if (state.selectedId !== id) return;
     dispatch({ note: null });
@@ -89,13 +195,15 @@ export async function openNote(id) {
  * for a withheld note) and `vault_path` otherwise. Rendered only where the
  * clipboard API exists: an `http://127.0.0.1` page is a secure context, a
  * `--lan` `http://` page is not, so over the LAN the button is simply absent.
- * A rejected write (a denied permission) is reported, never swallowed. Both
- * outcomes are written with textContent. No `obsidian://` link (RM-23.D1). */
+ * Success shows "Copied" beside the button. A refusal (a denied permission) is
+ * reported, never swallowed: in a toast (U2-26), so the button row keeps its
+ * size, and the status is cleared. Both are written with textContent. No
+ * `obsidian://` link (RM-23.D1). */
 function copyPathControl(note) {
   const path = note.abs_path || note.vault_path;
   if (!path || !window.isSecureContext || !navigator.clipboard) return null;
   const wrap = el("span", "copy-path");
-  const button = el("button", "ghost-btn", "Copy path");
+  const button = withIcon(el("button", "ghost-btn"), "copy", "Copy path");
   button.type = "button";
   button.title = path;
   const status = el("span", "copy-path-state");
@@ -105,7 +213,8 @@ function copyPathControl(note) {
       await navigator.clipboard.writeText(path);
       status.textContent = "Copied";
     } catch (error) {
-      status.textContent = `Copy failed (${(error && error.name) || "Error"})`;
+      status.textContent = "";
+      toast(COPY_FAILED, "error");
     }
   });
   wrap.append(button, status);
@@ -146,10 +255,17 @@ function copyPathControl(note) {
  */
 export function renderInspector() {
   const host = $("inspector");
-  host.textContent = "";
+  wireLinks();
   const note = state.note;
+  /* U2-26: the reading position, carried across Edit and back. Read from the
+     view being replaced, so it is captured BEFORE the wipe below. */
+  const anchor = captureAnchor(note);
+  host.textContent = "";
   if (!note) {
-    host.appendChild(el("p", "empty", "Select a note from the vault, or search."));
+    /* U2-07: with no home note in the tree, a designed welcome; otherwise the
+       plain prompt. Not before the tree has loaded, so boot does not flash it. */
+    host.appendChild(state.tree && !homeNoteId()
+      ? welcomePanel() : el("p", "empty", "Select a note from the vault, or search."));
     return;
   }
 
@@ -166,12 +282,19 @@ export function renderInspector() {
      note replaces the result list entirely. Without this the only way back is
      the browser's back button — a dead end on a touch device. CSS shows it
      only at that breakpoint; every shortcut needs a visible equivalent. */
-  const back = el("button", "ghost-btn back-btn", "← Results");
+  const back = withIcon(el("button", "ghost-btn back-btn"), "arrow-left", state.noteOrigin || "Back");
   back.type = "button";
-  back.addEventListener("click", () => { document.body.dataset.view = "list"; });
+  back.addEventListener("click", returnToList);
   head.appendChild(back);
 
-  head.appendChild(el("h1", "note-title", note.title));
+  /* U2-11: the folder breadcrumb above the title; each segment opens the
+     folder view (an in-app `?folder=` link, answered by links.js). */
+  const crumbs = breadcrumb(note.vault_path);
+  if (crumbs) head.appendChild(crumbs);
+  const title = el("h1", "note-title", displayTitle(note.title, note.vault_path));
+  /* Focusable by script only (focusNoteTitle), never a Tab stop. */
+  title.tabIndex = -1;
+  head.appendChild(title);
 
   const bar = el("div", "note-bar");
   const readOnly = state.health && state.health.read_only;
@@ -190,40 +313,44 @@ export function renderInspector() {
     }
   }
 
-  const status = el("span", "save-state", SAVE_LABELS[state.saveStatus]);
-  status.dataset.state = state.saveStatus;
-  bar.appendChild(status);
+  /* U2-26: the save state belongs to the editor; in read mode "Saved" says
+     nothing. setSaveStatus finds no node then, which is what it expects. */
+  if (state.editing) {
+    const status = el("span", "save-state");
+    drawSaveState(status, state.saveStatus);
+    status.dataset.state = state.saveStatus;
+    bar.appendChild(status);
+  }
 
   /* Read-only too: copying a path mutates nothing. */
   const copy = copyPathControl(note);
   if (copy) bar.appendChild(copy);
 
   if (!readOnly) {
-    const draft = el("button", "ghost-btn", note.draft ? "○ Draft" : "Published");
-    draft.type = "button";
-    draft.addEventListener("click", () => toggleDraft(!note.draft));
-    bar.appendChild(draft);
+    /* U2-11: a switch, not a button whose label was either a state or an action. */
+    bar.appendChild(draftSwitch(note, toggleDraft));
 
     if (note.movable) {
-      const move = el("button", "ghost-btn", "⋯ Move");
+      const move = withIcon(el("button", "ghost-btn move-btn"), "folder-input", "Move");
       move.type = "button";
-      move.addEventListener("click", moveNote);
+      move.addEventListener("click", () => moveNote(move));
       bar.appendChild(move);
     }
 
-    const del = el("button", "ghost-btn", "⌫ Delete");
+    const del = withIcon(el("button", "ghost-btn"), "trash-2", "Delete");
     del.type = "button";
     del.addEventListener("click", deleteNote);
     bar.appendChild(del);
   }
   head.appendChild(bar);
 
+  /* U2-11: the metadata block is one meta line (`Note · Vault · Dec 9`) and the
+     tags as chips that set the tag filter; the raw path is gone (the breadcrumb
+     and Copy path carry it). */
   const fm = el("div", "frontmatter");
-  fm.appendChild(el("div", null, note.vault_path || "(not exported to the vault)"));
-  fm.appendChild(el("div", null,
-    `type ${note.content_type} · ${note.tier} · ${note.source_kind || "—"}` +
-    (note.sensitivity && note.sensitivity !== "normal" ? ` · ${note.sensitivity}` : "")));
-  if (note.tags.length) fm.appendChild(el("div", null, note.tags.map((t) => `[${t}]`).join(" ")));
+  fm.appendChild(metaLine(note));
+  const chips = tagChips(note.tags, applyTag);
+  if (chips) fm.appendChild(chips);
   head.appendChild(fm);
   host.appendChild(head);
 
@@ -247,7 +374,8 @@ export function renderInspector() {
       if (state.saveStatus !== "dirty") setSaveStatus("dirty");
     });
     host.appendChild(area);
-    area.focus();
+    if (anchor && anchor.kind === "edit") placeCaret(area, anchor.offset);
+    else area.focus();
     return;
   }
 
@@ -291,7 +419,9 @@ export function renderInspector() {
      passed through) and strips any href scheme outside http/https/mailto. The
      default-src 'none' CSP is the second layer behind that. */
   body.innerHTML = note.html;
+  decorateLinks(body);
   host.appendChild(body);
+  if (anchor && anchor.kind === "read") revealHeading(body, anchor);
 }
 
 export async function saveNote() {
@@ -344,20 +474,30 @@ async function toggleDraft(next) {
     dispatch({});
     loadTree();
     toast(next ? "Marked as draft" : "Published");
-  } catch (error) { toast(error.message, "error"); }
+  } catch (error) {
+    dispatch({});   /* redraw the switch from the unchanged payload */
+    toast(error.message, "error");
+  }
 }
 
-async function moveNote() {
-  const folder = prompt("Move to folder (vault-relative, blank for root):", "");
-  if (folder === null) return;
-  try {
-    await api(`/api/notes/${encodeURIComponent(state.note.id)}/move`, {
-      method: "POST", body: { confirm: true, new_folder: folder },
-    });
-    toast("Moved");
-    await openNote(state.note.id);
-    loadTree();
-  } catch (error) { toast(error.message, "error"); }
+/* U2-11: the Move dialog (js/move_dialog.js) — a folder picker over the gated
+   tree, never a typed browser prompt. Escape and Cancel give focus back to the
+   Move button; success reopens the note and focuses its new Move button. */
+function moveNote(button) {
+  const note = state.note;
+  openMoveDialog(note, {
+    returnFocus: button,
+    onMoved: async () => {
+      bumpCorpusRevision();
+      toast("Moved");
+      await openNote(note.id);
+      /* Awaited: the tree's dispatch redraws the note bar, and focus given to
+         the Move button before that would go with the old button. */
+      await loadTree();
+      const again = document.querySelector("#inspector .move-btn");
+      if (again) again.focus();
+    },
+  });
 }
 
 /* Configure the shared confirm dialog COMPLETELY, every time.
@@ -596,7 +736,8 @@ async function replaceOnDisk(note, snapshot) {
 function showConflictAction() {
   const bar = document.querySelector(".note-bar");
   if (!bar || bar.querySelector(".conflict-action")) return;
-  const button = el("button", "ghost-btn conflict-action", "⟳ Replace on disk");
+  const button = withIcon(el("button", "ghost-btn conflict-action"), "refresh-cw",
+    "Replace on disk");
   button.type = "button";
   button.addEventListener("click", () => overwriteOnDisk(button));
   bar.appendChild(button);
@@ -617,6 +758,7 @@ function deleteNote() {
         method: "DELETE",
         body: { confirm: true, expected_title: input.value },
       });
+      bumpCorpusRevision();
       dispatch({ note: null, selectedId: null });
       loadTree();
       toast("Deleted");

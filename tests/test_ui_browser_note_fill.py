@@ -6,10 +6,11 @@ size." At each of the eight gate-1 widths the rendered width of every note-view 
 ``.thread-filter``) must equal ``#inspector``'s content width (``clientWidth`` minus
 its computed horizontal padding) within 1 px, and nothing scrolls sideways.
 
-Measured on TODAY's layout (PR-W lands before the PR-N shell): the note column is
-``#inspector``, the tree drawer is closed below 1101 px, and below 781 px the note
-view of the two-view stack is showing. Today has no right rail, so the spec's
-"rail hidden" variant has nothing to hide yet; PR-N adds it with the rail.
+Measured on the PR-N shell: the note column is ``#inspector``; the rail
+(``#note-aside``) is a column at >=1280 px (shown by default) and a closed drawer
+below, the tree a closed drawer below 1600 px, and below 781 px the note view of
+the two-view stack is showing. The rail-hidden case at 1280/1440/1920/2560 checks
+the blocks fill the wider column the hidden rail frees.
 
 The real ``index.html``, ``css/`` and ``js/`` off disk, every API call stubbed.
 Synthetic data only.
@@ -208,6 +209,32 @@ def test_every_note_view_block_fills_the_note_column(
                 )
             assert got["pageOverflow"] <= 0, (width, note_id, got)
             assert got["paneOverflow"] <= 0, (width, note_id, got)
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("width", (1280, 1440, 1920, 2560))
+def test_with_the_rail_hidden_every_block_fills_the_wider_column(
+    browser: Any, static_origin: str, width: int
+) -> None:
+    """U2-12 acceptance 2 / N3b: hiding the rail frees its column for the note,
+    and every note-view block still fills the (now wider) column, ±1 px."""
+    page = _open_page(browser, static_origin, width)
+    try:
+        _open(page, "n-long", ".note-body")
+        shown = page.evaluate(_MEASURE, [".note-body"])["content"]
+        page.click("#aside-toggle")
+        page.wait_for_function("() => document.body.dataset.aside === 'hidden'")
+        for note_id, wait_on, selectors in CASES:
+            _open(page, note_id, wait_on)
+            got = page.evaluate(_MEASURE, list(selectors))
+            assert got["content"] > shown + 100, (width, shown, got["content"])
+            for selector, measured in got["widths"].items():
+                assert measured is not None, f"{width}px {note_id}: no {selector}"
+                assert abs(measured - got["content"]) <= TOLERANCE_PX, (
+                    f"{width}px, rail hidden, {note_id}: {selector} is {measured:.1f}px, "
+                    f"the column's content is {got['content']:.1f}px")
+            assert got["pageOverflow"] <= 0 and got["paneOverflow"] <= 0, (width, got)
     finally:
         page.close()
 

@@ -7,6 +7,7 @@ ingested into the 5434 test database with the suite's fake embedder.
 from __future__ import annotations
 
 import dataclasses
+import json
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -38,6 +39,7 @@ from brain.ui.ask_service import (
 from brain.ui.context import UiContext
 from brain.ui.jobs import JobCancelled, JobRegistry, JobSnapshot
 from tests.conftest import FakeEmbedder
+from tests.embed_down import SECRET_DETAIL, QueryEmbedDownEmbedder
 from tests.ui_ingest_support import make_context, make_registry, make_vault
 
 # ------------------------------------------------------------------ doubles --
@@ -154,8 +156,37 @@ def test_a_submitted_ask_succeeds_with_the_payload(
     assert 0 < len(citation["snippet"]) <= 12
     assert result["sub_queries"] == ("alpha",)
     assert isinstance(result["elapsed_ms"], int)
-    for key in ("fallback", "fallback_reason", "fallback_transient", "fallback_note"):
-        assert key in result
+    # The route's two fallback keys, as /api/search ships them (U2-24); never the
+    # CLI's three, which name exception classes.
+    assert result["fallback"] is None
+    assert result["fallback_code"] is None
+    for key in ("fallback_reason", "fallback_transient", "fallback_note"):
+        assert key not in result, key
+
+
+@pytest.mark.parametrize(("transient", "code"), [(True, "transient"), (False, "permanent")])
+def test_a_text_only_retrieval_reaches_the_browser_as_a_code_alone(
+    test_db: psycopg.Connection[Any], tmp_path: Path, transient: bool, code: str
+) -> None:
+    """A failed query embed: the ask still answers, from keyword matches."""
+    _seed(test_db, "Alpha note", "alpha body", "normal")
+    embedder = QueryEmbedDownEmbedder(FakeEmbedder(), transient=transient)
+    ctx = _context(test_db, tmp_path, ScriptedChat([_PLAN, _ENOUGH, _ANSWER]),
+                   embedder=embedder)
+
+    snap = _run(ctx)
+
+    assert snap.state == "succeeded", snap.error
+    result = snap.result
+    assert result is not None
+    assert embedder.query_calls >= 1
+    assert result["fallback"] == "fts_only"
+    assert result["fallback_code"] == code
+    for key in ("fallback_reason", "fallback_transient", "fallback_note"):
+        assert key not in result, key
+    text = json.dumps(result, default=str)
+    for leaked in ("OllamaEmbedError", "ConnectError", SECRET_DETAIL):
+        assert leaked not in text, leaked
 
 
 def test_the_events_name_each_step_in_order(

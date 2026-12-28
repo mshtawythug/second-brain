@@ -1,14 +1,14 @@
-"""Shared harness for the local-graph browser suites (``js/graph.js``).
+"""Shared harness for the note rail's browser suites: every card fed by a fetch.
 
-Imported by ``tests/test_ui_browser_graph.py`` (painting, interaction,
-accessibility, degraded states, hardening),
-``tests/test_ui_browser_graph_layout.py`` (label geometry on the server's
-ring), ``tests/test_ui_browser_graph_refit.py`` (the refit when a box
-resizes), ``tests/test_ui_browser_related.py`` (the related-notes rail),
-``tests/test_ui_browser_inspector_blocks.py`` (the canonical block order) and
-``tests/test_ui_browser_refresh.py`` (the refresh after a save). ONE copy of
-the stub routing, the per-test knobs and the fixtures, so the modules cannot
-drift apart.
+Imported by ``tests/test_ui_browser_related.py`` (the related-notes rail),
+``tests/test_ui_browser_inspector_blocks.py`` (the canonical card order) and
+``tests/test_ui_browser_refresh.py`` (the refresh after a save), and for its
+payloads by ``tests/ui_layout_support.py`` and
+``tests/test_ui_browser_store_seams.py``. ONE copy of the stub routing, the
+per-test knobs and the fixtures, so the modules cannot drift apart. (It was the
+ring's harness until PR-U retired the ring; the rail's "Graph view" card is
+``js/graph_rail.js``, whose own suite, ``tests/test_ui_browser_graph_rail.py``,
+runs on ``tests/ui_graph_tab_harness.py``.)
 
 **Deliberately not a ``test_*`` module and deliberately unmarked.** It holds no
 tests, so pytest never collects it, and it carries no ``browser`` marker, so
@@ -21,9 +21,11 @@ module imports (``# noqa: F401``), which registers them with pytest.
 Everything runs against the real ``index.html`` and the real ``css/`` and
 ``js/`` off disk with every API call stubbed at the network layer — no
 Postgres, no Ollama, no contention for the test-database lock. The ``/graph``
-payload follows the contract the server route implements: root is
-``nodes[0]``, every node is pre-placed, titles are plain strings. Every id and
-title here is synthetic.
+payload is the rooted wire shape ``routes_graph.note_graph`` serves (U2-02 §2.3,
+built with ``tests/ui_graph_tab_harness.py``'s ``node``/``payload``): ``scope``,
+``root``, ``depth``, nodes with a ``distance``, no geometry, titles as plain
+strings. The card asks for it as ``graph?depth=N``; :data:`_REQUESTS` records
+each request's path WITH its query string. Every id and title here is synthetic.
 """
 from __future__ import annotations
 
@@ -35,6 +37,7 @@ from typing import Any
 
 import pytest
 
+from tests.ui_graph_tab_harness import node, payload
 from tests.ui_static_server import serve_static_tree
 
 ROOT_ID = "aaaaaaaa-0000-4000-8000-00000000000a"
@@ -46,7 +49,7 @@ LINKER_ID = "aaaaaaaa-0000-4000-8000-00000000000e"
 ROOT_TITLE = "Synthetic Root Note"
 VAULT_PATH = "projects/synthetic-root-note.md"
 
-#: Neighbours in the order the server sends them — the anchors must follow it.
+#: ``(id, title, tier)`` of each depth-1 neighbour, in the order the server sends them.
 NEIGHBOURS: list[tuple[str, str, str]] = [
     (ALPHA_ID, "Alpha Synthetic Note", "vault"),
     (BRAVO_ID, "Bravo Synthetic Note With A Deliberately Long Title", "ingested"),
@@ -54,41 +57,46 @@ NEIGHBOURS: list[tuple[str, str, str]] = [
 ]
 
 #: Edges chosen so hovering ALPHA touches exactly two lines (root-alpha and
-#: alpha-charlie) and leaves two untouched (bravo-root, root-charlie). The
-#: bravo edge is written dst-first so the hover match must consider BOTH ends.
-#: All three server kinds appear (``links.link_kind`` allows ``embed``), so the
-#: client is proven to pass the kind through rather than collapse it.
-EDGES: list[dict[str, str]] = [
+#: alpha-charlie) and leaves two untouched (root-bravo, root-charlie). All three
+#: kinds appear (``links.link_kind`` allows ``embed``); a derived edge is in the
+#: wire shape's canonical ``src < dst`` order and carries its rule and weight.
+EDGES: list[dict[str, Any]] = [
     {"src": ROOT_ID, "dst": ALPHA_ID, "kind": "wiki"},
-    {"src": BRAVO_ID, "dst": ROOT_ID, "kind": "derived"},
+    {"src": ROOT_ID, "dst": BRAVO_ID, "kind": "derived", "rule": "shared_thread",
+     "weight": 1.0},
     {"src": ROOT_ID, "dst": CHARLIE_ID, "kind": "embed"},
-    {"src": ALPHA_ID, "dst": CHARLIE_ID, "kind": "derived"},
+    {"src": ALPHA_ID, "dst": CHARLIE_ID, "kind": "derived", "rule": "shared_thread",
+     "weight": 1.0},
 ]
-
-_RING = [(160.0, 60.0), (247.0, 210.0), (73.0, 210.0)]
 
 
 def graph_payload(
     *,
     neighbours: list[tuple[str, str, str]] | None = None,
-    edges: list[dict[str, str]] | None = None,
+    edges: list[dict[str, Any]] | None = None,
     truncated: int = 0,
     corpus_linked: bool = True,
+    root_id: str = ROOT_ID,
 ) -> dict[str, Any]:
-    """A ``/api/notes/{id}/graph`` body in the contract's exact shape."""
+    """A ``/api/notes/{id}/graph?depth=1`` body in the rooted wire shape.
+
+    ``root_id`` re-roots the payload (the root node and every edge end that is
+    :data:`ROOT_ID`), so a stub can answer for whichever note was opened.
+    """
     chosen = NEIGHBOURS if neighbours is None else neighbours
-    nodes: list[dict[str, Any]] = [{
-        "id": ROOT_ID, "title": ROOT_TITLE, "kind": "vault",
-        "x": 160.0, "y": 160.0, "r": 9, "root": True,
-    }]
-    for (node_id, title, kind), (x, y) in zip(chosen, _RING, strict=False):
-        nodes.append({"id": node_id, "title": title, "kind": kind,
-                      "x": x, "y": y, "r": 6, "root": False})
-    return {
-        "id": ROOT_ID, "width": 320, "height": 320, "nodes": nodes,
-        "edges": EDGES if edges is None else edges,
-        "truncated": truncated, "corpus_linked": corpus_linked,
-    }
+    nodes = [node(root_id, ROOT_TITLE, distance=0)]
+    nodes += [node(node_id, title, tier=tier, distance=1) for node_id, title, tier in chosen]
+
+    def rooted(end: str) -> str:
+        return root_id if end == ROOT_ID else end
+
+    wire_edges = [{**e, "src": rooted(e["src"]), "dst": rooted(e["dst"])}
+                  for e in (EDGES if edges is None else edges)]
+    return payload(
+        nodes, wire_edges, scope="note", root=root_id, depth=1,
+        total_nodes=len(nodes) + truncated, truncated_nodes=truncated,
+        corpus_linked=corpus_linked,
+    )
 
 
 #: Headings so the marginalia renders: the last-child test needs a SECOND
@@ -133,7 +141,7 @@ _TITLES: dict[str, str] = {node_id: title for node_id, title, _ in NEIGHBOURS}
 
 #: The two confidential lenses as a server with the DEFAULT configuration
 #: reports them (``UiContext``: bodies served, titles not; ``routes_meta.health``
-#: carries both). graph.js and related.js read them to mirror their routes'
+#: carries both). graph_rail.js and related.js read them to mirror their routes'
 #: gates, so a stub that omitted them would test the fail-closed path only.
 DEFAULT_LENSES: dict[str, bool] = {
     "serve_confidential_bodies": True,
@@ -178,9 +186,9 @@ def related_payload(
 #: Per-test knobs, reset by the ``page`` fixture so nothing leaks between tests.
 #:
 #: ``_RELATED`` DEFAULTS TO 404, i.e. "not stubbed", and that is deliberate: the
-#: graph suites predate the related rail, and a default rail would change what
-#: their structural assertions (e.g. which block is last) are measuring. A test
-#: that wants the rail sets ``_RELATED["status"] = 200``.
+#: harness predates the related rail, and a default rail would change what a
+#: structural assertion (e.g. which block is last) is measuring. A test that
+#: wants the rail sets ``_RELATED["status"] = 200`` (the ``serve_related`` fixture).
 #:
 #: ``_HOLD`` names the supplementary routes (``"links"``, ``"graph"``,
 #: ``"related"``) whose responses are NOT fulfilled on arrival but parked in
@@ -218,9 +226,9 @@ def _static_origin_fixture() -> Iterator[str]:
 
 
 def _route_api(route: Any) -> None:
-    path = "/" + route.request.url.split("127.0.0.1:")[-1].split("/", 1)[-1]
-    path = path.split("?")[0]
-    _REQUESTS.append(path)
+    path_q = "/" + route.request.url.split("127.0.0.1:")[-1].split("/", 1)[-1]
+    path = path_q.split("?")[0]
+    _REQUESTS.append(path_q)
 
     def ok(body: Any) -> None:
         route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
@@ -330,7 +338,7 @@ def release_held(page: Any, order: list[str]) -> None:
             f"{[k for k, _ in pending]}"
         )
         _, respond = pending.pop(index)
-        with page.expect_response(re.compile(rf"/api/notes/[^/]+/{kind}$")):
+        with page.expect_response(re.compile(rf"/api/notes/[^/]+/{kind}(\?depth=\d)?$")):
             respond()
         settle(page)
     _HELD.clear()
@@ -339,9 +347,49 @@ def release_held(page: Any, order: list[str]) -> None:
 #: The supplementary fetches behind the three blocks after the note.
 KINDS = ("links", "graph", "related")
 
-#: The canonical order of those blocks in ``#inspector``, as the class each
-#: carries — the test-side statement of ``INSPECTOR_BLOCKS`` in ``js/dom.js``.
-CANONICAL_BLOCKS = ["marginalia", "local-graph", "related-rail"]
+#: The request each kind makes for a note, as :data:`_REQUESTS` records it: the
+#: rail's graph card asks at its depth (1 unless the reader chose another).
+REQUEST_SUFFIX = {"links": "links", "graph": "graph?depth=1", "related": "related"}
+
+#: The rail's graph card, drawn and laid out (``js/graph_canvas.js`` marks its
+#: canvas ``data-state="ready"``).
+GRAPH_READY = '#note-aside > figure.local-graph .graph-canvas[data-state="ready"]'
+
+
+def requested(note_id: str, kind: str) -> int:
+    """How many times ``kind``'s request was made for ``note_id``."""
+    return _REQUESTS.count(f"/api/notes/{note_id}/{REQUEST_SUFFIX[kind]}")
+
+
+def asked_for_graph() -> bool:
+    """Whether any note's graph was requested, at any depth."""
+    return any("/graph?depth=" in r for r in _REQUESTS)
+
+
+#: Binds the rail's module on ``window`` so a SYNCHRONOUS predicate (one
+#: ``wait_for_function`` can poll) can read the card's view. Evaluate it before
+#: polling.
+BIND_RAIL = "async () => { window.__graphRail = await import('/static/js/graph_rail.js'); }"
+
+
+def graph_neighbour_ids(page: Any) -> list[str]:
+    """The ids the rail's card has drawn, the open note excluded."""
+    ids: list[str] = page.evaluate(
+        """async () => {
+            const view = (await import('/static/js/graph_rail.js')).railView();
+            const store = await import('/static/js/store.js');
+            if (!view) return [];
+            const root = store.state.note && store.state.note.id;
+            return view.debug().nodes.map((n) => n.id).filter((id) => id !== root);
+        }"""
+    )
+    return ids
+
+#: The canonical order of the cards in the note's rail (``#note-aside``, U2-12),
+#: as the block class each carries — the test-side statement of
+#: ``INSPECTOR_BLOCKS`` in ``js/dom.js``: Graph view, Table of contents, Related,
+#: Linked from (``backlinks-rail``, split out of the marginalia by PR-N).
+CANONICAL_BLOCKS = ["local-graph", "marginalia", "related-rail", "backlinks-rail"]
 
 
 def inspector_children(page: Any) -> list[str]:
@@ -351,18 +399,24 @@ def inspector_children(page: Any) -> list[str]:
     )
 
 
-def assert_canonical_blocks(children: list[str], context: str) -> None:
-    """The note's head and body first, then exactly the three blocks in order."""
-    assert children[:2] == ["note-head", "note-body"], (
-        f"{context}: the note's own children are not first: {children}"
+def rail_children(page: Any) -> list[str]:
+    """The block class (the first class) of each card in the rail, in DOM order."""
+    return page.evaluate(
+        "() => [...document.getElementById('note-aside').children]"
+        ".map(c => c.classList[0])"
     )
-    blocks = [c for c in children[2:] if c in CANONICAL_BLOCKS]
-    assert blocks == CANONICAL_BLOCKS, (
-        f"{context}: blocks are out of the canonical order (marginalia, graph, "
-        f"related) or missing: {children}"
+
+
+def assert_canonical_blocks(page: Any, context: str) -> None:
+    """The note is only its head and body; the rail is exactly the four cards, in order."""
+    note = inspector_children(page)
+    assert note == ["note-head", "note-body"], (
+        f"{context}: #inspector holds more than the note: {note}"
     )
-    assert len(children) == 2 + len(CANONICAL_BLOCKS), (
-        f"{context}: stray children: {children}"
+    cards = rail_children(page)
+    assert cards == CANONICAL_BLOCKS, (
+        f"{context}: the rail's cards are out of the canonical order (graph, "
+        f"contents, related, linked from), missing, or joined by strays: {cards}"
     )
 
 
@@ -415,7 +469,7 @@ def reboot(page: Any) -> None:
     The request log is cleared so a test sees only the rebooted page's
     requests."""
     page.reload()
-    page.wait_for_selector('[role="treeitem"]', timeout=8000)
+    page.wait_for_selector('[role="treeitem"]', state="attached", timeout=8000)
     _REQUESTS.clear()
 
 
@@ -454,7 +508,7 @@ def _page_fixture(static_origin: str) -> Iterator[Any]:
             ))
             pg.route("**/api/**", _route_api)
             pg.goto(f"{static_origin}/static/index.html")
-            pg.wait_for_selector('[role="treeitem"]', timeout=8000)
+            pg.wait_for_selector('[role="treeitem"]', state="attached", timeout=8000)
             yield pg
         finally:
             browser.close()
@@ -469,7 +523,7 @@ def _serve_related_fixture(page: Any) -> None:
 
 
 def _open(page: Any, note_id: str = ROOT_ID) -> None:
-    """Open a note through the REAL inspector, and wait until the /graph
+    """Open a note through the REAL inspector, and wait until the /graph?depth=1
     response has been delivered AND handled.
 
     "Handled" is settled by two animation frames after the response: the
@@ -479,7 +533,7 @@ def _open(page: Any, note_id: str = ROOT_ID) -> None:
     follows reads a state the module has fully decided — including the
     "draws nothing" cases, where there is no element to wait for.
     """
-    with page.expect_response(re.compile(r"/api/notes/[^/]+/graph$")):
+    with page.expect_response(re.compile(r"/api/notes/[^/]+/graph\?depth=\d$")):
         page.evaluate(
             """async (id) => {
                 const inspector = await import("/static/js/inspector.js");
@@ -493,6 +547,26 @@ def _open(page: Any, note_id: str = ROOT_ID) -> None:
             await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
             const store = await import("/static/js/store.js");
             store.dispatch({});
+        }"""
+    )
+    show_rail(page)
+
+
+def show_rail(page: Any) -> None:
+    """Make the note's rail (``#note-aside``, the graph's host since PR-N) visible.
+
+    A column at >=1280px (U2-12), so this is a no-op there; below 1280 it is a
+    drawer, closed by default and closed again whenever a note is chosen
+    (U2-19), so a test measuring the graph at a narrow width opens it after
+    opening the note, through the real toggle, and waits for the slide to end.
+    """
+    page.evaluate(
+        """async () => {
+            const shell = await import("/static/js/shell.js");
+            if (shell.isDrawer("aside") && !shell.isShowing("aside")) shell.toggleAside();
+            const rail = document.getElementById("note-aside");
+            await Promise.all(rail.getAnimations().map((a) => a.finished));
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
         }"""
     )
 

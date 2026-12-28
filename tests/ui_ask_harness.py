@@ -48,7 +48,7 @@ SNAPSHOT_KEYS = frozenset({
 })
 RESULT_KEYS = frozenset({
     "answer", "citations", "iterations_used", "sub_queries", "fallback_used",
-    "session_id", "fallback", "fallback_reason", "fallback_transient", "fallback_note",
+    "session_id", "fallback", "fallback_code",
     "elapsed_ms", "title_withheld",
 })
 #: What ``GET /api/jobs`` gives per job (``snapshot_payload(..., listing=True)``):
@@ -124,8 +124,7 @@ def result(**overrides: Any) -> dict[str, Any]:
         "sub_queries": ["quarkle schedule"],
         "fallback_used": False,
         "session_id": "5b1e2d3c-4a59-4687-9a0b-1c2d3e4f5061",
-        "fallback": None, "fallback_reason": None, "fallback_transient": None,
-        "fallback_note": None,
+        "fallback": None, "fallback_code": None,
         "elapsed_ms": 4200,
         "title_withheld": False,
     }
@@ -168,8 +167,8 @@ SCRIPTS: dict[str, list[Frame]] = {
                      sensitivity="confidential"),
         ],
         sub_queries=[HOSTILE_SUBQUERY, "<script>alert(11)</script>"],
-        fallback="fts", fallback_reason="embed_failed", fallback_transient=True,
-        fallback_note=HOSTILE_NOTE,
+        # A code the client does not know: it is never printed, only mapped.
+        fallback="fts_only", fallback_code=HOSTILE_NOTE,
     ))],
     "withheld": [_done(result(
         answer=None, sub_queries=None, title_withheld=True,

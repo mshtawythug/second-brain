@@ -124,11 +124,12 @@ def refuse_if_gws_disabled() -> None:
 def krisp_refresh_runner(database_url: str) -> GwsRunner | None:
     """The runner for a krisp ingest's implicit Calendar / Contacts refresh, or ``None``.
 
-    ``None`` on a scratch database (:func:`brain.db_identity.is_scratch_db`: a ``*_test`` or
-    demo database that cannot be prod), so a test or demo ingest never reads the operator's
-    Google account; the ingest hook then logs that it skipped the refresh. Every other
-    database gets :func:`real_gws_runner`, as before. The explicit commands
-    (``ingest-gmail``, ``ingest-calendar``, ``directory refresh``) do not come through here.
+    ``None`` on a scratch database (:func:`brain.db_identity.is_scratch_db`: a ``*_test``,
+    ``second_brain_test_<suffix>`` or demo database that cannot be prod), so a test or demo
+    ingest never reads the operator's Google account; the ingest hook then logs that it
+    skipped the refresh. Every other database gets :func:`real_gws_runner`, as before.
+    The explicit commands (``ingest-gmail``, ``ingest-calendar``, ``directory refresh``)
+    do not come through here.
     """
     if is_scratch_db(database_url):
         _logger.info("krisp directory refresh not run: the database is a scratch database")

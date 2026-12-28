@@ -288,35 +288,19 @@ def test_clicking_a_tag_shows_only_the_documents_carrying_it(page: Any) -> None:
     )
 
 
-def test_the_tag_index_states_that_its_counts_are_browseable(page: Any) -> None:
-    """Task #31, part one — now satisfied by DERIVATION, not by apology.
+def test_top_tags_are_sorted_by_count_with_no_caption(page: Any) -> None:
+    """U2-16: "Top tags", most used first (ties by name), and the caption is gone.
 
-    #31 offered two ways to stop a count lying about its own click-through:
-    derive it from a browse-consistent query, or label it. The label was taken
-    first because the query did not exist. ``browseable_tag_counts`` now does,
-    and ``/api/tags`` serves it, so the counts here ARE the rows a click
-    produces and the old sentence — "counts cover the whole corpus, including
-    drafts and generated pages that browsing hides" — became FALSE.
-
-    THE ASSERTION IS TWO-SIDED ON PURPOSE. It checks the true statement is
-    present AND that the false one is gone; asserting only the new wording would
-    pass if both sentences were rendered, which is how a corrected string ships
-    beside the claim it corrects.
-
-    MUTATION, MEASURED: delete the ``disc-note`` line in renderTagIndex.
-    Result was **1 failed, 5 passed** — this test alone.
+    The caption ("Counts are the documents you can browse to.") was removed by
+    the redesign: the counts still are browseable (``browseable_tag_counts``),
+    and the reconciliation line below still states both numbers when a tag
+    page is cut short, which is the one case a reader needs telling.
     """
     page.wait_for_selector("#discovery .disc-tag", timeout=4000)
-    assert _tag_labels(page) == [tag["value"] for tag in TAGS]
-    notes = " ".join(_notes(page))
-    assert "browse to" in notes, (
-        f"the tag index does not state the scope of its counts; notes were "
-        f"{notes!r}"
-    )
-    assert "whole corpus" not in notes, (
-        f"the index still claims its counts are corpus-wide, which stopped "
-        f"being true when /api/tags moved to browseable_tag_counts: {notes!r}"
-    )
+    expected = [t["value"] for t in sorted(TAGS, key=lambda t: (-t["count"], t["value"]))]
+    assert _tag_labels(page) == expected
+    assert _notes(page) == []
+    assert "Counts are" not in page.text_content("#discovery")
 
 
 def test_a_tag_whose_count_exceeds_its_rows_reconciles_the_two_numbers(
@@ -422,7 +406,7 @@ def test_a_tag_the_server_does_not_know_shows_the_empty_state(page: Any) -> None
     page.wait_for_selector("#discovery .disc-tag", timeout=4000)
     _click_tag(page, "vanished")
 
-    assert page.text_content("#discovery .disc-head") == "#vanished"
+    assert page.text_content("#discovery h2.view-head .view-head-name") == "vanished"
     empty = page.eval_on_selector_all(
         "#discovery .disc-empty", "els => els.map(e => e.textContent)"
     )

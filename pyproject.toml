@@ -823,6 +823,12 @@ where = ["src"]
     # scripts/check_wheel_static.py compares a built wheel with the tree.
     "static/fonts/*.woff2",
     "static/fonts/*.txt",
+    # The vendored layout engine and icon data, their licences and provenance
+    # (U2-02, scripts/vendor_static.py). Same trap, fourth instance: "*" stops at
+    # "/", so "static/*.js" does not reach static/vendor/. The licences must ship
+    # beside the code they cover, which is what "static/vendor/*.txt" is for.
+    "static/vendor/*.js",
+    "static/vendor/*.txt",
 ]
 # brain.demo: the synthetic `brain demo` corpus manifest (a plain data subdir
 # under corpus/, no __init__.py) shipped so the zero-Ollama taste test works on

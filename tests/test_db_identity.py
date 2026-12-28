@@ -34,7 +34,15 @@ NOT_SCRATCH = [
     "postgresql://brain:brain@localhost:5433/second_brain",
     # The prod NAME on a test port, and a test NAME on a prod port: prod wins both ways.
     "postgresql://brain:brain@localhost:5434/second_brain",
+    "postgresql://localhost:55432/second_brain",
     "host=localhost port=55432 dbname=second_brain_test user=brain",
+    # A per-worktree suite name on either prod port: prod still wins. Test-DB names are
+    # spelled in libpq key=value form, as above: a ``postgresql://`` literal naming one
+    # trips tests/test_database_url_isolation.py's pinned-DSN sweep.
+    "host=localhost port=55432 dbname=second_brain_test_abc",
+    "host=localhost port=5433 dbname=second_brain_test_abc",
+    # The suite prefix is the name plus ``_``, not a bare prefix.
+    "host=localhost port=5434 dbname=second_brain_testing",
     "postgresql://brain:brain@localhost:55432/second_brain_demo",
     # A multi-host list with one prod port.
     "postgresql://brain:brain@h1:5434,h2:55432/scratch_test",
@@ -53,6 +61,11 @@ SCRATCH = [
     "postgresql://brain:brain@localhost:5434/feature_branch_test",
     "host=localhost port=5434 dbname=feature_branch_test user=brain",
     "postgresql://brain:brain@localhost:55433/second_brain_demo",
+    # The per-worktree suite databases: ``second_brain_test_<suffix>``, and the bare name
+    # (scratch through the ``_test`` suffix). key=value form, as in NOT_SCRATCH.
+    "host=localhost port=5434 dbname=second_brain_test_abc",
+    "host=localhost port=5434 dbname=second_brain_test",
+    "postgresql://localhost:5434/foo_test",
 ]
 
 
@@ -78,6 +91,24 @@ def test_the_prod_name_from_pgdatabase_is_prod(monkeypatch: pytest.MonkeyPatch) 
     assert is_scratch_db("postgresql://brain:brain@localhost:5434") is False
 
 
+def test_a_suite_name_from_pgdatabase_off_the_prod_ports_is_scratch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PGDATABASE", "second_brain_test_abc")
+    monkeypatch.setenv("PGPORT", "5434")
+
+    assert is_scratch_db("postgresql://localhost") is True
+
+
+def test_a_suite_name_from_pgdatabase_on_a_prod_pgport_is_prod(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PGDATABASE", "second_brain_test_abc")
+    monkeypatch.setenv("PGPORT", "55432")
+
+    assert is_scratch_db("postgresql://localhost") is False
+
+
 def test_a_service_from_the_environment_is_not_scratch(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PGSERVICE", "synthetic")
 
@@ -98,9 +129,40 @@ def test_is_prod_target_is_the_demo_guard_rule(dsn: str, expected: bool) -> None
     assert is_prod_target(effective_ports(params), effective_dbname(params)) is expected
 
 
-def test_the_restated_demo_name_matches_the_demo_module() -> None:
-    """``db_identity`` restates the demo's database name (it cannot import ``brain.demo``)."""
-    from brain.db_identity import _DEMO_DB_NAME
-    from brain.demo import DEMO_DB_NAME
+def test_the_demo_database_name_reads_as_scratch_off_the_prod_ports() -> None:
+    """The sandbox's own name, from the leaf, is scratch off prod's ports, never on them."""
+    from brain import demo_identity
 
-    assert _DEMO_DB_NAME == DEMO_DB_NAME
+    demo = demo_identity.DEMO_DB_NAME
+
+    assert is_scratch_db(f"postgresql://brain:brain@localhost:55433/{demo}") is True
+    assert is_scratch_db(f"postgresql://brain:brain@localhost:55432/{demo}") is False
+
+
+def test_db_identity_reads_the_demo_name_from_the_leaf_not_a_copy() -> None:
+    """``db_identity`` holds no copy of the demo's database name: it uses the leaf's object.
+
+    A restated literal could drift from ``brain.demo_identity`` unnoticed; the source scan
+    catches one even when it happens to be spelled the same today.
+    """
+    import inspect
+
+    from brain import db_identity, demo_identity
+
+    source = inspect.getsource(db_identity)
+
+    assert db_identity.DEMO_DB_NAME is demo_identity.DEMO_DB_NAME
+    assert repr(demo_identity.DEMO_DB_NAME) not in source
+    assert f'"{demo_identity.DEMO_DB_NAME}"' not in source
+
+
+def test_the_demo_identity_leaf_imports_nothing() -> None:
+    """``brain.demo_identity`` stays import-free, so ``db_identity`` importing it cannot cycle."""
+    import ast
+    import inspect
+
+    from brain import demo_identity
+
+    tree = ast.parse(inspect.getsource(demo_identity))
+
+    assert not [n for n in ast.walk(tree) if isinstance(n, ast.Import | ast.ImportFrom)]

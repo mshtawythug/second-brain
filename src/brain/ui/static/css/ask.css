@@ -22,7 +22,7 @@
  */
 
 .agent-pane {
-  height: calc(100vh - 2.75rem);
+  height: calc(100dvh - var(--topbar-h));
   overflow-y: auto;
   background: var(--paper);
   color: var(--ink);
@@ -35,6 +35,9 @@
   display: grid;
   gap: var(--s-5);
   max-width: 46rem;
+  /* Centred (U2-25): the measure sits in the middle of a wide screen, not
+     against its left edge. */
+  margin-inline: auto;
   padding: var(--s-6) var(--s-7);
 }
 
@@ -51,7 +54,11 @@
   line-height: var(--lead-read);
 }
 
-.agent-pane .agent-unavailable {
+/* The model-down notice (U2-30, js/ask.js), above the form until an ask
+   succeeds. The same voice as the unavailable notice. */
+.agent-pane .agent-model-notice code { font-family: var(--font-mono); font-size: 0.9em; }
+.agent-pane .agent-unavailable,
+.agent-pane .agent-model-notice {
   margin: 0;
   padding: var(--s-3) var(--s-4);
   border-left: 3px solid var(--flag-draft);
@@ -86,7 +93,7 @@
 .agent-pane .agent-field label { font-size: var(--t-meta); color: var(--ink-muted); }
 /* A question is reading, not raw material: the reading face, unlike a paste. */
 .agent-pane .agent-field textarea {
-  border: var(--hair);
+  border: 1px solid var(--rule-strong);
   border-radius: var(--radius);
   background: var(--paper);
   color: var(--ink);
@@ -110,13 +117,12 @@
   gap: var(--s-2);
   font-size: var(--t-ui);
 }
-.agent-pane input[type="checkbox"] { accent-color: var(--accent); }
 /* UI-05: the mode picker. No `display` on .agent-mode: ask.js hides it with the
    bare `hidden` attribute when the server offers hybrid only. */
 .agent-pane .agent-mode { font-size: var(--t-ui); }
 .agent-pane .agent-mode label { margin-right: var(--s-2); }
 .agent-pane .agent-mode select {
-  border: var(--hair);
+  border: 1px solid var(--rule-strong);
   border-radius: var(--radius);
   background: var(--paper);
   color: var(--ink);
@@ -213,9 +219,9 @@
 /* "cancelling" is still running (UI-04): it styles as running. */
 .agent-pane .turn-state[data-state="running"],
 .agent-pane .turn-state[data-state="cancelling"] { color: var(--accent); border-color: var(--accent); }
-.agent-pane .turn-state[data-state="succeeded"] { color: var(--flag-ok); border-color: var(--flag-ok); }
-.agent-pane .turn-state[data-state="failed"]    { color: var(--flag-danger); border-color: var(--flag-danger); }
-.agent-pane .turn-state[data-state="unknown"]   { color: var(--flag-draft); border-color: var(--flag-draft); }
+.agent-pane .turn-state[data-state="succeeded"] { color: var(--flag-ok-ink); border-color: var(--flag-ok); }
+.agent-pane .turn-state[data-state="failed"]    { color: var(--flag-danger-ink); border-color: var(--flag-danger); }
+.agent-pane .turn-state[data-state="unknown"]   { color: var(--flag-draft-ink); border-color: var(--flag-draft); }
 .agent-pane .turn-cancel { font-family: var(--font-ui); font-size: var(--t-meta); }
 .agent-pane .turn-cancel:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .agent-pane .turn-cancel[aria-disabled="true"] { opacity: 0.5; cursor: progress; }
@@ -263,7 +269,11 @@
 .agent-pane .turn-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .agent-pane .turn-outcome { font-weight: 600; color: var(--ink); }
 .agent-pane .turn-message { color: var(--ink); }
-.agent-pane .turn-code { color: var(--ink-muted); font-family: var(--font-mono); }
+/* A backticked span in a failure (U2-30): the machine face. */
+.agent-pane .turn-message code,
+.agent-pane .turn-notice code { font-family: var(--font-mono); font-size: 0.9em; }
+/* The text-only notice's command (`brain doctor`) stays on one line to scan and copy. */
+.agent-pane .turn-notice code { white-space: nowrap; }
 .agent-pane .turn-note,
 .agent-pane .turn-notice,
 .agent-pane .turn-withheld {
@@ -272,6 +282,9 @@
   color: var(--ink);
 }
 .agent-pane .turn-hint { color: var(--ink-muted); font-style: italic; }
+/* "No note was cited.": muted and unruled, so it never stacks a second amber
+   callout under the text-only notice. */
+.agent-pane .turn-uncited { color: var(--ink-muted); }
 .agent-pane .turn-context {
   margin: var(--s-1) 0 0;
   font-size: var(--t-meta);
@@ -329,6 +342,22 @@
 }
 
 /* ----------------------------------------------------------- responsive --- */
+
+/* U2-22: the switch label is a 24px hit area with a fine pointer and 44px at
+   gate 1's touch sizes (restated here because this rule outranks
+   controls.css's); the buttons, picker and textarea are
+   already at least that (components.css, controls.css, min-height 5rem). */
+.agent-pane .agent-check > label {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--target-fine);
+}
+@media (max-width: 1279px) {
+  .agent-pane .agent-check > label { min-block-size: 2.75rem; }
+}
+@media (pointer: coarse) {
+  .agent-pane .agent-check > label { min-block-size: 2.75rem; }
+}
 
 @media (max-width: 780px) {
   .agent-pane .agent-layout { padding: var(--s-5) var(--s-4); }

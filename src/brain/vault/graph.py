@@ -56,6 +56,15 @@ merge on purpose: a module split inside a security merge makes both harder to
 review. The seam, when it is taken, is the three frozen statement pairs plus
 :func:`_derived_partners` moving to a ``graph_sql.py``, leaving the shaping
 and BFS here.
+
+**Grew in PR-M (U2-03):** ``vault_path`` and ``draft`` on :class:`GraphNode` and
+:class:`BacklinkRow`, selected by the backlinks and derived-partner reads, so the
+UI rail can dedupe by document and label folders and drafts. Reason recorded
+inline at :data:`_BACKLINKS_SELECT` and :class:`GraphNode`.
+
+**Grew in PR-S (U2-02):** ``graph_data(exclude_drafts=)``, the draft gate on its one
+document fetch, so the Graph tab's BFS never traverses a draft (G6). Reason recorded
+inline at the fetch.
 """
 from collections import deque
 from collections.abc import Iterable
@@ -80,8 +89,13 @@ from ..sensitivity import CONFIDENTIAL, not_confidential_sql
 #: carries no bodies, and so the rail looked safe. Titles were not considered.
 _NOT_CONFIDENTIAL = f"AND d.sensitivity <> '{CONFIDENTIAL}'"
 
+#: Ceiling growth (PR-M, U2-03): ``d.vault_path`` and ``d.draft`` are selected
+#: so a backlink row can name its folder and carry the draft badge; the UI rail
+#: dedupes by document and disambiguates same-title rows by folder. Projected,
+#: never filtered: a draft linking here was already listed, now it says so.
 _BACKLINKS_SELECT = """
-        SELECT d.id::text, d.title, d.kind, l.link_text, l.link_kind
+        SELECT d.id::text, d.title, d.kind, l.link_text, l.link_kind,
+               d.vault_path, d.draft
         FROM links l
         JOIN documents d ON d.id = l.src_document_id
         WHERE l.dst_document_id = %s
@@ -131,7 +145,9 @@ _DERIVED_SELECT = """
             dl.evidence,
             partner.id::text,
             partner.title,
-            partner.kind
+            partner.kind,
+            partner.vault_path,
+            partner.draft
         FROM derived_links dl
         JOIN documents partner
           ON partner.id = CASE
@@ -165,11 +181,19 @@ class GraphNode:
     ``kind`` mirrors ``documents.kind`` (``'vault'`` or ``'ingested'``);
     formatters use it to color/style nodes (vault = primary, ingested =
     muted).
+
+    ``vault_path`` and ``draft`` are filled by the derived-partner read only.
+    ``None`` means NOT FILLED, never "published": a construction site that
+    omits them cannot pass a draft off as a published note. No serialiser
+    projects them (``graph_format.to_json`` names its keys).
     """
 
     document_id: str
     title: str
     kind: str
+    # Ceiling growth (PR-M, U2-03): the two fields below; see the docstring.
+    vault_path: str | None = None
+    draft: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -249,6 +273,11 @@ class BacklinkRow:
     rule: str | None = None
     weight: float | None = None
     evidence: dict[str, Any] | None = None
+    # Ceiling growth (PR-M, U2-03): the linking document's path and draft flag,
+    # filled for authored and derived rows by :func:`backlinks_for`. ``None``
+    # means not filled, never "published" (see :class:`GraphNode`).
+    vault_path: str | None = None
+    draft: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -375,6 +404,8 @@ def backlinks_for(
             src_kind=str(r[2]),
             link_text=str(r[3]),
             link_kind=str(r[4]),
+            vault_path=r[5],
+            draft=r[6],
         )
         for r in rows
     ]
@@ -387,6 +418,8 @@ def backlinks_for(
                 src_kind=partner.kind,
                 link_text="",
                 link_kind="derived",
+                vault_path=partner.vault_path,
+                draft=partner.draft,
                 rule=row.rule,
                 weight=row.weight,
                 evidence=row.evidence,
@@ -635,6 +668,7 @@ def graph_data(
     include_ingested: bool = False,
     include_derived: bool = True,
     exclude_confidential: bool = False,
+    exclude_drafts: bool = False,
 ) -> GraphData:
     """Build a :class:`GraphData` snapshot for export.
 
@@ -683,6 +717,10 @@ def graph_data(
 
     DEFAULTS FALSE (include), matching this module's three siblings rather than
     the MCP layer's ``include_confidential``.
+
+    ``exclude_drafts`` (PR-S, G6) drops drafts in the same document fetch, so the
+    reconciliation below removes their edges and a rooted BFS never crosses one.
+    Defaults False: the CLI export keeps today's behaviour.
     """
     # Single fetch of every link, plus a filter on the document set —
     # cheaper at personal-corpus scale than per-node SELECTs even when
@@ -736,9 +774,13 @@ def graph_data(
     # F6: this fetch is the ONLY sensitivity predicate in the function, so
     # everything downstream has to be reconciled against it — see the edge gate
     # immediately after ``all_docs``.
-    doc_where = "" if not exclude_confidential else (
-        f"WHERE {not_confidential_sql('documents')} "
+    # Ceiling growth (PR-S, U2-02): the draft gate beside the confidential one,
+    # as the literal ``draft = FALSE`` (the F6 grep pattern; this fetch has no
+    # alias). Drafts are quarantined from listing surfaces; the Graph tab is one.
+    gates = (["draft = FALSE"] if exclude_drafts else []) + (
+        [not_confidential_sql("documents")] if exclude_confidential else []
     )
+    doc_where = f"WHERE {' AND '.join(gates)} " if gates else ""
     doc_rows = conn.execute(
         f"SELECT id::text, title, kind FROM documents {doc_where}"
         "ORDER BY LOWER(title), id"
@@ -883,6 +925,8 @@ def _derived_partners(
                 document_id=str(r[3]),
                 title=str(r[4]),
                 kind=str(r[5]),
+                vault_path=r[6],
+                draft=r[7],
             ),
         )
         for r in rows

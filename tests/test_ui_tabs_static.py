@@ -20,6 +20,8 @@ from brain.ui.app import static_dir
 
 _INDEX = (static_dir() / "index.html").read_text(encoding="utf-8")
 _MAIN_JS = (static_dir() / "js" / "main.js").read_text(encoding="utf-8")
+_KEYS_JS = (static_dir() / "js" / "keys.js").read_text(encoding="utf-8")
+_GRAPH_CSS = (static_dir() / "css" / "graph_view.css").read_text(encoding="utf-8")
 
 
 def tab_buttons(html: str) -> list[str]:
@@ -39,9 +41,9 @@ def wired_tab_names(js: str) -> list[str]:
 
 def test_the_parsers_see_the_tab_strip() -> None:
     """Positive control: each reader finds the surviving tabs, so "absent" means absent."""
-    assert tab_buttons(_INDEX) == ["notes", "ingest", "agent"]
-    assert tab_sections(_INDEX) == ["notes", "ingest", "agent"]
-    assert wired_tab_names(_MAIN_JS) == ["notes", "ingest", "agent"]
+    assert tab_buttons(_INDEX) == ["notes", "graph", "ingest", "agent"]
+    assert tab_sections(_INDEX) == ["notes", "graph", "ingest", "agent"]
+    assert wired_tab_names(_MAIN_JS) == ["notes", "graph", "ingest", "agent"]
 
 
 def test_there_is_no_publish_tab() -> None:
@@ -117,3 +119,54 @@ def test_file_mode_has_a_real_button_for_the_drop_zone() -> None:
     # File mode stays unavailable until the config offers an extension.
     assert re.search(r'id="ingest-mode-file"[^>]*\bdisabled', ingest)
     assert re.search(r'id="ingest-file-fields"[^>]*\bhidden', ingest)
+
+
+def test_the_graph_tab_sits_between_notes_and_ingest() -> None:
+    """U2-02 §2.6: a Graph tab between Notes and Ingest, a ``section.graph-pane``."""
+    graph = _section(_INDEX, "graph")
+    opening = graph.split(">", 1)[0]
+
+    assert 'class="graph-pane"' in opening
+    assert re.search(r"\bhidden\b", opening), "the graph pane must ship hidden"
+    assert 'id="graph-root"' in graph
+    # The `.shell[hidden]` trap: a pane with an author `display` restates [hidden].
+    assert ".graph-pane[hidden] { display: none; }" in _GRAPH_CSS
+
+
+def _code(js: str) -> str:
+    """``js`` with its comments removed, so prose naming a module is not an import."""
+    js = re.sub(r"/\*.*?\*/", "", js, flags=re.S)
+    return re.sub(r"//[^\n]*", "", js)
+
+
+def test_nothing_graph_related_is_imported_at_boot() -> None:
+    """main.js and keys.js reach the graph only through a dynamic ``import(...)``."""
+    for name, js in (("main.js", _MAIN_JS), ("keys.js", _KEYS_JS)):
+        code = _code(js)
+        static_imports = re.findall(r'^import\b[^;]*?from\s+"([^"]+)"', code, re.M | re.S)
+        graphy = [m for m in static_imports if "graph_" in m or "/vendor/" in m]
+        assert graphy == [], f"{name} statically imports {graphy}"
+        assert 'import("/static/js/graph_tab.js")' in code, f"{name} never loads the tab"
+
+
+def test_the_graph_shortcut_and_slash_reach_the_graph_tab() -> None:
+    """⌘G / Ctrl+G toggles the Graph tab; ``/`` focuses the active tab's search."""
+    code = _code(_KEYS_JS)
+
+    assert "graph.toggleGraph()" in code
+    assert "graph.focusSearch()" in code
+    assert 'event.key === "g"' in code
+
+
+def test_the_two_visited_writers_share_one_key_and_one_cap() -> None:
+    """main.js records visits from boot (no graph module at boot) and graph_tab.js
+    records them once loaded: both must write the same key with graph_model's cap."""
+    static = static_dir()
+    model = (static / "graph_model.js").read_text(encoding="utf-8")
+    main = (static / "js" / "main.js").read_text(encoding="utf-8")
+    tab = (static / "js" / "graph_tab.js").read_text(encoding="utf-8")
+    cap = re.search(r"export const VISITED_MAX = (\d+);", model)
+    assert cap is not None
+    key = 'const VISITED_KEY = "brain-ui-graph-visited";'
+    assert key in main and key in tab
+    assert f".slice(0, {cap.group(1)})" in main

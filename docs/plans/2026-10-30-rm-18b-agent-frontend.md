@@ -110,7 +110,8 @@ CLAUDE.md ceiling table is touched.
 - **D7 — Citations list** under the answer: "[n]", the title, the source kind and the snippet, each as
   text, with "Open in Notes" (same UUID-checked `href`) for a citation that is not withheld.
 - **D8 — `fallback_note`** (RM-02's text-only retrieval) is shown verbatim as a notice. It is a
-  server-built, class-only sentence, still inserted as text.
+  server-built, class-only sentence, still inserted as text. *Superseded by PR #182 (U2-24):
+  the ask result now carries `fallback` + `fallback_code`, and the turn maps the code to fixed copy.*
 
 ## Tests (RED first)
 

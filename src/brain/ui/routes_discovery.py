@@ -59,7 +59,8 @@ async def recent(request: Request) -> JSONResponse:
 
     Ranked on event time (``coalesce(sent_at, ingested_at)``), so a meeting held
     last month but ingested this morning appears where the reader expects it
-    rather than at the top.
+    rather than at the top. ``brief`` is the newest browseable daily brief (one
+    discovery row) or ``null`` (U2-14); ``count`` counts ``documents`` only.
     """
     ctx = context_of(request)
     strict = not ctx.serve_confidential_titles
@@ -68,9 +69,15 @@ async def recent(request: Request) -> JSONResponse:
             documents = ui_queries.recent_documents(
                 conn, limit=RECENT_LIMIT, exclude_confidential=strict
             )
+            # U2-14: the one pinned "Daily brief" row. The rows above never hold
+            # a brief (generated pages are excluded from every discovery read),
+            # so the newest one is a separate read on the SAME titles lens: a
+            # newer draft brief never, a newer confidential one not under
+            # ``strict``. ``None`` when there is no browseable brief.
+            brief = ui_queries.newest_brief(conn, exclude_confidential=strict)
     except psycopg.Error as exc:
         raise db_guard(exc) from exc
-    return ok({"documents": documents, "count": len(documents)})
+    return ok({"documents": documents, "count": len(documents), "brief": brief})
 
 
 async def tags(request: Request) -> JSONResponse:

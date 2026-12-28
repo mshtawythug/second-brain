@@ -252,14 +252,15 @@ def page(static_origin: str) -> Iterator[Any]:
     with sync_api.sync_playwright() as p:
         browser = p.chromium.launch()
         try:
-            pg = browser.new_page()
+            # 1600px: the vault tree is a column from 1600 (U2-12); below it, a closed drawer.
+            pg = browser.new_page(viewport={"width": 1600, "height": 900})
             pg.route("**/api/**", route_api)
             pg.goto(f"{static_origin}/static/index.html")
             # The rail is rendered by an async boot; wait for a real treeitem
             # rather than a timeout.
             # Short timeout on purpose: if the app did not boot, that is a
             # blank page and waiting 30s to learn it wastes a run.
-            pg.wait_for_selector('[role="treeitem"]', timeout=8000)
+            pg.wait_for_selector('[role="treeitem"]', state="attached", timeout=8000)
             yield pg
         finally:
             browser.close()
@@ -655,7 +656,7 @@ def test_quiet_text_meets_AA_against_its_own_background(page: Any) -> None:
     palette is re-cut.
     """
     ratio = page.evaluate("""() => {
-        const el = document.querySelector('.meta-sub') || document.querySelector('.gutter');
+        const el = document.querySelector('.meta-line') || document.querySelector('.gutter');
         if (!el) return null;
         // getComputedStyle returns `oklch(0.48 0.01 60)` here, NOT rgb(). Parsing
         // it as three rgb numbers yielded a 1.06:1 ratio from garbage. Painting
@@ -962,10 +963,15 @@ def test_the_ledger_gutter_shows_a_date_not_a_truncated_uuid(page: Any) -> None:
     page.keyboard.type("note")
     page.wait_for_selector(".result")
 
-    gutter = page.locator(".result").first.locator(".gutter").inner_text()
-    assert "2026-01-06" in gutter, f"no date in the ledger gutter: {gutter!r}"
-    # The id stays reachable, one hover away, rather than occupying the column.
-    assert page.locator(".result").first.get_attribute("title") == "n-root"
+    first = page.locator(".result").first
+    stamp = first.locator(".gutter time")
+    assert stamp.get_attribute("datetime") == "2026-01-06", (
+        f"no date in the ledger gutter: {first.locator('.gutter').inner_text()!r}"
+    )
+    assert stamp.inner_text().startswith("Jan 6"), stamp.inner_text()
+    # U2-17: the id is never a tooltip (it stays reachable through Copy path and
+    # the URL). A short title is not truncated, so the row carries no title.
+    assert first.get_attribute("title") is None, first.get_attribute("title")
 
 
 # retires: check_aria_selected (the VALUE half — presence is covered above)
@@ -1163,7 +1169,14 @@ def test_replace_on_disk_sends_the_users_text_with_a_fresh_hash(page: Any) -> No
         "round trips the design depends on collapsed to one and the PUT would "
         "409 again in production"
     )
-    assert "Saved" in page.locator(".save-state").inner_text()
+    # PR-R (U2-26): the overwrite closes the editor and the save state shows
+    # only in edit mode, so the confirmation is the toast.
+    page.wait_for_function(
+        "() => document.getElementById('toast').textContent"
+        " === 'Saved — the version on disk was replaced'",
+        timeout=5000,
+    )
+    assert page.locator(".save-state").count() == 0
 
 
 def test_typing_DURING_the_overwrite_round_trip_is_kept_and_not_reported_saved(
@@ -1351,7 +1364,7 @@ def test_the_ingested_subtree_is_hidden_until_asked_for(page: Any) -> None:
     buries the half that was written by hand.
     """
     _mount_toggle(page)
-    assert "_ingested" not in _folder_names(page), (
+    assert "ingested" not in _folder_names(page), (
         "the ingested mirror is visible on load — the toggle is defaulting ON"
     )
     assert "projects" in _folder_names(page), (
@@ -1391,16 +1404,16 @@ def test_every_folder_count_drops_by_exactly_its_ingested_leaf_count(
     page.locator(".show-ingested input").check()
     page.wait_for_function(
         """() => [...document.querySelectorAll('.tree-folder > .tree-label')]
-              .some((e) => e.textContent.includes('_ingested'))"""
+              .some((e) => e.textContent.includes('ingested'))"""
     )
     shown = _folder_counts(page)
     assert shown.get("projects") == "4", (
         f"with ingested shown, projects must count all 4 of its notes; got "
         f"{shown.get('projects')!r} — the badge is not recounting on toggle"
     )
-    assert shown.get("_ingested") == "3", (
+    assert shown.get("ingested") == "3", (
         f"the ingested mirror should report its 3 leaves; got "
-        f"{shown.get('_ingested')!r}"
+        f"{shown.get('ingested')!r}"
     )
     # The delta is the whole claim, stated as one assertion rather than left
     # for the reader to compute from the two above.
@@ -1417,14 +1430,14 @@ def test_the_arrow_keys_never_walk_into_a_hidden_ingested_note(
     A rail that filtered the DOM but handed the UNFILTERED tree to
     flattenVisible would render correctly and navigate into items that are not
     on screen — focus would appear to vanish. Home lands on the first visible
-    item, which must be "archive" and never "_ingested".
+    item, which must be "archive" and never "ingested".
     """
     _mount_toggle(page)
     page.locator('[role="treeitem"]').first.focus()
     page.keyboard.press("Home")
     assert _focused_label(page) == "archive", (
         f"Home landed on {_focused_label(page)!r}; with ingested hidden the "
-        "first visible item is 'archive'. Landing on '_ingested' means "
+        "first visible item is 'archive'. Landing on 'ingested' means "
         "navigation is reading a different tree than the DOM."
     )
 
@@ -1435,13 +1448,13 @@ def test_the_toggle_survives_a_reload(page: Any) -> None:
     page.locator(".show-ingested input").check()
     page.wait_for_function(
         """() => [...document.querySelectorAll('.tree-folder > .tree-label')]
-              .some((e) => e.textContent.includes('_ingested'))"""
+              .some((e) => e.textContent.includes('ingested'))"""
     )
 
     page.reload()
-    page.wait_for_selector('[role="treeitem"]')
+    page.wait_for_selector('[role="treeitem"]', state="attached")
     _mount_toggle(page)
-    assert "_ingested" in _folder_names(page), (
+    assert "ingested" in _folder_names(page), (
         "the toggle reset to OFF across a reload — the preference is not "
         "persisted, so the reader re-sets it on every visit"
     )
@@ -1463,9 +1476,9 @@ def test_the_krisp_feed_is_grouped_by_month_newest_first(page: Any) -> None:
     page.locator(".show-ingested input").check()
     page.wait_for_function(
         """() => [...document.querySelectorAll('.tree-folder > .tree-label')]
-              .some((e) => e.textContent.includes('_ingested'))"""
+              .some((e) => e.textContent.includes('ingested'))"""
     )
-    page.locator('.tree-label', has_text="_ingested").first.click()
+    page.locator('.tree-label', has_text="ingested").first.click()
     page.wait_for_function(
         """() => [...document.querySelectorAll('.tree-folder > .tree-label')]
               .some((e) => e.textContent.includes('krisp'))"""
@@ -1498,7 +1511,7 @@ def test_a_month_header_is_not_a_stop_on_the_arrow_key_path(page: Any) -> None:
     page.locator(".show-ingested input").check()
     page.wait_for_function(
         """() => [...document.querySelectorAll('.tree-folder > .tree-label')]
-              .some((e) => e.textContent.includes('_ingested'))"""
+              .some((e) => e.textContent.includes('ingested'))"""
     )
     assert page.locator('.month-header[role="treeitem"]').count() == 0, (
         "a month header is exposed as a treeitem"

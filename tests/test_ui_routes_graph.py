@@ -1,9 +1,12 @@
-"""`GET /api/notes/{id}/graph` — the one-ring neighbourhood graph of one note.
+"""`GET /api/notes/{id}/graph` — the neighbourhood graph of one note.
 
 Documents and edges are seeded with direct SQL, the pattern
 ``tests/test_ui_routes_links.py`` established: the route is a projection of
-:func:`brain.vault.graph.graph_data` through :func:`brain.ui.graph_layout.layout`,
-and a hand-seeded row states its expected position unambiguously.
+:func:`brain.vault.graph.graph_data` through
+:func:`brain.ui.graph_payload.build_payload`. This module holds the request
+without ``depth`` (depth 1 since PR-U retired the ring's shape), the gates and
+the fail-closed paths; ``tests/test_ui_routes_graph_depth.py`` holds ``?depth=``
+and ``GET /api/graph``.
 
 All ids and titles are synthetic.
 """
@@ -11,7 +14,6 @@ from __future__ import annotations
 
 import contextlib
 import json
-import math
 from pathlib import Path
 from typing import Any
 
@@ -21,10 +23,15 @@ from starlette.testclient import TestClient
 
 from brain.config import Config
 from brain.sensitivity import CONFIDENTIAL, DEFAULT_SENSITIVITY
-from brain.ui import graph_layout, queries, routes_graph, routes_related
+from brain.ui import (
+    graph_payload,
+    queries,
+    queries_graph,
+    routes_graph,
+    routes_related,
+)
 from brain.ui.app import create_app
 from brain.ui.context import UiContext
-from brain.ui.graph_layout import RING_RADIUS
 from brain.vault.graph import GraphData, GraphNode
 from tests.import_rules import absolute_imports, forbidden_imports
 
@@ -104,6 +111,7 @@ def _context(
     fake_embedder: Any,
     *,
     serve_confidential_titles: bool = False,
+    serve_confidential_bodies: bool = True,
 ) -> UiContext:
     vault = tmp_path / "vault"
     vault.mkdir(exist_ok=True)
@@ -119,6 +127,7 @@ def _context(
         allowed_origin=ORIGIN,
         logging_enabled=False,
         serve_confidential_titles=serve_confidential_titles,
+        serve_confidential_bodies=serve_confidential_bodies,
     )
 
 
@@ -128,6 +137,7 @@ def _client(
     fake_embedder: Any,
     *,
     serve_confidential_titles: bool = False,
+    serve_confidential_bodies: bool = True,
     raise_server_exceptions: bool = True,
 ) -> TestClient:
     @contextlib.contextmanager
@@ -139,6 +149,7 @@ def _client(
         tmp_path,
         fake_embedder,
         serve_confidential_titles=serve_confidential_titles,
+        serve_confidential_bodies=serve_confidential_bodies,
     )
     return TestClient(
         create_app(context),
@@ -152,14 +163,33 @@ def client(test_db: psycopg.Connection, tmp_path: Path, fake_embedder: Any) -> T
     return _client(test_db, tmp_path, fake_embedder)
 
 
-def _graph_of(client: TestClient, doc_id: str) -> dict[str, Any]:
-    response = client.get(f"/api/notes/{doc_id}/graph")
+def _graph_of(client: TestClient, doc_id: str, query: str = "") -> dict[str, Any]:
+    response = client.get(f"/api/notes/{doc_id}/graph{query}")
     assert response.status_code == 200, response.text
     payload: dict[str, Any] = response.json()
     return payload
 
 
 # ------------------------------------------------------------------ shape --
+
+
+def test_a_request_without_depth_is_the_new_shape_at_depth_1(
+    client: TestClient, test_db: psycopg.Connection
+) -> None:
+    """PR-U: absent ``depth`` is depth 1 of the wire shape, not the ring's ``x/y/r``."""
+    _make_doc(test_db, doc_id=DOC_A, title="Planning Sync")
+    _make_doc(test_db, doc_id=DOC_B, title="Vendor Evaluation")
+    _make_doc(test_db, doc_id=DOC_C, title="Budget Review")
+    _link(test_db, src=DOC_A, dst=DOC_B)
+    _link(test_db, src=DOC_B, dst=DOC_C)
+
+    bare = _graph_of(client, DOC_A)
+
+    assert bare == _graph_of(client, DOC_A, query="?depth=1")
+    assert (bare["scope"], bare["root"], bare["depth"]) == ("note", DOC_A, 1)
+    assert [(n["id"], n["distance"]) for n in bare["nodes"]] == [(DOC_A, 0), (DOC_B, 1)]
+    assert not {"x", "y", "r", "root"} & set(bare["nodes"][0]), "the ring's geometry"
+    assert "truncated" not in bare and bare["truncated_nodes"] == 0
 
 
 def test_a_lone_note_in_a_linked_corpus_is_one_node(
@@ -172,25 +202,12 @@ def test_a_lone_note_in_a_linked_corpus_is_one_node(
 
     payload = _graph_of(client, DOC_A)
 
-    assert payload == {
-        "id": DOC_A,
-        "width": 320,
-        "height": 320,
-        "nodes": [
-            {
-                "id": DOC_A,
-                "title": "Planning Sync",
-                "kind": "vault",
-                "x": 160.0,
-                "y": 160.0,
-                "r": 9,
-                "root": True,
-            }
-        ],
-        "edges": [],
-        "truncated": 0,
-        "corpus_linked": True,
-    }
+    assert [(n["id"], n["title"], n["distance"]) for n in payload["nodes"]] == [
+        (DOC_A, "Planning Sync", 0)
+    ]
+    assert payload["edges"] == []
+    assert (payload["truncated_nodes"], payload["truncated_edges"]) == (0, 0)
+    assert payload["corpus_linked"] is True
 
 
 def test_an_isolated_note_in_an_unlinked_corpus_says_so(
@@ -216,47 +233,40 @@ def test_a_derived_edge_alone_makes_the_corpus_linked(
     assert _graph_of(client, DOC_A)["corpus_linked"] is True
 
 
-def test_three_neighbours_sit_on_the_ring_in_title_order_clockwise_from_twelve(
-    client: TestClient, test_db: psycopg.Connection
+@pytest.mark.parametrize(("titles", "total"), [(False, 5), (True, 7)])
+def test_truncation_is_counted_after_the_confidential_gate(
+    test_db: psycopg.Connection,
+    tmp_path: Path,
+    fake_embedder: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    titles: bool,
+    total: int,
 ) -> None:
+    """Over the cap, ``truncated_nodes`` counts only what the lens lets through.
+
+    A strict session must not learn from the count how many confidential
+    neighbours were withheld; the opted-in run is the anti-vacuity check that
+    the sealed neighbours would have counted had they been served.
+    """
+    monkeypatch.setattr(graph_payload, "ROOTED_NODE_CAP", 3)
     _make_doc(test_db, doc_id=DOC_A, title="Planning Sync")
-    # Inserted, and id-ordered, deliberately NOT in title order.
-    _make_doc(test_db, doc_id=DOC_B, title="charlie")
-    _make_doc(test_db, doc_id=DOC_C, title="Alpha")
-    _make_doc(test_db, doc_id=DOC_D, title="bravo")
-    for dst in (DOC_B, DOC_C, DOC_D):
-        _link(test_db, src=DOC_A, dst=dst)
-
-    payload = _graph_of(client, DOC_A)
-    ring = payload["nodes"][1:]
-
-    assert [n["title"] for n in ring] == ["Alpha", "bravo", "charlie"]
-    for i, node in enumerate(ring):
-        theta = 2 * math.pi * i / 3
-        assert node["x"] == pytest.approx(160 + RING_RADIUS * math.sin(theta), abs=1e-6)
-        assert node["y"] == pytest.approx(160 - RING_RADIUS * math.cos(theta), abs=1e-6)
-        assert node["r"] == 6 and node["root"] is False
-
-
-def test_twenty_five_neighbours_draw_twenty_four_and_drop_the_last(
-    client: TestClient, test_db: psycopg.Connection
-) -> None:
-    _make_doc(test_db, doc_id=DOC_A, title="Planning Sync")
-    for i in range(25):
+    for i in range(4):
         _make_doc(test_db, doc_id=_neighbour_id(i), title=f"Topic {i:02d}")
         _link(test_db, src=DOC_A, dst=_neighbour_id(i))
+    for i in (8, 9):
+        _seal(test_db, _make_doc(test_db, doc_id=_neighbour_id(i), title=f"Zeta Sealed {i}"))
+        _link(test_db, src=DOC_A, dst=_neighbour_id(i))
+    client = _client(test_db, tmp_path, fake_embedder, serve_confidential_titles=titles)
 
     payload = _graph_of(client, DOC_A)
-    drawn = [n["title"] for n in payload["nodes"][1:]]
+    drawn = {n["id"] for n in payload["nodes"]}
 
-    assert payload["truncated"] == 1
-    assert drawn == [f"Topic {i:02d}" for i in range(24)]
-    last = _neighbour_id(24)
-    assert last not in {n["id"] for n in payload["nodes"]}
-    assert all(last not in (e["src"], e["dst"]) for e in payload["edges"]), (
-        "an edge to the truncated neighbour shipped without its node"
+    assert [n["title"] for n in payload["nodes"]] == ["Planning Sync", "Topic 00", "Topic 01"]
+    assert payload["total_nodes"] == total
+    assert payload["truncated_nodes"] == total - 3
+    assert all({e["src"], e["dst"]} <= drawn for e in payload["edges"]), (
+        "an edge to a truncated neighbour shipped without its node"
     )
-    assert len(payload["edges"]) == 24
 
 
 def test_a_derived_link_is_an_edge_of_kind_derived(
@@ -268,7 +278,8 @@ def test_a_derived_link_is_an_edge_of_kind_derived(
 
     payload = _graph_of(client, DOC_A)
 
-    assert payload["edges"] == [{"src": DOC_A, "dst": DOC_B, "kind": "derived"}]
+    (edge,) = payload["edges"]
+    assert (edge["src"], edge["dst"], edge["kind"]) == (DOC_A, DOC_B, "derived")
 
 
 def test_repeated_refs_to_one_target_are_one_edge(
@@ -317,7 +328,9 @@ def test_a_confidential_neighbour_and_its_edge_are_withheld(
     assert DOC_S not in {n["id"] for n in payload["nodes"]}
     assert SEALED_TITLE not in {n["title"] for n in payload["nodes"]}
     assert all(DOC_S not in (e["src"], e["dst"]) for e in payload["edges"])
-    assert payload["truncated"] == 0, "the gate must not surface as a count"
+    assert (payload["truncated_nodes"], payload["truncated_edges"]) == (0, 0), (
+        "the gate must not surface as a count"
+    )
     assert {n["id"] for n in payload["nodes"]} == {DOC_A, DOC_B}, (
         "anti-vacuity: the ordinary neighbour must still be drawn"
     )
@@ -347,7 +360,8 @@ def test_a_confidential_root_in_a_strict_session_is_a_typed_403(
     _link(test_db, src=DOC_S, dst=DOC_B)
 
     # Server exceptions are rendered, not raised: without the check the route
-    # 500s (layout's ValueError), and that must fail HERE, on the status code.
+    # would 500 or serve a root-less payload, and that must fail HERE, on the
+    # status code.
     client = _client(test_db, tmp_path, fake_embedder, raise_server_exceptions=False)
     response = client.get(f"/api/notes/{DOC_S}/graph")
 
@@ -392,7 +406,7 @@ def test_a_root_gone_by_the_time_graph_data_reads_is_a_typed_404(
     """Race: the root is deleted, or sealed under a strict lens, after resolve_id.
 
     ``graph_data`` then returns a graph without the root; that must be a typed
-    404 naming nothing, not ``layout``'s ValueError as a bare 500.
+    404 naming nothing, not a root-less payload or a bare 500.
     """
     _make_doc(test_db, doc_id=DOC_A, title="Planning Sync")
 
@@ -455,7 +469,8 @@ def test_a_database_failure_is_a_leak_free_503(tmp_path: Path, fake_embedder: An
 #: reason, so each case first proves the resolver saw a real one.
 _SECTION_6_5_SURFACES = [
     (routes_graph, "brain.vault.graph"),
-    (graph_layout, "brain.vault.graph"),
+    (graph_payload, "brain.vault.graph"),
+    (queries_graph, "brain.sensitivity"),
     (routes_related, "brain.related"),
 ]
 
@@ -472,4 +487,17 @@ def test_a_phase5_surface_cannot_reach_a_build_path(module: Any, known_import: s
         f"{known_import}, so an empty offender list below would prove nothing"
     )
     offenders = forbidden_imports(module)
+    assert offenders == [], f"{module.__name__} imports a build path: {offenders}"
+
+
+@pytest.mark.nodb
+@pytest.mark.parametrize(
+    "module", [routes_graph, graph_payload, queries_graph], ids=lambda m: m.__name__
+)
+def test_no_graph_module_imports_connect_or_a_sync(module: Any) -> None:
+    """Spec §2.3: no graph route reaches ``brain.connect`` or any link/derived sync."""
+    banned = ("brain.connect", "brain.vault.sync", "brain.vault.derived_links")
+    offenders = sorted(
+        name for name in absolute_imports(module) if name.startswith(banned)
+    )
     assert offenders == [], f"{module.__name__} imports a build path: {offenders}"

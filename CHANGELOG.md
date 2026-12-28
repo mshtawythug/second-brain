@@ -87,6 +87,225 @@ to `compare/v0.4.0...HEAD`. -->
 - When a live edit or rename introduces invalid UTF-8, the watcher records one sync error,
   clears the cached note and picks up the next valid edit without a worker traceback.
 
+### Fixed — `brain ui`: the note's Table of contents, Related and Linked from cards (U2-03, U2-05, U2-13)
+
+- **Table of contents.** The outline is a rail card with a "Table of contents" disclosure (it
+  collapses, and says so with `aria-expanded`). One rail line runs down its left side, and each
+  heading is indented by its depth below the note's shallowest heading. The section you are reading
+  (the last heading above 30% of the note pane) is marked in accent, as wide as its text and no
+  wider. Clicking an entry scrolls to the heading and moves focus to it. A note with no headings
+  shows no card; the folder path is in the note header now.
+- **Related.** Snippets are plain text: no `##`, `**`, list dashes, `_Source:_` or `[[_ingested/…]]`
+  paths, cut at a word with "…". Rows are compact: an icon for the source or note type, the title
+  on one line (a slug title such as `q3-planning-notes` reads as words), and two lines of snippet.
+  Daily briefs, weekly reviews, People Hub pages, the home note and the daily index stay out
+  of Related. Generated weekly reviews also stay out of Recent, tag lists and browse tag counts.
+  MCP `brain_related` uses the same exclusions and keeps its existing snippet format.
+- **Linked from.** A page that links to the note in two ways (`[[X]]` and `[[folder/X|alias]]`, or
+  a link and an embed) is listed once. Two different pages with the same title show their folders.
+  A draft shows the tree's draft dot. The rows look like the Related rows.
+
+### Fixed — `brain ui`: the Ingest and Agent tabs' layout, wording and states (U2-22, U2-25, U2-30)
+
+- On a wide screen the Ingest tab is centred and at most 80rem wide, and Recent jobs sits directly
+  under Jobs instead of far below it. The Agent tab is centred at its reading width.
+- An Agent failure shows a command as code and never a raw error code or a stray backtick. When
+  the local model is not running, a notice above the form says so and gives the start command,
+  and it stays until a question succeeds. The form stays usable, so you can retry at once.
+- The Ingest tab's inbox says plainly what to do when no inbox folder is set up: add a manual drop
+  folder to `drop-folders.toml` in your brain home, as `docs/guides/drop-folders.md` explains.
+  Ingest is disabled in inbox mode until you pick a file, and a hint beside it says why.
+- Job times show hours and minutes only (`6:41 PM`), with the day in front for any day but today
+  (`Dec 23, 6:41 PM`).
+- On a phone, a tablet or any touch screen, the tabs' text fields and switch labels are at least
+  44px tall.
+- A disabled primary button (Ingest, Ask, Create, Move, Save, Apply) no longer looks almost
+  enabled: it drops the accent colour for a sunk ground, a muted label and a dashed edge.
+- When the Agent answered from keyword matches only, because the local embedding model was not
+  running or meaning-based retrieval is off, the answer says so in plain words. The ask result
+  now carries `fallback` and `fallback_code`, as `/api/search` does, and no longer sends the
+  CLI's `fallback_reason`, `fallback_transient` and `fallback_note`, which named exception
+  classes.
+
+### Added — `brain ui`: a home page, folder and tag links, card lists, and a clearer note header (U2-07, U2-11, U2-26, U2-28)
+
+- The app opens on the vault's `index.md` when there is one, without adding a Back step. With no
+  home note it says how to make one.
+- Links in a note can point at a folder (`[Projects](projects/)`, `[[projects/]]`), at a tag
+  (`[Retro](tags/retro)`) or at the tag index (`[Tags](tags/)`). They open that folder, set that
+  tag filter or open the tag picker inside the app. A relative link to a note path
+  (`[plan](notes/plan.md)`) opens that note, and names the path in a message when no note is
+  there. Folder links have their own colour and folder icon. The renderer never checks whether a
+  folder exists, so a link cannot reveal a confidential or draft note.
+- The home note's top-level bullet lists show as cards: an emoji, a title and a short
+  description, in one, two or three columns by the note's width. A note opts in with
+  `cssclasses: cards` in its frontmatter. A card with a link opens it from anywhere on the card.
+- The note header shows the folder as a breadcrumb on one line (long paths fold to `…`), one
+  meta line (`Note · Vault · Mar 9`, the source only when it differs from the tier), and the tags
+  as chips that set the tag filter. "Published" is now a **Draft** switch that says what a draft
+  hides. **Move** opens a dialog with a filterable folder list and a new-folder field, in place
+  of the browser's prompt.
+- Edit keeps your place: the caret goes to the heading you were reading, and Preview returns to
+  it. The save state shows only while editing. A failed Copy path shows a message instead of
+  widening the button row.
+- Headings h4 to h6 have their own sizes: h4 is body size in bold, h5 and h6 are small muted
+  capitals.
+
+### Changed — `brain ui`: the list column, its filters and its states (U2-08, U2-09, U2-14, U2-16, U2-18, U2-24, U2-31)
+
+- The filters sit in one row of equal-height controls: Source, Type, Tag and a Date button. The
+  Date button opens a calendar with presets (Past week, Past month, Past 3 months, Past year, Any
+  time), From and To fields you can type into, and Clear and Apply; it works from the keyboard.
+  The active filters show as chips under the row, each removable, with "Clear filters".
+- The Tag picker lists tags by how often they are used, with the count beside each, and folds
+  the tags used once behind "Show N tags used once". While a search is showing it lists only the
+  tags in those results. A hint at its foot names `brain tags suggest-merges` for similar tags.
+- With no search, the list shows Recent (the newest daily brief pinned at the top, with "All
+  briefs") and the 15 most-used tags with counts, plus "All tags…". Rows carry an icon for their
+  kind and no file extension. A tag or a folder opens a view with a heading, the note count and a
+  full-size back button; a folder view lists notes newest first and marks drafts.
+- Loading shows placeholder rows; no results names the search and, when filters are set, shows
+  them with "Clear filters"; an error gives the reason and a Retry button. The result count reads
+  "9 notes", and the keyword-only notice is plain words.
+- Search results no longer carry phase timings or internal error names, and snippets arrive as
+  plain text (a withheld snippet stays empty).
+- A folder link in a note opens the folder view even while a search is showing: the search is
+  cleared first. The empty second line under the result count is gone.
+- Opening a note moves keyboard focus to its title (marked with an accent underline), so a
+  keyboard or screen-reader user lands on the note. Focus is left alone when the page opens a
+  note on load or from a link to it, when you are typing, and when you moved focus elsewhere
+  while the note loaded. With the vault tree shown as a column, Enter on a note keeps focus in
+  the tree and the note's title is announced instead. The announcement is cleared once that note
+  is no longer open, and a quick second open only announces the note that was opened last.
+  Only a click, Enter or Space on the tree itself counts as opening from the tree: a palette pick
+  made while the tree has focus moves focus to the note's title like any other open.
+
+### Changed — `brain ui`: the side panel's Graph view card (U2-02 §2.8)
+
+- The **Graph view** card at the top of the note's side panel is drawn the same way as the Graph tab,
+  in place of the old ring of circles. It fills the panel's width, and the graph itself is 16rem tall. At rest it names
+  every note linked to or from the open note, unless two names would overlap.
+- **Search graph…** above the graph lights matching notes; Enter moves to the first match.
+- Four buttons open the Graph tab: **Local graph** and **Workbench** around this note, **Global graph
+  (plain)** and **Global graph**.
+- **Depth 1 · 2 · 3** under the graph shows notes one, two or three links away. Your choice is kept.
+- A plain mouse wheel scrolls the side panel; hold ⌘ or Ctrl to zoom the graph.
+- At depth 2 and 3 only the busiest notes past the first ring are named, and derived links fade as more
+  are drawn, so a busy note's card stays readable.
+- The card says when a note has no links, when the vault has none yet (and which command builds them),
+  and "+N more not shown" when a note has more neighbours than it can draw. A draft or a confidential
+  note says why it has no graph, and nothing is asked of the server for it.
+
+### Added — `brain ui`: the Graph tab's Workbench mode (U2-02 §2.7)
+
+- A **Workbench** mode joins the Graph tab, between Local and Plain. It brings back v0.3.0's graph
+  workbench: a column of lenses on the left, the graph in the middle and an inspector on the right.
+  Below 900 px wide the three stack, and the inspector scrolls inside a fixed height.
+- The inspector starts on the note you have open. Pointing at a note, moving to it with the
+  keyboard or tapping it shows that note instead; clicking still opens it. It shows the note's tier
+  and source, how many written links point in and out, how many derived relations it has, and its
+  issues: no backlinks, no outgoing links, or a relation that rests only on a shared participant.
+- **Strong relations** lists up to five partners, written links first and then derived relations
+  by strength (v0.3.0 listed the first eight in no order). Each one is a button that shows that note.
+- Six lenses light part of the graph and fade the rest: Overview, Incoming, Outgoing, Missing,
+  Suspicious and Evidence. A derived relation now counts once, not as incoming or outgoing.
+- On a large graph the Workbench draws the same way Global does. A note's circle is at most 48 px
+  across (it was 120), and at rest only a handful of the busiest notes are labelled, cut at 20 characters. Derived links fade
+  as more of them are drawn. A lens still shows what it is about: its note and the notes it lights
+  are named in full, and the links it lights are drawn at full strength. The selected note's name is
+  bold and in the accent colour, and no other name is drawn across its ring.
+- The Evidence and Suspicious lenses, and Missing with nothing selected, light derived links across
+  the whole graph. They now draw only the 40 strongest of those as bolder dashed lines, the
+  selected note's own links first, and draw the rest faintly. The line under the lenses counts the faint
+  ones ("+N more lit"). The selected note's name also keeps 8 px of space around it, so a lit
+  note's name no longer sits right under it.
+- Pointing at a very busy note (more than 48 neighbours) in Global, Plain or the Workbench names only
+  its best-connected neighbours, with space between them, instead of piling every neighbour's
+  name into one block. Pointing at a smaller note is unchanged.
+
+### Added — `brain ui`: a Graph tab with Global, Local and Plain modes (U2-02)
+
+- A **Graph** tab between Notes and Ingest brings back the full-pane graph v0.3.0 had. It has
+  three modes. **Global** shows every published note. **Local** shows the notes around the open
+  note, one to three links away. **Plain** is the stock view, with tag nodes and visited notes
+  greyed. ⌘G / Ctrl+G opens Local around the open note and toggles back; Escape clears the search
+  or the focus first, then returns to the previous tab.
+- The graph is drawn on a canvas, laid out by the vendored d3-force with v0.3.0's force values,
+  and settles before it is first drawn, so nothing drifts at rest. You can drag a node to pin it,
+  zoom with the wheel, pinch, buttons or keys (0.25× to 4×), use Fit to frame everything, and
+  click a node to open it in the Notes tab (behind the unsaved-draft guard).
+- Hub titles are shown in full, other titles are shortened and fade with zoom, and labels that
+  would overlap are skipped. In Global, other titles rest at a readable strength (Plain keeps
+  v0.3.0's faint labels), and a title that would sit on another note's circle moves above its
+  own. In Local mode every direct neighbour is labelled.
+- A legend names each colour and says solid lines are written links and dashed lines are derived
+  links. Hovering a node lists its derived relations with their real weights, for example
+  "3 shared participants · 0.40".
+- The toolbar has search over titles and tags (Enter jumps to the best match), tier and source
+  chips, "Show unconnected", colour by tier or by source, zoom, Fit, Reload, and a List view: a
+  table of the visible notes that works with the keyboard and screen readers. Arrow keys and
+  `]` / `[` move between nodes, and Enter opens the focused one.
+- New routes: `GET /api/graph` (the whole published graph, capped at 3,000 notes and 15,000
+  links, most connected first) and `GET /api/notes/{id}/graph?depth=1..3`. Drafts are never in
+  either graph, and a draft note gets "Drafts are not in the graph until published." Confidential
+  notes follow the titles setting: hidden by default, counted nowhere, and a derived link to one
+  carries no evidence unless bodies are served. A derived link's evidence is reduced to a count
+  and a day gap; participant names and thread ids never leave the server.
+- Global and Plain stay readable on a large brain (GS-00). Shared-participant links form dense
+  clumps, so by default each note keeps only its three strongest. An "All links" switch says how
+  many weaker links are hidden and shows them all
+  (`?derived=all`; anything other than `backbone` or `all` is 400 `invalid_derived`). Only the
+  largest hubs are labelled at rest: 6 to 16 of them, depending on the canvas size. Their labels
+  are shortened to 20 characters and fade with zoom. Lines grow fainter as there are more of
+  them, and Global's biggest circles are 24 px. Plain hides tag nodes until you pick Small or All
+  under Tags, and hides unconnected notes until you turn on "Show unconnected".
+- The graph's labels and controls are tidier (GS-00b). The hidden-link count moved from the canvas
+  onto the switch, now "All links · N hidden". Hub labels usually keep up to 28 graphemes, cut in
+  the middle. When different titles would look alike, their labels can grow to show the word that
+  distinguishes them. Identical titles can still share a label. Other labels fade in as you
+  zoom instead of all appearing at once, and unrelated hub labels dim while you hover a note. The
+  Filters badge counts "All links" and a changed Tags choice. The hover tooltip lists 8 relations,
+  then "+N more". On phones that count stays in view, and the legend shows how many links are hidden.
+  At ≥1280 px, Global, Local and Workbench keep the tools on the first toolbar row and put Tier and
+  Source on a second row just below it. Depth comes first in Local. Plain has larger hub labels and
+  keeps a single toolbar row at ≥781 px. Filters fold only at ≤780 px.
+  Hub labels are measured at the weight they are drawn at, so they no longer overlap or run off a
+  phone's edge.
+
+### Changed — `brain ui`: the page layout and the note's side panel (U2-06, U2-12, U2-19, U2-21, U2-22, U2-27)
+
+- The Notes tab has a column layout that uses the whole window: the vault, the list, the note
+  and a new side panel at 1600 px and wider; the list, the note and the side panel from 1280 px;
+  the list and the note from 781 px; and one view at a time on a phone. Nothing scrolls sideways
+  at any width.
+- The note's graph, table of contents, related notes and "Linked from" moved out from under the
+  note into the side panel on its right, in that order, each a card with the same heading style.
+  The table of contents is headed "Table of contents".
+- A top-bar button and ⌘\ (Ctrl+\) hide and show the side panel; the note widens into the freed
+  space, and the choice is remembered. Below 1280 px the button opens the panel as a drawer.
+  With no note open there is no side-panel column and the button is disabled. ⌘B now hides and
+  shows the vault at every width, also remembered at wide widths. Both shortcuts act only on the
+  Notes tab and never while a dialog is open.
+  Off the Notes tab the two buttons are hidden but keep their place, so the tabs do not shift
+  sideways when you switch tabs. The disabled side-panel button no longer announces itself as
+  "pressed", and if it had focus when it became disabled, focus moves to the search box.
+- The vault and the side panel open as drawers on smaller windows: closed drawers cannot be
+  tabbed into, Escape or a click outside closes one and returns focus to its button, choosing a
+  note closes it, and on a phone a drawer takes the full width.
+- On a phone the app opens on the list; the back button names where you came from ("Results",
+  "Recent", or "Back") and returns focus to that row; the top bar takes two rows below 480 px so
+  no tab label is cut, and grows rather than covering the page if a status line needs a third.
+  Buttons, tabs, fields and tree rows are 44 px tall on touch-sized windows and with a touch
+  screen, and at least 24 px with a mouse.
+- A single line break inside a paragraph now shows as a line break, so lines such as
+  "Role: … / Team: …" no longer run together. The email thread's "only my replies" filter sits in
+  the note's header.
+- The New note dialog keeps Create disabled until the title has a non-space character, says "A
+  title is required", and Enter no longer closes it without creating the note.
+- The screenshot script for design review (`scripts/ui_screens.py`) refuses ports 8765 and 8766
+  and captures only from a `brain ui` whose `/api/health` reports `"demo": true` (the `brain
+  demo` sandbox).
+
 ### Fixed — `BRAIN_GWS_DISABLED` reads the same in `brain` and `bin/gws-reauth`
 
 - The two readers of the switch disagreed on whitespace. `brain` stripped Unicode whitespace and
@@ -110,8 +329,9 @@ to `compare/v0.4.0...HEAD`. -->
   `brain_brief`), a watch hit (check, seed, peek and `brain watch hits`; a hit recorded earlier
   is marked notified without being listed), a "New this week" mention, or either end of a
   possible-duplicate pair. In `brain review weekly` it is neither activity, a new capture, nor a
-  graph theme's document or weight, so re-running a week does not list its own page. The weekly
-  review still lists daily-brief pages, as before. The signal is the path
+  graph theme's document or weight, so re-running a week does not list its own page. A
+  daily brief still counts as weekly activity. It stays out of new captures, graph theme
+  documents and theme weights (BF-03). The signal for a weekly review is the path
   `reviews/<YYYY>-W<ww>.md` at the vault root; a note elsewhere with the same name is unaffected.
 - The other vault-page writers (the daily brief page, People pages and their index, the daily
   notes index, new notes, and the export mirror) already wrote a title; they are unchanged.
@@ -120,9 +340,10 @@ to `compare/v0.4.0...HEAD`. -->
 
 - After it ingests, `brain ingest-stdin --source krisp` refreshes the Calendar and Contacts
   directory through `gws`. It now skips that refresh when the database is a scratch one: its name
-  ends in `_test` or it is the `brain demo` database, and it is not on a production port or named
-  `second_brain`. Production behaviour is unchanged. The explicit commands (`ingest-gmail`,
-  `ingest-calendar`, `vault directory refresh`, `vault relink-derived`) are unchanged.
+  ends in `_test`, is a per-worktree test suite database (`second_brain_test_<suffix>`) or is the
+  `brain demo` database, and it is not on a production port or named `second_brain`. Production
+  behaviour is unchanged. The explicit commands (`ingest-gmail`, `ingest-calendar`,
+  `vault directory refresh`, `vault relink-derived`) are unchanged.
 - New `BRAIN_GWS_DISABLED=1`: no `gws` process is started at all, for reads, for brief
   delivery or by `bin/gws-reauth`. Each command reports the refusal the way it already reports a
   missing `gws`. A value that is not a boolean also disables `gws`. See `docs/configuration.md`.
@@ -170,6 +391,10 @@ to `compare/v0.4.0...HEAD`. -->
     label, is not listed by `brain dedup list`, MCP `brain_dedup_list` or the Ingest tab, and is
     not counted by the brief. It is not purged; an open one is dropped, like any open pair that
     no longer verifies, when either end is next re-signed.
+  - It is not listed under "New captures" in `brain review weekly` (terminal, `--json`, `--wiki`
+    and MCP `brain_review_weekly`), nor counted as one. On the graph path it is never a theme's
+    document or a title given to the theme synthesis, and its links alone never make a theme
+    (BF-03).
   - A brief page moved or renamed elsewhere in the vault is treated as an ordinary note.
 - Owner ruling: a brief is made only for fresh news, meaning a recent capture or a watch hit. For
   the `--wiki` page and the delivered message, the hits are the ones the owner has not yet been
@@ -180,6 +405,24 @@ to `compare/v0.4.0...HEAD`. -->
   write no page, send nothing and ask the model nothing. The terminal `brain brief` still prints
   them, and MCP `brain_brief` still returns them.
 - Nothing is deleted. Brief pages already in the vault stay there and stay searchable.
+
+### Fixed — `brain ui`: the vault tree reads cleanly and shows what is open (U2-10)
+
+- Every tree row is one line. A long title ends in an ellipsis instead of wrapping onto ragged
+  extra lines, and hovering a cut-off row shows its full title. Titles read like the rest of the
+  app: no leftover `?size=…` query and no `.pdf`-style extension. Folders whose name starts with
+  `_` show without it (`_ingested` reads "ingested"); nothing else about a folder's name changes.
+- The tree never scrolls sideways, and the selected row's highlight and focus ring are no longer
+  cut off at the tree's edge.
+- Opening a note inside a closed folder opens the folders above it, scrolls the note into view
+  (clear of the tree's header) and makes it the tree's keyboard stop; you can still close that
+  folder again. Following a folder link opens and shows that folder in the tree.
+- In the tree, Space now does what Enter does: it opens the focused note, or opens or closes the
+  focused folder. On a wide screen, where the tree is its own column, the keyboard stays in the
+  tree, so you can step through notes with the arrow keys and Space.
+- The folder view's heading, the note's folder breadcrumb and the note's title now name things the
+  way the tree does: a folder link to `_ingested/gmail` is headed "ingested / gmail", and a note
+  titled `Kickoff.docx` reads "Kickoff". Links and stored titles keep their real names.
 
 ### Fixed — `brain ui`: the logo and favicon, and the note fills the window (U2-01, U2-34)
 
@@ -193,6 +436,28 @@ to `compare/v0.4.0...HEAD`. -->
   past the note's edge and the note scrolled sideways; it now wraps.
 - Pre-existing: a note that finished loading after you had moved on (to another note, or home)
   could still appear, under an address that did not name it. A late answer is now ignored.
+
+### Fixed — `brain ui`: one icon set, designed controls, readable dates and contrast (U2-04, U2-17, U2-20, U2-23, U2-29, U2-32, U2-35)
+
+- Every glyph used as interface chrome (menu, theme, search, pager arrows, tree chevrons, draft
+  dots, note-bar actions, external-link arrows) and both source-emoji tables are replaced by one
+  vendored Lucide icon set, drawn as inline SVG. Emoji inside your own notes are untouched.
+- Dates in the Notes list and the tag and recent lists read as days ("Mar 9" or "Mar 9, 2025")
+  instead of raw ISO timestamps with time and offset. Row tooltips no longer show internal ids;
+  a row shows its full title as a tooltip only when the title is cut off.
+- The theme button shows the theme it switches to and says so, and follows the system theme when
+  you have not chosen one. Control borders and draft, saved and error text meet contrast
+  minimums in both themes.
+- Buttons, tabs and the search box have designed hover, focus and pressed states. With "reduce
+  motion" set in the system, no transition runs.
+- The Source, Type, Tag, Ingest type and Agent mode menus are designed pickers with full keyboard
+  support. The Source, Type and Tag pickers always have a filter field, however short the list:
+  typing narrows it, Enter chooses the first match, and a query that matches nothing says so.
+  Settings checkboxes are switches; radio choices are drawn as segmented controls or cards;
+  task-list boxes in notes are styled. Controls in a read-only form look disabled.
+- A normal reload now shows a new version of the interface: the page, styles and scripts are
+  revalidated on every load (`Cache-Control: no-cache`), and an unchanged file costs a 304.
+  Before, a browser could keep showing the old page until a hard refresh.
 
 ### Changed — `brain ui` search hides confidential documents unless titles are served
 

@@ -19,10 +19,21 @@
 
 import { api } from "/static/js/api.js";
 import { $, toast } from "/static/js/dom.js";
+import { hydrateIcons } from "/static/js/icons.js";
+import { upgradeAll } from "/static/js/picker.js";
 import {
-  cancelPendingUrlWrite, dispatch, hasUnsavedDraft, readUrl, restoreUrl, state, subscribe,
-  syncUrl,
+  bumpCorpusRevision, cancelPendingUrlWrite, dispatch, hasUnsavedDraft, readUrl, restoreUrl,
+  state, subscribe, syncUrl,
 } from "/static/js/store.js";
+/* The filter row (PR-N seam): drawn into #filter-row BEFORE upgradeAll(), so its
+   selects are upgraded like the static markup they replaced. */
+import { loadFacets, mountFilterRow, syncFilterControls } from "/static/js/filters.js";
+/* The two side panes and their drawers (U2-12, U2-19). Order-free: it owns the
+   pane toggles and the scrim, and its subscriber only closes a drawer. */
+import { closeDrawer, showTab, wireShell } from "/static/js/shell.js";
+import { wireNoteAnnounce } from "/static/js/note_announce.js";
+/* What boot shows with no note in the URL (PR-N seam, U2-07 builds on it). */
+import { showLanding } from "/static/js/landing.js";
 import {
   loadTree, onTreeKeydown, renderTree, wireIngestedToggle,
 } from "/static/js/tree.js";
@@ -45,14 +56,20 @@ import { wireWatcherStatus } from "/static/js/watcher.js";
    document.body and subscribes to nothing, so it is order-free. wireMarginalia()
    subscribes to the store and draws INTO #inspector — see boot(). */
 import { wireMarginalia } from "/static/js/marginalia.js";
-/* graph.js has the SAME wiring constraint as marginalia.js: it subscribes and
-   draws into #inspector, so it is wired after subscribe(renderInspector). See
-   boot(). */
-import { wireGraph } from "/static/js/graph.js";
-/* related.js has the same wiring constraint as graph.js: it subscribes and
+/* graph_rail.js (the rail's Graph view card, PR-U) has the SAME wiring
+   constraint as marginalia.js: it subscribes and draws into the rail, so it is
+   wired after subscribe(renderInspector). See boot(). Nothing graph-related is a
+   static import of main.js (tests/test_ui_tabs_static.py): the card's module and
+   graph_model.js load beside boot, not in it, and the canvas and its vendored
+   modules only when a note with a rail graph is shown. A failed load leaves the
+   rail without the card, as a failed graph fetch does (§2.12: silent). */
+const wireGraph = () => import("/static/js/graph_rail.js")
+  .then((rail) => rail.wireGraph(), () => {});
+/* related.js has the same wiring constraint as graph_rail.js: it subscribes and
    draws into #inspector, so it is wired after subscribe(renderInspector). See
    boot(). */
 import { wireRelated } from "/static/js/related.js";
+import { wireBacklinks } from "/static/js/backlinks.js";
 import { wireThread } from "/static/js/thread.js";
 /* The Ingest tab (RM-11). Order-free like wirePalette(): it owns #tab-ingest,
    which no renderer touches, and subscribes to nothing. It loads its config the
@@ -61,36 +78,19 @@ import { wireIngest } from "/static/js/ingest.js";
 /* RM-18b: the Agent tab, mounted like the Ingest tab (order-free, owns #tab-agent). */
 import { wireAsk } from "/static/js/ask.js";
 
-/* The filter controls, as [element id, state.filters key] pairs. Declared once
-   because boot() seeds them from the URL and wireControls() binds them, and two
-   hand-maintained copies of the same list is how one of them silently loses a
-   filter. */
-const FILTERS = [
-  ["f-source", "source"], ["f-type", "type"],
-  ["f-tag", "tag"], ["f-after", "after"], ["f-before", "before"],
-];
-
-async function loadFacets() {
-  try {
-    const facets = await api("/api/facets");
-    fillSelect($("f-source"), "Source", facets.sources);
-    fillSelect($("f-type"), "Type", facets.content_types);
-    fillSelect($("f-tag"), "Tag", facets.tags);
-  } catch (e) { /* dropdowns degrade to empty; search still works */ }
-}
-
-function fillSelect(node, label, buckets) {
-  node.textContent = "";
-  node.appendChild(new Option(label, ""));
-  for (const bucket of buckets) {
-    const text = bucket.count == null ? bucket.value : `${bucket.value} (${bucket.count})`;
-    node.appendChild(new Option(text, bucket.value));
-  }
+/* U2-27: Create is disabled until the title has a non-space character, with the
+   hint saying why, as the delete confirm gates its button. A disabled submit
+   also means Enter in a field cannot submit the form. */
+function syncNewNoteGate() {
+  const empty = !$("new-title").value.trim();
+  $("new-create").disabled = empty;
+  $("new-title-hint").hidden = !empty;
 }
 
 function newNote() {
   const dialog = $("new-dialog");
   $("new-title").value = ""; $("new-folder").value = ""; $("new-tags").value = "";
+  syncNewNoteGate();
   dialog.addEventListener("close", async () => {
     if (dialog.returnValue !== "ok") return;
     const title = $("new-title").value.trim();
@@ -104,6 +104,7 @@ function newNote() {
           tags: $("new-tags").value.split(",").map((t) => t.trim()).filter(Boolean),
         },
       });
+      bumpCorpusRevision();
       await loadTree();
       openNote(created.id);
       toast("Created");
@@ -113,20 +114,57 @@ function newNote() {
      (or the token notice's close()) created a note. Cleared here, as
      configureConfirm (inspector.js) clears its own. Pre-existing; PR #148. */
   dialog.returnValue = "";
+  /* "+ New" lives in the tree, which is a drawer below 1600px: close it first,
+     focus on its toggle, so the dialog's close returns focus to a live control
+     and Escape has no drawer behind the dialog to fight over. */
+  closeDrawer();
   dialog.showModal();
   $("new-title").focus();
+}
+
+/* The Graph tab (U2-02 §2.6) is a DYNAMIC import, made the first time the tab is
+   shown: nothing graph-related or vendored is fetched at boot. Once imported,
+   leaving the tab pauses its canvas. */
+let graphTab = null;
+const loadGraphTab = () => (graphTab ||= import("/static/js/graph_tab.js"));
+
+/* Visited notes for the graph's Plain mode (GI:137-146,2085): every note opened is
+   recorded from boot, not only once the graph module has loaded. Same rule as
+   graph_model.visited(): newest first, at most 500 ids, never a title. Inline so
+   that recording a visit fetches nothing graph-related. */
+const VISITED_KEY = "brain-ui-graph-visited";
+let lastVisited = null;
+function recordVisited() {
+  const id = state.selectedId;
+  if (!id || id === lastVisited) return;
+  lastVisited = id;
+  try {
+    const prior = JSON.parse(localStorage.getItem(VISITED_KEY) || "[]");
+    const rest = Array.isArray(prior) ? prior.filter((x) => typeof x === "string" && x !== id) : [];
+    localStorage.setItem(VISITED_KEY, JSON.stringify([id, ...rest].slice(0, 500)));
+  } catch (e) { /* storage off or a corrupt value: the graph just shows nothing visited */ }
 }
 
 function wireTabs() {
   for (const tab of document.querySelectorAll(".tab")) {
     tab.addEventListener("click", () => {
+      const previous = document.body.dataset.tab;
       for (const other of document.querySelectorAll(".tab")) {
         other.classList.toggle("is-active", other === tab);
         if (other === tab) other.setAttribute("aria-current", "page");
         else other.removeAttribute("aria-current");
       }
-      for (const name of ["notes", "ingest", "agent"]) {
+      for (const name of ["notes", "graph", "ingest", "agent"]) {
         $(`tab-${name}`).hidden = name !== tab.dataset.tab;
+      }
+      /* The pane toggles show only on the tab that has the panes (U2-19). */
+      document.body.dataset.tab = tab.dataset.tab;
+      showTab();
+      if (tab.dataset.tab === "graph") {
+        loadGraphTab().then((graph) => graph.showGraphTab(previous))
+          .catch(() => toast("The graph could not be loaded.", "error"));
+      } else if (previous === "graph" && graphTab) {
+        graphTab.then((graph) => graph.hideGraphTab()).catch(() => {});
       }
     });
   }
@@ -136,12 +174,10 @@ function wireTabs() {
    and onPopState() must agree: a Back that restored the note but left a stale
    query in the search box would show a URL, a result list and an input that
    disagree about what the user searched for. Two copies of this loop is how one
-   of them silently loses a filter — the same reason FILTERS is declared once. */
+   of them silently loses a filter — the same reason filters.js declares FILTERS once. */
 function seedControls() {
   $("q").value = state.q;
-  for (const [id, key] of FILTERS) {
-    $(id).value = state.filters[key];
-  }
+  syncFilterControls();
 }
 
 /* Back / Forward. The URL is the source of truth for shareable state, so the
@@ -223,6 +259,7 @@ async function goHome(event) {
   state.q = "";
   for (const key of Object.keys(state.filters)) state.filters[key] = "";
   state.selectedId = null;
+  state.folder = "";
   state.offset = 0;
   seedControls();
   document.body.dataset.view = "list";
@@ -235,29 +272,58 @@ function wireControls() {
   $("q").addEventListener("input", (event) => {
     state.q = event.target.value; syncUrl(); scheduleSearch();
   });
-  for (const [id, key] of FILTERS) {
-    $(id).addEventListener("change", (event) => {
-      state.filters[key] = event.target.value; syncUrl(); runSearch();
-    });
-  }
+  $("new-title").addEventListener("input", syncNewNoteGate);
+  $("new-cancel").addEventListener("click", () => $("new-dialog").close("cancel"));
   /* One listener on the container, which survives every renderTree — the tree's
      children are replaced wholesale, the container never is. */
   $("tree").addEventListener("keydown", onTreeKeydown);
   $("new-note").addEventListener("click", newNote);
   document.querySelector(".brand").addEventListener("click", goHome);
-  $("rail-toggle").addEventListener("click", () => {
-    document.querySelector(".rail").classList.toggle("is-open");
-  });
   window.addEventListener("popstate", onPopState);
   $("theme-toggle").addEventListener("click", () => {
-    const current = document.documentElement.getAttribute("data-theme");
-    const next = current === "dark" ? "light" : "dark";
+    const next = effectiveTheme() === "dark" ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", next);
     try { localStorage.setItem("brain-ui-theme", next); } catch (e) { /* ignore */ }
+    syncThemeToggle();
   });
+  /* With nothing stored the OS decides, live: keep the toggle naming the right action. */
+  OS_DARK.addEventListener("change", syncThemeToggle);
+}
+
+/* U2-20. The theme that is SHOWING: the stored choice (`data-theme`, set by
+   theme.js before first paint), else the OS scheme. Reading only the attribute
+   made the first click under an OS dark scheme set dark over dark and do nothing. */
+const OS_DARK = window.matchMedia("(prefers-color-scheme: dark)");
+
+function effectiveTheme() {
+  const set = document.documentElement.getAttribute("data-theme");
+  if (set === "dark" || set === "light") return set;
+  return OS_DARK.matches ? "dark" : "light";
+}
+
+/* The toggle names what a click does: its icon is the theme it switches TO
+   (Lucide `sun` while dark shows, `moon` while light does) and its label says the
+   action. Redrawn in place through icons.js, so the path data stays in one file. */
+function syncThemeToggle() {
+  const target = effectiveTheme() === "dark" ? "light" : "dark";
+  const button = $("theme-toggle");
+  button.setAttribute("aria-label", `Switch to ${target} theme`);
+  const glyph = button.querySelector("svg[data-icon]");
+  glyph.setAttribute("data-icon", target === "light" ? "sun" : "moon");
+  hydrateIcons(button);
 }
 
 async function boot() {
+  /* First, and order-free: fills index.html's static <svg data-icon> chrome,
+     which no renderer rebuilds. */
+  hydrateIcons();
+  mountFilterRow();
+  /* Also order-free, and before seedControls(): every `<select data-upgrade="picker">`
+     in the markup (the three filters, the Ingest type, the Agent mode) is hidden
+     and drawn as the designed picker (gate 3). The selects stay the value
+     holders, so filters.js's listeners and seedControls() below are unchanged. */
+  upgradeAll();
+  syncThemeToggle();
   readUrl();
   /* wireIngestedToggle() is ORDER-FREE, unlike wireMarginalia() below, and the
      asymmetry is the point rather than an inconsistency: it INJECTS a control
@@ -272,6 +338,8 @@ async function boot() {
      nothing, so no renderer can wipe it. renderResults — which is what drives
      the control — is subscribed on the line below like every other renderer. */
   wireTabs(); wireKeys(); wireControls(); wirePalette(); wireIngestedToggle(); wirePager();
+  wireShell();
+  wireNoteAnnounce();
   /* wireMarginalia() IS LAST ON THIS LINE AND MAY NOT MOVE LEFT OF
      subscribe(renderInspector). store.js's dispatch() runs listeners in
      REGISTRATION order, and renderInspector opens with `host.textContent = ""`
@@ -308,6 +376,10 @@ async function boot() {
      to the block order. */
   wireGraph();
   wireRelated();
+  /* The "Linked from" card, split out of marginalia.js (U2-12). Placed by
+     placeInspectorBlock like the three above, so its line is order-free. */
+  wireBacklinks();
+  subscribe(recordVisited);
   wireWatcherStatus();
   wireIngest();
   wireAsk();
@@ -330,6 +402,7 @@ async function boot() {
   await Promise.all([loadTree(), loadFacets()]);
   if (state.q) runSearch();
   if (state.selectedId) openNote(state.selectedId);
+  else showLanding();
   dispatch({});
 }
 

@@ -17,7 +17,8 @@ import re
 
 import pytest
 
-from brain.ui.render import LINK_KIND_ATTR, classify_link_kind, render_markdown
+from brain.ui.render import render_markdown
+from brain.ui.render_links import LINK_KIND_ATTR, classify_link_kind
 
 #: Pure string-in, string-out; no test-DB lock. See ``test_ui_render.py``.
 pytestmark = pytest.mark.nodb

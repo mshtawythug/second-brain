@@ -13,13 +13,17 @@ A weekly review page written to ``<vault>/reviews/<YYYY>-W<ww>.md``
 same treatment. It also never counts toward a weekly review: not as activity
 (:func:`brain.activity.iter_activity_docs`) or as a new capture
 (:func:`brain.activity.iter_ingested_docs`), nor as a graph theme's weight or document
-(:mod:`brain.review.weekly`). Those readers still list brief pages, as BF-01
-left them (``tests/test_brief_self_reference.py`` pins it), so they use :data:`IS_REVIEW_PAGE_SQL`.
+(:mod:`brain.review.weekly`); those readers use :data:`IS_REVIEW_PAGE_SQL`. The weekly review's
+activity reader still lists brief pages, as BF-01 left it; its new captures
+(``iter_ingested_docs(exclude_briefs=True)``) and its graph themes skip them too (BF-03), by
+:data:`IS_BRIEF_PAGE_SQL`.
 
 The vault path is the signal because only the writer sets it: a page's ``kind`` frontmatter is a
 reserved key that never reaches the row, and its title and tags (``brief`` / ``daily``,
 ``review`` / ``weekly``) are ones an owner may put on their own notes. A leaf module, so the watch
-modules need not import :mod:`brain.activity`.
+modules need not import :mod:`brain.activity`. :data:`IS_BRIEF_PAGE_SQL` is the ONE brief signal
+(PR-M2): browse surfaces hide a brief and ``brain ui`` finds the newest one through
+:data:`brain.generated_pages.DAILY_BRIEF_SQL`, which is that predicate, not a second pattern.
 """
 from __future__ import annotations
 
@@ -50,6 +54,15 @@ def is_generated_page_sql(alias: str) -> str:
 #: :func:`is_generated_page_sql` over the usual alias ``d``.
 IS_GENERATED_PAGE_SQL = is_generated_page_sql("d")
 
+
+def is_brief_page_sql(alias: str) -> str:
+    """True for a daily brief page only, over the ``documents`` alias ``alias``."""
+    return _vault_path_matches_sql(alias, BRIEF_PAGE_VAULT_PATH_RE)
+
+
+#: :func:`is_brief_page_sql` over the usual alias ``d``: the one brief signal (PR-M2, BF-03).
+IS_BRIEF_PAGE_SQL = is_brief_page_sql("d")
+
 #: A weekly review page only, over the alias ``d``. For the weekly review's own readers, which
 #: skip the review's pages but not brief pages.
 IS_REVIEW_PAGE_SQL = _vault_path_matches_sql("d", REVIEW_PAGE_VAULT_PATH_RE)
@@ -57,8 +70,10 @@ IS_REVIEW_PAGE_SQL = _vault_path_matches_sql("d", REVIEW_PAGE_VAULT_PATH_RE)
 __all__ = [
     "BRIEF_PAGE_VAULT_PATH_RE",
     "GENERATED_PAGE_VAULT_PATH_RE",
+    "IS_BRIEF_PAGE_SQL",
     "IS_GENERATED_PAGE_SQL",
     "IS_REVIEW_PAGE_SQL",
     "REVIEW_PAGE_VAULT_PATH_RE",
+    "is_brief_page_sql",
     "is_generated_page_sql",
 ]

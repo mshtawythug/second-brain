@@ -1,7 +1,8 @@
 /* What the ledger says about WHY a page of results ended (#27).
  *
- * PURE, AND THAT IS WHY IT IS ITS OWN FILE. No DOM, no imports, no state: it
- * maps a `/api/search` payload to the sentence the reader sees. `results.js`
+ * PURE, AND THAT IS WHY IT IS ITS OWN FILE. No DOM, no state, and no import but
+ * the equally pure fallback_copy.js: it maps a `/api/search` payload to the
+ * sentence the reader sees. `results.js`
  * cannot be executed outside a browser — it reaches for `document` on the first
  * line of its renderer — so a decision left inside it can only ever be grepped.
  * `tree_nav.js` was split out of `tree.js` for exactly this reason and
@@ -22,6 +23,8 @@
  * true.
  */
 
+import { SEARCH_FALLBACK, fallbackCopy } from "/static/js/fallback_copy.js";
+
 /* Mirrors `brain.ui.schemas.RANKING_*`. Duplicated across the language boundary
    — which is a real cost — rather than injected, because the alternative is a
    generated constants file for four strings. `tests/test_ui_ledger_status.py`
@@ -31,8 +34,11 @@ export const CEILING = "ceiling";
 export const UNKNOWN = "unknown";
 
 /* The message for an EMPTY result list. Never returns "", because an empty
-   ledger with no explanation is the defect. */
-export function emptyLedgerMessage(meta) {
+   ledger with no explanation is the defect. `query` names what was searched;
+   "Try fewer filters" is said only when `filtered` (U2-16: it used to be said
+   when no filter was set). The defaults keep the old sentence for a caller that
+   passes neither. */
+export function emptyLedgerMessage(meta, { filtered = true, query = "" } = {}) {
   const ranking = (meta && meta.ranking) || null;
   const status = ranking ? ranking.status : null;
 
@@ -52,7 +58,36 @@ export function emptyLedgerMessage(meta) {
   /* `exhausted`, and also the no-`ranking`-key case: a server older than #27
      must keep the message it always had rather than a new one it cannot
      justify. */
-  return "No notes matched. Try fewer filters.";
+  const what = query ? `No notes matched “${query}”.` : "No notes matched.";
+  return filtered ? `${what} Try fewer filters.` : what;
+}
+
+/* The meta line (U2-24): the count alone, "9 notes" / "1 note", never a timing.
+   `total_documents` is the match total; null (unknown) falls back to the rows. */
+export function resultCount(meta, rows) {
+  const total = meta && meta.total_documents != null ? meta.total_documents : rows;
+  return `${total} ${total === 1 ? "note" : "notes"}`;
+}
+
+/* A failed search in plain words (design review M7): a server error or no answer
+   gets a sentence, never the HTTP reason ("Internal Server Error"); a 4xx keeps
+   the route's own message, which is written for the reader (a bad date, an
+   unknown filter). `error` is api.js's: `status` is 0 or absent without a
+   response. */
+export function searchErrorText(error) {
+  const status = error && error.status;
+  if (!status) return "The search got no answer from brain ui. Is it still running?";
+  if (status >= 500) {
+    return "The search failed on the server. Run brain doctor if it keeps happening.";
+  }
+  return (error && error.message) || "The search could not run.";
+}
+
+/* The text-only notice for a `fallback_code` (U2-24): plain words, no exception
+   or class name (the server no longer sends any). The words live in
+   fallback_copy.js, shared with the Agent turn. */
+export function fallbackNotice(code) {
+  return fallbackCopy(SEARCH_FALLBACK, code);
 }
 
 /* A trailing note for a NON-EMPTY page that is nonetheless the end of what the

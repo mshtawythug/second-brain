@@ -118,10 +118,20 @@ _CORPUS_FREQ_THRESHOLD = 0.025
 class RelatedDoc:
     """One related document, as returned by :func:`compute_related`.
 
-    The public counterpart of :class:`_Neighbor` — the same six fields, named
+    The public counterpart of :class:`_Neighbor` — the same fields, named
     for a consumer rather than for the ranking internals (``id`` rather than
     ``document_id``). ``score`` is the blended RRF score: comparable *within*
     one result list, not across source documents.
+
+    ``snippet`` is the matching chunk, whitespace-collapsed and sliced to
+    :data:`SNIPPET_LENGTH` (what MCP ``brain_related`` sends). ``snippet_markdown``
+    is the same chunk with its line breaks kept, unsliced, for a caller that turns
+    it into plain text (``brain.ui.routes_related``, spec U2-05(a)): a collapsed
+    slice has lost the line starts that make ``##`` or ``- `` markup, so it cannot
+    be cleaned afterwards. It is the same body text ``snippet`` slices, behind the
+    same gate; no consumer serialises it as is (MCP lists its keys explicitly).
+    ``content_type`` is the document's own (``note``, ``transcript`` …), for the
+    rail's icon.
     """
 
     id: str
@@ -130,6 +140,8 @@ class RelatedDoc:
     source: str
     score: float
     snippet: str
+    snippet_markdown: str
+    content_type: str
 
 
 def compute_related(
@@ -230,6 +242,8 @@ def compute_related(
             source=neighbor.source,
             score=neighbor.score,
             snippet=neighbor.snippet,
+            snippet_markdown=neighbor.snippet_markdown,
+            content_type=neighbor.content_type,
         )
         for neighbor in neighbors
     ]
@@ -254,6 +268,8 @@ class _Neighbor:
     source: str
     score: float
     snippet: str
+    snippet_markdown: str
+    content_type: str
 
 
 def _eligible_source_docs(
@@ -387,7 +403,8 @@ def _neighbors_for_source(
     doc_ids = list(by_doc.keys())
     meta_rows = conn.execute(
         """
-        SELECT d.id::text, d.title, d.vault_path, COALESCE(s.kind, 'vault')
+        SELECT d.id::text, d.title, d.vault_path, COALESCE(s.kind, 'vault'),
+               d.content_type
         FROM documents d
         LEFT JOIN sources s ON s.id = d.source_id
         WHERE d.id = ANY(%s::uuid[])
@@ -395,7 +412,9 @@ def _neighbors_for_source(
         (doc_ids,),
     ).fetchall()
     meta = {
-        str(row[0]): (str(row[1] or ""), str(row[2] or ""), str(row[3] or "vault"))
+        str(row[0]): (
+            str(row[1] or ""), str(row[2] or ""), str(row[3] or "vault"), str(row[4] or "")
+        )
         for row in meta_rows
     }
 
@@ -403,7 +422,7 @@ def _neighbors_for_source(
     for doc_id, (score, raw_snippet) in by_doc.items():
         if doc_id not in meta:
             continue
-        title, vault_path, source_kind = meta[doc_id]
+        title, vault_path, source_kind, content_type = meta[doc_id]
         if not vault_path:
             continue
         snippet = _collapse_whitespace(raw_snippet)[:SNIPPET_LENGTH]
@@ -415,6 +434,8 @@ def _neighbors_for_source(
                 source=source_kind,
                 score=score,
                 snippet=snippet,
+                snippet_markdown=raw_snippet.strip(),
+                content_type=content_type,
             )
         )
 

@@ -60,14 +60,22 @@ def test_the_select_lists_the_offered_modes_and_sends_the_chosen_one(
     assert select.get_attribute("aria-describedby") == "agent-mode-hint"
     assert "entity graph" in page.locator("#agent-mode-hint").inner_text()
 
-    select.select_option("fuse")
+    # Chosen the way a reader does: through the designed picker (M5), which
+    # writes the hidden select. The select stays the value holder ask.js reads.
+    _pick(page, "Fuse: notes and the entity graph")
+    assert select.input_value() == "fuse"
     _ask_and_settle(ask_harness, "fused")
-    select.select_option("hybrid")
+    _pick(page, "Hybrid: notes only")
     _ask_and_settle(ask_harness, "plain")
 
     assert [body.get("mode") for body in ask_harness.fake.asks] == ["fuse", None]
     # A hybrid ask's body is unchanged from before UI-05: no mode key at all.
     assert set(ask_harness.fake.asks[-1]) == {"question", "no_loop"}
+
+
+def _pick(page: Any, label: str) -> None:
+    page.click("#agent-mode-picker")
+    page.locator("#agent-mode + .picker [role=option]", has_text=label).click()
 
 
 def test_the_select_is_hidden_when_only_hybrid_is_offered(ask_harness: AskHarness) -> None:
@@ -87,9 +95,9 @@ def test_a_follow_up_keeps_the_mode_of_its_turn(ask_harness: AskHarness) -> None
     _offer_all(ask_harness)
     ask_harness.open_tab()
     select = page.locator("#agent-mode")
-    select.select_option("local")
+    select.select_option("local", force=True)
     _ask_and_settle(ask_harness, "first")
-    select.select_option("hybrid")
+    select.select_option("hybrid", force=True)
 
     ask_harness.turn(0).locator("button.turn-follow-up").click()
     page.locator("#agent-follow-up").wait_for(state="visible")
@@ -125,7 +133,7 @@ def test_a_follow_up_sends_its_turns_mode_not_the_selects_value(
     page = ask_harness.page
     _offer_all(ask_harness)
     ask_harness.open_tab()
-    page.locator("#agent-mode").select_option("local")
+    page.locator("#agent-mode").select_option("local", force=True)
     _ask_and_settle(ask_harness, "first")
 
     ask_harness.turn(0).locator("button.turn-follow-up").click()
@@ -170,7 +178,7 @@ def test_an_unknown_mode_is_offered_under_its_own_name(ask_harness: AskHarness) 
     labels = page.locator("#agent-mode option").evaluate_all(
         "(os) => os.map((o) => [o.value, o.textContent])")
     assert labels == [["hybrid", "Hybrid: notes only"], ["global", "global"]]
-    page.locator("#agent-mode").select_option("global")
+    page.locator("#agent-mode").select_option("global", force=True)
     _ask_and_settle(ask_harness, "globed")
     assert ask_harness.fake.asks[-1]["mode"] == "global"
 

@@ -20,7 +20,7 @@ from typing import Any
 
 import psycopg
 
-from .brief_page import IS_GENERATED_PAGE_SQL, IS_REVIEW_PAGE_SQL
+from .brief_page import IS_BRIEF_PAGE_SQL, IS_GENERATED_PAGE_SQL, IS_REVIEW_PAGE_SQL
 from .queries import DocumentRow
 from .sensitivity import not_confidential_sql
 
@@ -157,6 +157,7 @@ def iter_ingested_docs(
     before: datetime,
     limit: int = 10,
     exclude_confidential: bool = False,
+    exclude_briefs: bool = False,
 ) -> list[IngestedDoc]:
     """Return documents ingested in ``[after, before]``, newest first.
 
@@ -169,12 +170,17 @@ def iter_ingested_docs(
 
     A weekly review page (:mod:`brain.brief_page`) is never a new capture: it is synced in as
     soon as it is written, so without this a re-run for the same week lists the page under its
-    own "New captures". Always on, because the weekly review is the only caller. Brief pages are
-    still listed, as BF-01 left this reader.
+    own "New captures". Always on, because the weekly review is the only caller.
+
+    ``exclude_briefs`` (BF-03) also drops published daily-brief pages, by ``IS_BRIEF_PAGE_SQL``
+    (the brief half of :func:`recent_captures`' generated-page signal): ``brain review weekly``
+    passes True, so its "New captures" list never shows a brief page. Defaults False.
     """
     where = ["d.ingested_at BETWEEN %s AND %s", f"NOT {IS_REVIEW_PAGE_SQL}"]
     if exclude_confidential:
         where.append(not_confidential_sql("d"))
+    if exclude_briefs:
+        where.append(f"NOT {IS_BRIEF_PAGE_SQL}")
     rows = conn.execute(
         f"""
         SELECT d.id::text, d.title, d.ingested_at, d.tags, s.kind

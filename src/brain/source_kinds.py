@@ -40,8 +40,8 @@ class InvalidSourceKind(BrainError):
 #: them. (The direction was stated backwards here until 2026-08-21, which matters:
 #: a reader treating this as the mirror edits one of the re-exports and expects the
 #: enum to change.) A new kind is added here and nowhere else in Python (RM-07).
-#: The front end keeps its own per-kind glyph tables (``SOURCE_ICONS`` in
-#: ``ui/static/js/results.js`` and ``discovery.js``), which a new kind also needs.
+#: The front end keeps its own per-kind icon map (``SOURCE_ICONS`` in
+#: ``ui/static/js/icons.js``), which a new kind also needs.
 #: ``calendar`` (RM-30): Google Calendar events, from ``brain ingest-calendar``.
 #: ``jira`` (RM-34) has no ingest code: the ``ingest-brain`` skill pipes issues
 #: from the Atlassian MCP connector into ``brain ingest-stdin --source jira``.

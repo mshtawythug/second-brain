@@ -28,6 +28,7 @@ from brain.sensitivity import CONFIDENTIAL
 from brain.ui import routes_links
 from brain.ui.app import create_app
 from brain.ui.context import UiContext
+from brain.vault.graph import BacklinkRow
 
 pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
 
@@ -221,7 +222,10 @@ def test_the_payload_carries_no_document_bodies(
     raw = client.get(f"/api/notes/{linked_corpus['A']}/links").text
     assert "body of" not in raw
     for row in _links_of(client, linked_corpus["A"])["backlinks"]:
-        assert set(row) == {"id", "title", "kind", "link_text", "link_kind", "rule", "weight"}
+        assert set(row) == {
+            "id", "title", "kind", "vault_path", "draft", "link_text", "link_texts",
+            "link_kind", "rule", "weight",
+        }
 
 
 # ------------------------------------------------------------ fails closed --
@@ -443,8 +447,11 @@ def test_every_projection_of_the_confidential_neighbour_is_gated(
         "wiki": {OPEN_NEIGHBOUR_TITLE}, "derived": set()
     }
     both_sealed = {SEALED_TITLE, SEALED_HIGH_TITLE}
+    # Backlinks are one row per document (U2-03): the sealed note links here AND
+    # is a derived partner, so its one row keeps the authored kind. The derived
+    # gate is still seen through the high-tier partner, which only derives.
     assert by_kind(permissive, "backlinks") == {
-        "wiki": {OPEN_NEIGHBOUR_TITLE, SEALED_TITLE}, "derived": both_sealed
+        "wiki": {OPEN_NEIGHBOUR_TITLE, SEALED_TITLE}, "derived": {SEALED_HIGH_TITLE}
     }
     assert by_kind(permissive, "outgoing") == {
         "wiki": {OPEN_NEIGHBOUR_TITLE, SEALED_TITLE}, "derived": both_sealed
@@ -472,3 +479,133 @@ def test_the_counts_follow_the_gate(
     assert strict["counts"] == {"backlinks": 1, "outgoing": 1}, strict["counts"]
     assert strict["counts"]["backlinks"] == len(strict["backlinks"])
     assert strict["counts"]["outgoing"] == len(strict["outgoing"])
+
+
+# ------------------------------------------------- U2-03: one row per document --
+
+DOC_D = "dddddddd-0000-4000-8000-00000000000d"
+DOC_E = "eeeeeeee-0000-4000-8000-00000000000e"
+
+
+def _doc_at(
+    conn: psycopg.Connection[Any], *, doc_id: str, title: str, vault_path: str, draft: bool
+) -> str:
+    """A document with an explicit path and draft flag (``_make_doc`` derives both)."""
+    conn.execute(
+        """
+        INSERT INTO documents
+          (id, title, content, content_hash, content_type, kind, vault_path, draft)
+        VALUES (%s, %s, %s, %s, 'note', 'vault', %s, %s)
+        """,
+        (doc_id, title, f"body of {title}", f"hash-{doc_id}", vault_path, draft),
+    )
+    return doc_id
+
+
+def _link_kind(
+    conn: psycopg.Connection[Any], *, src: str, dst: str, text: str, kind: str
+) -> None:
+    conn.execute(
+        """
+        INSERT INTO links
+          (src_document_id, dst_document_id, link_text, link_kind, display_text)
+        VALUES (%s, %s, %s, %s, %s)
+        """,
+        (src, dst, text, kind, None),
+    )
+
+
+def test_two_link_rows_from_one_document_are_one_backlink(
+    test_db: psycopg.Connection[Any],
+    client: TestClient, linked_corpus: dict[str, str]
+) -> None:
+    """U2-03: a page that links here in two forms is listed once, with both texts."""
+    a, b = linked_corpus["A"], linked_corpus["B"]
+    _link(test_db, src=a, dst=b, text="[[notes/vendor-evaluation|the vendor doc]]")
+    _link_kind(test_db, src=a, dst=b, text="![[Vendor Evaluation]]", kind="embed")
+
+    payload = _links_of(client, b)
+
+    assert [row["id"] for row in payload["backlinks"]] == [a]
+    row = payload["backlinks"][0]
+    assert row["link_kind"] == "wiki"
+    assert sorted(row["link_texts"]) == sorted([
+        "[[Vendor Evaluation]]",
+        "[[notes/vendor-evaluation|the vendor doc]]",
+        "![[Vendor Evaluation]]",
+    ])
+    assert payload["counts"]["backlinks"] == 1
+
+
+def test_an_authored_and_a_derived_edge_from_one_document_keep_the_authored_kind(
+    test_db: psycopg.Connection[Any],
+    client: TestClient, linked_corpus: dict[str, str]
+) -> None:
+    a, c = linked_corpus["A"], linked_corpus["C"]
+    _link(test_db, src=c, dst=a, text="[[Planning Sync]]")  # C ~ A is derived too
+
+    backlinks = _links_of(client, a)["backlinks"]
+
+    assert [(row["id"], row["link_kind"]) for row in backlinks] == [(c, "wiki")]
+    assert backlinks[0]["rule"] is None
+    assert backlinks[0]["weight"] is None
+
+
+def test_two_documents_with_one_title_stay_two_rows_told_apart_by_path(
+    test_db: psycopg.Connection[Any],
+    client: TestClient, linked_corpus: dict[str, str]
+) -> None:
+    b = linked_corpus["B"]
+    db = test_db
+    d = _doc_at(db, doc_id=DOC_D, title="Sam Sample", vault_path="people/Sam Sample.md",
+                draft=False)
+    e = _doc_at(db, doc_id=DOC_E, title="Sam Sample", vault_path="archive/Sam Sample.md",
+                draft=True)
+    _link(db, src=d, dst=b, text="[[Vendor Evaluation]]")
+    _link(db, src=e, dst=b, text="[[Vendor Evaluation]]")
+
+    payload = _links_of(client, b)
+    same = {row["id"]: row for row in payload["backlinks"] if row["title"] == "Sam Sample"}
+
+    assert set(same) == {d, e}
+    assert same[d]["vault_path"] == "people/Sam Sample.md"
+    assert same[e]["vault_path"] == "archive/Sam Sample.md"
+    assert (same[d]["draft"], same[e]["draft"]) == (False, True)
+    assert payload["counts"]["backlinks"] == len(payload["backlinks"]) == 3
+
+
+def test_no_shipped_backlink_has_an_unfilled_draft_or_path(
+    client: TestClient, linked_corpus: dict[str, str]
+) -> None:
+    """``None`` means "not filled", never "published" (spec U2-03): every row the
+    route ships, authored and derived alike, has both fields filled."""
+    rows = [
+        row
+        for key in ("A", "B", "C")
+        for row in _links_of(client, linked_corpus[key])["backlinks"]
+    ]
+
+    assert {row["link_kind"] for row in rows} == {"wiki", "derived"}
+    assert all(isinstance(row["draft"], bool) for row in rows), rows
+    assert all(isinstance(row["vault_path"], str) and row["vault_path"] for row in rows), rows
+
+
+def test_the_authored_row_wins_even_when_a_derived_row_comes_first() -> None:
+    """``backlinks_for`` happens to list authored rows first; the dedupe must not
+    depend on that order (a pure check of ``_dedupe_backlinks``)."""
+    derived = BacklinkRow(
+        src_document_id=DOC_A, src_title="Planning Sync", src_kind="vault", link_text="",
+        link_kind="derived", rule="shared_thread", weight=0.5,
+        vault_path="notes/planning-sync.md", draft=False,
+    )
+    authored = BacklinkRow(
+        src_document_id=DOC_A, src_title="Planning Sync", src_kind="vault",
+        link_text="[[Vendor Evaluation]]", link_kind="wiki",
+        vault_path="notes/planning-sync.md", draft=False,
+    )
+
+    rows = routes_links._dedupe_backlinks([derived, authored])
+
+    assert len(rows) == 1
+    assert (rows[0]["link_kind"], rows[0]["rule"], rows[0]["weight"]) == ("wiki", None, None)
+    assert rows[0]["link_texts"] == ["[[Vendor Evaluation]]"]

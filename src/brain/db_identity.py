@@ -17,6 +17,7 @@ import os
 
 import psycopg
 
+from brain.demo_identity import DEMO_DB_NAME
 from brain.errors import BrainError
 
 #: The prod database's ports (55432 current, 5433 historical) and name.
@@ -74,12 +75,16 @@ def effective_dbname(params: dict[str, str]) -> str:
         return ""
 
 
-#: The names a scratch database carries: the test instances' ``*_test`` and the
-#: ``brain demo`` sandbox's database (``brain.demo.DEMO_DB_NAME``, restated here
-#: because ``brain.demo`` imports this module; ``tests/test_db_identity.py`` pins
-#: the two equal).
+#: The names a scratch database carries: the test instances' ``*_test``, the
+#: per-worktree suite databases' ``second_brain_test_<suffix>`` (below), and the
+#: ``brain demo`` sandbox's database (:data:`brain.demo_identity.DEMO_DB_NAME`, read
+#: from that import-free leaf because ``brain.demo`` itself imports this module).
 _SCRATCH_DB_SUFFIX = "_test"
-_DEMO_DB_NAME = "second_brain_demo"
+#: The per-worktree suite databases are named ``second_brain_test_<suffix>``, which
+#: does not end in ``_test``. Matched as this name plus ``_``, never as a bare
+#: prefix, so ``second_brain_testing`` is not scratch (the bare name itself already
+#: ends in ``_test``).
+_SCRATCH_DB_PREFIX = "second_brain_test"
 
 
 def is_prod_target(ports: list[int], dbname: str) -> bool:
@@ -96,7 +101,8 @@ def is_scratch_db(database_url: str) -> bool:
 
     Every condition must hold: the DSN parses; no ``service`` (in the DSN or
     ``PGSERVICE``) can fill in fields this check cannot see; :func:`is_prod_target`
-    is False; and the effective database name ends in ``_test`` or is the demo's.
+    is False; and the effective database name ends in ``_test``, starts with
+    ``second_brain_test_``, or is the demo's.
     Any doubt returns False, so a caller that skips work for scratch databases can
     only ever skip it for one.
     """
@@ -108,6 +114,16 @@ def is_scratch_db(database_url: str) -> bool:
         dbname = effective_dbname(params)
     except BrainError:
         return False
+    # Prod is checked first and wins whatever the name says.
     if is_prod_target(ports, dbname):
         return False
-    return dbname.endswith(_SCRATCH_DB_SUFFIX) or dbname == _DEMO_DB_NAME
+    return _is_scratch_name(dbname)
+
+
+def _is_scratch_name(dbname: str) -> bool:
+    """Whether ``dbname`` is a scratch name; :func:`is_scratch_db` checks prod first."""
+    return (
+        dbname == DEMO_DB_NAME
+        or dbname.endswith(_SCRATCH_DB_SUFFIX)
+        or dbname.startswith(f"{_SCRATCH_DB_PREFIX}_")
+    )

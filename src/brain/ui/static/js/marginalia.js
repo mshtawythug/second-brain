@@ -1,73 +1,57 @@
-/* The marginalia block: breadcrumbs and a table of contents for the open note.
+/* The "Table of contents" card (U2-13): the open note's headings, in the rail.
  *
- * WHERE IT ATTACHES, AND WHY THERE. `#inspector` is the only container the
- * reading surface has: `.shell` is a three-column grid (rail | ledger |
- * inspector) declared in index.html and layout.css, and BOTH of those files are
- * integrator-owned for the whole of phase 2. A true right-hand marginalia
- * *column* needs a fourth grid track and a DOM slot, so this module does the
- * one thing it can do without touching either: it places its own
- * `<aside class="marginalia">` in `.inspector`.
+ * A CARD IN THE NOTE'S RAIL (U2-12), placed by `placeInspectorBlock` (dom.js),
+ * which holds the one order of the cards. The breadcrumbs it used to open with
+ * live in the note header now (U2-11, js/note_header.js), so this card is the
+ * outline and nothing else: a note with no headings draws NO card, rather than
+ * a heading over an empty list.
  *
- * PLACED AFTER THE NOTE, and that is load-bearing rather than incidental.
- * `.inspector` is `grid-template-rows: auto 1fr` — the first child gets `auto`, the second
- * `1fr`, and any further child an implicit `auto` row. `.note-head` must keep
- * `auto` and `.note-body`/`.editor` must keep `1fr` (layout.css records the
- * measurement behind that: an explicit height defeats grid's `stretch` but is
- * only a base size under `flex-grow`, which is what makes `resize: vertical` on
- * the editor mean anything). Inserting this block anywhere earlier hands the
- * `1fr` track to the wrong child and pushes the body to the foot of the pane.
- * Placing it after the note is also what layout.css's `.inspector > * {
- * align-self: start }` explicitly anticipates: "the NEXT child added here is
- * safe".
+ * THE CARD. A disclosure header (a button carrying `aria-expanded`, with a
+ * chevron that turns when collapsed), then one `<ol>` whose left border is the
+ * single rail line. Each entry is indented by its depth below the note's
+ * shallowest heading, so indentation is monotone in level whatever level the
+ * note starts at. The collapsed state lasts for the session, not across reloads
+ * (the old site's TOC was not persisted either).
  *
- * IT DOES NOT APPEND, IT PLACES. This block, the graph and the related rail
- * each re-render when their own fetch resolves, so a bare `host.appendChild`
- * made the order on screen the order the network answered in — a late
- * `/links` response put the marginalia below the graph. `placeInspectorBlock`
- * (dom.js) holds the one order (marginalia, graph, related) and inserts this
- * block before any block that ranks after it, never before the note.
+ * THE CURRENT SECTION is the last heading whose top is above 30% of the note
+ * scroller's height. An IntersectionObserver whose root is that scroller,
+ * shrunk to its top 30%, fires whenever a heading crosses that line or leaves
+ * the top, which are the only moments the answer can change; the callback then
+ * measures. It is marked with `aria-current="location"` on the link (announced)
+ * and `data-current` on its row (the accent mark on the rail line), one at a
+ * time. A click scrolls the body, moves focus to the heading, and holds the mark
+ * on the clicked entry until the reader scrolls: a short section's next heading
+ * can sit above the line too, a last one may never reach it, and the reader
+ * asked for this one.
  *
- * SUBSCRIBER ORDER IS A WIRING CONTRACT. `renderInspector` rebuilds `#inspector`
- * from scratch on every dispatch (`host.textContent = ""`), so this renderer
- * must run AFTER it or its block is wiped the instant it is drawn. main.js
- * registers `subscribe(renderInspector)` last of the three at boot, so
- * `wireMarginalia()` must be called AFTER that line — not alongside
- * `wirePalette()` above it. Getting this backwards does not error; the feature
- * simply never appears. The integration note on the task records the same
- * constraint.
+ * SUBSCRIBER ORDER. main.js wires this after subscribe(renderInspector): this
+ * renderer reads the heading anchors renderInspector has just drawn.
  *
  * NO innerHTML ANYWHERE. Every node is built with `el()` from dom.js, which
  * sets `textContent`. Heading text arrives from the server as a plain string
- * (`extract_headings` returns the heading's text content, not its markup), and
- * it is inserted as text, never parsed.
+ * (`extract_headings` returns the heading's text content, not its markup).
  */
 
-import { $, el, placeInspectorBlock } from "/static/js/dom.js";
-import { perNoteFetch } from "/static/js/note_fetch.js";
+import { el, placeInspectorBlock, railCard, railHost } from "/static/js/dom.js";
+import { icon } from "/static/js/icons.js";
 import { state, subscribe } from "/static/js/store.js";
 
+const HEADING = "Table of contents";
+const LIST_ID = "toc-list";
+/* The current-section line, as a fraction of the scroller's height (U2-13). */
+const CURRENT_LINE = 0.3;
+/* Sub-pixel scroll rounding is not the reader scrolling. */
+const PIN_SLACK_PX = 1;
+
 let wired = false;
+/* Session-only, so it survives the re-render every dispatch causes. */
+let collapsed = false;
+/* The live observer and the clicked heading it holds the mark on, if any. */
+let tracker = { observer: null, unlisten: null, pinnedId: null, pinnedAt: null, noteId: null };
 
-/* The backlink rows for a note, through the shared per-note fetch (note_fetch.js
- * — read its header for the cache, the revision key, the failure sentinel and
- * the stale-response guard). What is THIS module's: the rows are
- * `payload.backlinks`, and a FAILED fetch caches `[]` — an empty rail, i.e.
- * none — where the graph and the related rail cache `null`. */
-const fetchBacklinks = perNoteFetch({
-  endpoint: "links",
-  normalise: (payload) => (
-    Array.isArray(payload && payload.backlinks) ? payload.backlinks : []
-  ),
-  failed: [],
-  rerender: () => renderMarginalia(),
-});
-
-/* Idempotent by design, and that idempotence is now LOAD-BEARING rather than
- * anticipatory: main.js's boot() calls this, AND the browser harness calls it
- * again from page.evaluate (it was written while index.html and main.js were
- * integrator-owned and it must not edit them). Both calls happen on every test
- * run, so the second must be a no-op rather than a second subscriber drawing a
- * second TOC over the first. Same contract as wirePalette(). */
+/* Idempotent by design: main.js's boot() calls this, and the browser harness
+ * may call it again from page.evaluate. The second call must be a no-op rather
+ * than a second subscriber drawing a second card over the first. */
 export function wireMarginalia() {
   if (wired) return;
   wired = true;
@@ -79,139 +63,89 @@ export function wireMarginalia() {
  *
  * DEFECT S4 LIVES ON THIS LINE. `notes_service.read_note` renders
  * `strip_redundant_title_heading(body, title)` and extracts headings from that
- * SAME stripped string, so `note.headings` is in agreement with `note.html` by
+ * SAME stripped string, so `note.headings` agrees with `note.html` by
  * construction. A TOC that synthesised its own leading entry from `note.title`
- * — which is exactly what the unstripped body would have yielded — would open
- * with a link to an anchor the rendered HTML does not contain. So: no
- * synthesised entries, and nothing derived from `note.body` (which is the raw,
- * UNSTRIPPED markdown source).
+ * would open with a link to an anchor the rendered HTML does not contain. So:
+ * no synthesised entries, and nothing derived from `note.body`.
  */
 function tocEntries(note) {
   return Array.isArray(note.headings) ? note.headings : [];
 }
 
-function breadcrumbTrail(note) {
-  return (note.vault_path || "").split("/").filter(Boolean);
-}
-
 export function renderMarginalia() {
-  const host = $("inspector");
+  const host = railHost();
   if (!host) return;
 
-  /* Remove our own previous block before deciding whether to draw a new one.
-     renderInspector's wipe usually does this for us, but not every dispatch
-     that changes OUR inputs rebuilds the inspector, and a stale TOC describing
-     the previously-open note is worse than none. */
+  /* Our own previous card goes first: the rail is outside the inspector, so
+     renderInspector's wipe never reaches it, and a TOC describing the
+     previously open note is worse than none. Its observer goes with it. */
+  stopTracking();
   const stale = host.querySelector(".marginalia");
   if (stale) stale.remove();
 
   const note = state.note;
-  /* Three reasons to draw nothing. `editing` is the interesting one: the editor
-     wants the 1fr track to itself, and a table of contents beside a textarea of
-     raw markdown describes a rendering the reader is not looking at. */
+  /* Editing: a TOC beside a textarea of raw markdown describes a rendering
+     the reader is not looking at. Withheld: nothing about it is drawn. */
   if (!note || state.editing || note.withheld) return;
 
-  const headings = tocEntries(note);
-  const crumbs = breadcrumbTrail(note);
-  /* No headings and no path is not an empty rail — it is no rail. An empty
-     <nav> is chrome that promises a table of contents and delivers a blank. */
-  if (!headings.length && !crumbs.length) return;
-
-  const aside = el("aside", "marginalia");
-  aside.setAttribute("aria-label", "Note contents");
-
-  if (crumbs.length) aside.appendChild(renderBreadcrumbs(crumbs));
-  if (headings.length) aside.appendChild(renderToc(headings));
-
-  placeInspectorBlock(host, aside);
-
-  /* LAST, and deliberately NOT awaited. The note is already in the DOM by the
-     time this runs; the backlinks are a second request that must never stand
-     between the reader and the note they asked for. See attachBacklinks. */
-  attachBacklinks(note, aside);
-}
-
-/* The backlinks rail: which documents link INTO the open note.
- *
- * SYNCHRONOUS WHEN CACHED, one fetch otherwise — `fetchBacklinks` answers from
- * its cache or starts the request and answers `undefined`. When the answer
- * lands it re-renders the whole marginalia rather than appending to this
- * `aside`, which may be detached by then.
- *
- * NOT AWAITED, and that is the T14 requirement rather than a style choice. The
- * note body is painted by renderInspector before this runs; making the rail's
- * request block would put a second round trip between the reader and a note
- * that is already fetched and ready. A blocking form is the mutation this is
- * tested against.
- *
- * SILENT ON FAILURE — no toast, no placeholder, no empty rail; see
- * note_fetch.js.
- */
-function attachBacklinks(note, aside) {
-  const rows = fetchBacklinks(note);
-  if (rows !== undefined && rows.length) aside.appendChild(renderBacklinks(rows));
-}
-
-function renderBacklinks(rows) {
-  const nav = el("nav", "backlinks-rail");
-  nav.setAttribute("aria-label", "Linked from");
-  nav.appendChild(el("h2", "rail-heading", "Linked from"));
-
-  const list = el("ul");
-  for (const row of rows) {
-    const item = el("li");
-    /* The TITLE, not the link text. `link_text` is what the AUTHOR typed inside
-       the brackets — an alias, a partial, sometimes a lower-cased fragment —
-       and a rail that showed it would name the same document differently on
-       every page that links to it. The title is the document's own name. */
-    const link = el("a", null, row.title);
-    link.setAttribute("href", `?id=${encodeURIComponent(row.id)}`);
-    link.dataset.noteId = row.id;
-    /* `derived` edges are computed, not authored, so they are marked: a reader
-       deciding whether a connection is one they made needs to see which are
-       theirs. The attribute carries it rather than a class, so the distinction
-       survives restyling. */
-    if (row.link_kind) link.dataset.linkKind = row.link_kind;
-    link.addEventListener("click", (event) => {
-      event.preventDefault();
-      openNoteById(row.id);
-    });
-    item.appendChild(link);
-    list.appendChild(item);
+  /* A pin belongs to the note it was clicked in. */
+  if (tracker.noteId !== note.id) {
+    tracker = { ...tracker, pinnedId: null, pinnedAt: null, noteId: note.id };
   }
 
-  nav.appendChild(list);
-  return nav;
+  const headings = tocEntries(note);
+  if (!headings.length) return;
+
+  const card = railCard("section", "marginalia", HEADING);
+  const nav = renderToc(headings);
+  card.replaceChild(renderDisclosure(nav), card.querySelector(".rail-heading"));
+  card.appendChild(nav);
+  placeInspectorBlock(host, card);
+  trackCurrentSection(nav, headings);
 }
 
-/* Imported lazily, at click time, to keep this module out of the
-   inspector <-> tree import cycle that store.js's header documents. */
-async function openNoteById(id) {
-  const inspector = await import("/static/js/inspector.js");
-  inspector.openNote(id);
+/* The card's heading, as the disclosure's button. The `<h2>` stays the
+   heading (one heading style for every card, U2-06); the button inside it is
+   the control. */
+function renderDisclosure(nav) {
+  const heading = el("h2", "rail-heading");
+  const toggle = el("button", "toc-toggle");
+  toggle.type = "button";
+  toggle.setAttribute("aria-controls", LIST_ID);
+  toggle.append(icon("chevron-down", { className: "toc-chevron" }), HEADING);
+  const apply = () => {
+    toggle.setAttribute("aria-expanded", String(!collapsed));
+    nav.toggleAttribute("hidden", collapsed);
+  };
+  toggle.addEventListener("click", () => {
+    collapsed = !collapsed;
+    apply();
+  });
+  apply();
+  heading.appendChild(toggle);
+  return heading;
 }
 
-function renderBreadcrumbs(crumbs) {
-  const nav = el("nav", "breadcrumbs");
-  nav.setAttribute("aria-label", "Vault location");
-  const list = el("ol");
-  for (const segment of crumbs) list.appendChild(el("li", null, segment));
-  nav.appendChild(list);
-  return nav;
+/* A heading's level, 1 when the payload's is missing or not a number. */
+function levelOf(heading) {
+  return Number(heading.level) || 1;
 }
 
 function renderToc(headings) {
   const nav = el("nav", "toc");
+  nav.id = LIST_ID;
   nav.setAttribute("aria-label", "On this page");
   const list = el("ol");
+  /* Depth below the shallowest heading, never negative: a note that starts at
+     h3 is not indented under an h2 it does not have, and a note that jumps
+     h2 -> h4 is indented by two steps, as written (no nesting is invented). */
+  const minLevel = Math.min(...headings.map(levelOf));
 
   for (const heading of headings) {
     const item = el("li");
-    /* The level drives indentation in CSS rather than nested <ol>s. Markdown
-       heading levels are not guaranteed to nest properly — a document may jump
-       h2 -> h4 — and building real nesting from a flat, possibly-skipping
-       sequence invents a hierarchy the author did not write. */
     item.dataset.level = String(heading.level);
+    const depth = Math.max(0, levelOf(heading) - minLevel);
+    item.style.setProperty("--toc-depth", String(depth));
 
     const link = el("a", null, heading.text);
     link.setAttribute("href", `#${heading.id}`);
@@ -226,27 +160,128 @@ function renderToc(headings) {
 }
 
 function onTocClick(event, nav, headingId) {
-  /* preventDefault because the default action is a HASH NAVIGATION, and the
-     hash is not what this feature is. The browser writes location.hash whether
-     or not the target exists and whether or not anything moved, so relying on
-     it would make a TOC that links to nothing indistinguishable from one that
-     works. Scrolling is performed explicitly below, against the element. */
+  /* preventDefault because the default action is a HASH NAVIGATION, which the
+     browser performs whether or not the target exists; scrolling is done
+     explicitly below, against the element. */
   event.preventDefault();
 
   const target = document.getElementById(headingId);
-  /* Absent target: mark nothing, scroll nothing. This is the S4 case, and
-     failing silently here rather than throwing keeps one bad entry from
-     breaking the rest of the rail — the browser test is what makes the
-     condition visible, not a console error the reader never sees. */
+  /* Absent target (the S4 case): mark nothing, scroll nothing, and keep one
+     bad entry from breaking the rest of the card. */
   if (!target) return;
 
   target.scrollIntoView({ block: "start" });
+  /* A heading is not focusable by default; -1 makes it a focus target without
+     adding it to the tab order. preventScroll: the line above did the scroll. */
+  if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+  target.focus({ preventScroll: true });
+  /* The pin holds until the READER scrolls: the scroll position the click left
+     is recorded, and any later position releases it (the scroll events of the
+     click's own jump land after this line and still read this position). */
+  tracker = { ...tracker, pinnedId: headingId, pinnedAt: scrollTopOf(scrollerOf(target)) };
+  markCurrent(nav, headingId);
+}
 
-  /* aria-current, not a class alone: the TOC is a navigation landmark, so the
-     active entry has to be announced to a screen reader rather than merely
-     tinted for a sighted one. */
-  for (const other of nav.querySelectorAll("a[aria-current]")) {
-    other.removeAttribute("aria-current");
+/* Mark `headingId`'s entry current, and only it. `null` marks none. When the
+   mark moves, the card (which scrolls on its own past 40vh, aside.css) is
+   scrolled just enough to show it: a mark the reader cannot see marks nothing. */
+function markCurrent(nav, headingId) {
+  let marked = null;
+  for (const link of nav.querySelectorAll("a[data-heading-id]")) {
+    const current = link.dataset.headingId === headingId;
+    if (current) {
+      if (!link.hasAttribute("aria-current")) marked = link;
+      link.setAttribute("aria-current", "location");
+    } else {
+      link.removeAttribute("aria-current");
+    }
+    link.parentElement.toggleAttribute("data-current", current);
   }
-  event.currentTarget.setAttribute("aria-current", "location");
+  if (marked) revealInCard(nav.closest(".marginalia"), marked);
+}
+
+/* Scroll `card` (only `card`, never the page or the rail) so `link` is inside
+   its visible box. */
+function revealInCard(card, link) {
+  if (!card || card.scrollHeight <= card.clientHeight) return;
+  const box = card.getBoundingClientRect();
+  const row = link.getBoundingClientRect();
+  if (row.top < box.top) card.scrollTop -= box.top - row.top;
+  else if (row.bottom > box.bottom) card.scrollTop += row.bottom - box.bottom;
+}
+
+/* The nearest ancestor that scrolls vertically (the note pane, #inspector), or
+   null for the viewport. */
+function scrollerOf(node) {
+  for (let up = node.parentElement; up; up = up.parentElement) {
+    const flow = getComputedStyle(up).overflowY;
+    if (flow === "auto" || flow === "scroll") return up;
+  }
+  return null;
+}
+
+function scrollTopOf(scroller) {
+  return scroller ? scroller.scrollTop : window.scrollY;
+}
+
+function rootBox(root) {
+  return root ? root.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+}
+
+/* The id of the last heading whose top is above the current-section line, or
+   null for none. A clicked (pinned) heading wins until the reader scrolls away
+   from where the click left the pane: a short section's next heading can be
+   above the line too, and a last, short section may never reach it, but the
+   reader asked for this one. Once the reader scrolls, the rule decides again. */
+function currentHeadingId(targets, root) {
+  const box = rootBox(root);
+  const line = box.top + (box.bottom - box.top) * CURRENT_LINE;
+  const pinned = targets.find((target) => target.id === tracker.pinnedId);
+  if (pinned) {
+    if (Math.abs(scrollTopOf(root) - tracker.pinnedAt) <= PIN_SLACK_PX) return pinned.id;
+    tracker = { ...tracker, pinnedId: null, pinnedAt: null };
+  }
+  let current = null;
+  for (const target of targets) {
+    if (target.getBoundingClientRect().top <= line) current = target.id;
+  }
+  return current;
+}
+
+function trackCurrentSection(nav, headings) {
+  const targets = headings
+    .map((heading) => document.getElementById(heading.id))
+    .filter(Boolean);
+  if (!targets.length) return;
+  const root = scrollerOf(targets[0]);
+  const update = () => markCurrent(nav, currentHeadingId(targets, root));
+  if (typeof IntersectionObserver === "function") {
+    const below = `-${Math.round((1 - CURRENT_LINE) * 100)}%`;
+    const observer = new IntersectionObserver(update, {
+      root, rootMargin: `0px 0px ${below} 0px`, threshold: [0, 1],
+    });
+    for (const target of targets) observer.observe(target);
+    tracker = { ...tracker, observer };
+  }
+  /* The observer fires only when a heading crosses the band, and a reader
+     scrolling near a clicked heading the pane cannot bring up to the line (the
+     last, short section) may cross none: while a heading is pinned, every
+     scroll re-decides, at most once a frame (currentHeadingId keeps the pin
+     until the position moves off the one the click left). */
+  const scroller = root || window;
+  let queued = false;
+  const onScroll = () => {
+    if (!tracker.pinnedId || queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; update(); });
+  };
+  scroller.addEventListener("scroll", onScroll, { passive: true });
+  tracker = { ...tracker, unlisten: () => scroller.removeEventListener("scroll", onScroll) };
+  update();
+}
+
+function stopTracking() {
+  if (tracker.observer) tracker.observer.disconnect();
+  if (tracker.unlisten) tracker.unlisten();
+  tracker = { ...tracker, observer: null, unlisten: null };
 }
