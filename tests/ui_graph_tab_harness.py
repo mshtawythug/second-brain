@@ -83,6 +83,16 @@ def _derived(a: str, b: str, rule: str, weight: float,
     return edge
 
 
+def wide_hub_graph() -> dict[str, Any]:
+    """Phone design probe with a wide hub and more than eight long relations."""
+    nodes = [node(ROOT_ID, "W" * 34 + " Atlas")]
+    edges = []
+    for i in range(1, 13):
+        nodes.append(node(nid(i), f"Synthetic meeting note {i:04d} with a deliberately long title"))
+        edges.append(_derived(ROOT_ID, nid(i), "shared_participant", 0.4, {"shared_count": 3}))
+    return payload(nodes, edges)
+
+
 def local_graph(depth: int = 1) -> dict[str, Any]:
     """A rooted payload: the root at distance 0, twelve neighbours at 1."""
     nodes = [node(ROOT_ID, "Planning Sync", distance=0)]

@@ -758,13 +758,10 @@ _SOURCES = ("krisp", "slack", "gmail", "manual", "calendar")
 
 
 def _five_source_api(hidden: int, sources: int = 5) -> H.Api:
-    """The clique, spread over five sources (the preview corpus has five), with a
-    5-digit hidden count: the widest toolbar a real corpus shows."""
-    api = _clique_api()
-    graph = H.clique_graph()
+    """Exercise source chips and a five-digit count without a large layout."""
+    graph = H.small_graph()
     nodes = [{**n, "source": _SOURCES[i % sources]} for i, n in enumerate(graph["nodes"])]
-    api.stubs["/api/graph"] = {**graph, "nodes": nodes, "hidden_derived": hidden}
-    return api
+    return H.Api(graph={**graph, "nodes": nodes, "hidden_derived": hidden})
 
 
 def _rows_of(pg: Any) -> dict[str, int]:
@@ -776,23 +773,29 @@ def _rows_of(pg: Any) -> dict[str, int]:
             for name, c in rows["items"]}
 
 
-@pytest.mark.parametrize(("width", "sources"), [(1280, 5), (1440, 5), (1599, 1)])
-@pytest.mark.parametrize("mode", ["global", "plain"])
-def test_the_toolbar_keeps_two_deliberate_rows_at_1280_to_1599(
+@pytest.mark.parametrize(("width", "sources"), [
+    (1280, 5), (1440, 5), (1599, 1), (1680, 5), (1920, 5)])
+@pytest.mark.parametrize("mode", ["global", "plain", "workbench"])
+def test_the_toolbar_keeps_deliberate_rows_from_1280(
     page_for: Any, mode: str, width: int, sources: int
 ) -> None:
     """GS-00b design review of MINOR-A (MINOR-6): one row cannot hold every filter
-    group for a real corpus, so at 1280-1599 px the fixed-width controls share row
+    group for a real corpus, so at >=1280 px the fixed-width controls share row
     one (mode, search, Show unconnected, All links, Colour by, the tools) and the
     groups that grow with the corpus (Tier, Source) take row two, even at 1599 with
     one source, where Tier alone would fit row one. Plain, with no Tier or Source,
     stays one row. Nothing folds above 780."""
-    page = page_for(_five_source_api(33_288, sources), viewport={"width": width, "height": 900})
+    # Workbench always uses the full graph, so offer it the same five sources.
+    api = _five_source_api(0 if mode == "workbench" else 33_288, sources)
+    page = page_for(api, viewport={"width": width, "height": 900})
     H.open_tab(page.pg)
-    if mode == "plain":
-        page.pg.click('#tab-graph .graph-modes [data-value="plain"]')
+    if mode != "global":
+        page.pg.click(f'#tab-graph .graph-modes [data-value="{mode}"]')
+        page.pg.wait_for_selector(
+            f'#tab-graph .graph-modes [data-value="{mode}"][aria-pressed="true"]')
         page.pg.wait_for_function(H.READY)
-    _wait_switch_text(page.pg, "All links \u00b7 33,288 hidden")
+    if mode != "workbench":
+        _wait_switch_text(page.pg, "All links \u00b7 33,288 hidden")
 
     rows = _rows_of(page.pg)
 
@@ -803,9 +806,14 @@ def test_the_toolbar_keeps_two_deliberate_rows_at_1280_to_1599(
         assert {"graph-tags", "graph-switch", "graph-tools"} <= first, rows
         return
     assert set(rows.values()) == {0, 1}, rows
-    assert {"graph-modes", "graph-search", "graph-switch", "graph-colour",
-            "graph-tools"} <= first, rows
+    assert {"graph-modes", "graph-search", "graph-colour", "graph-tools"} <= first, rows
+    if mode == "global":
+        assert "graph-switch" in first, rows
     assert rows["graph-tiers"] == 1 and rows["graph-sources"] == 1, rows
+    gap = page.pg.eval_on_selector("#tab-graph .graph-toolbar", """bar =>
+        bar.querySelector('.graph-tiers').getBoundingClientRect().top -
+        bar.querySelector('.graph-tools').getBoundingClientRect().bottom""")
+    assert 0 <= gap <= 6, gap
     chips = page.pg.eval_on_selector_all(
         "#tab-graph .graph-tiers .graph-chip, #tab-graph .graph-sources .graph-chip",
         "cs => cs.map((c) => { const r = c.getBoundingClientRect();"
@@ -813,7 +821,7 @@ def test_the_toolbar_keeps_two_deliberate_rows_at_1280_to_1599(
     assert len(chips) == 3 + 1 + sources and all(chips), "every chip is visible"
 
 
-@pytest.mark.parametrize("width", [1280, 1360, 1599])
+@pytest.mark.parametrize("width", [1280, 1360, 1599, 1680, 1920])
 def test_local_keeps_two_deliberate_rows_with_depth_on_the_second(
     page_for: Any, width: int
 ) -> None:
@@ -838,7 +846,10 @@ def test_local_keeps_two_deliberate_rows_with_depth_on_the_second(
     assert set(rows.values()) == {0, 1}, rows
     assert {"graph-modes", "graph-search", "graph-tools"} <= {
         k for k, r in rows.items() if r == 0}, rows
-    assert rows["graph-depth"] == 1 and rows["graph-sources"] == 1, rows
+    assert rows["graph-depth"] == rows["graph-tiers"] == rows["graph-sources"] == 1, rows
+    assert page.pg.eval_on_selector("#tab-graph .graph-toolbar", """bar =>
+        bar.querySelector('.graph-depth').getBoundingClientRect().right <=
+        bar.querySelector('.graph-tiers').getBoundingClientRect().left""")
 
 
 @pytest.mark.parametrize(("width", "mode", "shown"), [
@@ -942,3 +953,44 @@ def test_the_hover_tooltip_draws_above_the_legend(page_for: Any) -> None:
     }""")
 
     assert on_top
+
+
+def test_phone_workbench_hover_keeps_the_relation_count_visible(page_for: Any) -> None:
+    """GS-00b NIT-E: the ninth line must fit inside the phone's visible canvas."""
+    page = page_for(H.Api(graph=H.wide_hub_graph()), viewport={"width": 375, "height": 812})
+    H.open_tab(page.pg)
+    page.pg.click('#tab-graph .graph-modes [data-value="workbench"]')
+    page.pg.wait_for_function("() => document.querySelector('#tab-graph .graph-body')"
+                              ".dataset.mode === 'workbench'")
+    page.pg.wait_for_function(H.READY)
+    hub = next(lab for lab in H.debug(page.pg)["labels"] if lab["id"] == H.ROOT_ID)
+    assert hub["text"].startswith("…") and hub["text"].endswith("Atlas"), hub
+
+    page.pg.mouse.move(*H.node_at(page.pg, H.ROOT_ID))
+    tip = page.pg.locator("#tab-graph .graph-tooltip:not([hidden])")
+    tip.wait_for()
+    assert tip.locator("span").count() == 9
+    assert tip.locator("span").last.inner_text() == "+4 more"
+    bounds = tip.evaluate("""tip => {
+      const canvas = document.querySelector('#tab-graph .graph-canvas').getBoundingClientRect();
+      const box = tip.getBoundingClientRect();
+      const footer = tip.lastElementChild.getBoundingClientRect();
+      return [canvas.left, box.left, box.right, canvas.right, canvas.top, box.top,
+              footer.top, footer.bottom, box.bottom, Math.min(canvas.bottom, innerHeight)];
+    }""")
+    left, x0, x1, right, top, y0, last_top, last_bottom, y1, bottom = bounds
+    assert left <= x0 < x1 <= right and top <= y0 < last_top < last_bottom <= y1 <= bottom, bounds
+
+
+@pytest.mark.parametrize("width", [781, 1024, 1279])
+def test_plain_toolbar_on_tablets_is_one_row(page_for: Any, width: int) -> None:
+    page = page_for(_five_source_api(33_288), viewport={"width": width, "height": 900})
+    H.open_tab(page.pg)
+    page.pg.click('#tab-graph .graph-modes [data-value="plain"]')
+    _wait_switch_text(page.pg, "All links · 33,288 hidden")
+    page.pg.wait_for_selector("#tab-graph .graph-tags")
+    rows = _rows_of(page.pg)
+    assert set(rows.values()) == {0}, rows
+    assert page.pg.is_hidden("#graph-filters-toggle")
+    assert page.pg.eval_on_selector(
+        "#tab-graph .graph-toolbar", "bar => bar.scrollWidth <= innerWidth")

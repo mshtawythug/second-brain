@@ -20,6 +20,7 @@ pytestmark = pytest.mark.nodb
 
 HARNESS = r"""
 import * as M from "./graph_model.mjs";
+import { graphemes } from "./graph_labels.mjs";
 
 const failures = [];
 function eq(actual, expected, what) {
@@ -169,6 +170,12 @@ const longIds = Array.from({ length: 16 }, (_, i) => id(200 + i));
 const longTitles = new Map(longIds.map((x, i) => [x, `${prefix}item ${i} and more`]));
 const longLabels = M.hubLabels(longTitles, longIds);
 eq(new Set(longLabels.values()).size, 16, "16 hubs sharing a 159-grapheme prefix read apart");
+/* Colliding labels share the cut point. Even the widest item number has two digits. */
+const maxLongLabel = graphemes(`${prefix}item 15…`).length;
+for (const [i, key] of longIds.entries()) {
+  ok(graphemes(longLabels.get(key)).length <= maxLongLabel,
+     `H1: label ${i} exceeds the two-digit item and ellipsis budget (${maxLongLabel} graphemes)`);
+}
 /* One step: a label the default cut leaves distinct keeps it ("…6 and more"); one
    that collides gets a head run past the shared prefix to the end of the first
    word that differs, keeping "item N" whole. The old search grew the length 4 at a

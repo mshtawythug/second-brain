@@ -89,6 +89,9 @@ function separate(group, parts, cut, max) {
   let wordEnd = head;
   for (const id of group) {
     const p = parts.get(id);
+    /* For "item 1" versus "item 11", the distinguishing grapheme of
+       the shorter number is a space. Do not absorb the following word. */
+    if (/\s/u.test(p[head - 1])) continue;
     let e = head;
     while (e < p.length && !/\s/u.test(p[e])) e++;
     wordEnd = Math.max(wordEnd, e);

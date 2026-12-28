@@ -291,7 +291,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--s-1);
-  max-width: 16.25rem;
+  max-width: min(100%, 16.25rem);
   padding: var(--s-2) var(--s-3);
   border: var(--hair);
   border-radius: var(--radius);
@@ -302,6 +302,15 @@
   overflow-wrap: anywhere;
 }
 .graph-tooltip[hidden] { display: none; }
+/* A short visible canvas may have room for only one or two lines per relation.
+   Preserve the final count even when the relation titles are very long. */
+.graph-tooltip[data-lines] .graph-tooltip-line {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.graph-tooltip[data-lines="1"] .graph-tooltip-line { -webkit-line-clamp: 1; }
 .graph-tooltip-line { color: var(--ink); font-size: 0.75rem; }
 
 .graph-card {
@@ -530,18 +539,39 @@
    the tools, so mode, search and the tools share the first row and the filters
    wrap below, instead of five icon buttons stranded on a row of their own. */
 @media (min-width: 781px) and (max-width: 1279px) {
-  .graph-filters > * { order: 1; }
+  .graph-toolbar:has(.graph-tiers:not([hidden])) .graph-filters > * { order: 1; }
+  /* Plain has neither search nor Tier/Source filters. Keep its five control
+     groups together on tablets, with full-height targets and the tools last. */
+  .graph-toolbar:has(.graph-tags:not([hidden])) {
+    flex-wrap: nowrap;
+    column-gap: var(--s-2);
+    padding-inline: var(--s-2);
+  }
+  .graph-toolbar:has(.graph-tags:not([hidden])) .graph-group {
+    flex: none;
+    gap: 0;
+  }
+  .graph-toolbar:has(.graph-tags:not([hidden])) .graph-chip {
+    padding-inline: var(--s-1);
+  }
+  .graph-toolbar:has(.graph-tags:not([hidden])) .graph-switch {
+    flex-direction: column;
+    gap: 0;
+    text-align: center;
+    justify-content: center;
+  }
 }
-/* 1280–1599 px: two deliberate rows (GS-00b design review of MINOR-A). Row 1 holds
+/* >=1280 px: two deliberate rows (GS-00b design review of MINOR-A). Row 1 holds
    the controls of fixed width: mode, search, Tags, Show unconnected, All links,
    Colour by and the tools. Row 2 holds Tier and Source, the groups that grow with
    the corpus (every group on one row needs about 1,650 px with one source, and
    each source adds a chip). A zero-height break (the ::after, order 1, one row
-   gap taken back) starts row 2, only when Tier or Source is shown, so a view
+   gap on each side) starts row 2, only when Tier or Source is shown, so a view
    without them (Plain) stays one row. Local's Depth leads row 2 (it pushed the
    tools to a third row at 1280-1390: design re-review MINOR-1). ≤780 px the
    wrapper is a flex box of its own, folded behind Filters, so none of this applies. */
-@media (min-width: 1280px) and (max-width: 1599px) {
+@media (min-width: 1280px) {
+  .graph-toolbar { row-gap: calc(var(--s-1) / 2); }
   .graph-toolbar > .graph-depth,
   .graph-filters > .graph-tiers, .graph-filters > .graph-sources { order: 2; }
   .graph-toolbar:has(.graph-tiers:not([hidden]))::after,
@@ -550,7 +580,6 @@
     order: 1;
     flex-basis: 100%;
     height: 0;
-    margin-top: calc(-1 * var(--s-2));
   }
 }
 @media (max-width: 780px) {

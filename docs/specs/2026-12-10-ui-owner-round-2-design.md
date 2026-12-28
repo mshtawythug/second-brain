@@ -1681,7 +1681,9 @@ GET /api/notes/{id}/graph?depth=1..3 ─┴ graph_payload.build_payload ─▶  
   research's "star plus backbone"). Local has no "All links" switch this round; GS-06's
   expand-in-place is the way back to it. **The Workbench always requests `?derived=all`**: its
   diagnostics and lenses (derived counts, low-confidence edges, strongest relations) must read every
-  derived edge (research §7), so it has no switch and no hidden-links notice. The edge cap drops the lowest-weight derived edge first, then the lowest `shared_count`,
+  derived edge (research §7), so it has no switch and no hidden-links notice. At ≥1280 px,
+  the toolbar reserves the second row for Tier and Source in Global, Local and Workbench. Local
+  places Depth first (§2.6). The edge cap drops the lowest-weight derived edge first, then the lowest `shared_count`,
   never by UUID. Derived `evidence` is reduced to an allowlisted summary (G14): `shared_count` and `day_delta`
   only, and dropped entirely from an edge with a confidential endpoint unless `serve_confidential_bodies`
   is also on. `sensitivity` is read server-side only: a route test walks both responses at every depth,
@@ -1872,21 +1874,21 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
   built and the backbone hid some, or it is already on. While it is off it reads "All links · N
   hidden", and its title and accessible description say "N weaker shared-participant links are
   hidden. Turn on to show every derived link." No canvas notice repeats it: the notice covered the
-  canvas's bottom-left on every default view of a large corpus (GS-00b MINOR-4). At 1280–1599 px
-  Global's and the Workbench's toolbar is two deliberate rows: the controls of fixed width (mode,
-  search, Show unconnected, this switch, Colour by, the tools) on the first, and Tier and Source, the
-  groups that grow with the corpus, on the second. One row cannot hold every group for a real corpus
-  (about 1,650 px with one source, and each source adds a chip), and a fold at ≤1599 was tried and
-  rejected by the GS-00b design review: it hid the filter state at the owner's width for 19 px of
-  canvas. Local's Depth leads the second row, so Local is the same two rows. Plain, with no Tier or
-  Source, stays one row. At 781–1279 px the filter groups wrap below
-  the tools, as before. The filters still fold behind Filters only at ≤780. There, the legend notes "N weaker links hidden" while the switch is off, in muted text with
+  canvas's bottom-left on every default view of a large corpus (GS-00b MINOR-4). At ≥1280 px,
+  Global, Local and Workbench use two closely spaced rows. Mode, search, Show unconnected,
+  All links where available, Colour by and the tools stay on the first row. Tier and Source
+  go on the second row, with Depth first in Local. This keeps the tools in place even with
+  five sources at 1680 and 1920 px. At 781–1279 px the filter groups wrap below the tools.
+  Plain has no Tier or Source and keeps one row at ≥781 px. Filters fold only at ≤780 px.
+  There, the legend notes "N weaker links hidden" while the switch is off, in muted text with
   no swatch, and only in a view that has the switch (GS-00b design NIT-B, NIT-D). The Filters badge
   counts the switch when it is on, and a Tags mode other than the default (MINOR-7); at ≤400 px a lit
   badge takes the place of the chevron and the leading icon, so the toggle stays on the modes row
   (GS-00b design MINOR-C). A backbone
   payload is reused for an all-links view only when it hid nothing and no node or edge was cut by a
   cap. The hover tooltip lists at most 8 relations, then "+N more" (GS-00b NIT-2).
+  The count stays inside the visible canvas on phones. If the list is too tall, the tooltip
+  shortens each relation to two lines, then one if needed.
   Placement below the circle (`y + r + 3`), or centred inside a hub that fits it. **Collision culling**
   (new): labels are placed in priority order (hovered > root > neighbours of hovered > hubs by degree >
   the rest) and a label overlapping a placed one is skipped for that frame. A label that would sit across
@@ -2320,9 +2322,8 @@ iterations (a G5 change), and the coordinator decides which.
   full-strength edges for what a lens lights (§2.7). The Workbench always reads
   `?derived=all`, so its diagnostics never count the backbone (§2.3). GS-00b (2026-12-26) applies the
   design review's carried follow-ups in §2.6; MINOR-2 (density by canvas area) stays with GS-12, which
-  owns density, and NIT-4 (the fit clipping at 2,200) with GS-04. MINOR-6 (Global's toolbar on one
-  row at 1440) is closed as two deliberate rows at 1280–1599 px (§2.3), the honest layout for a real
-  corpus. Research:
+  owns density, and NIT-4 (the fit clipping at 2,200) with GS-04. MINOR-6 and the wide toolbar follow-up use two
+  deliberate rows at ≥1280 px in Global, Local and Workbench (§2.6). Research:
   `graph-scale-research.md` rev 2 (owner's plans folder, not in the repo).
 - **G13 GraphRAG entity-graph view: not this round.** Entities come from documents, so an entity node
   can disclose a confidential document's content under the strict lens and needs its own F6 analysis;

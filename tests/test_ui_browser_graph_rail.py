@@ -489,8 +489,15 @@ def test_a_long_title_is_cut_at_rest_and_whole_on_hover(page_for: Any) -> None:
     (hovered,) = [lab for lab in info["labels"] if lab["id"] == H.nid(101)]
 
     text = hovered["text"]
-    assert text == long_title or (
-        text.endswith("\u2026") and long_title.startswith(text[:-1])), text
+    full_width = page.pg.eval_on_selector(f"{CARD} .graph-canvas", """(canvas, [lab, title]) => {
+      const ctx = document.createElement('canvas').getContext('2d');
+      ctx.font = `${lab.weight} ${lab.size}px ${getComputedStyle(canvas.parentElement).fontFamily}`;
+      return ctx.measureText(title).width;
+    }""", [hovered, long_title])
+    if full_width <= info["w"] - 4:
+        assert text == long_title
+    else:
+        assert text.endswith("\u2026") and long_title.startswith(text[:-1]), text
     assert hovered["x0"] >= 0 and hovered["x1"] <= info["w"], "the hovered name fits the card"
 
 
