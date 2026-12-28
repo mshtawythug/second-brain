@@ -265,6 +265,36 @@ to `compare/v0.4.0...HEAD`. -->
   and captures only from a `brain ui` whose `/api/health` reports `"demo": true` (the `brain
   demo` sandbox).
 
+### Fixed — `BRAIN_GWS_DISABLED` reads the same in `brain` and `bin/gws-reauth`
+
+- The two readers of the switch disagreed on whitespace. `brain` stripped Unicode whitespace and
+  treated a whitespace-only value as unset (allowed), while `bin/gws-reauth`'s stripping depended
+  on the locale, so a value such as a lone no-break space allowed `gws` in one and blocked it in
+  the other. Both now follow one rule and fail closed: unset or exactly empty allows `gws`; a
+  whitespace-only value, any non-ASCII character, or any control character other than ASCII
+  whitespace at the ends disables `gws`; only ASCII whitespace at the ends is ignored. See
+  `docs/configuration.md`.
+
+### Fixed — weekly review pages sync into the brain
+
+- `brain review weekly` wrote `reviews/<week>.md` with no `title` in its frontmatter, so vault
+  sync and the watcher rejected every weekly review page ("missing or empty 'title' in
+  frontmatter") and none was searchable. The page now carries `title: Weekly review · <week>`,
+  the same text as its heading. A page written before this fix still lacks the title. Add the
+  `title:` line by hand to keep the page as it is; running `brain review weekly --week <week>`
+  again also fixes it, but rebuilds the whole page from the current data.
+- Now that the page is a document, it never reports itself, the same way a brief page does
+  (BF-01, BF-02): it is not a recent capture in `brain brief` (terminal, `--wiki`, delivery, MCP
+  `brain_brief`), a watch hit (check, seed, peek and `brain watch hits`; a hit recorded earlier
+  is marked notified without being listed), a "New this week" mention, or either end of a
+  possible-duplicate pair. In `brain review weekly` it is neither activity, a new capture, nor a
+  graph theme's document or weight, so re-running a week does not list its own page. A
+  daily-brief page still counts as weekly activity; it is not a new capture or a theme's
+  document (BF-03, under the brief entry below). The signal is the path
+  `reviews/<YYYY>-W<ww>.md` at the vault root; a note elsewhere with the same name is unaffected.
+- The other vault-page writers (the daily brief page, People pages and their index, the daily
+  notes index, new notes, and the export mirror) already wrote a title; they are unchanged.
+
 ### Fixed — a Krisp ingest into a test or demo database no longer reads your Google Calendar and Contacts (GWS-T1)
 
 - After it ingests, `brain ingest-stdin --source krisp` refreshes the Calendar and Contacts

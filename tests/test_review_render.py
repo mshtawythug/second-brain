@@ -91,6 +91,7 @@ def test_render_weekly_md_frontmatter_round_trips() -> None:
     report = _sample_report()
     fm, _body = parse_frontmatter(render_weekly_md(report))
     assert fm["kind"] == "review"
+    assert fm["title"] == "Weekly review · 2026-W23"
     assert fm["week"] == "2026-W23"
     assert str(fm["date"]) == "2026-06-09"
     assert fm["tags"] == ["review", "weekly"]
