@@ -17,8 +17,7 @@ four kinds of hit in ``src/brain``:
 - ``detail`` (FT-03): a tainted ``log_detail=`` keyword in any call. ``describe_failure``
   writes an exception's ``log_detail`` into log lines, so it must be as content-free
   as a logger argument (``log_detail=f"exit {code}"`` is; ``log_detail=str(e)`` is not).
-  ``DETAIL_ALLOWLIST`` holds the reviewed exceptions (an exit status read off the
-  exception).
+  Every tainted detail is a violation.
 
 A value is *tainted* when it can hold an exception's message:
 
@@ -90,7 +89,6 @@ from collections import defaultdict
 from collections.abc import Iterator
 
 from tests.log_privacy_allowlists import (
-    DETAIL_ALLOWLIST,
     RAW_ALLOWLIST,
     STORE_ALLOWLIST,
     TRACEBACK_ALLOWLIST,
@@ -427,9 +425,7 @@ def scan(source: str, module: str = "<src>") -> tuple[list[str], set[tuple[str, 
         ):
             hits.append(f"{module}:{line} {func} traceback")
         for kw in node.keywords if isinstance(node, ast.Call) else []:
-            tainted_detail = kw.arg == "log_detail" and uses(kw.value, tainted)
-            detail_key = (module, func, ast.unparse(kw.value))
-            if tainted_detail and not allowed("detail", DETAIL_ALLOWLIST, detail_key):
+            if kw.arg == "log_detail" and uses(kw.value, tainted):
                 hits.append(f"{module}:{line} {func} detail")  # FT-03
         if not _is_log_call(node):
             return
@@ -483,7 +479,6 @@ def stale_entries(used: set[tuple[str, tuple[str, ...]]]) -> list[tuple[str, tup
         "raw": RAW_ALLOWLIST,
         "traceback": TRACEBACK_ALLOWLIST,
         "store": STORE_ALLOWLIST,
-        "detail": DETAIL_ALLOWLIST,
     }
     return [
         (kind, key) for kind, table in tables.items() for key in table if (kind, key) not in used

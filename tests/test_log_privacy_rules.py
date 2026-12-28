@@ -27,7 +27,6 @@ from pathlib import Path
 import pytest
 
 from tests.log_privacy_allowlists import (
-    DETAIL_ALLOWLIST,
     RAW_ALLOWLIST,
     STORE_ALLOWLIST,
     TRACEBACK_ALLOWLIST,
@@ -96,8 +95,8 @@ def test_n1_flags_a_shared_exception_name_even_through_an_imported_base() -> Non
 
 @pytest.mark.parametrize(
     "table",
-    [RAW_ALLOWLIST, TRACEBACK_ALLOWLIST, STORE_ALLOWLIST, DETAIL_ALLOWLIST],
-    ids=["raw", "traceback", "store", "detail"],
+    [RAW_ALLOWLIST, TRACEBACK_ALLOWLIST, STORE_ALLOWLIST],
+    ids=["raw", "traceback", "store"],
 )
 def test_every_allowlist_entry_has_a_written_reason(table: dict[tuple[str, ...], str]) -> None:
     """G4: no entry is admitted without its reason."""
@@ -109,7 +108,7 @@ def test_a_stale_allowlist_entry_is_reported() -> None:
     """S7: with no site matched, every entry of every allowlist is stale."""
     stale = stale_entries(set())
 
-    assert {kind for kind, _ in stale} == {"raw", "traceback", "store", "detail"}
+    assert {kind for kind, _ in stale} == {"raw", "traceback", "store"}
 
 
 def _handler(body: str) -> str:
@@ -674,3 +673,16 @@ def test_ft03_flags_a_log_detail_built_from_the_exception(body: str) -> None:
 def test_ft03_spares_a_content_free_log_detail(body: str) -> None:
     """FT-03: a fixed code, a class name or an untainted value passes."""
     assert log_privacy_violations(_handler(body)) == []
+
+
+def test_gws_exit_detail_has_no_exception_exemption() -> None:
+    """FT-01 removed the last direct exception read used for an exit detail."""
+    source = """
+def real_gws_runner():
+    try:
+        run()
+    except CalledProcessError as exc:
+        raise DirectoryRefreshError("failed", log_detail=f"exit {exc.returncode}") from exc
+"""
+    hits = log_privacy_violations(source, module="gws.py")
+    assert any(hit.endswith(" detail") for hit in hits)
