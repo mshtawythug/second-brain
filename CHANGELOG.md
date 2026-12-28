@@ -59,6 +59,34 @@ to `compare/v0.4.0...HEAD`. -->
    corrected AGE image re-runs setup with the stack stopped (*Fixed — the `full` profile pulled
    the old AGE image*).
 
+### Fixed — a failed `gws` call no longer shows what `gws` printed (FT-01)
+
+- When a Calendar or Contacts refresh's `gws` call failed, its error quoted up to 200 characters of
+  `gws`'s own error output, which can echo account details, and a traceback of a failed or timed-out
+  call (and of a timed-out brief email) also showed the full command line. The error now names
+  only the command words, the exit code and a fixed hint, for example `` `gws calendar events
+  list` failed (exit 2); run it by hand to see why; bin/gws-reauth fixes an expired login ``.
+  `gws`'s error output is no longer read at all, and no timeout chains the command line. Every
+  caller already logged by class only, so this was reachable only through an uncaught error.
+
+### Fixed — the vault watcher logs and counts a note it could not sync (FT-03)
+
+- A note the watcher could not sync (no `title`, malformed frontmatter, refused by the secret
+  guard, mirror drift) used to leave no trace: the error went into the sync report and the
+  watcher never read it. Each failure is now logged at WARNING, once, by vault path, id and
+  title, with a short reason such as `_SyncError[missing title]` or
+  `_SyncError[malformed frontmatter] from ScannerError[2:9]`. The log never includes the note's
+  text, and an `id` that is not a UUID is logged as `invalid`.
+- The watcher logs how many errors its startup sync had, and its shutdown line reads
+  `stopped after N events (E errors, S sync errors)`. Both are WARNING when there are errors, so
+  they reach the daemon's `err.log`.
+- One-shot commands that sync a note (`brain vault sync`, `brain note new`, `brain edit`, the
+  daily index) now also print that WARNING line on stderr, next to their own `error:` line.
+- A note that is not valid UTF-8 no longer stops `brain vault sync` and the watcher's startup
+  sync partway: it is one logged error and the rest of the vault syncs.
+- When a live edit or rename introduces invalid UTF-8, the watcher records one sync error,
+  clears the cached note and picks up the next valid edit without a worker traceback.
+
 ### Fixed — `brain ui`: the note's Table of contents, Related and Linked from cards (U2-03, U2-05, U2-13)
 
 - **Table of contents.** The outline is a rail card with a "Table of contents" disclosure (it

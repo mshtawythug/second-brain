@@ -52,10 +52,11 @@ class IdPrefixAmbiguous(IdPrefixError):
 class DirectoryRefreshError(BrainError):
     """Raised when a Calendar / Contacts refresh fails (gws missing, JSON parse, etc.).
 
-    The message may quote gws's stderr, which can echo account data, so it is
-    never logged. ``log_detail`` is the content-free part ("gws CLI not found on
-    PATH", "exit 2"), chosen at the raise site, and :func:`describe_failure`
-    appends it.
+    The message is still never logged: a raise site may put a value in it (an
+    ``OSError``'s text, a path). It never quotes gws's stderr, which can echo
+    account data (FT-01, :mod:`brain.gws`). ``log_detail`` is the content-free
+    part ("gws CLI not found on PATH", "exit 2"), chosen at the raise site, and
+    :func:`describe_failure` appends it.
     """
 
     def __init__(self, message: str, *, log_detail: str = "") -> None:
