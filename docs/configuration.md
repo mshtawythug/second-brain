@@ -670,18 +670,36 @@ a shell script and reads the switch from the shell's environment only, never fro
 `.env`: to stop it, export the variable. Each refuses before anything is
 spawned and reports it the way it already reports a missing `gws`: the Krisp and
 directory refreshes log a warning and carry on, `ingest-gmail` stops with one
-line, and delivery is skipped with one warning. A value that is not a boolean
-also disables `gws`, and is never quoted. An **empty** value counts as unset
-(`gws` allowed), and because it is set it also stops a `BRAIN_GWS_DISABLED=1` in
-`.env` from applying, so write the `1` literally rather than through a shell
-variable that may be empty. Use it in test, demo and agent shells.
+line, and delivery is skipped with one warning. Use it in test, demo and agent
+shells.
+
+`brain` and `bin/gws-reauth` read the value by the same rule, and it fails
+closed (`gws` disabled) whenever the value is not clearly off. The value is never
+quoted in any message.
+
+Read the table top to bottom; the first row that matches decides. The examples
+are Python string literals (`\u00a0` is a no-break space), and every one is a
+row of the shared parity table in `tests/test_gws_switch_parity.py`.
+
+| Value | Examples | `gws` | Why |
+|---|---|---|---|
+| Unset | `None` | allowed | The switch is off. |
+| Exactly empty (`BRAIN_GWS_DISABLED=`) | `""` | allowed | Counts as unset. It is still *set*, so it also stops a `BRAIN_GWS_DISABLED=1` in `.env` from applying: write the `1` literally, not through a shell variable that may be empty. |
+| Any non-ASCII character anywhere: Unicode whitespace such as a no-break space or a full-width space, or an invisible character such as a zero-width space | `"\u00a0"`, `"0\u00a0"`, `"yes\u200b"` | disabled | Fails closed. Only ASCII is parsed, so the Python and shell readers cannot disagree. |
+| Any ASCII control character other than space, tab, newline, vertical tab, form feed and carriage return | `"\x1c"`, `"0\x1f"`, `"\x7f"` | disabled | Fails closed. Python's `str.strip()` would remove `\x1c`-`\x1f`, so `"0\x1f"` would otherwise read as `0`. |
+| Only space, `\t`, `\n`, `\v`, `\f`, `\r` (non-empty) | `"  "`, `"\t\n"` | disabled | Whitespace alone is **not** empty. Unicode whitespace alone (a lone no-break space) is disabled by the non-ASCII row above. |
+| `1`, `true`, `yes`, `on`, in any case, optionally with space, `\t`, `\n`, `\v`, `\f` or `\r` at the ends | `"1"`, `" true "`, `"On"` | disabled | The switch is on. |
+| `0`, `false`, `no`, `off`, in any case, optionally with space, `\t`, `\n`, `\v`, `\f` or `\r` at the ends | `"0"`, `" off\t"`, `"Off"` | allowed | The switch is explicitly off. |
+| Anything else | `"maybe"`, `"2"` | disabled | Fails closed. |
 
 Separately, a Krisp ingest into a **scratch database** never runs its implicit
 directory refresh, switch or not. Scratch means the database's name ends in
-`_test` or is the `brain demo` database (`second_brain_demo`), it is not named
-`second_brain`, and no port it may connect to is a production port (55432, or
-5433). Anything doubtful (an unparseable URL, a `service=` or `PGSERVICE`) is not
-scratch, so production is never mistaken for one. The explicit commands above are
+`_test`, is a per-worktree test suite database (`second_brain_test` or
+`second_brain_test_<suffix>`, but not, say, `second_brain_testing`), or is the
+`brain demo` database (`second_brain_demo`); it is not named `second_brain`; and
+no port it may connect to is a production port (55432, or 5433). Anything
+doubtful (an unparseable URL, a `service=` or `PGSERVICE`) is not scratch, so
+production is never mistaken for one. The explicit commands above are
 not affected: you asked for them.
 
 ## Search and retrieval trust boundaries

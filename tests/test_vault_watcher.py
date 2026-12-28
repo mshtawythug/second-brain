@@ -44,7 +44,7 @@ from brain.vault.derived_links.fence import (
     strip_fence,
 )
 from brain.vault.frontmatter import dump_frontmatter
-from brain.vault.sync import sync_vault
+from brain.vault.sync import SyncReport, sync_vault
 from brain.vault.watch import (
     WatchConfig,
     _classify_event,
@@ -1616,8 +1616,9 @@ def _make_sync_spy(mocker: Any) -> list[Path]:
     """
     calls: list[Path] = []
 
-    def _spy(*_args: Any, **kwargs: Any) -> None:
+    def _spy(*_args: Any, **kwargs: Any) -> SyncReport:
         calls.append(kwargs["file_path"])
+        return SyncReport()  # the real signature: the worker reads ``report.errors``
 
     mocker.patch("brain.vault.watch.sync_one_file", _spy)
     return calls

@@ -37,19 +37,35 @@ case "${1:-}" in
 esac
 
 # GWS-T1: the kill switch BRAIN_GWS_DISABLED stops this script too, before it deletes the
-# token cache or starts gws. Parsed like brain.settings.gws: 1/true/yes/on (any case, outer
-# whitespace ignored) disables; unset, empty, 0/false/no/off allow; anything else fails
-# closed (disabled). The value is never echoed. Only the process environment is read, not
-# .env (brain's Python side loads .env; this script does not): export the variable to stop it.
-gws_switch="$(printf '%s' "${BRAIN_GWS_DISABLED:-}" | tr '[:upper:]' '[:lower:]' \
-  | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
-case "$gws_switch" in
-  ""|0|false|no|off) ;;
-  *)
-    echo "gws-reauth: gws is disabled (BRAIN_GWS_DISABLED); nothing was deleted or run" >&2
-    exit 3
-    ;;
-esac
+# token cache or starts gws. Only the process environment is read, not .env (brain's Python
+# side loads .env; this script does not): export the variable to stop it. The value is never
+# echoed. The rule is the one brain.settings.gws follows, and does not depend on the locale
+# (tests/test_gws_switch_parity.py runs both readers over one table). It fails closed:
+#   1. unset, or exactly empty: allowed;
+#   2. any byte outside ASCII: disabled;
+#   2b. any ASCII control character other than space \t \n \v \f \r (e.g. \x1c, \x7f): disabled;
+#   3. only those six are stripped from the ends; a non-empty value that strips to
+#      nothing (whitespace only): disabled;
+#   4. 1/true/yes/on (any case): disabled; 0/false/no/off: allowed; anything else: disabled.
+gws_switch_disabled() {
+  local raw="${BRAIN_GWS_DISABLED:-}" ws=$' \t\n\v\f\r' token
+  [[ -z "$raw" ]] && return 1
+  # Rules 2 and 2b, byte by byte under LC_ALL=C: delete every permitted byte (printable
+  # ASCII \040-\176 plus the six whitespace bytes); anything left over is refused.
+  [[ -n "$(printf '%s' "$raw" | LC_ALL=C tr -d '\040-\176\011\012\013\014\015')" ]] && return 0
+  # From here the value is ASCII only, so the bracket expressions below match bytes.
+  token="${raw#"${raw%%[!$ws]*}"}"
+  token="${token%"${token##*[!$ws]}"}"
+  token="$(printf '%s' "$token" | LC_ALL=C tr 'A-Z' 'a-z')"
+  case "$token" in
+    0|false|no|off) return 1 ;;
+    *) return 0 ;;  # 1/true/yes/on, whitespace only (""), or not a boolean
+  esac
+}
+if gws_switch_disabled; then
+  echo "gws-reauth: gws is disabled (BRAIN_GWS_DISABLED); nothing was deleted or run" >&2
+  exit 3
+fi
 
 SCOPES=(
   https://www.googleapis.com/auth/contacts.other.readonly

@@ -347,7 +347,8 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
    runs: no watcher kickstart, no daemon reinstall, no :8765 or :8766 restart, and no ops access to
    :55432, `~/brain-vault` or `~/.brain`. Merges continue; each merge's post-merge steps (IB2's preview
    restart, a daemon reinstall, FIN4's reinstall and restart) are queued as **owed** and run when the
-   owner lifts the hold.
+   owner lifts the hold. The owner subsequently authorized the daemon and UI refreshes for this
+   round. The separate release gate in §0.4 still applies.
 8. **Follow-ups from the PR-M and BF-01 reviews.**
    - **PRM-D1 (security, PR-N).** `scripts/ui_screens.py` checks only for loopback, so it cannot tell the
      demo sandbox from the owner's real :8765 or :8766, a risk of screenshots of real data. Fix in PR-N:
@@ -393,8 +394,9 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
    exit 2 and wrote nothing). Existing behaviour, rated MEDIUM by the security review. Its own small PR
    to master on `fix/gws-kill-switch`, after #161:
    - MUST: a kill switch `BRAIN_GWS_DISABLED=1` inside `real_gws_runner` (and `brief_delivery.run_gws`)
-     that raises the existing refresh-failure error before any process spawns, fail-closed on a malformed
-     value; it covers the krisp hook, `ingest-gmail`/calendar, the directory refresh and receipts.
+     that blocks launch before any process spawns. The former raises `DirectoryRefreshError`
+     and the latter `DeliveryError`. Malformed values fail closed. This covers the Krisp hook,
+     `ingest-gmail`/calendar, directory refresh and receipts.
    - MUST: a regression test with a recording fake runner, mutation-checked (removing the switch fails
      it).
    - SHOULD: the implicit krisp refresh is skipped only when the database is positively identified as a
@@ -404,6 +406,22 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
      sets `BRAIN_GWS_DISABLED=1` in its prelude once the switch exists.
      Merged as #163 → `addc845d` (2026-12-26); the interim rule is now the `BRAIN_GWS_DISABLED=1`
      prelude.
+
+10. **Graph and vendor follow-ups.** GS-00 (#183, `26abd23e`) and GS-00b (#200, `7756ca64`)
+    cover the backbone, label budget and graph controls (§§2.3, 2.6 and 2.7). #219 (`48473259`)
+    tests Escape on the rail after #208. The vendor fixes in #214 (`526c2695`) and #217
+    (`9761919a`) extend D1 to cover header handling, malformed redirect targets and SVG errors.
+11. **First sync and review pages.** #221 (`43c79782`) brought in #205 (weekly review pages),
+    #212 (matching `BRAIN_GWS_DISABLED` parsing in Python and `bin/gws-reauth`) and #218 (CI timeout).
+    #215 (`b87fcce1`) recognizes the `second_brain_test_` prefix in scratch database names.
+    #224 (`962525c9`) excludes generated weekly reviews from Recent, tag browsing and both
+    Related candidate queries. Removing the brief filter made the existing weekly review test
+    fail when a brief appeared among a theme’s documents.
+12. **Final master sync.** #225 (`950188cc`) brought master through `fc5a1ab4` into the integration
+    branch. It includes #213 (switch parity tests), #216 (vault sync error reporting), #220 (CI
+    follow-up wording), #206 (safe GWS failure messages), #222 (invalid UTF-8 in the watcher cache)
+    and #223 (GWS isolation for the fzf subprocess test). Tests that rebuild the environment keep
+    `BRAIN_GWS_DISABLED=1` and put the session stand-in first on PATH.
 
 ## 1. Tickets
 
@@ -590,18 +608,19 @@ type, a title, a 2-line clean snippet. (d) Some titles render as raw slugs (`che
   confidential hit under "titles shown, bodies withheld" keeps an empty snippet. Output is text, rendered
   with `textContent`.
 - (b) One shared SQL fragment for **generated pages**, defined once in a new **core** module,
-  `src/brain/generated_pages.py` (so `brain.related_candidates`, used by MCP and the CLI, never imports
+  `src/brain/generated_pages.py` (so `brain.related_candidates`, used by MCP, never imports
   the `brain.ui` package), parenthesised and written against `d.vault_path`, reused by
   `related_candidates.py` and the **shared base** `_DISCOVERABLE_ANY_SENSITIVITY` (`ui/queries.py:316-322`),
   so the strict `_DISCOVERABLE` and every permissive variant (`_RECENT_SQL_ANY`, `:351`; the tag reads,
   `:359`, `:444`) inherit it. Side effect, intended: the tag counts and the tag view lose tags that only
   generated pages carry (`brief`, `daily`). The fragment: `vault_path NOT LIKE 'people/%%'`, `vault_path <>
-  'index.md'`, `NOT (generated_pages.DAILY_BRIEF_SQL)`, `vault_path <> 'daily/index.md'` (with the `%%`
-  doubling rule, `queries.py` comment at `_DISCOVERABLE`). Since PR-M2, `DAILY_BRIEF_SQL` is
+  'index.md'`, `NOT (generated_pages.DAILY_BRIEF_SQL)`, `NOT (brief_page.IS_REVIEW_PAGE_SQL)`,
+  `vault_path <> 'daily/index.md'`. Weekly reviews match only the root-level
+  `reviews/YYYY-Www.md` path. Since PR-M2, `DAILY_BRIEF_SQL` is
   `brief_page.IS_BRIEF_PAGE_SQL`, the anchored `daily/YYYY/YYYY-MM-DD-brief.md` (§0.6 item 8). Related candidates exclude generated pages
   inside the SQL, so `LIMIT CANDIDATE_LIMIT` still counts correctly. Because the candidates are shared, the
-  exclusion also applies to MCP `brain_related` and `brain related`: a deliberate improvement, recorded
-  here, not an accident. `brain connect` has its own candidate SQL (`connect.py`, 1,089 lines, in the
+  exclusion also applies to MCP `brain_related`.
+  `brain connect` has its own candidate SQL (`connect.py`, 1,089 lines, in the
   ceiling table) and is **out of scope** (§4). Fix the false docstring at `brief.py:340-342`.
 - (c) Compact rows (the old `RelatedDocs`, `v0.3.0:quartz/components/RelatedDocs.tsx:19-34`,
   `quartz/styles/brain/_related_docs.scss:82-130`): a 2-column grid (icon 1.25rem, `minmax(0,1fr)`), the source
@@ -1684,10 +1703,12 @@ GET /api/notes/{id}/graph?depth=1..3 ─┴ graph_payload.build_payload ─▶  
   derived edge. `hidden_derived` counts the derived edges the backbone dropped, after every gate, among
   shipped nodes (after the node cap). In a rooted payload at depth 2-3 the backbone runs before the BFS,
   so a note reachable only through a thinned edge falls outside `depth` and is not shipped (the
-  research's "star plus backbone"). Local has no "All derived links" switch this round; GS-06's
+  research's "star plus backbone"). Local has no "All links" switch this round; GS-06's
   expand-in-place is the way back to it. **The Workbench always requests `?derived=all`**: its
   diagnostics and lenses (derived counts, low-confidence edges, strongest relations) must read every
-  derived edge (research §7), so it has no switch and no hidden-links notice. The edge cap drops the lowest-weight derived edge first, then the lowest `shared_count`,
+  derived edge (research §7), so it has no switch and no hidden-links notice. At ≥1280 px,
+  the toolbar reserves the second row for Tier and Source in Global, Local and Workbench. Local
+  places Depth first (§2.6). The edge cap drops the lowest-weight derived edge first, then the lowest `shared_count`,
   never by UUID. Derived `evidence` is reduced to an allowlisted summary (G14): `shared_count` and `day_delta`
   only, and dropped entirely from an edge with a confidential endpoint unless `serve_confidential_bodies`
   is also on. `sensitivity` is read server-side only: a route test walks both responses at every depth,
@@ -1833,7 +1854,7 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
   threshold) show the full title, larger, at full opacity; others are cut at the view's max length with
   "…" and faded by zoom (`opacity = max((k·opacityScale − 1)/3.75, 0)`), and at rest a non-hub label is
   further dimmed: to 0.15 of that in Plain (`GI:1420-1444`), and to **0.6** of that in Global and
-  Workbench; hover shows the full title. **Ruling (coordinator, 2026-12-25, design review M1):** v0.3.0's
+  Workbench. Hover shows the title up to the canvas width. **Ruling (coordinator, 2026-12-25, design review M1):** v0.3.0's
   0.15 left non-hub labels at about 1.2:1 against the paper, so only hubs could be read and the rest
   looked like a rendering artefact in dark. The owner wants the graph *useful*: parity covers features,
   not unreadable labels. Global and Workbench rest at 0.6 (≥3:1), never below 0.5 while the zoom
@@ -1844,15 +1865,25 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
   culling — a deliberate departure from v0.3.0's resting dim for these two views.
   **GS-00 label budget (Global, Plain and, since WB-scale, the Workbench; owner-directed):** only the top-k hubs by degree are labelled
   at rest, k = clamp(⌊canvas w·h / 90,000⌋, 6, 16), from those at or above the view's hub threshold
-  (Plain: degree ≥ 1), ties by id. Every resting label, a hub's included, is cut at the view's max
-  length (20 graphemes) with "…". The full title shows only for the hovered node, the focused node and
-  the root. Under a Workbench lens it shows for the lens's selection and for the notes the lens lights,
-  not for the root. The lens names at most k of the notes it lights, in the subject's relation order
-  (`lensOrder`, degree as the tie-break and fallback), and none of the notes it dims (§2.7). A budgeted hub label is 1.3× and fades with zoom like the others, floored at 0.7. A
-  resting non-hub label in a budgeted view is drawn only once the zoom opacity reaches 0.45 (Global's
-  resting alpha is then at least 0.45, about 3:1 on the paper; Plain keeps its 0.15 dim), so at fit
-  only the budgeted hubs are labelled; the hovered node's neighbours are lit
-  at 1 whether or not they are hubs. Past `HOVER_CAP_FROM` = 48 lit neighbours (3 × the largest k;
+  (Plain: degree ≥ 1), ties by id. A resting non-hub label is cut at the view's max length (20
+  graphemes) with "…". A budgeted hub's resting label normally keeps up to 28 graphemes, cut in the
+  middle. Identical titles can share a label. When different titles collide, the cut extends
+  one grapheme past the longest prefix a hub shares with its nearest title, to the end of
+  the word that tells them apart, and a middle-cut tail under 4 graphemes becomes an end cut; the
+  length grows past 28 only for a longer shared prefix (GS-00b MINOR-5, design MINOR-B, code H1). The
+  collision set is the whole drawn graph's budget, not what is on screen, and the result is reused
+  while the hubs and titles are unchanged. A hub label is measured at the weight it is drawn at. The
+  full title, subject to the canvas width, shows for the hovered node, focused node and root. Under a Workbench lens it
+  shows for the lens's selection and for the notes the lens lights, not for the root. The lens names
+  at most k of the notes it lights, in the subject's relation order (`lensOrder`, degree as the
+  tie-break and fallback), and none of the notes it dims (§2.7). A budgeted hub label is 1.3× in
+  Global and the Workbench and 1.5× in Plain (GS-00b NIT-5). It fades with zoom like the others,
+  floored at 0.7, and drops to a quarter of that while another node is hovered or focused, unless it
+  is one of that node's neighbours (GS-00b NIT-1). A resting non-hub label in a budgeted view fades in
+  across zoom opacity 0.40–0.50: none below, half its resting alpha at 0.45, all of it from 0.50
+  (GS-00b NIT-6; Global's resting alpha is then at least 0.45, about 3:1 on the paper; Plain keeps its
+  0.15 dim). So at fit only the budgeted hubs are labelled; the hovered node's neighbours are lit at 1
+  whether or not they are hubs. Past `HOVER_CAP_FROM` = 48 lit neighbours (3 × the largest k;
   fixed, so a resize does not change which names show) the hovered or focused node's neighbours
   are named like a lens's lit notes: at most k, best connected first, and 4 px of vertical air
   between them when more than k are on screen (NIT-A, GS-00b design review: hovering the
@@ -1863,11 +1894,26 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
   **Density-scaled edge alpha:** an edge's alpha is base × clamp(√(1,500 / drawn edges), 0.08 / base, 1).
   In Global and the Workbench this applies to derived edges only; in Plain, to every edge. An edge a
   Workbench lens lights is drawn at its full alpha, unscaled (§2.7).
-  **"All derived links"** (a switch in the Global and Plain toolbars) re-fetches with `?derived=all`.
-  It is shown only where it can change something: derived links are built and the backbone hid some,
-  or it is already on.
-  While it is off and `hidden_derived` > 0, the notice says "N weaker shared-participant links are
-  hidden. Turn on “All derived links” to show them."
+  **"All links"** (a switch in the Global and Plain toolbars; "All derived links" until GS-00b)
+  re-fetches with `?derived=all`. It is shown only where it can change something: derived links are
+  built and the backbone hid some, or it is already on. While it is off it reads "All links · N
+  hidden", and its title and accessible description say "N weaker shared-participant links are
+  hidden. Turn on to show every derived link." No canvas notice repeats it: the notice covered the
+  canvas's bottom-left on every default view of a large corpus (GS-00b MINOR-4). At ≥1280 px,
+  Global, Local and Workbench use two closely spaced rows. Mode, search, Show unconnected,
+  All links where available, Colour by and the tools stay on the first row. Tier and Source
+  go on the second row, with Depth first in Local. This keeps the tools in place even with
+  five sources at 1680 and 1920 px. At 781–1279 px the filter groups wrap below the tools.
+  Plain has no Tier or Source and keeps one row at ≥781 px. Filters fold only at ≤780 px.
+  There, the legend notes "N weaker links hidden" while the switch is off, in muted text with
+  no swatch, and only in a view that has the switch (GS-00b design NIT-B, NIT-D). The Filters badge
+  counts the switch when it is on, and a Tags mode other than the default (MINOR-7); at ≤400 px a lit
+  badge takes the place of the chevron and the leading icon, so the toggle stays on the modes row
+  (GS-00b design MINOR-C). A backbone
+  payload is reused for an all-links view only when it hid nothing and no node or edge was cut by a
+  cap. The hover tooltip lists at most 8 relations, then "+N more" (GS-00b NIT-2).
+  The count stays inside the visible canvas on phones. If the list is too tall, the tooltip
+  shortens each relation to two lines, then one if needed.
   Placement below the circle (`y + r + 3`), or centred inside a hub that fits it. **Collision culling**
   (new): labels are placed in priority order (hovered > root > neighbours of hovered > hubs by degree >
   the rest) and a label overlapping a placed one is skipped for that frame. A label that would sit across
@@ -1972,8 +2018,10 @@ Ported from `GI:334-385,880-1000,924-961`; `GS:332-490`.
     workbench.js as `lensOrder`. Degree breaks ties and is the fallback.
   - **Spacing and width.** When a lens lights more notes than it may name, full-title lens labels
     (the subject and the lit notes) keep 4 px of vertical air between them. A lens that can name
-    every lit note adds no air, so each one is still named (PR-T M1). A full lens or subject title wider than the canvas less 4 px is cut to
-    fit with "…". A hovered note keeps its full title (the tooltip has it).
+    every lit note adds no air, so each one is still named (PR-T M1). A full lens, subject or
+    hovered title wider than the canvas less 4 px is cut at the end with "…". An oversized
+    resting hub label is cut at the start to preserve its distinguishing tail. The hover
+    tooltip lists derived relations only.
   - **The lens edge cap (the lens-cap follow-up, team-lead ruling).** Evidence and Suspicious (with
     or without a selection) and Missing with nothing selected light derived links across the whole
     graph; drawn at the full 0.4 they brought the derived hairball back. Those lenses now keep at most
@@ -2293,13 +2341,16 @@ iterations (a G5 change), and the coordinator decides which.
 - **G15 GS-00 graph stopgap (owner-directed, 2026-12-25; overrides G5 for the values named).** On the
   real corpus the owner found Global and Plain unusable: R2 cliques (90%+ of edges), labels everywhere,
   60 px hub discs, and Plain swamped by tag nodes. Recorded changes: the R2 backbone by default with
-  `?derived=all` behind an "All derived links" switch (§2.3); the cap ranked by `shared_count`, not
+  `?derived=all` behind an "All links" switch (§2.3; "All derived links" until GS-00b); the cap ranked by `shared_count`, not
   UUID; the hub label budget, truncation and 1.3× fading hub labels; density-scaled edge alpha; Global's
   radius ceiling 30 → 12 (24 px); Plain's tag nodes off by default with a Tags chip, and orphans hidden
   by default (§2.5, §2.6). PR-T #189 shipped the Workbench without the budget. The Workbench-at-scale
   follow-up adopted the budget, the ceiling and density alpha there, and kept full titles and
   full-strength edges for what a lens lights (§2.7). The Workbench always reads
-  `?derived=all`, so its diagnostics never count the backbone (§2.3). Research:
+  `?derived=all`, so its diagnostics never count the backbone (§2.3). GS-00b (2026-12-26) applies the
+  design review's carried follow-ups in §2.6; MINOR-2 (density by canvas area) stays with GS-12, which
+  owns density, and NIT-4 (the fit clipping at 2,200) with GS-04. MINOR-6 and the wide toolbar follow-up use two
+  deliberate rows at ≥1280 px in Global, Local and Workbench (§2.6). Research:
   `graph-scale-research.md` rev 2 (owner's plans folder, not in the repo).
 - **G13 GraphRAG entity-graph view: not this round.** Entities come from documents, so an entity node
   can disclose a confidential document's content under the strict lens and needs its own F6 analysis;

@@ -20,7 +20,7 @@ from typing import Any
 
 import psycopg
 
-from .brief_page import IS_BRIEF_PAGE_SQL
+from .brief_page import IS_BRIEF_PAGE_SQL, IS_GENERATED_PAGE_SQL, IS_REVIEW_PAGE_SQL
 from .queries import DocumentRow
 from .sensitivity import not_confidential_sql
 
@@ -112,8 +112,16 @@ def iter_activity_docs(
     ``exclude_confidential`` (F6) drops confidential documents from the window.
     See :func:`recent_captures` for why this reader needed a gate and which way
     the default points.
+
+    A weekly review page (:mod:`brain.brief_page`) is never activity: opening last week's
+    review must not list it in this week's. Always on, because the weekly review is the only
+    caller. Brief pages are still listed, as BF-01 left this reader.
     """
-    where = ["i.at BETWEEN %s AND %s", "i.document_id IS NOT NULL"]
+    where = [
+        "i.at BETWEEN %s AND %s",
+        "i.document_id IS NOT NULL",
+        f"NOT {IS_REVIEW_PAGE_SQL}",
+    ]
     if exclude_confidential:
         where.append(not_confidential_sql("d"))
     rows = conn.execute(
@@ -160,11 +168,15 @@ def iter_ingested_docs(
     ``exclude_confidential`` (F6) drops confidential documents from the window.
     See :func:`recent_captures` for the rationale and the default's direction.
 
-    ``exclude_briefs`` (BF-03) drops published daily-brief pages, by the same signal as
-    :func:`recent_captures` (``IS_BRIEF_PAGE_SQL``): ``brain review weekly`` passes True, so its
-    "New captures" list never shows a brief page. Defaults False.
+    A weekly review page (:mod:`brain.brief_page`) is never a new capture: it is synced in as
+    soon as it is written, so without this a re-run for the same week lists the page under its
+    own "New captures". Always on, because the weekly review is the only caller.
+
+    ``exclude_briefs`` (BF-03) also drops published daily-brief pages, by ``IS_BRIEF_PAGE_SQL``
+    (the brief half of :func:`recent_captures`' generated-page signal): ``brain review weekly``
+    passes True, so its "New captures" list never shows a brief page. Defaults False.
     """
-    where = ["d.ingested_at BETWEEN %s AND %s"]
+    where = ["d.ingested_at BETWEEN %s AND %s", f"NOT {IS_REVIEW_PAGE_SQL}"]
     if exclude_confidential:
         where.append(not_confidential_sql("d"))
     if exclude_briefs:
@@ -198,7 +210,7 @@ def recent_captures(
     since_hours: int,
     limit: int,
     exclude_confidential: bool = False,
-    exclude_briefs: bool = False,
+    exclude_generated_pages: bool = False,
 ) -> list[DocumentRow]:
     """Return docs ingested in the last ``since_hours`` hours, newest first.
 
@@ -225,16 +237,17 @@ def recent_captures(
     direction only ever ADDS rows. Both directions are pinned in
     ``tests/test_mcp_listing_confidential.py``.
 
-    ``exclude_briefs`` (BF-01) drops published daily-brief pages: a brief written to the vault is
-    synced back in as a document, so without it the next brief's only "capture" is yesterday's
-    brief. The signal is the page's vault path (:mod:`brain.brief_page` says why). Defaults
-    False, so only the brief, which passes True, changes.
+    ``exclude_generated_pages`` (BF-01) drops published daily-brief and weekly review pages: a
+    page written to the vault is synced back in as a document, so without it the next brief's
+    only "capture" is yesterday's brief (or this week's review). The signal is the page's vault
+    path (:mod:`brain.brief_page` says why). Defaults False, so only the brief, which passes True,
+    changes.
     """
     where = ["d.ingested_at >= NOW() - (%s * INTERVAL '1 hour')"]
     if exclude_confidential:
         where.append(not_confidential_sql("d"))
-    if exclude_briefs:
-        where.append(f"NOT {IS_BRIEF_PAGE_SQL}")
+    if exclude_generated_pages:
+        where.append(f"NOT {IS_GENERATED_PAGE_SQL}")
     rows = conn.execute(
         f"""
         SELECT d.id::text, d.title, d.content_type, d.tags, s.kind, d.ingested_at

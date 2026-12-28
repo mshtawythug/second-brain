@@ -379,9 +379,14 @@ def test_discs_stop_growing_while_the_fit_zooms_on(page_for: Any) -> None:
 
 
 def test_escape_clears_the_search(page_for: Any) -> None:
-    """Escape in "Search graph…" empties it and lifts the highlight."""
+    """Escape in "Search graph…" empties it and lifts the highlight, and that
+    Escape stops at the box: nothing above it (a page-level Escape) sees it. With
+    the box already empty, Escape goes on up as usual. Chromium clears a search
+    box on Escape by itself, so the bubbling is what pins the card's handler."""
     page = page_for(RailApi())
     _open(page)
+    page.pg.evaluate("() => { window.__escapes = 0; window.addEventListener('keydown',"
+                     " (e) => { if (e.key === 'Escape') window.__escapes += 1; }); }")
     box = f"{CARD} .rail-graph-search-input"
     page.pg.fill(box, "Neighbour 05")
     _until(page, f"async () => ({RAIL}.debug().searchMatches || []).length === 1", None, 5)
@@ -390,6 +395,9 @@ def test_escape_clears_the_search(page_for: Any) -> None:
     assert page.pg.input_value(box) == ""
     _until(page, f"async () => {RAIL}.debug().searchMatches === null", None, 5)
     assert page.pg.inner_text(f"{CARD} .rail-graph-count") == ""
+    assert page.pg.evaluate("() => window.__escapes") == 0, "the clearing Escape bubbled"
+    page.pg.press(box, "Escape")
+    assert page.pg.evaluate("() => window.__escapes") == 1, "an Escape on an empty box is kept"
 
 
 def test_the_legend_names_the_tiers_and_link_kinds_drawn(page_for: Any) -> None:
@@ -458,7 +466,8 @@ def test_hover_lights_only_the_hovered_notes_edges(page_for: Any) -> None:
 
 def test_a_long_title_is_cut_at_rest_and_whole_on_hover(page_for: Any) -> None:
     """The rail's label cap (``labelMax`` 30): cut with an ellipsis at rest, the
-    whole title while the node is hovered."""
+    whole title while the node is hovered, cut only where the card is narrower than
+    it (GS-00b §2.6: any label wider than the canvas is cut to fit it)."""
     long_title = "Neighbour With A Deliberately Long Synthetic Title"
     body = H.payload([H.node(H.ROOT_ID, "Planning Sync", distance=0),
                       H.node(H.nid(101), long_title, distance=1)],
@@ -474,9 +483,22 @@ def test_a_long_title_is_cut_at_rest_and_whole_on_hover(page_for: Any) -> None:
     assert label() == long_title[:29] + "…"
     x, y = _node_at(page, H.nid(101))
     page.pg.mouse.move(x, y)
-    _until(page, f"async ([id, t]) => {RAIL}.debug().labels"
-           ".some(lab => lab.id === id && lab.text === t)", [H.nid(101), long_title], 5)
-    assert label() == long_title
+    _until(page, f"async ([id, n]) => {RAIL}.debug().labels"
+           ".some(lab => lab.id === id && [...lab.text].length > n)", [H.nid(101), 30], 5)
+    info = _debug(page)
+    (hovered,) = [lab for lab in info["labels"] if lab["id"] == H.nid(101)]
+
+    text = hovered["text"]
+    full_width = page.pg.eval_on_selector(f"{CARD} .graph-canvas", """(canvas, [lab, title]) => {
+      const ctx = document.createElement('canvas').getContext('2d');
+      ctx.font = `${lab.weight} ${lab.size}px ${getComputedStyle(canvas.parentElement).fontFamily}`;
+      return ctx.measureText(title).width;
+    }""", [hovered, long_title])
+    if full_width <= info["w"] - 4:
+        assert text == long_title
+    else:
+        assert text.endswith("\u2026") and long_title.startswith(text[:-1]), text
+    assert hovered["x0"] >= 0 and hovered["x1"] <= info["w"], "the hovered name fits the card"
 
 
 def test_titles_reach_the_card_as_text(page_for: Any) -> None:

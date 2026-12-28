@@ -19,8 +19,11 @@ every caller degrades exactly as it does for a missing ``gws``. :func:`krisp_ref
 picks the runner for a krisp ingest's implicit directory refresh: none on a scratch database.
 
 CLAUDE.md security rules: explicit timeout (30s by default), narrow
-exception catch, no ``shell=True``, output truncation in error messages so logs
-stay readable when ``gws`` chatters on stderr.
+exception catch, no ``shell=True``. ``gws``'s stderr is never quoted in an error (FT-01): it
+can echo account data, and an exception's message reaches terminals and tracebacks. A failed
+``gws`` is reported by its command words, exit code and a fixed hint, the same on the capped
+and uncapped paths (:func:`_failed`); both discard stderr unread, and a timeout does not chain
+the ``TimeoutExpired`` (whose text is the full argv).
 
 A caller whose read is large (``brain ingest-calendar``'s ``--page-all`` over up
 to 92 days, RM-30) passes its own ``timeout`` and a ``max_stdout_bytes`` cap.
@@ -47,9 +50,8 @@ if TYPE_CHECKING:  # the Protocol's module imports this one at load time (vault 
 
 _logger = logging.getLogger(__name__)
 
-# Hard cap on stderr included in the translated error message — keeps logs
-# readable when ``gws`` panics with a long Python traceback.
-_STDERR_SNIPPET_LIMIT = 200
+#: What to do about a failed ``gws``; fixed text, so no account data can ride along.
+_FAILED_HINT = "run it by hand to see why; bin/gws-reauth fixes an expired login"
 
 # Default subprocess timeout. ``gws`` calendar / people calls are I/O bound
 # against Google APIs; 30s is generous for a single page.
@@ -73,10 +75,12 @@ def real_gws_runner(
 ) -> str:
     """Shell out to the ``gws`` CLI; return stdout, translate failures.
 
-    Translates ``FileNotFoundError`` (gws missing), ``CalledProcessError``
-    (non-zero exit), ``TimeoutExpired`` (timeout, as ``GwsTimeoutError``), and any other
-    ``OSError`` into :class:`DirectoryRefreshError` so the refresh helpers
-    in ``directory.py`` log them as warnings and return 0.
+    Reports a missing ``gws``, a non-zero exit (its command words, exit code and a
+    hint, never its stderr, which is discarded unread), a timeout (as
+    ``GwsTimeoutError``) and any other ``OSError`` as :class:`DirectoryRefreshError`,
+    so the refresh helpers in ``directory.py`` log them as warnings and return 0. A
+    timeout is raised with no ``__cause__`` or ``__context__``: a ``TimeoutExpired``
+    holds the full argv and the output so far (FT-01).
 
     Conforms to the :class:`brain.vault.derived_links.directory.GwsRunner`
     Protocol so it can be passed straight into
@@ -95,29 +99,16 @@ def real_gws_runner(
         )
     if max_stdout_bytes is not None:
         return _run_capped(args, timeout=timeout, max_stdout_bytes=max_stdout_bytes)
-    try:
-        proc = subprocess.run(
-            args,
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=timeout,
-        )
-    except subprocess.CalledProcessError as exc:
-        stderr_snippet = (exc.stderr or "").strip()[:_STDERR_SNIPPET_LIMIT]
-        raise DirectoryRefreshError(
-            f"gws command failed (exit {exc.returncode}): {stderr_snippet}",
-            log_detail=f"exit {exc.returncode}",
-        ) from exc
-    except subprocess.TimeoutExpired as exc:
+    proc = _run_uncapped(args, timeout=timeout)
+    if proc is None:
+        # Raised outside any ``except``, so the TimeoutExpired (the argv, the output so far)
+        # is neither its cause nor its context (FT-01).
         raise GwsTimeoutError(
             f"{call_label(args)} timed out after {timeout:g}s",
             log_detail=f"timed out after {timeout:g}s",
-        ) from exc
-    except OSError as exc:
-        raise DirectoryRefreshError(
-            f"gws command failed: {exc}", log_detail="could not run gws"
-        ) from exc
+        )
+    if proc.returncode != 0:
+        raise _failed(args, proc.returncode)
     return proc.stdout
 
 
@@ -133,11 +124,12 @@ def refuse_if_gws_disabled() -> None:
 def krisp_refresh_runner(database_url: str) -> GwsRunner | None:
     """The runner for a krisp ingest's implicit Calendar / Contacts refresh, or ``None``.
 
-    ``None`` on a scratch database (:func:`brain.db_identity.is_scratch_db`: a ``*_test`` or
-    demo database that cannot be prod), so a test or demo ingest never reads the operator's
-    Google account; the ingest hook then logs that it skipped the refresh. Every other
-    database gets :func:`real_gws_runner`, as before. The explicit commands
-    (``ingest-gmail``, ``ingest-calendar``, ``directory refresh``) do not come through here.
+    ``None`` on a scratch database (:func:`brain.db_identity.is_scratch_db`: a ``*_test``,
+    ``second_brain_test_<suffix>`` or demo database that cannot be prod), so a test or demo
+    ingest never reads the operator's Google account; the ingest hook then logs that it
+    skipped the refresh. Every other database gets :func:`real_gws_runner`, as before.
+    The explicit commands (``ingest-gmail``, ``ingest-calendar``, ``directory refresh``)
+    do not come through here.
     """
     if is_scratch_db(database_url):
         _logger.info("krisp directory refresh not run: the database is a scratch database")
@@ -190,8 +182,35 @@ def _run_capped(args: list[str], *, timeout: float, max_stdout_bytes: int) -> st
             log_detail=f"stdout over {max_stdout_bytes} bytes",
         )
     if run.returncode != 0:
-        raise DirectoryRefreshError(
-            f"gws command failed (exit {run.returncode})",
-            log_detail=f"exit {run.returncode}",
-        )
+        raise _failed(args, run.returncode)
     return run.stdout.decode("utf-8", errors="replace")
+
+
+def _run_uncapped(args: list[str], *, timeout: float) -> subprocess.CompletedProcess[str] | None:
+    """Run ``args`` with stderr discarded unread (FT-01); ``None`` when it timed out."""
+    try:
+        return subprocess.run(
+            args,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            check=False,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        return None
+    except OSError as exc:
+        raise DirectoryRefreshError(
+            f"gws command failed: {exc}", log_detail="could not run gws"
+        ) from exc
+
+
+def _failed(args: list[str], returncode: int) -> DirectoryRefreshError:
+    """The error for a ``gws`` that exited non-zero: its command words, exit code and a hint.
+
+    Never its stderr (never read) nor its ``--params`` (:func:`call_label` stops before them).
+    """
+    return DirectoryRefreshError(
+        f"{call_label(args)} failed (exit {returncode}); {_FAILED_HINT}",
+        log_detail=f"exit {returncode}",
+    )

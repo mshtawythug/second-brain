@@ -21,6 +21,7 @@ import termios
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,7 @@ import pytest
 
 from brain.gaps import top_search_failures
 from brain.ingest import Embedder, ExtractedDoc, ingest_document
+from tests.conftest import GWS_STAND_IN_MARKER, gws_safe_subprocess_env
 
 TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL",
@@ -124,10 +126,10 @@ class PtyRun:
     screen: bytes
 
 
-def _brain_env(tmp_path: Path, fzf: str, **extra: str) -> dict[str, str]:
+def _brain_env(tmp_path: Path, fzf: str, stand_in_dir: Path, **extra: str) -> dict[str, str]:
     """A minimal environment: the test database, this venv's ``brain``, and the real ``fzf``."""
     bin_dirs = [str(Path(sys.executable).parent), str(Path(fzf).parent), "/usr/bin", "/bin"]
-    return {
+    env = {
         "PATH": os.pathsep.join(bin_dirs),
         "HOME": str(tmp_path),
         "BRAIN_HOME": str(tmp_path / "brain-home"),
@@ -138,6 +140,28 @@ def _brain_env(tmp_path: Path, fzf: str, **extra: str) -> dict[str, str]:
         "LANG": "C.UTF-8",
         **extra,
     }
+    return gws_safe_subprocess_env(env, stand_in_dir)
+
+
+@pytest.mark.nodb
+def test_picker_env_keeps_both_gws_guards(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _gws_unreachable_from_the_suite: Path
+) -> None:
+    """Even a gws next to fzf must lose to the session stand-in. Never run either."""
+    competing = tmp_path / "gws"
+    competing.write_text("#!/bin/sh\nexit 99\n", encoding="utf-8")
+    competing.chmod(0o700)
+    monkeypatch.setenv("SYNTHETIC_PARENT_ONLY", "1")
+    env = _brain_env(
+        tmp_path, str(tmp_path / "fzf"), _gws_unreachable_from_the_suite, BRAIN_GWS_DISABLED="0"
+    )
+
+    assert env["BRAIN_GWS_DISABLED"] == "1"
+    found = shutil.which("gws", path=env["PATH"])
+    assert found is not None and found == shutil.which("gws")
+    assert GWS_STAND_IN_MARKER in Path(found).read_text(encoding="utf-8")
+    assert str(tmp_path) in env["PATH"].split(os.pathsep)
+    assert "SYNTHETIC_PARENT_ONLY" not in env
 
 
 def _run_bounded(
@@ -230,16 +254,20 @@ def _run_under_pty(
             proc.stdout.close()
 
 
+PickerEnv = Callable[..., dict[str, str]]
+
+
 @pytest.fixture
-def fzf() -> str:
-    return require_fzf(env=os.environ)
+def picker_env(tmp_path: Path, _gws_unreachable_from_the_suite: Path) -> PickerEnv:
+    fzf = require_fzf(env=os.environ)
+    return partial(_brain_env, tmp_path, fzf, _gws_unreachable_from_the_suite)
 
 
 @pytest.fixture
 def ranked_ids(
     test_db: psycopg.Connection[Any],
     fake_embedder: Embedder,
-    fzf: str,
+    picker_env: PickerEnv,
     tmp_path: Path,
 ) -> list[str]:
     """Two documents, both hostile in title and body, in the order real search ranks them.
@@ -262,7 +290,7 @@ def ranked_ids(
         )
     test_db.commit()
     plain = _run_bounded(
-        ["search", TERM, "--fts-only", "--no-meta", "--json"], _brain_env(tmp_path, fzf), tmp_path
+        ["search", TERM, "--fts-only", "--no-meta", "--json"], picker_env(), tmp_path
     )
     assert plain.returncode == 0, plain.stderr
     ids = [row["id"] for row in json.loads(plain.stdout)]
@@ -277,12 +305,12 @@ def _pick_args() -> list[str]:
 def test_real_fzf_up_then_enter_prints_the_second_result_and_records_the_click(
     ranked_ids: list[str],
     test_db: psycopg.Connection[Any],
-    fzf: str,
+    picker_env: PickerEnv,
     tmp_path: Path,
 ) -> None:
     run = _run_under_pty(
         _pick_args(),
-        _brain_env(tmp_path, fzf),
+        picker_env(),
         tmp_path,
         steps=[((b"Alpha plan", b"Beta plan", MARKER_PREFIX), press(KEY_UP_ENTER))],
     )
@@ -303,12 +331,12 @@ def test_real_fzf_up_then_enter_prints_the_second_result_and_records_the_click(
 
 
 def test_real_fzf_no_sequence_from_a_hostile_title_or_body_reaches_the_terminal(
-    ranked_ids: list[str], fzf: str, tmp_path: Path
+    ranked_ids: list[str], picker_env: PickerEnv, tmp_path: Path
 ) -> None:
     """Both rows previewed, each proved by a marker, on a pty that reports a pixel size."""
     run = _run_under_pty(
         _pick_args(),
-        _brain_env(tmp_path, fzf),
+        picker_env(),
         tmp_path,
         steps=[
             ((b"Alpha plan", b"Beta plan", MARKER_PREFIX), press(KEY_UP)),
@@ -323,7 +351,7 @@ def test_real_fzf_no_sequence_from_a_hostile_title_or_body_reaches_the_terminal(
 def test_real_fzf_preview_keeps_ordinary_text(
     test_db: psycopg.Connection[Any],
     fake_embedder: Embedder,
-    fzf: str,
+    picker_env: PickerEnv,
     tmp_path: Path,
 ) -> None:
     ingest_document(
@@ -343,7 +371,7 @@ def test_real_fzf_preview_keeps_ordinary_text(
     wanted = ("季度计划".encode(), "Çà et là".encode(), b"second-paragraph-marker")
     run = _run_under_pty(
         ["search", ORDINARY_TERM, "--fts-only", "--pick"],
-        _brain_env(tmp_path, fzf),
+        picker_env(),
         tmp_path,
         steps=[(wanted, press(KEY_ESC))],
     )
@@ -353,14 +381,14 @@ def test_real_fzf_preview_keeps_ordinary_text(
 
 
 def test_real_fzf_previews_under_sh_whatever_shell_the_user_has(
-    ranked_ids: list[str], fzf: str, tmp_path: Path
+    ranked_ids: list[str], picker_env: PickerEnv, tmp_path: Path
 ) -> None:
     """fzf runs the preview with ``$SHELL -c``, and the pipe needs a POSIX shell: it gets one."""
     marker = tmp_path / "user-shell-ran"
     user_shell = tmp_path / "not-posix-shell"
     user_shell.write_text(f'#!/bin/sh\ntouch "{marker}"\nexit 1\n', encoding="utf-8")
     user_shell.chmod(0o700)
-    env = _brain_env(tmp_path, fzf, SHELL=str(user_shell))
+    env = picker_env(SHELL=str(user_shell))
     run = _run_under_pty(
         _pick_args(), env, tmp_path, steps=[((MARKER_PREFIX,), press(KEY_ESC))]
     )
@@ -375,13 +403,13 @@ def _interrupt_brain_only(proc: subprocess.Popen[bytes], _master: int) -> None:
 def test_real_fzf_a_sigint_to_brain_alone_still_restores_the_terminal(
     ranked_ids: list[str],
     test_db: psycopg.Connection[Any],
-    fzf: str,
+    picker_env: PickerEnv,
     tmp_path: Path,
 ) -> None:
     """sec-121 F2: a SIGKILLed fzf leaves the alternate screen up, with a body still on it."""
     run = _run_under_pty(
         _pick_args(),
-        _brain_env(tmp_path, fzf),
+        picker_env(),
         tmp_path,
         steps=[((MARKER_PREFIX,), _interrupt_brain_only)],
     )
@@ -393,12 +421,12 @@ def test_real_fzf_a_sigint_to_brain_alone_still_restores_the_terminal(
 def test_real_fzf_esc_prints_nothing_records_no_click_and_shows_in_gaps(
     ranked_ids: list[str],
     test_db: psycopg.Connection[Any],
-    fzf: str,
+    picker_env: PickerEnv,
     tmp_path: Path,
 ) -> None:
     run = _run_under_pty(
         _pick_args(),
-        _brain_env(tmp_path, fzf),
+        picker_env(),
         tmp_path,
         steps=[((b"Alpha plan",), press(KEY_ESC))],
     )
@@ -411,14 +439,12 @@ def test_real_fzf_esc_prints_nothing_records_no_click_and_shows_in_gaps(
 def test_real_fzf_ignores_a_hostile_environment(
     ranked_ids: list[str],
     test_db: psycopg.Connection[Any],
-    fzf: str,
+    picker_env: PickerEnv,
     tmp_path: Path,
 ) -> None:
     """Honoured, these would pick with no human, or run a command. Neither happens."""
     marker = tmp_path / "hostile-ran"
-    env = _brain_env(
-        tmp_path,
-        fzf,
+    env = picker_env(
         FZF_DEFAULT_OPTS=f"--select-1 --filter=plan --bind=enter:execute-silent(touch {marker})",
         FZF_DEFAULT_COMMAND=f"touch {marker}",
     )
@@ -431,12 +457,10 @@ def test_real_fzf_ignores_a_hostile_environment(
 
 
 def test_real_fzf_enter_with_a_hostile_bind_still_returns_the_top_result(
-    ranked_ids: list[str], fzf: str, tmp_path: Path
+    ranked_ids: list[str], picker_env: PickerEnv, tmp_path: Path
 ) -> None:
     marker = tmp_path / "hostile-ran"
-    env = _brain_env(
-        tmp_path,
-        fzf,
+    env = picker_env(
         FZF_DEFAULT_OPTS=f"--bind=enter:execute-silent(touch {marker})+abort",
     )
     run = _run_under_pty(
@@ -447,23 +471,23 @@ def test_real_fzf_enter_with_a_hostile_bind_still_returns_the_top_result(
 
 
 def test_a_real_pipe_on_stderr_is_refused_at_once_rather_than_hanging(
-    fzf: str, tmp_path: Path
+    picker_env: PickerEnv, tmp_path: Path
 ) -> None:
     """No terminal at all: real ``fzf`` would hang here, so the preflight must stop it first."""
-    done = _run_bounded(_pick_args(), _brain_env(tmp_path, fzf), tmp_path)
+    done = _run_bounded(_pick_args(), picker_env(), tmp_path)
     assert done.returncode == 1
     assert b"--pick needs a terminal" in done.stderr
     assert done.stdout == b""
 
 
 def test_a_terminal_on_stderr_with_no_controlling_tty_is_refused_rather_than_hanging(
-    fzf: str, tmp_path: Path
+    picker_env: PickerEnv, tmp_path: Path
 ) -> None:
     """stderr is a pty, but ``setsid`` leaves no ``/dev/tty``: the probe's second half."""
     master, slave = pty.openpty()
     screen = b""
     try:
-        done = _run_bounded(_pick_args(), _brain_env(tmp_path, fzf), tmp_path, stderr=slave)
+        done = _run_bounded(_pick_args(), picker_env(), tmp_path, stderr=slave)
         # Read while this end of the slave is open: macOS drops the buffer once it closes.
         while select.select([master], [], [], 0.2)[0]:
             screen += os.read(master, 65536)

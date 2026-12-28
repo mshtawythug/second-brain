@@ -147,7 +147,10 @@ jobs:
     name: Tests (pytest, AGE Postgres)
     runs-on: ubuntu-latest
     # 30 was too tight: master ran 24m49s, 26m48s, 29m15s; #113 28m21s; cancelled at 30m on f311a94 and #114 (BL-37).
-    timeout-minutes: 45
+    # 45 was too tight: runner-host variance 1.6-1.9x per file, worst run projected ~48m (cancelled at 45m, 94%).
+    # FT-05 follow-up after UI round 2: split pytest into two shards by test path,
+    # then combine coverage in a final job and enforce the 85% floor across both shards.
+    timeout-minutes: 60
 
     env:
       DATABASE_URL: postgresql://brain:brain@localhost:5434/second_brain_test

@@ -519,6 +519,10 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 
 ## Outside the round (spec §0.6)
 
+- [x] GS-00 (#183, `26abd23e`) and GS-00b (#200, `7756ca64`) landed on the integration branch.
+  See spec §2.3 for the derived-link backbone, §2.6 for the label budget and toolbar, and §2.7 for
+  Workbench. At ≥1280 px Global, Local and Workbench keep tools on the first row. Tier and Source
+  sit on the second, with Depth first in Local. Plain keeps one row at ≥781 px.
 - BF-01 brief self-reference (spec §0.6 item 3): a separate PR to master, #161 on
   `fix/brief-skip-self-reference` (teammate brief-skip); not part of `feat/ui-round-2`, not blocking it.
   - As merged (`c3b8c4db`), `recent_captures` keeps `exclude_briefs: bool = False`; the brief, its
@@ -532,18 +536,18 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
         only the real capture, with no "review Brain Brief" suggestion; duplicates only → no page; an
         open todo only → no page (corrected 2026-12-26, see spec §0.6 item 3). CHANGELOG
         `## 0.4.0 - 2026-11-08` "Fixed".
-  - [ ] BF3 Gate: CI 5/5, code review, completion audit and the full security audit (a `.py` change);
-        merge to master; then the daemon reinstall and the :8765 restart, owed while any owner hold is
-        in force. (2026-12-26: #161 merged to master and reached this branch through #166; the box
-        stays open only for the owed daemon reinstall and :8765 restart.)
+  - [x] BF3 The gate and merge to master completed in #161. The fix reached this branch through
+        #166. The later daemon reinstall and :8765 restart at `1fdefc4b` include #161.
 - PR-L's deferred notes D1 (redirects in `scripts/vendor_static.py`) and D2 (no `.env` in the preview
   worktree; IB2 ops rule): post-release backlog unless a later PR touches the file. D1 is closed:
   fixed early in #196 (`b41306f1`, `vendor_static` refuses redirects) and completed in #204
   (`432bf0c8`, a clean 3xx refusal and loopback-only tests), with follow-ups #211 (`e8b1383a`) and
-  #214 (`526c2695`); D2 stays an ops rule.
+  #214 (`526c2695`). #217 (`9761919a`) covers malformed redirects and unsupported SVG codecs.
+  D2 stays an ops rule.
 - Held for the release discussion: the 55 skipped worktrees, old `data/postgres` copies, every open
   Dependabot PR (currently #157, #144, #134; #71 closed), BL-57 … BL-98, the GraphRAG docs fix.
-- The owner's hold on prod-side actions (spec §0.6 item 7): merges continue; post-merge steps are owed.
+- The temporary hold in spec §0.6 item 7 has ended for the approved service refreshes.
+  IB2 continues through FIN4. Release approval is separate.
 - BF-03 (spec §0.6 item 8; formerly BF-02, renamed because #167's BF-02 is the dedup fix):
   `review weekly`'s "New captures" lists brief pages; fixed with the shared brief signal.
   - [x] B1 Tests first (RED, then mutation-checked): `iter_ingested_docs(exclude_briefs=True)`
@@ -560,8 +564,8 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
         fails when the gate is removed (it was masked by the community gate) (#201, `62eea910`).
 - GWS-T1 (spec §0.6 item 9): a separate PR to master on `fix/gws-kill-switch`, after #161.
   - [x] G1 Tests first: a recording fake runner proves `BRAIN_GWS_DISABLED=1` stops every spawn
-        (`real_gws_runner`, `brief_delivery.run_gws`) with the existing refresh-failure error, and a
-        malformed value fails closed; mutation-checked.
+        before launch. `real_gws_runner` raises `DirectoryRefreshError` and `brief_delivery.run_gws`
+        raises `DeliveryError`. Malformed values fail closed. The tests were mutation-checked.
   - [x] G2 The switch; the implicit krisp refresh is skipped only on a positively identified scratch
         database that is also not prod (test both halves: a scratch name on prod, and a non-scratch
         test DB, each still refresh).
@@ -569,6 +573,10 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
         `BRAIN_GWS_DISABLED=1` to the team shell prelude. (merged to master as #163 → `addc845d`,
         2026-12-26; reached `feat/ui-round-2` through #207; `BRAIN_GWS_DISABLED=1` is in the team shell
         prelude)
+
+The last master sync was #225 (`950188cc`), bringing master through #223 (`fc5a1ab4`) into
+the integration branch. Spec §0.6 items 10–12 record the follow-ups. FIN1 remains open until
+the integration PR is filed.
 
 ## Order and parallelism
 

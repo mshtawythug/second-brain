@@ -171,21 +171,37 @@ def test_dry_run_lists_titles_and_dates_and_writes_nothing(
     assert embedder.embed_calls == 0
 
 
-def test_a_gws_failure_exits_1_and_prints_the_class_not_the_stderr(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("message", "detail"),
+    [
+        # A non-zero exit, in the runner's message shape since FT-01.
+        (
+            "`gws calendar events list` failed (exit 2); "
+            "run it by hand to see why; bin/gws-reauth fixes an expired login",
+            "exit 2",
+        ),
+        # An OSError starting gws: its text (a path) still reaches the message.
+        (
+            "gws command failed: [Errno 13] Permission denied: "
+            "'/opt/SECRETTOKEN/owner@example.com/gws'",
+            "could not run gws",
+        ),
+    ],
+    ids=["non-zero-exit", "os-error"],
+)
+def test_a_gws_failure_exits_1_and_prints_the_class_not_the_message(
+    monkeypatch: pytest.MonkeyPatch, message: str, detail: str
 ) -> None:
     def failing(args: list[str]) -> str:
-        raise DirectoryRefreshError(
-            "gws command failed (exit 2): token=SECRETTOKEN for owner@example.com",
-            log_detail="exit 2",
-        )
+        raise DirectoryRefreshError(message, log_detail=detail)
 
     monkeypatch.setattr("brain.cli_ingest_calendar.calendar_gws_runner", failing)
 
     result = _run()
 
     assert result.exit_code == 1
-    assert "gws calendar events list failed (DirectoryRefreshError[exit 2])" in result.output
+    assert f"gws calendar events list failed (DirectoryRefreshError[{detail}])" in result.output
+    assert message not in result.output
     assert "SECRETTOKEN" not in result.output
     assert "owner@example.com" not in result.output
 

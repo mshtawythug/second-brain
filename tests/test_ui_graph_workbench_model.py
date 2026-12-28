@@ -15,12 +15,10 @@ from pathlib import Path
 
 import pytest
 
-from brain.ui.app import static_dir
+from tests.graph_model_node import stage_graph_modules
 
 pytestmark = pytest.mark.nodb
 
-GRAPH_MODEL = Path(str(static_dir())) / "graph_model.js"
-WORKBENCH_MODEL = Path(str(static_dir())) / "workbench_model.js"
 
 HARNESS = r"""
 import * as G from "./graph_model.mjs";
@@ -229,13 +227,7 @@ def test_the_workbench_model_behaves(tmp_path: Path) -> None:
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
-    shutil.copy(GRAPH_MODEL, tmp_path / "graph_model.mjs")
-    # The browser resolves the /static/ specifier; node gets the sibling copy.
-    source = WORKBENCH_MODEL.read_text(encoding="utf-8")
-    specifier = '"/static/graph_model.js"'
-    assert source.count(specifier) == 1
-    (tmp_path / "workbench_model.mjs").write_text(
-        source.replace(specifier, '"./graph_model.mjs"'), encoding="utf-8")
+    stage_graph_modules(tmp_path)
     (tmp_path / "harness.mjs").write_text(HARNESS, encoding="utf-8")
 
     result = subprocess.run(

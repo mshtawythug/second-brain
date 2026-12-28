@@ -59,6 +59,34 @@ to `compare/v0.4.0...HEAD`. -->
    corrected AGE image re-runs setup with the stack stopped (*Fixed — the `full` profile pulled
    the old AGE image*).
 
+### Fixed — a failed `gws` call no longer shows what `gws` printed (FT-01)
+
+- When a Calendar or Contacts refresh's `gws` call failed, its error quoted up to 200 characters of
+  `gws`'s own error output, which can echo account details, and a traceback of a failed or timed-out
+  call (and of a timed-out brief email) also showed the full command line. The error now names
+  only the command words, the exit code and a fixed hint, for example `` `gws calendar events
+  list` failed (exit 2); run it by hand to see why; bin/gws-reauth fixes an expired login ``.
+  `gws`'s error output is no longer read at all, and no timeout chains the command line. Every
+  caller already logged by class only, so this was reachable only through an uncaught error.
+
+### Fixed — the vault watcher logs and counts a note it could not sync (FT-03)
+
+- A note the watcher could not sync (no `title`, malformed frontmatter, refused by the secret
+  guard, mirror drift) used to leave no trace: the error went into the sync report and the
+  watcher never read it. Each failure is now logged at WARNING, once, by vault path, id and
+  title, with a short reason such as `_SyncError[missing title]` or
+  `_SyncError[malformed frontmatter] from ScannerError[2:9]`. The log never includes the note's
+  text, and an `id` that is not a UUID is logged as `invalid`.
+- The watcher logs how many errors its startup sync had, and its shutdown line reads
+  `stopped after N events (E errors, S sync errors)`. Both are WARNING when there are errors, so
+  they reach the daemon's `err.log`.
+- One-shot commands that sync a note (`brain vault sync`, `brain note new`, `brain edit`, the
+  daily index) now also print that WARNING line on stderr, next to their own `error:` line.
+- A note that is not valid UTF-8 no longer stops `brain vault sync` and the watcher's startup
+  sync partway: it is one logged error and the rest of the vault syncs.
+- When a live edit or rename introduces invalid UTF-8, the watcher records one sync error,
+  clears the cached note and picks up the next valid edit without a worker traceback.
+
 ### Fixed — `brain ui`: the note's Table of contents, Related and Linked from cards (U2-03, U2-05, U2-13)
 
 - **Table of contents.** The outline is a rail card with a "Table of contents" disclosure (it
@@ -70,8 +98,9 @@ to `compare/v0.4.0...HEAD`. -->
 - **Related.** Snippets are plain text: no `##`, `**`, list dashes, `_Source:_` or `[[_ingested/…]]`
   paths, cut at a word with "…". Rows are compact: an icon for the source or note type, the title
   on one line (a slug title such as `q3-planning-notes` reads as words), and two lines of snippet.
-  Daily briefs, People Hub pages, the home note and the daily index are never related to anything.
-  `brain related` and MCP `brain_related` drop them too; their `snippet` is otherwise unchanged.
+  Daily briefs, weekly reviews, People Hub pages, the home note and the daily index stay out
+  of Related. Generated weekly reviews also stay out of Recent, tag lists and browse tag counts.
+  MCP `brain_related` uses the same exclusions and keeps its existing snippet format.
 - **Linked from.** A page that links to the note in two ways (`[[X]]` and `[[folder/X|alias]]`, or
   a link and an embed) is listed once. Two different pages with the same title show their folders.
   A draft shows the tree's draft dot. The rows look like the Related rows.
@@ -223,13 +252,25 @@ to `compare/v0.4.0...HEAD`. -->
   carries no evidence unless bodies are served. A derived link's evidence is reduced to a count
   and a day gap; participant names and thread ids never leave the server.
 - Global and Plain stay readable on a large brain (GS-00). Shared-participant links form dense
-  clumps, so by default each note keeps only its three strongest. A notice says how many weaker
-  links are hidden, and an "All derived links" switch shows them all
+  clumps, so by default each note keeps only its three strongest. An "All links" switch says how
+  many weaker links are hidden and shows them all
   (`?derived=all`; anything other than `backbone` or `all` is 400 `invalid_derived`). Only the
   largest hubs are labelled at rest: 6 to 16 of them, depending on the canvas size. Their labels
   are shortened to 20 characters and fade with zoom. Lines grow fainter as there are more of
   them, and Global's biggest circles are 24 px. Plain hides tag nodes until you pick Small or All
   under Tags, and hides unconnected notes until you turn on "Show unconnected".
+- The graph's labels and controls are tidier (GS-00b). The hidden-link count moved from the canvas
+  onto the switch, now "All links · N hidden". Hub labels usually keep up to 28 graphemes, cut in
+  the middle. When different titles would look alike, their labels can grow to show the word that
+  distinguishes them. Identical titles can still share a label. Other labels fade in as you
+  zoom instead of all appearing at once, and unrelated hub labels dim while you hover a note. The
+  Filters badge counts "All links" and a changed Tags choice. The hover tooltip lists 8 relations,
+  then "+N more". On phones that count stays in view, and the legend shows how many links are hidden.
+  At ≥1280 px, Global, Local and Workbench keep the tools on the first toolbar row and put Tier and
+  Source on a second row just below it. Depth comes first in Local. Plain has larger hub labels and
+  keeps a single toolbar row at ≥781 px. Filters fold only at ≤780 px.
+  Hub labels are measured at the weight they are drawn at, so they no longer overlap or run off a
+  phone's edge.
 
 ### Changed — `brain ui`: the page layout and the note's side panel (U2-06, U2-12, U2-19, U2-21, U2-22, U2-27)
 
@@ -265,13 +306,44 @@ to `compare/v0.4.0...HEAD`. -->
   and captures only from a `brain ui` whose `/api/health` reports `"demo": true` (the `brain
   demo` sandbox).
 
+### Fixed — `BRAIN_GWS_DISABLED` reads the same in `brain` and `bin/gws-reauth`
+
+- The two readers of the switch disagreed on whitespace. `brain` stripped Unicode whitespace and
+  treated a whitespace-only value as unset (allowed), while `bin/gws-reauth`'s stripping depended
+  on the locale, so a value such as a lone no-break space allowed `gws` in one and blocked it in
+  the other. Both now follow one rule and fail closed: unset or exactly empty allows `gws`; a
+  whitespace-only value, any non-ASCII character, or any control character other than ASCII
+  whitespace at the ends disables `gws`; only ASCII whitespace at the ends is ignored. See
+  `docs/configuration.md`.
+
+### Fixed — weekly review pages sync into the brain
+
+- `brain review weekly` wrote `reviews/<week>.md` with no `title` in its frontmatter, so vault
+  sync and the watcher rejected every weekly review page ("missing or empty 'title' in
+  frontmatter") and none was searchable. The page now carries `title: Weekly review · <week>`,
+  the same text as its heading. A page written before this fix still lacks the title. Add the
+  `title:` line by hand to keep the page as it is; running `brain review weekly --week <week>`
+  again also fixes it, but rebuilds the whole page from the current data.
+- Now that the page is a document, it never reports itself, the same way a brief page does
+  (BF-01, BF-02): it is not a recent capture in `brain brief` (terminal, `--wiki`, delivery, MCP
+  `brain_brief`), a watch hit (check, seed, peek and `brain watch hits`; a hit recorded earlier
+  is marked notified without being listed), a "New this week" mention, or either end of a
+  possible-duplicate pair. In `brain review weekly` it is neither activity, a new capture, nor a
+  graph theme's document or weight, so re-running a week does not list its own page. A
+  daily brief still counts as weekly activity. It stays out of new captures, graph theme
+  documents and theme weights (BF-03). The signal for a weekly review is the path
+  `reviews/<YYYY>-W<ww>.md` at the vault root; a note elsewhere with the same name is unaffected.
+- The other vault-page writers (the daily brief page, People pages and their index, the daily
+  notes index, new notes, and the export mirror) already wrote a title; they are unchanged.
+
 ### Fixed — a Krisp ingest into a test or demo database no longer reads your Google Calendar and Contacts (GWS-T1)
 
 - After it ingests, `brain ingest-stdin --source krisp` refreshes the Calendar and Contacts
   directory through `gws`. It now skips that refresh when the database is a scratch one: its name
-  ends in `_test` or it is the `brain demo` database, and it is not on a production port or named
-  `second_brain`. Production behaviour is unchanged. The explicit commands (`ingest-gmail`,
-  `ingest-calendar`, `vault directory refresh`, `vault relink-derived`) are unchanged.
+  ends in `_test`, is a per-worktree test suite database (`second_brain_test_<suffix>`) or is the
+  `brain demo` database, and it is not on a production port or named `second_brain`. Production
+  behaviour is unchanged. The explicit commands (`ingest-gmail`, `ingest-calendar`,
+  `vault directory refresh`, `vault relink-derived`) are unchanged.
 - New `BRAIN_GWS_DISABLED=1`: no `gws` process is started at all, for reads, for brief
   delivery or by `bin/gws-reauth`. Each command reports the refusal the way it already reports a
   missing `gws`. A value that is not a boolean also disables `gws`. See `docs/configuration.md`.

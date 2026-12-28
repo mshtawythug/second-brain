@@ -146,7 +146,7 @@ def list_events(
     try:
         raw = runner([*args, "--format", "json", "--page-all"])
     except _RUNNER_FAILURES as exc:
-        # Class only: the runner's message can quote gws's stderr (account data).
+        # Class only: the runner's message can carry an OSError's text (a path).
         raise CalendarError(
             f"gws calendar events list failed ({describe_failure(exc)})"
         ) from exc
