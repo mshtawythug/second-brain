@@ -173,12 +173,36 @@ def _push_filter_entry(page: Any) -> None:
     assert parse_qs(urlparse(page.url).query).get("source") == ["manual"], "setup"
 
 
-def test_back_that_keeps_the_same_note_keeps_the_draft_without_a_prompt(
+def test_tab_back_cancel_preserves_the_tab_and_unsaved_draft(
     page: Any, api_log: list[tuple[str, str]],
+) -> None:
+    _open(page, ALPHA)
+    _open(page, BRAVO)
+    _draft(page, preview=False)
+    page.click('.tab[data-tab="ingest"]')
+    page.go_back()
+    _wait_for_prompt(page)
+    _cancel_and_check_nothing_reopened(page, api_log, BRAVO)
+    assert page.is_visible("#tab-ingest")
+    assert _draft_body(page) == DRAFT
+
+    page.go_back()
+    _wait_for_prompt(page)
+    _confirm(page)
+    _settle(page, TITLES[ALPHA])
+    assert page.is_visible("#inspector .note-title")
+    assert _url_id(page) == ALPHA
+
+
+@pytest.mark.parametrize("tab", ["notes", "ingest"])
+def test_back_that_keeps_the_same_note_keeps_the_draft_without_a_prompt(
+    page: Any, api_log: list[tuple[str, str]], tab: str,
 ) -> None:
     _open(page, ALPHA)
     _draft(page, preview=False)
     _push_filter_entry(page)
+    if tab != "notes":
+        page.click(f'.tab[data-tab="{tab}"]')
     sent_before = len(api_log)
 
     page.go_back()
@@ -187,6 +211,7 @@ def test_back_that_keeps_the_same_note_keeps_the_draft_without_a_prompt(
     _barrier(page)
 
     assert _note_reads(api_log[sent_before:]) == [], "Back reopened the note"
+    assert page.is_visible("#tab-notes")
     assert not _prompt_open(page), "Back asked although the note stays open"
     assert _shown_title(page) == TITLES[ALPHA]
     assert _draft_body(page) == DRAFT, "Back reopened the note and lost the draft"

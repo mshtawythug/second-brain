@@ -130,7 +130,9 @@ to `compare/v0.4.0...HEAD`. -->
 ### Added — `brain ui`: a home page, folder and tag links, card lists, and a clearer note header (U2-07, U2-11, U2-26, U2-28)
 
 - The app opens on the vault's `index.md` when there is one, without adding a Back step. With no
-  home note it says how to make one.
+  home note it says how to make one. Clicking the logo returns to the same home page.
+- Browser Back and Forward now show the destination note even from Graph, Ingest or Agent.
+  Cancelling a draft discard keeps the current tab and the unsaved edit.
 - Links in a note can point at a folder (`[Projects](projects/)`, `[[projects/]]`), at a tag
   (`[Retro](tags/retro)`) or at the tag index (`[Tags](tags/)`). They open that folder, set that
   tag filter or open the tag picker inside the app. A relative link to a note path

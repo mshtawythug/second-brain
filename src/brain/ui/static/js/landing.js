@@ -26,10 +26,9 @@ export function homeNoteId(tree = state.tree) {
   return found ? found.id : null;
 }
 
-/* Called by boot() after the tree has loaded, only when no `id` is in the URL. */
-export function showLanding() {
+/* Boot resolves the home note here. The brand link already resolved it for history. */
+export function showLanding(id = homeNoteId()) {
   document.body.dataset.view = "list";
-  const id = homeNoteId();
   if (id) openNote(id, { landing: true, origin: "Home" });
 }
 
