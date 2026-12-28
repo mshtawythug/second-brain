@@ -59,6 +59,22 @@ to `compare/v0.4.0...HEAD`. -->
    corrected AGE image re-runs setup with the stack stopped (*Fixed — the `full` profile pulled
    the old AGE image*).
 
+### Fixed — the vault watcher logs and counts a note it could not sync (FT-03)
+
+- A note the watcher could not sync (no `title`, malformed frontmatter, refused by the secret
+  guard, mirror drift) used to leave no trace: the error went into the sync report and the
+  watcher never read it. Each failure is now logged at WARNING, once, by vault path, id and
+  title, with a short reason such as `_SyncError[missing title]` or
+  `_SyncError[malformed frontmatter] from ScannerError[2:9]`. The log never includes the note's
+  text, and an `id` that is not a UUID is logged as `invalid`.
+- The watcher logs how many errors its startup sync had, and its shutdown line reads
+  `stopped after N events (E errors, S sync errors)`. Both are WARNING when there are errors, so
+  they reach the daemon's `err.log`.
+- One-shot commands that sync a note (`brain vault sync`, `brain note new`, `brain edit`, the
+  daily index) now also print that WARNING line on stderr, next to their own `error:` line.
+- A note that is not valid UTF-8 no longer stops `brain vault sync` and the watcher's startup
+  sync partway: it is one logged error and the rest of the vault syncs.
+
 ### Fixed — `BRAIN_GWS_DISABLED` reads the same in `brain` and `bin/gws-reauth`
 
 - The two readers of the switch disagreed on whitespace. `brain` stripped Unicode whitespace and
