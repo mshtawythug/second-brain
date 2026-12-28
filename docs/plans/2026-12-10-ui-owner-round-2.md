@@ -18,9 +18,10 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
   `.claude/scripts/assert-base.sh master` passes in the main checkout; then verify with
   `git merge-base --is-ancestor second-brain/master HEAD`. Never touch the main checkout's modified
   files, another session's worktrees, or `daemon-src`.
-- Interim rule (spec §0.6 item 9, GWS-T1): no test, E2E or demo run spawns `gws`. Once the kill switch
-  merges, every shell also exports `BRAIN_GWS_DISABLED=1`.
-- Every shell: `export BRAIN_PROD_DATABASE_URL=postgresql://localhost:1/none BRAIN_SKIP_CANARY=1`. Never
+- GWS-T1 merged (#163): every shell also exports `BRAIN_GWS_DISABLED=1`; the test suite forces it on
+  and shadows `gws` (tests/conftest.py).
+- Every shell: `export BRAIN_PROD_DATABASE_URL=postgresql://localhost:1/none BRAIN_SKIP_CANARY=1
+  BRAIN_GWS_DISABLED=1`. Never
   connect to :55432, with one named exception: ops-merge launches the owner's two `brain ui` instances
   (:8765 master: `env -u BRAIN_PROD_DATABASE_URL -u BRAIN_SKIP_CANARY nohup ~/.local/bin/brain ui
   --no-auto-port --no-open`, log `~/.brain/logs/ui.log`; :8766 read-only preview, run from `~`: `env -u
@@ -483,25 +484,26 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 ## PR-T — Workbench (`feat/ui-graph-workbench`, merged as #189 → `0fd1d10e`): U2-02 §2.7
 
 - [x] T1 `graph_model.js` diagnostics + lenses (GM tests: derived counted once, Suspicious = weight < 0.5).
+      (As built, the lens code lives in `static/workbench_model.js`.)
 - [x] T2 Workbench mode registered in `graph_tab.js`; styles in `graph_view.css`; `js/workbench.js`: lens rail, inspector, metrics, NEEDS REVIEW, ranked STRONG RELATIONS, hover
       and focus select; stacks below 900 px.
 - [x] T3 `tests/test_ui_browser_workbench.py` (parity rows marked BW).
 - [x] T4 Screenshots; CHANGELOG "Added"; security review + four-verdict loop.
 
-## PR-U — rail graph card, ring retired (`feat/ui-graph-rail`): U2-02 §2.8, §2.10 (after PR-T and all of wave 2)
+## PR-U — rail graph card, ring retired (`feat/ui-graph-rail`, merged as #208 → `7e1cdba2`): U2-02 §2.8, §2.10 (after PR-T and all of wave 2)
 
-- [ ] U1 `js/graph_rail.js` (opens tab modes only via `openGraph(mode, rootId)`; `main.js` import swapped): the rail card (full rail width, a 16rem drawing area per the spec §2.8 ruling as amended in PR-U (was 22rem tall);
+- [x] U1 `js/graph_rail.js` (opens tab modes only via `openGraph(mode, rootId)`; `main.js` import swapped): the rail card (full rail width, a 16rem drawing area per the spec §2.8 ruling as amended in PR-U (was 22rem tall);
       search, four buttons, depth control persisted, legend, ⌘/Ctrl+wheel zoom, states);
       `tests/test_ui_browser_graph_rail.py`: depth-1 labels at rest (≥8 of 12 visible at 1440, the rest
       culled only by overlap), every §2.11b row marked BR.
-- [ ] U2 Port the ring suites per §2.10; keep `ui_graph_harness.py` with its stub on the new shape;
+- [x] U2 Port the ring suites per §2.10; keep `ui_graph_harness.py` with its stub on the new shape;
       rewrite the ring selectors in `test_ui_browser_related.py:421-490` and the ring parts of
       `test_ui_routes_graph.py`; drop the gate test's bare-request case.
-- [ ] U3 Delete `graph_layout.py`, `GRAPH_CAP`, the route's old shape (and default `depth` to 1),
+- [x] U3 Delete `graph_layout.py`, `GRAPH_CAP`, the route's old shape (and default `depth` to 1),
       `js/graph.js`, `css/graph.css`, `tests/ui_graph_geometry.py`, `tests/test_ui_graph_layout.py`, the
       ring suites; move `ui_graph_harness.py`'s stub to the new shape. The PR body lists every removed
       test function as ported (new name) or retired (reason).
-- [ ] U4 Screenshots; CHANGELOG "Changed"; security audit + four-verdict loop.
+- [x] U4 Screenshots; CHANGELOG "Changed"; security audit + four-verdict loop.
 
 ## FIN — `feat/ui-round-2` → master (spec §0.5)
 
@@ -517,6 +519,10 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
 
 ## Outside the round (spec §0.6)
 
+- [x] GS-00 (#183, `26abd23e`) and GS-00b (#200, `7756ca64`) landed on the integration branch.
+  See spec §2.3 for the derived-link backbone, §2.6 for the label budget and toolbar, and §2.7 for
+  Workbench. At ≥1280 px Global, Local and Workbench keep tools on the first row. Tier and Source
+  sit on the second, with Depth first in Local. Plain keeps one row at ≥781 px.
 - BF-01 brief self-reference (spec §0.6 item 3): a separate PR to master, #161 on
   `fix/brief-skip-self-reference` (teammate brief-skip); not part of `feat/ui-round-2`, not blocking it.
   - As merged (`c3b8c4db`), `recent_captures` keeps `exclude_briefs: bool = False`; the brief, its
@@ -530,16 +536,18 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
         only the real capture, with no "review Brain Brief" suggestion; duplicates only → no page; an
         open todo only → no page (corrected 2026-12-26, see spec §0.6 item 3). CHANGELOG
         `## 0.4.0 - 2026-11-08` "Fixed".
-  - [ ] BF3 Gate: CI 5/5, code review, completion audit and the full security audit (a `.py` change);
-        merge to master; then the daemon reinstall and the :8765 restart, owed while any owner hold is
-        in force. (2026-12-26: #161 merged to master and reached this branch through #166; the box
-        stays open only for the owed daemon reinstall and :8765 restart.)
+  - [x] BF3 The gate and merge to master completed in #161. The fix reached this branch through
+        #166. The later daemon reinstall and :8765 restart at `1fdefc4b` include #161.
 - PR-L's deferred notes D1 (redirects in `scripts/vendor_static.py`) and D2 (no `.env` in the preview
-  worktree; IB2 ops rule): post-release backlog unless a later PR touches the file. D1 was fixed early,
-  in #196 (`b41306f1`, `vendor_static` refuses redirects); D2 stays an ops rule.
+  worktree; IB2 ops rule): post-release backlog unless a later PR touches the file. D1 is closed:
+  fixed early in #196 (`b41306f1`, `vendor_static` refuses redirects) and completed in #204
+  (`432bf0c8`, a clean 3xx refusal and loopback-only tests), with follow-ups #211 (`e8b1383a`) and
+  #214 (`526c2695`). #217 (`9761919a`) covers malformed redirects and unsupported SVG codecs.
+  D2 stays an ops rule.
 - Held for the release discussion: the 55 skipped worktrees, old `data/postgres` copies, every open
   Dependabot PR (currently #157, #144, #134; #71 closed), BL-57 … BL-98, the GraphRAG docs fix.
-- The owner's hold on prod-side actions (spec §0.6 item 7): merges continue; post-merge steps are owed.
+- The temporary hold in spec §0.6 item 7 has ended for the approved service refreshes.
+  IB2 continues through FIN4. Release approval is separate.
 - BF-03 (spec §0.6 item 8; formerly BF-02, renamed because #167's BF-02 is the dedup fix):
   `review weekly`'s "New captures" lists brief pages; fixed with the shared brief signal.
   - [x] B1 Tests first (RED, then mutation-checked): `iter_ingested_docs(exclude_briefs=True)`
@@ -553,16 +561,22 @@ PRs and two sequential graph follow-ons; one final PR takes the integration bran
         `feat/ui-round-2` (#198, `af92dcfc`).
   - [x] B4 Security review P1 (follow-up PR): `_community_window_docs` called directly over a
         confidential x brief x no-vault-path matrix, so its own confidential gate has a test that
-        fails when the gate is removed (it was masked by the community gate).
+        fails when the gate is removed (it was masked by the community gate) (#201, `62eea910`).
 - GWS-T1 (spec §0.6 item 9): a separate PR to master on `fix/gws-kill-switch`, after #161.
-  - [ ] G1 Tests first: a recording fake runner proves `BRAIN_GWS_DISABLED=1` stops every spawn
-        (`real_gws_runner`, `brief_delivery.run_gws`) with the existing refresh-failure error, and a
-        malformed value fails closed; mutation-checked.
-  - [ ] G2 The switch; the implicit krisp refresh is skipped only on a positively identified scratch
+  - [x] G1 Tests first: a recording fake runner proves `BRAIN_GWS_DISABLED=1` stops every spawn
+        before launch. `real_gws_runner` raises `DirectoryRefreshError` and `brief_delivery.run_gws`
+        raises `DeliveryError`. Malformed values fail closed. The tests were mutation-checked.
+  - [x] G2 The switch; the implicit krisp refresh is skipped only on a positively identified scratch
         database that is also not prod (test both halves: a scratch name on prod, and a non-scratch
         test DB, each still refresh).
-  - [ ] G3 Gate: CI 5/5, code review, completion audit, full security audit; merge to master; add
-        `BRAIN_GWS_DISABLED=1` to the team shell prelude.
+  - [x] G3 Gate: CI 5/5, code review, completion audit, full security audit; merge to master; add
+        `BRAIN_GWS_DISABLED=1` to the team shell prelude. (merged to master as #163 → `addc845d`,
+        2026-12-26; reached `feat/ui-round-2` through #207; `BRAIN_GWS_DISABLED=1` is in the team shell
+        prelude)
+
+The last master sync was #225 (`950188cc`), bringing master through #223 (`fc5a1ab4`) into
+the integration branch. Spec §0.6 items 10–12 record the follow-ups. FIN1 remains open until
+the integration PR is filed.
 
 ## Order and parallelism
 

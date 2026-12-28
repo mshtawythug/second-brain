@@ -333,6 +333,10 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
    - **D1.** `scripts/vendor_static.py` follows HTTP redirects (`urllib`), and its host check applies to
      the first URL only. Harmless, because every file is checked against its pinned sha512; a
      no-redirect opener (or a check on `response.geturl()`) would make "registry only" exact.
+     **Closed:** fixed in #196 (`b41306f1`; `vendor_static` refuses redirects) and #204 (`432bf0c8`; a
+     clean 3xx refusal and loopback-only tests), with follow-ups #211 (`e8b1383a`; clean fetch
+     failures, the URI header, a proxy fallback test) and #214 (`526c2695`; the header read by
+     presence, escaped reasons, a hermetic proxy test, a race-free dead port).
    - **D2.** A `.env` in the preview worktree would override `~/.brain/.env` (config layer 2): the
      wrong database, not a leak. Ops rule: never create a `.env` in the preview worktree (plan IB2).
 6. **Held for the release discussion (not round-2 work).** These wait for the owner's go after the
@@ -343,7 +347,8 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
    runs: no watcher kickstart, no daemon reinstall, no :8765 or :8766 restart, and no ops access to
    :55432, `~/brain-vault` or `~/.brain`. Merges continue; each merge's post-merge steps (IB2's preview
    restart, a daemon reinstall, FIN4's reinstall and restart) are queued as **owed** and run when the
-   owner lifts the hold.
+   owner lifts the hold. The owner subsequently authorized the daemon and UI refreshes for this
+   round. The separate release gate in §0.4 still applies.
 8. **Follow-ups from the PR-M and BF-01 reviews.**
    - **PRM-D1 (security, PR-N).** `scripts/ui_screens.py` checks only for loopback, so it cannot tell the
      demo sandbox from the owner's real :8765 or :8766, a risk of screenshots of real data. Fix in PR-N:
@@ -389,8 +394,9 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
    exit 2 and wrote nothing). Existing behaviour, rated MEDIUM by the security review. Its own small PR
    to master on `fix/gws-kill-switch`, after #161:
    - MUST: a kill switch `BRAIN_GWS_DISABLED=1` inside `real_gws_runner` (and `brief_delivery.run_gws`)
-     that raises the existing refresh-failure error before any process spawns, fail-closed on a malformed
-     value; it covers the krisp hook, `ingest-gmail`/calendar, the directory refresh and receipts.
+     that blocks launch before any process spawns. The former raises `DirectoryRefreshError`
+     and the latter `DeliveryError`. Malformed values fail closed. This covers the Krisp hook,
+     `ingest-gmail`/calendar, directory refresh and receipts.
    - MUST: a regression test with a recording fake runner, mutation-checked (removing the switch fails
      it).
    - SHOULD: the implicit krisp refresh is skipped only when the database is positively identified as a
@@ -398,6 +404,24 @@ Everything raised since the merge is recorded here, with its home ticket, PR and
    - Gate: CI 5/5, code review, completion audit and the **full** security audit (a `.py` change).
    - **Interim team rule, until it merges:** no test, E2E or demo run spawns `gws`; every agent shell
      sets `BRAIN_GWS_DISABLED=1` in its prelude once the switch exists.
+     Merged as #163 → `addc845d` (2026-12-26); the interim rule is now the `BRAIN_GWS_DISABLED=1`
+     prelude.
+
+10. **Graph and vendor follow-ups.** GS-00 (#183, `26abd23e`) and GS-00b (#200, `7756ca64`)
+    cover the backbone, label budget and graph controls (§§2.3, 2.6 and 2.7). #219 (`48473259`)
+    tests Escape on the rail after #208. The vendor fixes in #214 (`526c2695`) and #217
+    (`9761919a`) extend D1 to cover header handling, malformed redirect targets and SVG errors.
+11. **First sync and review pages.** #221 (`43c79782`) brought in #205 (weekly review pages),
+    #212 (matching `BRAIN_GWS_DISABLED` parsing in Python and `bin/gws-reauth`) and #218 (CI timeout).
+    #215 (`b87fcce1`) recognizes the `second_brain_test_` prefix in scratch database names.
+    #224 (`962525c9`) excludes generated weekly reviews from Recent, tag browsing and both
+    Related candidate queries. Removing the brief filter made the existing weekly review test
+    fail when a brief appeared among a theme’s documents.
+12. **Final master sync.** #225 (`950188cc`) brought master through `fc5a1ab4` into the integration
+    branch. It includes #213 (switch parity tests), #216 (vault sync error reporting), #220 (CI
+    follow-up wording), #206 (safe GWS failure messages), #222 (invalid UTF-8 in the watcher cache)
+    and #223 (GWS isolation for the fzf subprocess test). Tests that rebuild the environment keep
+    `BRAIN_GWS_DISABLED=1` and put the session stand-in first on PATH.
 
 ## 1. Tickets
 
@@ -1830,7 +1854,7 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
   threshold) show the full title, larger, at full opacity; others are cut at the view's max length with
   "…" and faded by zoom (`opacity = max((k·opacityScale − 1)/3.75, 0)`), and at rest a non-hub label is
   further dimmed: to 0.15 of that in Plain (`GI:1420-1444`), and to **0.6** of that in Global and
-  Workbench; hover shows the full title. **Ruling (coordinator, 2026-12-25, design review M1):** v0.3.0's
+  Workbench. Hover shows the title up to the canvas width. **Ruling (coordinator, 2026-12-25, design review M1):** v0.3.0's
   0.15 left non-hub labels at about 1.2:1 against the paper, so only hubs could be read and the rest
   looked like a rendering artefact in dark. The owner wants the graph *useful*: parity covers features,
   not unreadable labels. Global and Workbench rest at 0.6 (≥3:1), never below 0.5 while the zoom
@@ -1842,14 +1866,14 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
   **GS-00 label budget (Global, Plain and, since WB-scale, the Workbench; owner-directed):** only the top-k hubs by degree are labelled
   at rest, k = clamp(⌊canvas w·h / 90,000⌋, 6, 16), from those at or above the view's hub threshold
   (Plain: degree ≥ 1), ties by id. A resting non-hub label is cut at the view's max length (20
-  graphemes) with "…". A budgeted hub's resting label keeps 28 graphemes, cut in the middle so a
-  shared prefix still ends distinctly. Hubs with different titles never share a label: in one step
-  the cut keeps a head one past the longest prefix a hub shares with its nearest title, to the end of
+  graphemes) with "…". A budgeted hub's resting label normally keeps up to 28 graphemes, cut in the
+  middle. Identical titles can share a label. When different titles collide, the cut extends
+  one grapheme past the longest prefix a hub shares with its nearest title, to the end of
   the word that tells them apart, and a middle-cut tail under 4 graphemes becomes an end cut; the
   length grows past 28 only for a longer shared prefix (GS-00b MINOR-5, design MINOR-B, code H1). The
   collision set is the whole drawn graph's budget, not what is on screen, and the result is reused
   while the hubs and titles are unchanged. A hub label is measured at the weight it is drawn at. The
-  full title shows only for the hovered node, the focused node and the root. Under a Workbench lens it
+  full title, subject to the canvas width, shows for the hovered node, focused node and root. Under a Workbench lens it
   shows for the lens's selection and for the notes the lens lights, not for the root. The lens names
   at most k of the notes it lights, in the subject's relation order (`lensOrder`, degree as the
   tie-break and fallback), and none of the notes it dims (§2.7). A budgeted hub label is 1.3× in
@@ -1994,8 +2018,10 @@ Ported from `GI:334-385,880-1000,924-961`; `GS:332-490`.
     workbench.js as `lensOrder`. Degree breaks ties and is the fallback.
   - **Spacing and width.** When a lens lights more notes than it may name, full-title lens labels
     (the subject and the lit notes) keep 4 px of vertical air between them. A lens that can name
-    every lit note adds no air, so each one is still named (PR-T M1). A full lens or subject title wider than the canvas less 4 px is cut to
-    fit with "…". A hovered note keeps its full title (the tooltip has it).
+    every lit note adds no air, so each one is still named (PR-T M1). A full lens, subject or
+    hovered title wider than the canvas less 4 px is cut at the end with "…". An oversized
+    resting hub label is cut at the start to preserve its distinguishing tail. The hover
+    tooltip lists derived relations only.
   - **The lens edge cap (the lens-cap follow-up, team-lead ruling).** Evidence and Suspicious (with
     or without a selection) and Missing with nothing selected light derived links across the whole
     graph; drawn at the full 0.4 they brought the derived hairball back. Those lenses now keep at most

@@ -260,8 +260,9 @@ to `compare/v0.4.0...HEAD`. -->
   them, and Global's biggest circles are 24 px. Plain hides tag nodes until you pick Small or All
   under Tags, and hides unconnected notes until you turn on "Show unconnected".
 - The graph's labels and controls are tidier (GS-00b). The hidden-link count moved from the canvas
-  onto the switch, now "All links · N hidden", so nothing covers the graph. Hub labels keep up to
-  28 characters, cut in the middle, and two hubs never share a label. Other labels fade in as you
+  onto the switch, now "All links · N hidden". Hub labels usually keep up to 28 graphemes, cut in
+  the middle. When different titles would look alike, their labels can grow to show the word that
+  distinguishes them. Identical titles can still share a label. Other labels fade in as you
   zoom instead of all appearing at once, and unrelated hub labels dim while you hover a note. The
   Filters badge counts "All links" and a changed Tags choice. The hover tooltip lists 8 relations,
   then "+N more". On phones that count stays in view, and the legend shows how many links are hidden.
