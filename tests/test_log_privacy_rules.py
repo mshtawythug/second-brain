@@ -26,7 +26,11 @@ from pathlib import Path
 
 import pytest
 
-from tests.log_privacy_allowlists import RAW_ALLOWLIST, STORE_ALLOWLIST, TRACEBACK_ALLOWLIST
+from tests.log_privacy_allowlists import (
+    RAW_ALLOWLIST,
+    STORE_ALLOWLIST,
+    TRACEBACK_ALLOWLIST,
+)
 from tests.log_privacy_rules import (
     EXCEPTION_CLASS_NAMES,
     exception_class_names,
@@ -639,3 +643,46 @@ def test_v4_flags_the_remaining_store_shapes(body: str) -> None:
 def test_v4_spares_a_clean_or_class_only_store(body: str) -> None:
     """V4: the new shapes pass when the stored value is untainted or class-only."""
     assert log_privacy_violations(_handler(body)) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "raise SyncError('x', log_detail=str(e)) from e",
+        "raise SyncError('x', log_detail=f'bad {e}') from e",
+        "raise SyncError('x', log_detail=constraint_of(e)) from e",
+        "d = str(e)\nraise SyncError('x', log_detail=d) from e",
+    ],
+    ids=["str", "fstring", "helper", "alias"],
+)
+def test_ft03_flags_a_log_detail_built_from_the_exception(body: str) -> None:
+    """FT-03: ``describe_failure`` logs ``log_detail``, so a tainted one is a hit."""
+    hits = log_privacy_violations(_handler(body))
+    assert any(hit.endswith(" detail") for hit in hits), f"missed: {body!r}"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "raise SyncError('x', log_detail='mirror drift') from e",
+        "raise SyncError('x', log_detail=type(e).__name__) from e",
+        "raise SyncError(str(e), log_detail=f'exit {code}') from e",
+    ],
+    ids=["literal", "class-only", "clean-fstring"],
+)
+def test_ft03_spares_a_content_free_log_detail(body: str) -> None:
+    """FT-03: a fixed code, a class name or an untainted value passes."""
+    assert log_privacy_violations(_handler(body)) == []
+
+
+def test_gws_exit_detail_has_no_exception_exemption() -> None:
+    """FT-01 removed the last direct exception read used for an exit detail."""
+    source = """
+def real_gws_runner():
+    try:
+        run()
+    except CalledProcessError as exc:
+        raise DirectoryRefreshError("failed", log_detail=f"exit {exc.returncode}") from exc
+"""
+    hits = log_privacy_violations(source, module="gws.py")
+    assert any(hit.endswith(" detail") for hit in hits)

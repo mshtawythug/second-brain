@@ -233,6 +233,42 @@ def test_the_gates_wait_is_bounded_by_a_job_timeout() -> None:
     )
 
 
+#: Queue and setup time the gate allows on top of the `ci` test job's own timeout.
+GATE_QUEUE_MARGIN_SECONDS = 600
+
+
+def _ci_test_job_timeout_minutes() -> int:
+    ci = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text())
+    timeout = ci["jobs"]["test"]["timeout-minutes"]
+    assert isinstance(timeout, int), "ci.yml's `test` job declares no integer timeout-minutes"
+    return timeout
+
+
+def _gate_deadline_seconds() -> int:
+    found = [int(m) for s in _gate_scripts()
+             for m in re.findall(r"(?m)^\s*TOTAL_TIMEOUT_SECONDS=(\d+)", s)]
+    assert len(found) == 1, f"`{GATE_JOB}` sets TOTAL_TIMEOUT_SECONDS {len(found)} times"
+    return found[0]
+
+
+def test_the_gates_deadline_outlasts_the_ci_test_job() -> None:
+    """The gate waits for `ci` on the same commit, so its deadline must cover the `ci` test
+    job's own timeout plus queue time, and its backstop must outlast that deadline. Raising
+    the test job's timeout without moving these (BL-37 said both move with it) makes a slow
+    but green `ci` run fail the release."""
+    test_job_seconds = _ci_test_job_timeout_minutes() * 60
+    deadline = _gate_deadline_seconds()
+    backstop = _job(GATE_JOB).get("timeout-minutes")
+
+    assert deadline >= test_job_seconds + GATE_QUEUE_MARGIN_SECONDS, (
+        f"TOTAL_TIMEOUT_SECONDS={deadline} does not cover ci.yml's test job "
+        f"({test_job_seconds}s) plus {GATE_QUEUE_MARGIN_SECONDS}s of queue time"
+    )
+    assert isinstance(backstop, int) and backstop * 60 > deadline, (
+        f"`{GATE_JOB}` timeout-minutes={backstop!r} does not outlast its {deadline}s deadline"
+    )
+
+
 def test_the_gate_can_read_workflow_runs() -> None:
     """Least privilege, but not so least that the query 404s.
 

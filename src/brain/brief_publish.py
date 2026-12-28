@@ -36,8 +36,8 @@ payload is empty asks the model nothing. A page whose only content is drafts is 
 sent (review rev-132). Plan: ``docs/plans/2026-11-12-empty-daily-brief.md``. Only fresh news
 makes a brief (BF-01): a recent capture or a watch hit. Standing state (todos, pins, new
 entities, watch notes, the possible-duplicates count) is shown beside it and never makes a brief
-alone, and a prior brief page, which the vault sync ingests, is never a capture, a watch hit or
-an entity mention (:mod:`brain.brief_page`).
+alone, and a prior brief or weekly review page, which the vault sync ingests, is never a
+capture, a watch hit or an entity mention (:mod:`brain.brief_page`).
 
 The :mod:`brain.brief` functions are looked up on the module at call time, as ``cli.brief`` did
 through its function-local import, so a test double on ``brain.brief.suggest_next_steps`` still

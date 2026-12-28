@@ -69,6 +69,51 @@ to `compare/v0.4.0...HEAD`. -->
   `gws`'s error output is no longer read at all, and no timeout chains the command line. Every
   caller already logged by class only, so this was reachable only through an uncaught error.
 
+### Fixed — the vault watcher logs and counts a note it could not sync (FT-03)
+
+- A note the watcher could not sync (no `title`, malformed frontmatter, refused by the secret
+  guard, mirror drift) used to leave no trace: the error went into the sync report and the
+  watcher never read it. Each failure is now logged at WARNING, once, by vault path, id and
+  title, with a short reason such as `_SyncError[missing title]` or
+  `_SyncError[malformed frontmatter] from ScannerError[2:9]`. The log never includes the note's
+  text, and an `id` that is not a UUID is logged as `invalid`.
+- The watcher logs how many errors its startup sync had, and its shutdown line reads
+  `stopped after N events (E errors, S sync errors)`. Both are WARNING when there are errors, so
+  they reach the daemon's `err.log`.
+- One-shot commands that sync a note (`brain vault sync`, `brain note new`, `brain edit`, the
+  daily index) now also print that WARNING line on stderr, next to their own `error:` line.
+- A note that is not valid UTF-8 no longer stops `brain vault sync` and the watcher's startup
+  sync partway: it is one logged error and the rest of the vault syncs.
+
+### Fixed — `BRAIN_GWS_DISABLED` reads the same in `brain` and `bin/gws-reauth`
+
+- The two readers of the switch disagreed on whitespace. `brain` stripped Unicode whitespace and
+  treated a whitespace-only value as unset (allowed), while `bin/gws-reauth`'s stripping depended
+  on the locale, so a value such as a lone no-break space allowed `gws` in one and blocked it in
+  the other. Both now follow one rule and fail closed: unset or exactly empty allows `gws`; a
+  whitespace-only value, any non-ASCII character, or any control character other than ASCII
+  whitespace at the ends disables `gws`; only ASCII whitespace at the ends is ignored. See
+  `docs/configuration.md`.
+
+### Fixed — weekly review pages sync into the brain
+
+- `brain review weekly` wrote `reviews/<week>.md` with no `title` in its frontmatter, so vault
+  sync and the watcher rejected every weekly review page ("missing or empty 'title' in
+  frontmatter") and none was searchable. The page now carries `title: Weekly review · <week>`,
+  the same text as its heading. A page written before this fix still lacks the title. Add the
+  `title:` line by hand to keep the page as it is; running `brain review weekly --week <week>`
+  again also fixes it, but rebuilds the whole page from the current data.
+- Now that the page is a document, it never reports itself, the same way a brief page does
+  (BF-01, BF-02): it is not a recent capture in `brain brief` (terminal, `--wiki`, delivery, MCP
+  `brain_brief`), a watch hit (check, seed, peek and `brain watch hits`; a hit recorded earlier
+  is marked notified without being listed), a "New this week" mention, or either end of a
+  possible-duplicate pair. In `brain review weekly` it is neither activity, a new capture, nor a
+  graph theme's document or weight, so re-running a week does not list its own page. The weekly
+  review still lists daily-brief pages, as before. The signal is the path
+  `reviews/<YYYY>-W<ww>.md` at the vault root; a note elsewhere with the same name is unaffected.
+- The other vault-page writers (the daily brief page, People pages and their index, the daily
+  notes index, new notes, and the export mirror) already wrote a title; they are unchanged.
+
 ### Fixed — a Krisp ingest into a test or demo database no longer reads your Google Calendar and Contacts (GWS-T1)
 
 - After it ingests, `brain ingest-stdin --source krisp` refreshes the Calendar and Contacts
