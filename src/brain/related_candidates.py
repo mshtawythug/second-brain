@@ -27,10 +27,10 @@ gate dropped had still used up one of the 40 slots. Now:
 **Generated pages are never candidates** (spec U2-05(b)). Both legs carry
 :data:`brain.generated_pages.NOT_GENERATED_PAGE_SQL` inside their ``WHERE``, so
 the daily briefs (:data:`brain.generated_pages.DAILY_BRIEF_SQL`, the one brief
-signal), the People Hub, the home note and the daily index never fill a
+signal), weekly reviews, the People Hub, the home note and the daily index never fill a
 ``CANDIDATE_LIMIT`` slot: a digest lists other titles, so it relates to
-everything by construction. The candidates are shared, so MCP ``brain_related``
-and ``brain related`` change with the rail, deliberately. ``brain connect`` has
+everything by construction. MCP ``brain_related`` and the UI rail share these
+candidates. ``brain connect`` has
 its own candidate SQL and is out of scope (spec §4).
 """
 from __future__ import annotations

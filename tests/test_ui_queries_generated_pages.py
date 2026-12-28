@@ -31,10 +31,13 @@ GENERATED_PATHS = (
     "index.md",
     "daily/2026/2026-12-09-brief.md",
     "daily/index.md",
+    "reviews/2026-W50.md",
 )
 
 #: Near misses that ARE authored notes and must stay browseable.
 AUTHORED_LOOKALIKES = (
+    "archive/reviews/2026-W50.md",
+    "reviews/2026-W50-notes.md",
     "daily/2026/2026-12-09.md",  # `brain daily`'s note
     "notes/daily/2026-12-09-brief.md",  # not at the vault root
     "daily/2026-12-09-brief.md",  # no year folder: not the writer's path (brief_page)
@@ -92,6 +95,8 @@ def test_a_tag_only_generated_pages_carry_leaves_the_browseable_counts(
     """The intended side effect U2-05(b) records: ``brief``-only tags vanish."""
     brief = seed_doc(title="Synthetic Brief", content="b", tags=["brief"])
     _export(test_db, brief, "daily/2026/2026-12-09-brief.md")
+    review = seed_doc(title="Synthetic Review", content="r", tags=["weekly", "planning"])
+    _export(test_db, review, "reviews/2026-W50.md")
     note = seed_doc(title="Synthetic Note", content="n", tags=["planning"])
     _export(test_db, note, "notes/synthetic-note.md")
 
@@ -103,6 +108,7 @@ def test_a_tag_only_generated_pages_carry_leaves_the_browseable_counts(
 
     assert counts.get("planning") == 1
     assert "brief" not in counts
+    assert "weekly" not in counts
 
 
 def test_the_shared_base_composes_the_fragment() -> None:
