@@ -1,0 +1,9 @@
+# Combine the three dependency updates, 29 December 2026
+
+The owner approved one PR against master for #134, #144 and #157. The starting commit is `e701544a`. Keep the existing floors, Python version, PostgreSQL major and Apache AGE version. No database migration or release tag is part of this change.
+
+1. Compare each bot branch with its base and inspect its checks. #144 changed only the Dockerfile base, leaving two image consistency checks red. #157 changed only the development requirements, leaving both measured ceiling checks red. #134 passed its original CI.
+2. Check PyPI metadata and the upstream pgvector source tag and Docker image platforms. Raise the Typer ceiling to 0.30, coverage to 7.19 and mypy to 2.6, all exclusive. Compare the old and new coverage tools on identical tests with collection enabled. Check both mypy versions on the same source. Exercise Typer help, a missing argument and normal CLI paths. Record measured versions and results next to the pins.
+3. Coordinate the pgvector 0.8.7 base, image labels, compose users, packaging, publish workflow, tooling and live documentation. Preserve the pull-first fallback and the separate AGE build check. Keep the contract assertions, updating expected values only where the new pinned versions require it.
+4. Verify the exact staged tree in a scratch archive under the shared test lock. Use a disposable test database and synthetic fixtures. Run Ruff, mypy, the file-size check, focused tests and CLI probes. Verify the built package includes the matching templates. Use clean CI for the full suite and image build.
+5. Require independent code, safety and completion review, passing checks for the exact head and a green master. After merge, verify the automatic multi-platform image workflow, master checks and installed refresh. Confirm the combined changes are on master before closing the three superseded PRs.

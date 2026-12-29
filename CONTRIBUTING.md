@@ -44,7 +44,7 @@ docker compose -f docker-compose.age-test.yml up -d
 ```
 
 `pull` fetches the prebuilt multi-arch Apache AGE image from GHCR
-(`ghcr.io/mshtawythug/second-brain-age:pg16-v1.5.0-rc0-pgv0.8.6`), and refreshes
+(`ghcr.io/mshtawythug/second-brain-age:pg16-v1.5.0-rc0-pgv0.8.7`), and refreshes
 it if an older copy of that tag is already cached. A bare `up -d` reuses whatever
 copy is cached, so run `pull` first. This is the same pull-first order CI uses.
 If the image cannot be pulled, `up -d` compiles AGE locally from the pinned

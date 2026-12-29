@@ -235,7 +235,7 @@ def test_age_dockerfile_packaged_and_loadable() -> None:
     text = (root_pkg / "docker" / "age" / "Dockerfile").read_text(encoding="utf-8")
     assert text, "brain.templates/docker/age/Dockerfile is empty or unreadable"
     # Pins must be present + honestly labelled (rc0, not GA).
-    assert "pgvector/pgvector:0.8.6-pg16" in text
+    assert "FROM pgvector/pgvector:0.8.7-pg16" in text
     assert "PG16/v1.5.0-rc0" in text
 
 
@@ -271,6 +271,14 @@ def _dockerfile_pins() -> tuple[str, str]:
     assert age_match, "could not parse `ARG AGE_REF=PG16/v<version>` from the AGE Dockerfile"
 
     return from_match.group("version"), age_match.group("version")
+
+
+def test_age_image_labels_describe_the_actual_base() -> None:
+    """The published metadata must agree with the build, even after a base bump."""
+    pgvector_version, _ = _dockerfile_pins()
+    text = (BRAIN_TEMPLATES / "docker" / "age" / "Dockerfile").read_text(encoding="utf-8")
+    assert f'org.opencontainers.image.base.name="pgvector/pgvector:{pgvector_version}-pg16"' in text
+    assert f'brain.pgvector.version="{pgvector_version}"' in text
 
 
 def test_age_image_version_pins_agree_everywhere() -> None:
