@@ -29,6 +29,25 @@
 
 ## 1. Tickets
 
+**Amendment, 2026-12-28 (UI-01, UI-02 and UI-03).** The original decisions below
+remain the default for API requests without an explicit search or receipt option.
+The owner subsequently requested two exceptions on a writable, non-demo server
+bound to a literal loopback IP with body access. An explicit false titles setting
+disables them. Unset or blank keeps ordinary title listings private.
+
+- The Notes tab requests confidential hits by default when the server advertises
+  `private_search_available`. Mark confidential results with a lock and text.
+  **Hide confidential results** must also exclude them from ranking and counts.
+  Skip search telemetry in both positions so a switch cannot log a private
+  query when the browser reruns it.
+- Only the individual successful confidential ingest receipt may recover the
+  document ID to offer **Open document** while the title remains withheld.
+  Hide the action when confidential results are hidden. Recent jobs, nested
+  duplicates and other listings keep their previous rules.
+- The startup panel must distinguish local search from ordinary title listings.
+  The [UI reference](../cli-reference.md#brain-ui) describes the request fields
+  and the scope of the browser preference.
+
 ### UI-01. Search names a confidential title that every listing hides (QA item 1, B35)
 
 **Root cause.** `routes_search.py:81-82` filters confidential rows only on the bodies flag:

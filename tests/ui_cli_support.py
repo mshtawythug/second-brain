@@ -123,6 +123,7 @@ def install_started(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Started:
         # decides on the bind alone.
         return SimpleNamespace(
             serve_confidential_bodies=serve,
+            private_search_available=False,
             serve_confidential_titles=cfg.ui_serve_confidential_titles,  # type: ignore[attr-defined]
             read_only=read_only,
             ingest_enabled=loopback and not read_only,

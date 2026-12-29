@@ -461,19 +461,19 @@ to `compare/v0.4.0...HEAD`. -->
   revalidated on every load (`Cache-Control: no-cache`), and an unchanged file costs a 304.
   Before, a browser could keep showing the old page until a hard refresh.
 
-### Changed — `brain ui` search hides confidential documents unless titles are served
+### Changed — Local Notes search and confidential ingest receipts
 
-- The Notes tab's search (`GET /api/search`) now returns a confidential document only when the
-  server may both name it (`BRAIN_UI_SERVE_CONFIDENTIAL_TITLES=true`) and serve its body (a
-  loopback bind, or `--include-confidential`). Otherwise the document is left out of the results
-  and of the search's own facet counts, as the vault tree, the rails, the tag pages and the Tag
-  dropdown shown before a search already leave it out. (The Source and Type dropdowns' counts
-  before a search still include it: those vocabularies are fixed, not text a user wrote.) It is
-  not listed with a blank title.
-- **With the default (`BRAIN_UI_SERVE_CONFIDENTIAL_TITLES` off), `brain ui`'s search no longer
-  finds confidential documents at all.** Before, on a loopback bind it named a confidential title
-  that every listing beside it hid. A direct note link still opens a confidential note when bodies
-  are served, and `brain search` at the terminal is unchanged.
+- On the default writable local server, Notes search includes confidential titles
+  and snippets. A lock and **Confidential** mark them. **Hide confidential results**
+  removes them from the search and its facet counts. The browser remembers the
+  choice for that origin. On eligible servers both switch positions keep
+  the query out of search telemetry, including when the switch reruns it.
+- A successful local ingest can offer **Open document** on its receipt even
+  when the title is withheld. Hiding confidential results removes this action
+  on withheld receipts. Recent jobs still hides the title and link.
+- These exceptions require a literal loopback IP bind and exclude demo and
+  read-only servers. Set `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES=false` explicitly
+  to opt out. Ordinary listings, network defaults and direct links are unchanged.
 
 ### Fixed — `brain ui`: a vault note's source, and an unknown tag
 
@@ -510,7 +510,8 @@ to `compare/v0.4.0...HEAD`. -->
 - `GET /api/jobs` lists every job the server keeps, newest first, including Agent tab questions.
   Before, a question was never listed, so right after one finished the list was empty. Each
   entry now also carries `title`, `document_id` and `title_withheld`, through the same
-  confidential-titles lens as `GET /api/jobs/{id}`. A question is listed anonymously: its `id`,
+  confidential-titles lens as a job detail request without the local receipt option.
+  A question is listed anonymously. Its `id`,
   `title` and `document_id` are null, so its answer is still readable only by the id its
   submitter holds. Nothing new is kept: the list is bounded by the existing retention (finished
   ingest jobs for an hour, at most 50; questions for 10 minutes).
@@ -574,10 +575,8 @@ to `compare/v0.4.0...HEAD`. -->
 
 - The startup banner states both confidentiality settings. The bodies line now says *the Agent
   tab answers from them* on a writable loopback server, the one server where that tab runs, and a
-  second line says whether `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES` lets the listings and search name
-  confidential documents (search and the related-notes rail also need bodies served). Before, it
-  named bodies only. Serving
-  confidential bodies on a loopback bind is unchanged.
+  second line explains the listing and search rules. Serving confidential
+  bodies on a loopback bind is unchanged.
 - A note's `created` and `updated` frontmatter fields use one format: UTC, to the second, with an
   explicit offset (`2026-11-17T05:04:44+00:00`). Before, creating a note wrote naive local time and
   every later write (a move, a rename, a tag or sensitivity change) wrote UTC with microseconds, so

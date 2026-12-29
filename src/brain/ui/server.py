@@ -34,6 +34,7 @@ from .context import (
     host_allowlist,
     literal_addresses,
 )
+from .demo_marker import is_demo_database
 from .ingest_limits import MAX_QUEUED_JOBS, RETAIN_FOR, RETAIN_JOBS
 from .ingest_service import IngestRuntime
 from .jobs import JobRegistry
@@ -426,6 +427,13 @@ def build_context(
         # session may READ confidential material it opens"; neither says "paint
         # confidential titles in a rail nobody asked for". Default False.
         serve_confidential_titles=cfg.ui_serve_confidential_titles,
+        # Require both the literal host and the actual classified bind. A hostname,
+        # wildcard or network server serving confidential bodies gets no new rights.
+        local_private_access=(
+            loopback and is_loopback(host)
+            and not read_only and not cfg.ui_private_search_disabled
+            and not is_demo_database(cfg.database_url)
+        ),
         # The Ingest tab (Ingest spec §4.1, D8). The registry always exists; it
         # is the BIND that decides whether ingest is offered: loopback and
         # writable only, because ingest is the largest cost surface the server

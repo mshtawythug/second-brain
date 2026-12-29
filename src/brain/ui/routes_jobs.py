@@ -13,10 +13,12 @@ from typing import TYPE_CHECKING, Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from ..ingest.outcome import IngestOutcome
+from ..sensitivity import CONFIDENTIAL
 from ._http import context_of, json_body, ok
 from .ask_service import ASK_KIND
 from .errors import UiBadRequest, UiConflict, UiNotFound
-from .ingest_service import require_ingest, require_jobs
+from .ingest_service import FILE_KIND, INBOX_KIND, PASTE_KIND, require_ingest, require_jobs
 from .jobs import JobSnapshot, JobUnknown, NotCancellable
 
 if TYPE_CHECKING:  # pragma: no cover — typing only
@@ -302,7 +304,25 @@ async def get_job(request: Request) -> JSONResponse:
         snap = jobs.get(request.path_params["job_id"], after=after)
     except JobUnknown as exc:
         raise _unknown() from exc
-    return ok(job_payload(ctx, snap))
+    payload = job_payload(ctx, snap)
+    # Only the explicit local detail request gets a link. Restore the opaque ID
+    # after redacting every naming field, including those of possible duplicates.
+    # Never mutate the retained snapshot or use an unknown level as permission.
+    if (
+        ctx.private_search_available
+        and request.query_params.getlist("include_confidential") == ["1"]
+        and snap.kind in (FILE_KIND, INBOX_KIND, PASTE_KIND)
+        and snap.state == "succeeded"
+        and snap.result is not None
+        and snap.result.get("sensitivity") == CONFIDENTIAL
+        and snap.result.get("outcome") in (
+            IngestOutcome.INGESTED, IngestOutcome.UPDATED,
+            IngestOutcome.SKIPPED, IngestOutcome.MIRROR_REPAIRED,
+        )
+        and payload["result"]["title_withheld"]
+    ):
+        payload["result"]["document_id"] = snap.result.get("document_id")
+    return ok(payload)
 
 
 async def cancel_job(request: Request) -> JSONResponse:

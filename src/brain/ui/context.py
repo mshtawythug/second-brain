@@ -152,15 +152,8 @@ class UiContext:
     #: title arrives before any intent to see it does. Reusing the bodies flag
     #: here would gate an unprompted title list on a name that says bodies.
     #:
-    #: The listing surfaces are gated on THIS flag identically, and since UI-01
-    #: (2026-12-02) a typed search query is too: a result row names its
-    #: document, so ``/api/search`` returns a confidential hit only when this
-    #: flag AND :attr:`serve_confidential_bodies` are both true (its snippet is
-    #: body text). A direct note fetch keeps using the bodies flag alone: a
-    #: reader who opened a note by id is not being told it exists. Set from
-    #: ``cfg.ui_serve_confidential_titles`` by ``server.build_context``; the
-    #: dataclass default is the fail-closed one so a context built without it
-    #: (every test fixture that does not care) hides rather than leaks.
+    #: Search follows this flag unless a trusted local client explicitly requests
+    #: private results. Direct reads by ID still depend on the bodies flag.
     serve_confidential_titles: bool = False
     #: Answers ``GET /api/watcher`` (A9's UI half): is the vault-sync watcher
     #: running. One probe per app, so its TTL cache is shared by every tab.
@@ -196,6 +189,14 @@ class UiContext:
     #: answer 503 ``jobs_unavailable``. Built by ``server.build_context`` with
     #: ``brain.chat.chat_json``; a test injects a scripted ``ChatJson`` here.
     ask_runtime: AskRuntime | None = None
+
+    #: Server-selected permission for private search and individual receipt links.
+    #: Never constructed from Host, Origin or a client-provided capability.
+    local_private_access: bool = False
+
+    @property
+    def private_search_available(self) -> bool:
+        return self.local_private_access and self.serve_confidential_bodies and not self.read_only
 
     def connect(self) -> AbstractContextManager[psycopg.Connection[Any]]:
         """Open a per-request connection. Always used as a ``with`` block."""

@@ -30,9 +30,10 @@
 
 import { $, el, radioInput, toast } from "/static/js/dom.js";
 import { api } from "/static/js/api.js";
+import { onPrivateSearchChange, privateSearchMode } from "/static/js/private_search.js";
 import { openNote } from "/static/js/inspector.js";
 import {
-  MAX_REMEMBERED, cancelJob, forget, markSettled, nextState, pollJob, rememberedJobs,
+  JOB_ID_RE, MAX_REMEMBERED, cancelJob, forget, markSettled, nextState, pollJob, rememberedJobs,
   submitJob, wasSettled,
 } from "/static/js/jobs.js";
 import {
@@ -185,7 +186,8 @@ function track(record, { immediate }) {
     drop(oldest);
   }
   syncEmpty();
-  if (!isSettled(record)) {
+  if (isSettled(record)) refreshReceipt(entry);
+  else {
     entry.stop = pollJob(record.id, {
       immediate,
       onUpdate: (snapshot) => apply(record.id, fromSnapshot(snapshot)),
@@ -209,6 +211,7 @@ function track(record, { immediate }) {
 function drop(id) {
   const entry = jobs.get(id);
   entry.stop();
+  entry.receipt?.abort();
   entry.row.remove();
   jobs.delete(id);
 }
@@ -255,6 +258,7 @@ function apply(id, change) {
   if (isSettled(record)) {
     entry.stop();
     if (!record.gone) markSettled(id);
+    refreshReceipt(entry);
     refreshHistory();
   }
   /* A job resumed after a reload is not news: its first answer only restores
@@ -385,6 +389,45 @@ async function onCancel(row, button) {
   }
 }
 
+/* A withheld receipt never puts a document id into storage, its link, or
+   Recent jobs. Resolve only tracked successes, using the server's explicit
+   permission. The ordinary snapshot and the receipt text stay redacted. */
+async function refreshReceipt(entry) {
+  const { row, record } = entry;
+  entry.receipt?.abort();
+  row.querySelector(".private-open")?.remove();
+  if (privateSearchMode() !== "1" || record.state !== "succeeded"
+      || !record.result?.title_withheld || record.result.sensitivity !== "confidential"
+      || !JOB_ID_RE.test(record.id)) return;
+  entry.receipt = new AbortController();
+  const { signal } = entry.receipt;
+  let snapshot;
+  try {
+    snapshot = await api(`/api/jobs/${record.id}?include_confidential=1`,
+      { signal, cache: "no-store" });
+  } catch (error) { return; } // Evicted or unavailable: leave the safe receipt.
+  if (signal.aborted || snapshot.id !== record.id || snapshot.state !== "succeeded"
+      || snapshot.kind !== record.kind || !snapshot.result?.title_withheld
+      || snapshot.result.sensitivity !== "confidential") return;
+  const id = snapshot.result.document_id;
+  if (typeof id !== "string" || !id) return;
+  const button = el("button", "ghost-btn job-open private-open", "Open document");
+  button.type = "button";
+  button.addEventListener("click", () => {
+    if (!signal.aborted && privateSearchMode() === "1") showInNotes(id);
+  });
+  row.querySelector(".job-withheld").after(button);
+}
+
+function refreshPrivateReceipts() {
+  for (const entry of jobs.values()) refreshReceipt(entry);
+}
+
+function showInNotes(id) {
+  document.querySelector('.tab[data-tab="notes"]').click();
+  openNote(id);
+}
+
 function onJobsClick(event) {
   const target = event.target.closest("[data-action]");
   if (!target) return;
@@ -393,11 +436,10 @@ function onJobsClick(event) {
     onCancel(row, target);
     return;
   }
-  /* "Open in Notes" is a real link, so a modified click opens a new tab. */
+  /* Public job links retain the browser’s modified-click behavior. */
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
-  document.querySelector('.tab[data-tab="notes"]').click();
-  openNote(target.dataset.id);
+  showInNotes(target.dataset.id);
 }
 
 function onTabShown() {
@@ -406,6 +448,7 @@ function onTabShown() {
 }
 
 export function wireIngest() {
+  onPrivateSearchChange(refreshPrivateReceipts);
   document.querySelector('.tab[data-tab="ingest"]').addEventListener("click", onTabShown);
   $("ingest-form").addEventListener("submit", onSubmit);
   $("ingest-jobs").addEventListener("click", onJobsClick);

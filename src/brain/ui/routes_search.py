@@ -36,10 +36,9 @@ withheld snippet is blanked last and stays empty.
 **Paging with a flapping embedder.** Every request tries the query embed afresh
 (RM-03.D1), so if the embedder comes and goes between two requests, page 1 can
 be text-only-ranked and page 2 hybrid-ranked, and a row can repeat or be skipped
-across the two pages. This is documented rather than prevented: each request
-mints its own ``session_id``, so there is no session to keep a fallback sticky
-across, and every page carries its own ``fallback`` key, which the Notes tab
-shows, so each page says which ranking it is.
+across the two pages. Each request has a fresh session (none for locally scoped
+searches). The Notes tab displays each page's ``fallback`` value so readers
+can see which ranking was used.
 """
 from __future__ import annotations
 
@@ -60,12 +59,13 @@ from ..format_search import search_meta_json
 from ..search import SearchDiagnostics, build_tsquery
 from ..search_pipeline import run_search
 from ..search_predicate import build_predicate
-from ..sensitivity import DEFAULT_SENSITIVITY
+from ..sensitivity import CONFIDENTIAL, DEFAULT_SENSITIVITY
 from ..snippet_text import plain_snippet
 from . import telemetry
 from ._http import context_of, db_guard, ok
 from .errors import UiBadRequest
 from .fallback_payload import ui_fallback
+from .queries import stored_sensitivity
 from .schemas import parse_search_params, ranking_payload, search_result_payload
 
 logger = logging.getLogger(__name__)
@@ -80,7 +80,6 @@ async def search(request: Request) -> JSONResponse:
     """Run one hybrid search and return results and facets (no phase timing, U2-24)."""
     ctx = context_of(request)
     spec = parse_search_params(request.query_params)
-    session_id = uuid.uuid4()
     diagnostics = SearchDiagnostics()
 
     # THE MATCH-MEMBERSHIP ORACLE.
@@ -92,31 +91,21 @@ async def search(request: Request) -> JSONResponse:
     # itself derived from the content. Snippet redaction hides the passage;
     # only excluding the row closes the oracle.
     #
-    # TWO LENSES, BOTH REQUIRED (UI-01, 2026-12-02). A hit names its document,
-    # so it answers to ``serve_confidential_titles`` exactly as the tree, the
-    # rails and the facets do (each passes ``exclude_confidential=strict`` into
-    # SQL that leaves the row out). Its snippet is body text, so it also answers
-    # to ``serve_confidential_bodies``, as it always did. A confidential
-    # document reaches a result only when the server may both name it and serve
-    # its body; otherwise the row is EXCLUDED, never kept with a blank title,
-    # which is what keeps the oracle above closed. The related-notes rail ANDs
-    # the same two flags (``routes_related``). This used to read the bodies flag
-    # alone, so on a loopback bind search named a confidential title that every
-    # listing beside it hid; the owner reversed that ruling.
-    #
-    # The cost, stated: under the default (titles off) the UI's search box no
-    # longer finds confidential documents at all. A direct note link and the
-    # Agent tab still reach them, and ``brain search`` at the terminal is
-    # unchanged.
-    #
-    # The second layer below (``_second_layer``) is KEPT as defence in depth —
-    # if this filter is ever bypassed or a future caller forgets it, a
-    # confidential row is dropped while titles are hidden, and its passage is
-    # blanked while only bodies are withheld.
-    exclude_confidential = not (
-        ctx.serve_confidential_bodies and ctx.serve_confidential_titles
+    # Omission preserves the existing server policy. A client can narrow it on
+    # any bind, but can widen it only when this server offers private search.
+    # Duplicate and malformed parameters never opt in.
+    values = request.query_params.getlist("include_confidential")
+    scoped = ctx.private_search_available and bool(values)
+    private = scoped and values == ["1"]
+    # Hiding results replays the same query. Neither scope should persist its
+    # text or attach an opened document to the interaction log via a session.
+    session_id = None if scoped else uuid.uuid4()
+    session_key = str(session_id) if session_id is not None else None
+    hide = bool(values) and values != ["1"]
+    allowed = private or (
+        ctx.serve_confidential_titles and ctx.serve_confidential_bodies and not hide
     )
-    sensitivity_filter = DEFAULT_SENSITIVITY if exclude_confidential else None
+    sensitivity_filter = None if allowed else DEFAULT_SENSITIVITY
 
     started = perf_counter()
     try:
@@ -136,7 +125,7 @@ async def search(request: Request) -> JSONResponse:
                 embedder=ctx.embedder,
                 query=query,
                 limit=fetch_limit,
-                session_id=str(session_id),
+                session_id=session_key,
                 diagnostics=diagnostics,
                 total_count=True,
                 sensitivity=sensitivity_filter,
@@ -152,21 +141,25 @@ async def search(request: Request) -> JSONResponse:
             # The second layer screens the WHOLE over-fetch, before paging, so
             # ``ranked_documents`` and the paging offsets count only rows that
             # can ship (PR #146 security audit); see ``_second_layer``.
-            screened = _second_layer(ctx, conn, searched.results)
+            if private or hide:
+                screened = _screen_local(conn, searched.results, private=private)
+            else:
+                screened = _second_layer(ctx, conn, searched.results)
             # Paging (T6). ``filter_kwargs`` asked for ``offset + limit`` rows;
             # everything from here down works on the PAGE, never on the
             # over-fetch, so ``returned`` matches the response body.
             page = spec.page_of(screened.rows)
             facets = _facets_for(conn, spec, sensitivity=sensitivity_filter)
-            telemetry.record_ui_search(
-                conn,
-                enabled=ctx.logging_enabled,
-                query=spec.query,
-                result_count=len(page),
-                session_id=session_id,
-                fts_count=diagnostics.fts_count,
-                duration_ms=int((perf_counter() - started) * 1000),
-            )
+            if not scoped:
+                telemetry.record_ui_search(
+                    conn,
+                    enabled=ctx.logging_enabled,
+                    query=spec.query,
+                    result_count=len(page),
+                    session_id=session_id,
+                    fts_count=diagnostics.fts_count,
+                    duration_ms=int((perf_counter() - started) * 1000),
+                )
     # No ``except EmbedError``: ``run_search``'s fallback catches it and
     # retries text-only, so the old ``503 embedding_unavailable`` branch here
     # could no longer be reached and was deleted (RM-03).
@@ -195,7 +188,7 @@ async def search(request: Request) -> JSONResponse:
         meta = {**meta, "total_documents": None, "fts_count": None}
     return ok(
         {
-            "session_id": str(session_id),
+            "session_id": session_key,
             "query": spec.query,
             # Echoed so the ledger can build the next request without having to
             # remember what it asked for. ``total_documents`` (inside ``meta``)
@@ -227,6 +220,7 @@ async def search(request: Request) -> JSONResponse:
                 _redact(
                     _plain(search_result_payload(r), ctx.cfg.snippet_max_chars),
                     screened.redacted,
+                    screened.confidential,
                 )
                 for r in page
             ],
@@ -264,6 +258,27 @@ class _Screened:
     #: A confidential row reached this layer: the sensitivity filter was
     #: bypassed, so the search's own totals counted it.
     bypassed: bool
+    confidential: frozenset[str] = frozenset()
+
+
+def _screen_local(
+    conn: psycopg.Connection[Any], results: list[Any], *, private: bool,
+) -> _Screened:
+    """Verify the whole over-fetch and mark private hits before slicing.
+
+    A deleted or unclassified document must not surface as an ordinary hit.
+    If the level changed during search, discard any now-ineligible row and
+    suppress the stale totals just as the listing policy does.
+    """
+    levels = stored_sensitivity(conn, [r.document_id for r in results])
+    marked = frozenset(
+        key for key, level in levels.items() if private and level == CONFIDENTIAL
+    )
+    rows = [
+        r for r in results
+        if levels.get(r.document_id) == DEFAULT_SENSITIVITY or r.document_id in marked
+    ]
+    return _Screened(rows, frozenset(), len(rows) != len(results), marked)
 
 
 def _second_layer(
@@ -327,7 +342,9 @@ def _confidential_hits(
     )
 
 
-def _redact(payload: dict[str, Any], redacted: Set[str]) -> dict[str, Any]:
+def _redact(
+    payload: dict[str, Any], redacted: Set[str], confidential: Set[str] = frozenset(),
+) -> dict[str, Any]:
     """Blank a confidential hit's snippet: the second layer, not the first.
 
     DEFENCE IN DEPTH ONLY. The route excludes a confidential row unless the
@@ -352,6 +369,8 @@ def _redact(payload: dict[str, Any], redacted: Set[str]) -> dict[str, Any]:
     (:mod:`brain.mcp_server`, the F6 confidential branch), so a client sees one
     vocabulary.
     """
+    if payload["id"] in confidential:
+        payload["sensitivity"] = CONFIDENTIAL
     if payload["id"] not in redacted:
         return payload
     payload["snippet"] = ""

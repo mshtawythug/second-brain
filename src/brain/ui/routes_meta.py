@@ -33,6 +33,7 @@ async def health(request: Request) -> JSONResponse:
             # answers "may an unprompted rail name one". Reporting only the
             # first would let a client conclude the wrong thing about the tree.
             "serve_confidential_titles": ctx.serve_confidential_titles,
+            "private_search_available": ctx.private_search_available,
             # T18. The owner's own address, so the email-thread rail can offer
             # "only my replies". `None` when BRAIN_USER_EMAIL is unset, and the
             # client treats that as "no filter available" rather than as a

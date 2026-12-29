@@ -1267,10 +1267,9 @@ class Config:
     # :func:`_default_backup_dir` so a directly-constructed Config honors
     # ``BRAIN_BACKUP_DIR`` identically to ``Config.load()``.
     backup_dir: Path = field(default_factory=_default_backup_dir)
-    # `brain ui` -- gate on the unprompted listing surfaces. See
-    # :data:`DEFAULT_UI_SERVE_CONFIDENTIAL_TITLES` for why this is not
-    # ``UiContext.serve_confidential_bodies``.
+    # An explicit "off" also opts out of local private search. Unset hides listings only.
     ui_serve_confidential_titles: bool = DEFAULT_UI_SERVE_CONFIDENTIAL_TITLES
+    ui_private_search_disabled: bool = False
 
     @classmethod
     def load(cls) -> "Config":
@@ -1772,8 +1771,8 @@ class Config:
         # unset/blank -> default (False); a recognised token -> that value;
         # anything else -> ConfigError at startup, so a typo can never read as
         # "hide" when the operator meant "show" or, worse, the reverse.
-        ui_titles_raw = os.environ.get("BRAIN_UI_SERVE_CONFIDENTIAL_TITLES")
-        if ui_titles_raw is None or ui_titles_raw.strip() == "":
+        ui_titles_raw = os.environ.get("BRAIN_UI_SERVE_CONFIDENTIAL_TITLES", "")
+        if not ui_titles_raw.strip():
             ui_serve_confidential_titles = DEFAULT_UI_SERVE_CONFIDENTIAL_TITLES
         else:
             token = ui_titles_raw.strip().lower()
@@ -2664,4 +2663,5 @@ class Config:
             "agent_id": agent_id,
             "backup_dir": backup_dir,
             "ui_serve_confidential_titles": ui_serve_confidential_titles,
+            "ui_private_search_disabled": ui_titles_raw.strip().lower() in _GRAPH_ENABLED_FALSY,
         }

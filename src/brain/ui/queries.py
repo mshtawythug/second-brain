@@ -122,6 +122,19 @@ def iter_tree_rows(
 confidential_document_ids = _confidential_document_ids
 
 
+def stored_sensitivity(
+    conn: psycopg.Connection[Any], document_ids: list[str]
+) -> dict[str, str]:
+    """Each requested document's stored level; a document that is gone has none."""
+    if not document_ids:
+        return {}
+    rows = conn.execute(
+        "SELECT id::text, sensitivity FROM documents WHERE id = ANY(%s::uuid[])",
+        (document_ids,),
+    ).fetchall()
+    return {row[0]: row[1] for row in rows}
+
+
 def note_meta(
     conn: psycopg.Connection[Any], document_id: str
 ) -> tuple[str | None, str, bool] | None:

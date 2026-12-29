@@ -63,6 +63,7 @@ from .errors import UiBadRequest, UiForbidden, UiUnavailable
 from .fallback_payload import CLI_ONLY_FALLBACK_KEYS, ui_fallback
 from .ingest_service import IngestRuntime
 from .jobs import JobError, JobHandle, JobRegistry, JobSnapshot
+from .queries import stored_sensitivity
 from .telemetry import record_ui_open
 
 if TYPE_CHECKING:  # pragma: no cover — typing only
@@ -336,24 +337,11 @@ def _ask_and_record(
             on_step=on_step,
             history=spec.history,
         )
-        levels = _stored_sensitivity(conn, [c.document_id for c in result.citations])
+        levels = stored_sensitivity(conn, [c.document_id for c in result.citations])
         # The last cancel point: nothing has been recorded yet (A4).
         handle.check_cancelled()
         _record_opens(ctx, conn, result)
     return result, levels
-
-
-def _stored_sensitivity(
-    conn: psycopg.Connection[Any], document_ids: list[str]
-) -> dict[str, str]:
-    """Each cited document's stored level; a document that is gone has none."""
-    if not document_ids:
-        return {}
-    rows = conn.execute(
-        "SELECT id::text, sensitivity FROM documents WHERE id = ANY(%s::uuid[])",
-        (document_ids,),
-    ).fetchall()
-    return {row[0]: row[1] for row in rows}
 
 
 def _record_opens(ctx: UiContext, conn: psycopg.Connection[Any], result: AskResult) -> None:

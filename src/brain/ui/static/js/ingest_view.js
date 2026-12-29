@@ -3,8 +3,8 @@
  * IN PLACE, NOT REBUILT, because a poll lands every second: rebuilding the row
  * would destroy the Cancel button under a keyboard user's focus. The row and
  * its head, phase line and Cancel button are stable; only `.job-detail` is
- * redrawn, and it holds nothing focusable but the "Open in Notes" link of a
- * finished job, which no later poll touches.
+ * redrawn. The open action appears only on finished jobs, which no later
+ * poll touches.
  *
  * EVERY SERVER STRING IS TEXT (Ingest spec §7.5): titles, paths, finding
  * labels and error messages all go through `el(..., text)`, which sets
@@ -13,8 +13,9 @@
  *
  * A WITHHELD RESULT IS SHOWN AS WITHHELD. While `serve_confidential_titles` is
  * off, the server nulls `title`, `vault_path` and `document_id` and sets
- * `title_withheld` (RM-10's lens). The row then says so, with no link, and never
- * puts back a title from the form: a dedup skip can land on a different,
+ * `title_withheld` (RM-10's lens). The row then says so. ingest.js may
+ * add an authorized button without revealing an id or title in the DOM. Never
+ * put back a title from the form: a dedup skip can land on a different,
  * existing confidential document, so the typed title could also misname it.
  * Rows are labelled by kind and submit time for the same reason.
  */
@@ -203,17 +204,17 @@ function resultNodes(record) {
   } else if (result.document_id) {
     const doc = el("p", "job-doc");
     doc.append(el("span", "job-title", result.title || "(untitled)"), " ");
-    const open = el("a", "job-open", "Open in Notes");
+    const open = el("a", "job-open", "Open document");
     open.href = `/?id=${encodeURIComponent(result.document_id)}`;
     open.dataset.action = "open";
     open.dataset.id = result.document_id;
     doc.append(open);
     nodes.push(doc);
   }
-  if (result.original_filename) {
+  if (!result.title_withheld && result.original_filename) {
     nodes.push(el("p", "job-file", `From ${result.original_filename}`));
   }
-  if (result.vault_path) nodes.push(el("code", "job-path", result.vault_path));
+  if (!result.title_withheld && result.vault_path) nodes.push(el("code", "job-path", result.vault_path));
   if (result.outcome !== "empty") nodes.push(factsList(result));
   nodes.push(...findingNodes(result));
   if (result.egress_notice) {
