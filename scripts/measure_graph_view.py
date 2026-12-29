@@ -17,7 +17,7 @@ Usage::
 The clique run uses the GS-08 corpus at seed 7. Pair it with the server
 benchmark at the same document count. It measures both Global and Plain
 (or just one with --mode global or --mode plain), first from opening the
-tab, then from activating All links. Drawn counts describe the filtered
+tab, then from choosing All and Strong. Drawn counts describe the filtered
 graph, including any tag spokes. Missing counts compare drawn document IDs
 with every document connected in the uncapped fixture. All can still be capped.
 
@@ -127,20 +127,23 @@ def _clique_api(docs: int) -> H.Api:
     api.stubs["/api/graph?derived=all"] = H.clique_graph(
         docs, derived="all", seed=DEFAULT_SEED,
     )
+    api.stubs["/api/graph?derived=strong"] = H.clique_graph(
+        docs, derived="strong", seed=DEFAULT_SEED,
+    )
     return api
 
 
 def _measure_clique(
     browser: Any, origin: str, api: H.Api, mode: str, connected: set[str],
 ) -> None:
-    """Time the initial view first and the All links switch separately."""
+    """Time the initial view, then the All and Strong requests separately."""
     ctx = browser.new_context(viewport=VIEWPORT)
     try:
         page = ctx.new_page()
         page.route("**/api/**", api.route)
         page.goto(f"{origin}/static/index.html")
         wait_for_boot(page)
-        for path in ("/api/graph", "/api/graph?derived=all"):
+        for path in ("/api/graph", "/api/graph?derived=all", "/api/graph?derived=strong"):
             body = api.stubs[path]
             api.requests.clear()
             if body["derived_mode"] == "backbone":
@@ -150,16 +153,18 @@ def _measure_clique(
                     mode,
                 )
             else:
-                switch = page.locator("#graph-derived-all")
-                if not switch.is_visible():
-                    if api.stubs["/api/graph"]["hidden_derived"]:
-                        raise RuntimeError(f"missing All links switch in {mode}")
-                    print(f"{mode} all: no additional links")
+                choice = body["derived_mode"]
+                selector = f"#graph-derived-{choice}"
+                button = page.locator(selector)
+                if not button.is_visible():
+                    if api.stubs["/api/graph?derived=strong"]["hidden_derived"]:
+                        raise RuntimeError(f"missing Links group in {mode}")
+                    print(f"{mode}: no shared-participant links to change")
                     break
                 started = time.monotonic()
-                switch.check()
-                # The previous canvas may still be ready while All is loading.
-                page.wait_for_selector("#graph-derived-all:checked:enabled")
+                button.click()
+                # The previous canvas can still be ready while the request is pending.
+                page.wait_for_selector(f'{selector}[aria-pressed="true"]:enabled')
             page.wait_for_function(H.READY, timeout=LAYOUT_TIMEOUT_MS)
             ready = time.monotonic() - started
             active = page.locator('.graph-modes [aria-pressed="true"]')

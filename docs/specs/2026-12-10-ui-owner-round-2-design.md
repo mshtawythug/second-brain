@@ -1699,14 +1699,17 @@ GET /api/notes/{id}/graph?depth=1..3 ─┴ graph_payload.build_payload ─▶  
   is in the top 3 of **either** endpoint's R2 edges, ranked by `shared_count` (descending), then the
   other end's degree (ascending), then the edge key. A rooted payload keeps **every** edge incident to
   the root (a star). Ranking uses the wire-visible `shared_count` (0 when G14 withholds the evidence), so
-  the backbone cannot leak a withheld count. R1 and R3 are not thinned. `derived="all"` ships every
-  derived edge. `hidden_derived` counts the derived edges the backbone dropped, after every gate, among
-  shipped nodes (after the node cap). In a rooted payload at depth 2-3 the backbone runs before the BFS,
-  so a note reachable only through a thinned edge falls outside `depth` and is not shipped (the
-  research's "star plus backbone"). Local has no "All links" switch this round; GS-06's
-  expand-in-place is the way back to it. **The Workbench always requests `?derived=all`**: its
-  diagnostics and lenses (derived counts, low-confidence edges, strongest relations) must read every
-  derived edge (research §7), so it has no switch and no hidden-links notice. At ≥1280 px,
+  the backbone cannot leak a withheld count. R1 and R3 are not thinned.
+  **GS-01.** Strong keeps written wiki and embed links and exactly two derived rules,
+  `shared_thread` and `same_day_participant`, matching the fence policy. All admits every
+  authorized edge. Each mode preserves the rooted star before caps. Apply the mode before
+  rooted breadth-first search at depths 1–3, then recompute degree for cap ordering.
+  `derived_mode` identifies the mode. `hidden_derived` counts mode omissions between shipped
+  nodes only. `truncated_nodes` counts omitted nodes in scope. `truncated_edges` counts all
+  missing post-mode edges in scope, including those lost to the node cap.
+  Local uses Backbone. **Workbench requests `?derived=all`** and ranks only the delivered view
+  under its current filters. A limit warning qualifies both diagnostics and rankings (§2.7).
+  At ≥1280 px,
   the toolbar reserves the second row for Tier and Source in Global, Local and Workbench. Local
   places Depth first (§2.6). The edge cap drops the lowest-weight derived edge first, then the lowest `shared_count`,
   never by UUID. Derived `evidence` is reduced to an allowlisted summary (G14): `shared_count` and `day_delta`
@@ -1718,7 +1721,7 @@ GET /api/notes/{id}/graph?depth=1..3 ─┴ graph_payload.build_payload ─▶  
   orphans of both tiers: the old index included every non-draft document, and "Show unconnected" is a
   client chip); never 403. `GET /api/notes/{id}/graph?depth=N` → `graph_data(root=…, depth=N,
   exclude_drafts=True, exclude_confidential=strict)`: `depth` ∈ 1..3 (else 400 `invalid_depth`).
-  **GS-00:** both routes take `?derived=backbone|all` (default `backbone`). The value is matched exactly
+  **GS-01.** Both routes take `?derived=backbone|strong|all` (default `backbone`). The value is matched exactly
   against that allowlist, so anything else, including a repeated `derived`, is 400 `invalid_derived`
   on both shapes. The legacy ring
   shape validates it and then ignores it.
@@ -1894,22 +1897,17 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
   **Density-scaled edge alpha:** an edge's alpha is base × clamp(√(1,500 / drawn edges), 0.08 / base, 1).
   In Global and the Workbench this applies to derived edges only; in Plain, to every edge. An edge a
   Workbench lens lights is drawn at its full alpha, unscaled (§2.7).
-  **"All links"** (a switch in the Global and Plain toolbars; "All derived links" until GS-00b)
-  re-fetches with `?derived=all`. It is shown only where it can change something: derived links are
-  built and the backbone hid some, or it is already on. While it is off it reads "All links · N
-  hidden", and its title and accessible description say "N weaker shared-participant links are
-  hidden. Turn on to show every derived link." No canvas notice repeats it: the notice covered the
-  canvas's bottom-left on every default view of a large corpus (GS-00b MINOR-4). At ≥1280 px,
-  Global, Local and Workbench use two closely spaced rows. Mode, search, Show unconnected,
-  All links where available, Colour by and the tools stay on the first row. Tier and Source
-  go on the second row, with Depth first in Local. This keeps the tools in place even with
-  five sources at 1680 and 1920 px. At 781–1279 px the filter groups wrap below the tools.
-  Plain has no Tier or Source and keeps one row at ≥781 px. Filters fold only at ≤780 px.
-  There, the legend notes "N weaker links hidden" while the switch is off, in muted text with
-  no swatch, and only in a view that has the switch (GS-00b design NIT-B, NIT-D). The Filters badge
-  counts the switch when it is on, and a Tags mode other than the default (MINOR-7); at ≤400 px a lit
-  badge takes the place of the chevron and the leading icon, so the toggle stays on the modes row
-  (GS-00b design MINOR-C). A backbone
+  **Links (GS-01).** Global and Plain each remember Strong, Backbone (default) or All within
+  the tab session. Offer the control for shared-participant links, possible omissions under
+  caps when derived links exist, or a nondefault choice. Keep URLs unchanged. Re-fetch and lay out a changed dataset, retaining applicable focus, search and
+  filters. Keep positions for an unchanged dataset. The link legend sits above the canvas or List. It explains
+  the mode and counts links hidden by Strong or Backbone separately from links filtered out,
+  even with Filters folded. An empty Strong view with hidden links suggests Backbone and
+  keeps Show unconnected available. Count a nondefault mode in the Filters badge. At 780 px and below, fold filters.
+  At 400 px and below a lit badge replaces the chevron and leading icon. At 1280 px and above
+  reserve row two for Tier and Source in Global, Local and Workbench, with Depth first in Local.
+  At 781–1279 px wrap filter groups below the tools where needed. Plain keeps one row at 781 px
+  and above, stacking group labels at 781–959 px. A Backbone
   payload is reused for an all-links view only when it hid nothing and no node or edge was cut by a
   cap. The hover tooltip lists at most 8 relations, then "+N more" (GS-00b NIT-2).
   The count stays inside the visible canvas on phones. If the list is too tall, the tooltip
@@ -2341,8 +2339,8 @@ iterations (a G5 change), and the coordinator decides which.
 - **G15 GS-00 graph stopgap (owner-directed, 2026-12-25; overrides G5 for the values named).** On the
   real corpus the owner found Global and Plain unusable: R2 cliques (90%+ of edges), labels everywhere,
   60 px hub discs, and Plain swamped by tag nodes. Recorded changes: the R2 backbone by default with
-  `?derived=all` behind an "All links" switch (§2.3; "All derived links" until GS-00b); the cap ranked by `shared_count`, not
-  UUID; the hub label budget, truncation and 1.3× fading hub labels; density-scaled edge alpha; Global's
+  `?derived=all` behind the former switch (now Links, §2.3). The cap ranks by `shared_count` before
+  UUID. Keep the hub label budget, truncation and 1.3× fading hub labels; density-scaled edge alpha; Global's
   radius ceiling 30 → 12 (24 px); Plain's tag nodes off by default with a Tags chip, and orphans hidden
   by default (§2.5, §2.6). PR-T #189 shipped the Workbench without the budget. The Workbench-at-scale
   follow-up adopted the budget, the ceiling and density alpha there, and kept full titles and
@@ -2352,6 +2350,49 @@ iterations (a G5 change), and the coordinator decides which.
   owns density, and NIT-4 (the fit clipping at 2,200) with GS-04. MINOR-6 and the wide toolbar follow-up use two
   deliberate rows at ≥1280 px in Global, Local and Workbench (§2.6). Research:
   `graph-scale-research.md` rev 2 (owner's plans folder, not in the repo).
+- **GS-09 amendment, 2026-12-29.** The following decisions amend the named sections.
+  GS-01 ships Links and the scope warning. Other changes below require their own implementation
+  and acceptance checks in [the completion design](2026-12-29-ui-completion-design.md#g2-ordered-work-after-the-baseline).
+  - **§2.3, GS-02.** Only unrooted payloads (`scope=all`) acquire document communities.
+    Run seeded Louvain (seed 1, resolution 1) on the authorized Backbone among shipped nodes,
+    in stable key order. Use written weight 1 and derived weight scaled for R2 by
+    `min(shared_count, 5) / 5` using only visible evidence. Assign identifiers by descending
+    group size then smallest member ID. Each node gets integer `community` or null for isolates.
+    Each entry of `communities` has `id`, `size`, `hub_ids` (top two by degree with ID ties)
+    and `edge_counts` of `{to, n}`. Skip rooted graphs. No extra titles, GraphRAG or model calls.
+    Measure first and consider caching only above 100 ms.
+  - **§§2.5–2.6, GS-03–06.** Global opens in Overview. Offer Overview with the same
+    group labels in Plain. Use the 95th percentile of degree
+    clamped to 6–20 for hubs. Draw community labels from the visible hub title and remaining
+    count. Aggregate filtered edges with counts. Offer All notes, Expand all, Collapse all and
+    List disclosures by group size. Remember expansions in session. Enter expands a focused
+    group. Backspace or Shift+Enter collapses a member's group and returns focus. Announce
+    group size and connections. Preserve unaffected positions and honor reduced motion.
+    Hide member labels at fit and progressively reveal detail on zoom. The **When** filter offers Any,
+    30 d, 90 d and 1 y in both modes. Use inclusive local dates before orphan filtering and
+    keep undated nodes. Dim resting hub edges by half until focus or hover.
+    Enter on a search match expands its group and centers it. Focus (`f`) opens Local.
+    Expand neighbours (`e`) merges a depth-one Backbone star with deduplication and minimum
+    distances up to 400 notes. Announce the limit, offer a new Local view and preserve
+    existing refusal handling. Provide buttons for keyboard actions.
+  - **§2.7, FT-02.** Display cap counts persistently above canvas or List. Keep them separate
+    from chip exclusions and lens label overflow. Until full-scope scoring ships, warn that
+    Workbench uses a partial graph whenever either cap cuts the response. The next step
+    scores all authorized incident edges and lens candidates on the server under the same
+    filters, independently of the drawing cap. Keep Evidence focused on the selected star.
+    Later Overview selections report group size and internal and external counts separately
+    from per-note strongest relations.
+  - **§2.8, FT-04.** Reserve the rail's 24 neighbour labels for direct links first, then
+    two-hop hubs. Keep focus, hover and resize behavior without changing layout forces.
+  - **§§2.11b and 2.14, GS-10–13.** The historical stock graph omitted R2. Backbone and
+    the three modes in §2.3 define the new Global parity reference. Plain retains its stock
+    appearance and gains search, Tier and Source. Tags start off. Above 20 uses, disclose
+    spokes on deliberate focus or expansion. Offer written links at rest with derived and tag
+    links on focus, selection or hover. Scale widths by density and canvas area. Suggest List
+    above 5,000 drawn edges or 1,500 nodes. G15 records the G5 exceptions. GS-07 force
+    changes stay deferred until measured and explicitly reconsidered.
+  - **§2.13, GS-08.** The 2,200-document clique fixture is primary. Keep random controls.
+    Report server, ready and pan measurements separately with run counts and ranges.
 - **G13 GraphRAG entity-graph view: not this round.** Entities come from documents, so an entity node
   can disclose a confidential document's content under the strict lens and needs its own F6 analysis;
   it has its own availability (`BRAIN_GRAPH_ENABLED`, the AGE image) and degraded states; the Agent

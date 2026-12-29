@@ -67,7 +67,7 @@ export const VIEW_CONFIGS = Object.freeze({
     radiusMult: 2, radiusExp: 0.85, radiusCeil: 12, hubThreshold: 12, hubLabelMult: 1.3,
     labelMax: 20, fontSize: 1.0, opacityScale: 6, wikiAlpha: 0.25,
     labelNeighbours: false, restingAlpha: 0.6, restingFloor: 0.5, plain: false, tagNodes: false,
-    hubBudget: true, densityAlpha: "derived", derivedSwitch: true,
+    hubBudget: true, densityAlpha: "derived", linkChoices: true,
   }),
   workbench: view({
     name: "workbench", depth: null, scale: 0.9, repel: 4.5, centre: 0.05, linkDistance: 280,
@@ -75,7 +75,7 @@ export const VIEW_CONFIGS = Object.freeze({
     radiusMult: 2, radiusExp: 0.85, radiusCeil: 12, hubThreshold: 8, hubLabelMult: 1.3,
     labelMax: 20, fontSize: 1.0, opacityScale: 6, wikiAlpha: 0.25,
     labelNeighbours: false, restingAlpha: 0.6, restingFloor: 0.5, plain: false, tagNodes: false,
-    derivedDefault: "all", /* GS-00: diagnostics count every derived edge (research §7) */
+    derivedDefault: "all", /* GS-00: diagnostics request all links, subject to caps (research §7) */
     /* Workbench at scale: Global's GS-00 values. Derived-only density alpha: the
        written links are few (327 of 10,017 on the clique fixture) and are the
        ones the owner wrote; the R2 hairball is the derived ones. */
@@ -90,7 +90,7 @@ export const VIEW_CONFIGS = Object.freeze({
     radiusMult: 1, radiusExp: 0.5, radiusCeil: 10, hubThreshold: null, hubLabelMult: 1.5,
     labelMax: 20, fontSize: 0.6, opacityScale: 1, wikiAlpha: 1,
     labelNeighbours: false, restingAlpha: 0.15, restingFloor: 0, plain: true, tagNodes: true,
-    hubBudget: true, densityAlpha: "all", derivedSwitch: true, tagsDefault: "off",
+    hubBudget: true, densityAlpha: "all", linkChoices: true, tagsDefault: "off",
   }),
 });
 
@@ -202,7 +202,7 @@ export function normalise(payload) {
     truncatedEdges: Number.isInteger(payload.truncated_edges) ? payload.truncated_edges : 0,
     corpusLinked: payload.corpus_linked !== false,
     derivedBuilt: payload.derived_built !== false,
-    derivedMode: payload.derived_mode === "all" ? "all" : "backbone",
+    derivedMode: ["strong", "all"].includes(payload.derived_mode) ? payload.derived_mode : "backbone",
     hiddenDerived: Number.isInteger(payload.hidden_derived) && payload.hidden_derived > 0
       ? payload.hidden_derived : 0,
   };

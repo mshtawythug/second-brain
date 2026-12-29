@@ -13,26 +13,26 @@ What it decides, in order:
 2. **Dedupe** edges on ``(src, dst, kind, rule)``. Wiki and embed edges stay
    **directed** (the Workbench needs incoming vs outgoing); derived edges are
    **canonical** (``src < dst``, as stored).
-3. **Rooted reachability.** After step 1 a rooted payload recomputes BFS
-   reachability and ``distance`` from the root over the surviving edges, within
-   ``depth``, so a node reached only through a withheld bridge never ships.
-4. **Backbone (GS-00).** With ``derived="backbone"`` (the default) every R2
+3. **Links (GS-01).** With ``derived="backbone"`` (the default) every R2
    ``shared_participant`` edge survives only as one of a node's top
    :data:`BACKBONE_K`, ranked by ``shared_count`` (highest first), then the other
    end's degree (lowest first, so a rare link beats a hub link), then the edge
    key. Every other edge is kept, and a rooted payload keeps every edge incident
    to its root (the star rule). R2 is pairwise, so a participant shared by most
    documents makes cliques: the backbone keeps every node that had a link
-   connected while cutting the clique fog. ``derived="all"`` ships every edge.
+   connected while cutting the clique fog. Strong keeps written links and
+   the two fence rules plus the rooted star. All skips thinning before caps.
    Thinning runs after step 1, so a withheld document never wins a top-k place;
    ``hidden_derived`` counts the thinned edges among the shipped node set. Every
    ranking reads the ``shared_count`` the wire would carry (step 6): 0 where the
    G14 rule withholds an edge's evidence, so the choice of edges cannot disclose it.
+4. **Rooted reachability.** Recompute distances after the gates and link mode.
+   A note reached only through an omitted bridge falls outside the scope.
 5. **Caps.** Global 3,000 nodes / 15,000 edges, rooted 400 / 4,000. Nodes are
    kept most-connected first (rooted: nearest first); edges are dropped
    lowest-weight derived first, and among equal weights lowest ``shared_count``
    first (not edge-key, i.e. UUID, order). Degree (distinct neighbours after every
-   gate and the backbone) is computed only to order the cap and never shipped.
+   gate and the link mode) is computed only to order the cap and never shipped.
 6. **G14 evidence.** A derived edge's ``evidence`` is an allowlisted summary,
    ``shared_count`` and ``day_delta``, and is omitted entirely from an edge with a
    confidential endpoint unless confidential bodies are served.
@@ -56,9 +56,9 @@ GLOBAL_EDGE_CAP = 15000
 ROOTED_NODE_CAP = 400
 ROOTED_EDGE_CAP = 4000
 
-#: ``?derived=``: ``backbone`` (default) thins R2 to each node's top-k; ``all`` ships it all.
-DerivedMode = Literal["backbone", "all"]
-DERIVED_MODES: tuple[DerivedMode, ...] = ("backbone", "all")
+#: Link modes apply before node and edge caps.
+DerivedMode = Literal["backbone", "strong", "all"]
+DERIVED_MODES: tuple[DerivedMode, ...] = ("backbone", "strong", "all")
 DEFAULT_DERIVED: DerivedMode = "backbone"
 
 #: R2 edges each node keeps under the backbone (GS-00; research §1.3: k=3 loses
@@ -68,6 +68,10 @@ BACKBONE_K = 3
 #: The pairwise, clique-forming rule the backbone thins (the Quartz fence drops it
 #: for the same reason, ``brain.vault.derived_links.fence.FENCE_RULES``).
 BACKBONE_RULE = "shared_participant"
+
+#: Same allowlist as the derived-link fence. The read-only UI never imports
+#: the fence writer. A parity test catches future changes on either side.
+STRONG_RULES = frozenset({"shared_thread", "same_day_participant"})
 
 #: ``folder`` for a node at the vault root (a path with no ``/``).
 ROOT_FOLDER = "/"
@@ -206,7 +210,7 @@ def _is_backbone_rule(edge: GraphEdge) -> bool:
 def _backbone(
     edges: list[GraphEdge], *, root: str | None, shared_count: SharedCount
 ) -> list[GraphEdge]:
-    """``edges`` with R2 thinned to each node's top :data:`BACKBONE_K` (module step 4).
+    """``edges`` with R2 thinned to each node's top :data:`BACKBONE_K` (module step 3).
 
     An R2 edge is kept when it is in the top-k of EITHER endpoint, so a node
     never loses its last link. Ranking: ``shared_count`` desc, the other end's
@@ -313,6 +317,15 @@ def build_payload(
         edges = _backbone(
             gated, root=root if root in nodes else None, shared_count=shared_count
         )
+    elif derived == "strong":
+        # Preserve the direct neighborhood in rooted views, even for R2.
+        # Unknown derived rules require an explicit decision before admission.
+        edges = [
+            e for e in gated
+            if e.link_kind in _DIRECTED_KINDS
+            or (e.link_kind == "derived" and e.rule in STRONG_RULES)
+            or root in (e.src_document_id, e.dst_document_id)
+        ]
 
     distance: dict[str, int] = {}
     if root is not None:
@@ -331,12 +344,12 @@ def build_payload(
     kept = ordered[:node_cap]
     kept_set = set(kept)
     among = [e for e in edges if e.src_document_id in kept_set and e.dst_document_id in kept_set]
-    # The backbone's thinned edges between SHIPPED nodes only: a node the cap dropped
+    # Mode exclusions count only between shipped nodes. A node the cap dropped
     # takes its hidden edges with it (code review and audit, GS-00 L1 / gap 2).
     kept_keys = {_edge_key(e) for e in edges}
     hidden_derived = sum(
         1 for e in gated
-        if _edge_key(e) not in kept_keys
+        if e.link_kind == "derived" and _edge_key(e) not in kept_keys
         and e.src_document_id in kept_set and e.dst_document_id in kept_set
     )
     shipped = sorted(sorted(among, key=_edge_priority(shared_count))[:edge_cap], key=_edge_key)

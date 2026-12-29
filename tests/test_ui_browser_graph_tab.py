@@ -464,7 +464,7 @@ def test_unlinked_corpus_and_unbuilt_derived_links_are_explained(page_for: Any) 
     notice = _notice(page.pg)
 
     assert "brain vault relink-derived" in notice
-    assert "Showing 7 of 11 notes, most connected first." in notice
+    assert "Showing 7 of 11 notes, most connected first." in page.pg.inner_text(".graph-scope")
 
 
 # -------------------------------------------------- layout / a11y gates ---
@@ -537,10 +537,10 @@ def _graphemes(text: str, pg: Any) -> int:
     return count
 
 
-def _wait_switch_text(pg: Any, text: str) -> None:
+def _wait_hidden(pg: Any, count: int) -> None:
     pg.wait_for_function(
-        "t => { const s = document.querySelector('#tab-graph .graph-switch-text');"
-        " return s && s.textContent === t; }", arg=text, timeout=10_000)
+        "t => document.querySelector('#tab-graph .graph-legend-note')?.textContent === t",
+        arg=f"{count:,} link{'' if count == 1 else 's'} hidden by Backbone", timeout=10_000)
 
 
 def _filters_badge(pg: Any) -> str:
@@ -574,43 +574,34 @@ def test_global_at_fit_labels_a_budget_of_short_non_overlapping_hubs(page_for: A
                     or a["y1"] <= b["y0"] or b["y1"] <= a["y0"]), (a, b)
 
 
-def test_global_ships_the_backbone_and_the_switch_refetches_all_links(page_for: Any) -> None:
-    """GS-00 (§2.3): backbone by default, the switch counts the rest and refetches.
-    GS-00b MINOR-4/6: the count is on the switch ("All links · N hidden"), not the canvas."""
+def test_global_ships_the_backbone_and_links_refetch_all(page_for: Any) -> None:
     page = page_for(_clique_api())
     H.open_tab(page.pg)
-    backbone = len(H.debug(page.pg)["edges"])
+    backbone = len(page.api.stubs["/api/graph"]["edges"])
     hidden = H.clique_graph()["hidden_derived"]
-    _wait_switch_text(page.pg, f"All links \u00b7 {hidden:,} hidden")
-    switch = page.pg.locator("#graph-derived-all")
-
-    assert "weaker shared-participant" not in _notice(page.pg), "nothing covers the canvas"
-    assert f"{hidden:,} weaker shared-participant links are hidden" in (
-        switch.get_attribute("aria-description") or "")
-
-    switch.focus()
+    _wait_hidden(page.pg, hidden)
+    all_links = page.pg.locator("#graph-derived-all")
+    assert "subject to the graph limits" in (all_links.get_attribute("aria-description") or "")
+    all_links.focus()
     page.pg.keyboard.press("Space")
     page.pg.wait_for_function(
         "n => import('/static/js/graph_tab.js')"
         ".then(m => m.currentView().debug().edges.length > n)",
         arg=backbone, timeout=60_000)
-
-    assert switch.is_checked(), "Space toggles the switch from the keyboard"
-    assert switch.get_attribute("role") == "switch", "the state is announced as a switch"
-    assert switch.is_visible(), "an all-links payload hides nothing, but the switch stays"
+    page.pg.wait_for_selector("#graph-derived-all[aria-pressed=true]:enabled")
+    assert all_links.get_attribute("aria-pressed") == "true"
+    assert all_links.is_visible()
     assert "/api/graph?derived=all" in page.api.requests
-    _wait_switch_text(page.pg, "All links")
-    assert _filters_badge(page.pg) == "1", "GS-00b MINOR-7: the badge counts the switch"
-
-    switch.focus()
+    assert page.pg.is_hidden(".graph-legend-note")
+    assert _filters_badge(page.pg) == "1"
+    page.pg.focus("#graph-derived-backbone")
     page.pg.keyboard.press("Space")
     page.pg.wait_for_function(
         "n => import('/static/js/graph_tab.js')"
         ".then(m => m.currentView().debug().edges.length === n)",
         arg=backbone, timeout=60_000)
-    _wait_switch_text(page.pg, f"All links \u00b7 {hidden:,} hidden")
-
-    assert not switch.is_checked() and switch.is_visible(), "and it turns back off"
+    _wait_hidden(page.pg, hidden)
+    assert all_links.get_attribute("aria-pressed") == "false"
     assert _filters_badge(page.pg) == ""
 
 
@@ -646,12 +637,12 @@ def test_plain_hides_tags_and_orphans_until_asked(page_for: Any) -> None:
     assert len([n for n in everything if not n["id"].startswith("tag:")]) == total
 
 
-def test_the_derived_switch_hides_when_nothing_is_hidden(page_for: Any) -> None:
-    """Design MINOR-3: no hidden links (or none built) means the switch changes nothing."""
-    page = page_for()
+def test_links_hide_when_no_shared_participant_edge_can_change(page_for: Any) -> None:
+    graph = H.small_graph()
+    graph["edges"] = [e for e in graph["edges"] if e.get("rule") != "shared_participant"]
+    page = page_for(H.Api(graph=graph))
     H.open_tab(page.pg)
-
-    assert page.pg.is_hidden("#graph-derived-all")
+    assert page.pg.is_hidden(".graph-links")
 
 
 def test_the_workbench_diagnoses_every_derived_link(page_for: Any) -> None:
@@ -700,7 +691,7 @@ def _wait_request(page: Any, url: str) -> None:
 
 
 @pytest.mark.parametrize("cap", _CAPPED, ids=["node-cap", "edge-cap"])
-@pytest.mark.parametrize("caller", ["workbench", "switch"])
+@pytest.mark.parametrize("caller", ["workbench", "chip"])
 def test_a_capped_backbone_is_refetched_for_all_links(
     page_for: Any, cap: dict[str, int], caller: str
 ) -> None:
@@ -712,15 +703,14 @@ def test_a_capped_backbone_is_refetched_for_all_links(
     if caller == "workbench":
         page.pg.click('#tab-graph .graph-modes [data-value="workbench"]')
     else:
-        page.pg.evaluate("() => { const s = document.getElementById('graph-derived-all');"
-                         " s.closest('label').hidden = false; s.click(); }")
+        page.pg.click("#graph-derived-all")
 
     _wait_request(page, "/api/graph?derived=all")
 
     assert "/api/graph?derived=all" in page.api.requests
 
 
-def test_the_derived_switch_hides_when_derived_links_are_not_built(page_for: Any) -> None:
+def test_link_choices_hide_when_derived_links_are_not_built(page_for: Any) -> None:
     """A stale count with ``derived_built`` false still hides the switch (MINOR-3)."""
     graph = {**H.small_graph(), "derived_built": False, "derived_mode": "backbone",
              "hidden_derived": 4}
@@ -730,16 +720,15 @@ def test_the_derived_switch_hides_when_derived_links_are_not_built(page_for: Any
     assert page.pg.is_hidden("#graph-derived-all")
 
 
-def test_one_hidden_link_is_announced_in_the_singular(page_for: Any) -> None:
+def test_one_hidden_link_is_announced(page_for: Any) -> None:
     graph = {**H.small_graph(), "derived_mode": "backbone", "hidden_derived": 1}
     page = page_for(H.Api(graph=graph))
     H.open_tab(page.pg)
 
-    _wait_switch_text(page.pg, "All links \u00b7 1 hidden")
-
+    _wait_hidden(page.pg, 1)
     assert page.pg.is_visible("#graph-derived-all")
-    assert page.pg.get_attribute("#graph-derived-all", "aria-description") == (
-        "1 weaker shared-participant link is hidden. Turn on to show every derived link.")
+    help_text = page.pg.get_attribute("#graph-derived-backbone", "aria-description")
+    assert "top three" in (help_text or "")
 
 
 _TOOLBAR_ROWS = """() => {
@@ -781,7 +770,7 @@ def test_the_toolbar_keeps_deliberate_rows_from_1280(
 ) -> None:
     """GS-00b design review of MINOR-A (MINOR-6): one row cannot hold every filter
     group for a real corpus, so at >=1280 px the fixed-width controls share row
-    one (mode, search, Show unconnected, All links, Colour by, the tools) and the
+    one (mode, search, Show unconnected, Links, Colour by, the tools) and the
     groups that grow with the corpus (Tier, Source) take row two, even at 1599 with
     one source, where Tier alone would fit row one. Plain, with no Tier or Source,
     stays one row. Nothing folds above 780."""
@@ -795,7 +784,7 @@ def test_the_toolbar_keeps_deliberate_rows_from_1280(
             f'#tab-graph .graph-modes [data-value="{mode}"][aria-pressed="true"]')
         page.pg.wait_for_function(H.READY)
     if mode != "workbench":
-        _wait_switch_text(page.pg, "All links \u00b7 33,288 hidden")
+        _wait_hidden(page.pg, 33_288)
 
     rows = _rows_of(page.pg)
 
@@ -803,12 +792,12 @@ def test_the_toolbar_keeps_deliberate_rows_from_1280(
     first = {k for k, r in rows.items() if r == 0}
     if mode == "plain":
         assert set(rows.values()) == {0}, rows
-        assert {"graph-tags", "graph-switch", "graph-tools"} <= first, rows
+        assert {"graph-tags", "graph-switch", "graph-tools", "graph-links"} <= first, rows
         return
     assert set(rows.values()) == {0, 1}, rows
     assert {"graph-modes", "graph-search", "graph-colour", "graph-tools"} <= first, rows
     if mode == "global":
-        assert "graph-switch" in first, rows
+        assert {"graph-switch", "graph-links"} <= first, rows
     assert rows["graph-tiers"] == 1 and rows["graph-sources"] == 1, rows
     gap = page.pg.eval_on_selector("#tab-graph .graph-toolbar", """bar =>
         bar.querySelector('.graph-tiers').getBoundingClientRect().top -
@@ -853,13 +842,11 @@ def test_local_keeps_two_deliberate_rows_with_depth_on_the_second(
 
 
 @pytest.mark.parametrize(("width", "mode", "shown"), [
-    (375, "global", True), (1440, "global", False), (375, "local", False)])
-def test_the_legend_notes_hidden_links_only_where_the_switch_is_folded(
+    (375, "global", True), (1440, "global", True), (375, "local", False)])
+def test_the_legend_counts_hidden_links_even_when_filters_are_folded(
     page_for: Any, width: int, mode: str, shown: bool
 ) -> None:
-    """GS-00b design NIT-B: on a phone the switch folds behind Filters, so the
-    legend notes how many links are hidden (a muted note, no swatch: design NIT-D).
-    Wider, the switch says it. Local has no switch, so it never says it (audit)."""
+    """Links stays explained in the legend even on phones. Local has no group."""
     hidden = H.clique_graph()["hidden_derived"]
     api = _clique_api()
     api.local = lambda depth: {**H.local_graph(depth), "derived_mode": "backbone",
@@ -871,20 +858,20 @@ def test_the_legend_notes_hidden_links_only_where_the_switch_is_folded(
         page.pg.wait_for_function(H.READY)
     else:
         H.open_tab(page.pg)
-        _wait_switch_text(page.pg, f"All links \u00b7 {hidden:,} hidden")
+        _wait_hidden(page.pg, hidden)
     note = page.pg.locator("#tab-graph .graph-legend-note")
 
     assert note.count() == (0 if mode == "local" else 1)
     if mode == "local":
         return
     assert note.is_visible() is shown
-    assert note.inner_text() == f"{hidden:,} weaker links hidden"
+    assert note.inner_text() == f"{hidden:,} links hidden by Backbone"
     assert note.locator(".graph-legend-line").count() == 0, "a note, not a line type"
     assert note.locator(".graph-legend-mark-off").count() == 1, "with its own mark"
 
     page.pg.evaluate("() => { const s = document.querySelector('#graph-derived-all');"
                      " s.click(); }")
-    _wait_switch_text(page.pg, "All links")
+    page.pg.wait_for_selector(".graph-legend-note", state="hidden")
     assert page.pg.locator("#tab-graph .graph-legend-note").count() == 0
 
 
@@ -987,10 +974,182 @@ def test_plain_toolbar_on_tablets_is_one_row(page_for: Any, width: int) -> None:
     page = page_for(_five_source_api(33_288), viewport={"width": width, "height": 900})
     H.open_tab(page.pg)
     page.pg.click('#tab-graph .graph-modes [data-value="plain"]')
-    _wait_switch_text(page.pg, "All links · 33,288 hidden")
+    _wait_hidden(page.pg, 33_288)
     page.pg.wait_for_selector("#tab-graph .graph-tags")
     rows = _rows_of(page.pg)
     assert set(rows.values()) == {0}, rows
     assert page.pg.is_hidden("#graph-filters-toggle")
     assert page.pg.eval_on_selector(
         "#tab-graph .graph-toolbar", "bar => bar.scrollWidth <= innerWidth")
+
+
+def _link_choices() -> H.Api:
+    api = H.Api()
+    normal = H.small_graph()
+    strong = [edge for edge in normal["edges"] if edge.get("rule") != "shared_participant"]
+    api.stubs["/api/graph?derived=strong"] = {
+        **normal, "edges": strong, "derived_mode": "strong", "hidden_derived": 1,
+    }
+    api.stubs["/api/graph?derived=all"] = {**normal, "derived_mode": "all"}
+    return api
+
+
+def test_gs01_strong_keeps_focus_filters_and_its_own_session_choice(page_for: Any) -> None:
+    page = page_for(_link_choices())
+    pg = page.pg
+    H.open_tab(pg)
+    links = pg.get_by_role("group", name="Links", exact=True)
+    assert links.is_visible(), "Strong changes this graph even when Backbone omitted nothing"
+    assert links.get_by_role("button").all_text_contents() == ["Strong", "Backbone", "All"]
+    assert links.get_by_text("Backbone").get_attribute("aria-pressed") == "true"
+    pg.locator(".graph-sources [data-value=manual]").click()
+    pg.locator(".graph-search input").fill("Budget")
+    strong = links.get_by_role("button", name="Strong", exact=True)
+    strong.focus()
+    pg.keyboard.press("Enter")
+    pg.wait_for_selector('.graph-links [data-value=strong][aria-pressed=true]:enabled')
+    pg.wait_for_function(H.READY)
+    assert pg.evaluate("document.activeElement.dataset.value") == "strong"
+    assert "/api/graph?derived=strong" in page.api.requests
+    assert pg.locator(".graph-search input").input_value() == "Budget"
+    assert _filters_badge(pg) == "2"
+    assert "1 link hidden" in pg.locator(".graph-legend-note").inner_text()
+    assert "filtered" in pg.locator(".graph-link-legend").inner_text()
+    pg.locator('.graph-modes [data-value="plain"]').click()
+    pg.wait_for_selector('.graph-links [data-value=backbone][aria-pressed=true]:enabled')
+    assert page.api.requests.count("/api/graph") == 2
+    pg.locator('.graph-modes [data-value="global"]').click()
+    pg.wait_for_selector('.graph-links [data-value=strong][aria-pressed=true]:enabled')
+    assert page.api.requests.count("/api/graph?derived=strong") == 2
+
+
+def test_gs01_capped_workbench_discloses_partial_scope(page_for: Any) -> None:
+    api = _link_choices()
+    api.stubs["/api/graph"]["truncated_edges"] = 1234
+    api.stubs["/api/graph?derived=all"]["truncated_edges"] = 1500
+    page = page_for(api)
+    H.open_tab(page.pg)
+    assert "1,234" in page.pg.inner_text(".graph-scope")
+    page.pg.locator(".graph-modes [data-value=workbench]").click()
+    page.pg.wait_for_selector(".graph-links", state="hidden")
+    assert "1,500" in page.pg.inner_text(".graph-scope")
+    assert "rankings" in page.pg.inner_text(".graph-scope")
+    assert "partial" in page.pg.inner_text(".graph-scope")
+
+
+def test_gs01_failure_allows_recovery_to_backbone(page_for: Any) -> None:
+    api = _link_choices()
+    api.stubs["/api/graph?derived=strong"] = (503, {"error": {"code": "unavailable"}})
+    page = page_for(api)
+    H.open_tab(page.pg)
+    links = page.pg.locator(".graph-links")
+    assert links.is_visible()
+    links.locator("[data-value=strong]").click()
+    page.pg.wait_for_selector(".graph-retry")
+    links.locator("[data-value=backbone]").click()
+    page.pg.wait_for_function(H.READY)
+    assert page.api.requests.count("/api/graph") == 2
+    assert page.pg.is_hidden(".graph-retry")
+
+
+def test_gs01_a_cached_mode_invalidates_a_late_links_response(page_for: Any) -> None:
+    page = page_for(_link_choices())
+    pg = page.pg
+    H.open_tab(pg)
+    held: list[Any] = []
+    pg.route("**/api/graph?derived=strong", held.append)
+    with pg.expect_request("**/api/graph?derived=strong"):
+        pg.click("#graph-derived-strong")
+    pg.wait_for_selector(".graph-root[aria-busy=true]")
+    # A programmatic opening of another mode can reuse the initial graph.
+    pg.evaluate("() => import('/static/js/graph_tab.js').then(m => m.openGraph('plain', null))")
+    pg.wait_for_selector(".graph-tags")
+    with pg.expect_response("**/api/graph?derived=strong"):
+        page.api.route(held.pop())
+    pg.wait_for_function(H.READY)
+    pg.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+    assert pg.is_enabled("#graph-derived-backbone")
+    assert pg.get_attribute("#graph-derived-backbone", "aria-pressed") == "true"
+    assert len(H.debug(pg)["edges"]) == len(H.small_graph()["edges"])
+    assert pg.is_hidden(".graph-legend-note")
+    assert page.errors == []
+
+
+def test_gs01_modes_explain_caps_separately_from_hidden_and_filter_counts(page_for: Any) -> None:
+    api = _link_choices()
+    api.stubs["/api/graph?derived=strong"]["truncated_edges"] = 2034
+    page = page_for(api, viewport={"width": 375, "height": 812})
+    pg = page.pg
+    H.open_tab(pg)
+    pg.click("#graph-filters-toggle")
+    pg.click("#graph-derived-strong")
+    pg.wait_for_selector("#graph-derived-strong[aria-pressed=true]:enabled")
+    pg.click("#graph-filters-toggle")
+    assert _filters_badge(pg) == "1"
+    assert pg.inner_text(".graph-legend-note") == "1 link hidden by Strong"
+    assert "2,034 links" in pg.inner_text(".graph-scope")
+    pg.click("#graph-list-toggle")
+    assert pg.is_visible(".graph-scope")
+    assert "2,034 links" in pg.inner_text(".graph-scope")
+
+
+@pytest.mark.parametrize("mode", ["global", "plain"])
+def test_gs01_empty_strong_names_a_path_back_to_linked_notes(page_for: Any, mode: str) -> None:
+    api = _link_choices()
+    graph = H.small_graph()
+    only_shared = [e for e in graph["edges"] if e.get("rule") == "shared_participant"]
+    assert len(only_shared) == 1
+    api.stubs["/api/graph"] = {**graph, "edges": only_shared}
+    api.stubs["/api/graph?derived=strong"]["edges"] = []
+    page = page_for(api)
+    pg = page.pg
+    H.open_tab(pg)
+    if mode == "plain":
+        pg.click(".graph-modes [data-value=plain]")
+    pg.click("#graph-derived-strong")
+    pg.wait_for_selector(".graph-reset", timeout=5000)
+    assert "No notes are linked in this view." in _notice(pg)
+    assert "Backbone" in _notice(pg) and "Show unconnected" in _notice(pg)
+    pg.click(".graph-reset")
+    assert len(H.debug(pg)["nodes"]) == len(graph["nodes"])
+    pg.click("#graph-derived-backbone")
+    pg.wait_for_selector("#graph-derived-backbone[aria-pressed=true]:enabled")
+    assert pg.is_hidden(".graph-reset")
+
+
+@pytest.mark.parametrize("width", [360, 781, 1440])
+def test_gs01_links_legend_clears_the_canvas_and_survives_list(page_for: Any, width: int) -> None:
+    page = page_for(_five_source_api(33_288), viewport={"width": width, "height": 812})
+    pg = page.pg
+    H.open_tab(pg)
+    _wait_hidden(pg, 33_288)
+    note = pg.locator(".graph-legend-note")
+    assert note.evaluate("""el => el.getBoundingClientRect().bottom <=
+        document.querySelector('#tab-graph .graph-canvas').getBoundingClientRect().top""")
+    assert pg.eval_on_selector("#tab-graph", "tab => tab.scrollWidth <= innerWidth")
+    pg.click("#graph-list-toggle")
+    assert note.is_visible()
+
+
+@pytest.mark.parametrize("touch", [False, True])
+def test_gs01_global_at_1280_reserves_room_for_wider_font_metrics(
+    page_for: Any, touch: bool,
+) -> None:
+    page = page_for(_five_source_api(33_288), viewport={"width": 1280, "height": 900},
+                    has_touch=touch)
+    pg = page.pg
+    H.open_tab(pg)
+    # A fixed allowance per letter reproduces the wrapping seen with wider
+    # Linux font metrics, regardless of which fonts are installed locally.
+    pg.add_style_tag(content=".graph-toolbar, .graph-toolbar * { letter-spacing: .65px }")
+    rows = _rows_of(pg)
+    assert set(rows.values()) == {0, 1}, rows
+    assert rows["graph-tools"] == rows["graph-links"] == rows["graph-modes"] == 0
+    assert rows["graph-tiers"] == rows["graph-sources"] == 1
+    assert pg.eval_on_selector(".graph-toolbar", "bar => bar.scrollWidth <= innerWidth")
+    assert pg.eval_on_selector(".graph-search", "box => box.offsetWidth >= 120")
+    if touch:
+        assert pg.eval_on_selector_all(
+            ".graph-toolbar .graph-chip, .graph-toolbar .graph-tool",
+            "items => items.filter(b => b.offsetWidth).every(b => b.offsetHeight >= 44)",
+        )

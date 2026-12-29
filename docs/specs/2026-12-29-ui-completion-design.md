@@ -48,7 +48,7 @@ Keep the software-rendered CI floor of 20 fps over two seconds on the smaller ca
 
 ### G1. GS-08 baseline before optimization
 
-The client script now accepts `python scripts/measure_graph_view.py --shape clique --docs 2200`. Omit both flags for the existing random sizes. Both Global and Plain start with fresh profiles, hidden unconnected notes and default filters. Each measures Backbone, then the switch to All. The client uses `tests/ui_graph_tab_harness.py` and mocked API responses built by the real payload code. The server probe uses the same `tests/graph_clique_fixture.py` seed and document count. Run `scripts/measure_graph_server.py --shape clique --docs 2200` **only in a disposable, migrated test database**. It truncates the fixture tables. Never seed a live database.
+The client script now accepts `python scripts/measure_graph_view.py --shape clique --docs 2200`. Omit both flags for the existing random sizes. Both Global and Plain start with fresh profiles, hidden unconnected notes and default filters. Each measures Backbone, then the switch to All. GS-01 also measures Strong after All. The client uses `tests/ui_graph_tab_harness.py` and mocked API responses built by the real payload code. The server probe uses the same `tests/graph_clique_fixture.py` seed and document count. Run `scripts/measure_graph_server.py --shape clique --docs 2200` **only in a disposable, migrated test database**. It truncates the fixture tables. Never seed a live database.
 
 **Measured baseline.** Runtime `e701544a`, measurement tree `e0ac43b2` before this documentation update. Synthetic seed 7, 2,200 documents, 1,069 connected, 1,131 isolated, peak degree 285. The two large tags have 605 and 597 documents. Another 120 tags have 2–20 documents and 101 occur once. The generator formed 36,243 shared pairs, reduced to 35,670 distinct participant edges (98.2% of edges) plus 642 written links. The shape and request tests are in `tests/test_graph_clique_fixture.py` and `tests/test_measure_graph_view.py`.
 
@@ -71,6 +71,27 @@ Both modes receive 2,200 document records and draw every delivered edge with zer
 Each browser case ran three times at 1440×900 in headless Chromium 161 on arm64 macOS with Python 3.12.13. Pan measures canvas draws over two seconds. Ready includes client work through the 300-tick layout with a stubbed fetch. It excludes live database latency and does not establish time to first paint. The host was busy (one-minute load averages 75–80). Repeat both probes under comparable conditions for each optimization and retain the run counts and ranges.
 
 **Open budgets.** Backbone meets the edge, connected-document and median server targets but misses the 1 s ready target. All and the Backbone hub exceed the 500 ms comparison point. Both legacy random cases miss ready targets and the larger misses the pan floor. Address reachability and disclosure in GS-01 and FT-02. Measure readiness again after GS-02 through GS-04 before reconsidering the frozen forces. These results establish the baseline only.
+
+**Server preflight (GS-01).** Before opening the disposable database, reject random runs
+with fewer than six documents, negative counts or more than n(n−1) directed or n(n−1)/2
+undirected pairs. Clique runs require 2–3,000 documents and a generated R2 hub. Test rejection
+with a connection trap. Keep the test-database identity guard independent of shape validation.
+
+**FT-02 decision, 29 December.** Separate the immediate scope warning from full-scope scoring.
+On the synthetic seed-7 clique, two in-process Starlette prototypes scored 36,312 authorized
+edges against the uncapped JavaScript model. Across five trials the bounded Evidence top 40
+took a median 26 ms and returned 7,223 bytes. Eight keyset pages of up to 5,000 edges took
+152.8 ms overall (first page 14.2 ms) and 6,489,762 bytes. Additional peak allocations were
+0.12 and 26.58 MiB respectively. The capped graph changed all 40 results. Both prototypes
+matched the uncapped oracle, including cap ±1, filtered and selected cases and a strong last key.
+These measurements exclude database and browser costs.
+
+Use bounded server scoring for the follow-up. Apply all visibility and evidence gates before
+counts, selection and ranking. Match filter, lens and tie semantics. Return exact counts and
+up to 40 rows with an accessible alternative for results outside the drawing. Cancel stale work
+and invalidate results on data, permission, lens, filter, selection or navigation changes.
+Verify strict and permissive cases, drafts, stale snapshots, zero matches and node and edge caps.
+Measure end-to-end server and browser costs before claiming a speedup.
 
 ### G2. Ordered work after the baseline
 
@@ -174,7 +195,8 @@ Update this register with stable PR numbers, tested SHAs, review evidence, measu
 - [x] Baseline through #228 identified at `ce1ac114`. Historical outcomes are above.
 - [x] S0 — The coordinator recorded the five-stage order and this specification for inclusion in the stage-one integration.
 - [x] S1 — A1–A4 merged in #229 at `e701544a` after reviews and five passing checks on `95cef060`. The installed package, static assets and service health matched. See `tests/test_ask_latest_call.py` and `tests/test_ui_browser_agent.py`.
-- [x] S2a — GS-08 measured on the S1 runtime. G1 records the paired baseline and missed budgets. Resume at GS-09 and GS-01 with FT-02.
+- [x] S2a — GS-08 merged in #230 at `29b3418e`. G1 records the paired baseline on the S1 runtime and the missed budgets.
+- [ ] S2b.1 — GS-01, GS-09 and the FT-02 warning and comparison are in the Links change. Confirm the deployed revision. Keep full-scope Workbench scoring and GS-02 open.
 - [ ] S2b — Graph owners complete G2 and G3 in dependency order. Record FT-02, FT-04 and any deferred thresholds. Resume at P1.
 - [ ] S3 — Watcher and GWS close P1, E1, E2 and P2 or record reviewed decisions. Resume at R1.
 - [ ] S4 — Reader owners resolve R1–R4, including each waiver and its rationale. Resume at F1.

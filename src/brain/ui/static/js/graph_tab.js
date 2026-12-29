@@ -29,6 +29,7 @@ import { icon } from "/static/js/icons.js";
 import { corpusRevision, state, subscribe } from "/static/js/store.js";
 import * as M from "/static/graph_model.js";
 import { createGraphView } from "/static/js/graph_canvas.js";
+import { LINK_CHOICES, hasChoice, linkLegend, scopeText } from "/static/js/graph_links.js";
 import { mountGraphList } from "/static/js/graph_list.js";
 import { workbenchMode } from "/static/js/workbench.js";
 
@@ -56,9 +57,7 @@ export function registerMode(name, spec) {
 const session = {
   mode: "global", depth: 1, rootId: null, previousTab: "notes",
   tiers: new Set(), sources: new Set(), unconnected: new Map(), colourBy: "tier",
-  /* GS-00: per-mode "All derived links" (off = the R2 backbone) and Plain's tag
-     policy (null = the view's default). */
-  derivedAll: new Map(), tags: null,
+  linkModes: new Map(), tags: null,
   query: "", pending: null, fetched: { key: null, rev: -1 }, token: 0,
   graph: null, listOpen: false, lastSelected: null, refocus: null,
 };
@@ -144,14 +143,18 @@ function build() {
   const unconnected = switchInput();
   unconnected.id = "graph-unconnected";
   unconnectedLabel.append(unconnected, document.createTextNode("Show unconnected"));
-  /* GS-00: off ships the R2 backbone; on re-fetches with ?derived=all. */
-  const derivedLabel = el("label", "graph-switch");
-  const derivedAll = switchInput();
-  derivedAll.id = "graph-derived-all";
-  /* GS-00b MINOR-4: the hidden-link count lives on the switch, not on the canvas
-     (and, where the switch folds behind Filters, on a legend line: hiddenCue). */
-  const derivedText = el("span", "graph-switch-text");
-  derivedLabel.append(derivedAll, derivedText);
+  const links = group("Links", "graph-links");
+  for (const [value, label, help] of LINK_CHOICES) {
+    const button = chip(label, value, () => {
+      if (linkMode() === value && session.graph) return;
+      session.linkModes.set(session.mode, value);
+      load();
+    });
+    button.id = `graph-derived-${value}`;
+    button.title = help;
+    button.setAttribute("aria-description", help);
+    links.append(button);
+  }
   const tags = group("Tags", "graph-tags");
   const colour = group("Colour by", "graph-colour");
   const tools = el("div", "graph-group graph-tools");
@@ -167,7 +170,7 @@ function build() {
      and the wrapper is display: contents (graph_view.css), so nothing changes. */
   const filters = el("div", "graph-filters");
   filters.id = "graph-filters";
-  filters.append(tiers, sources, tags, unconnectedLabel, derivedLabel, colour);
+  filters.append(tiers, sources, tags, unconnectedLabel, links, colour);
   const filtersToggle = el("button", "graph-filters-toggle");
   filtersToggle.type = "button";
   filtersToggle.id = "graph-filters-toggle";
@@ -208,10 +211,15 @@ function build() {
      rail and inspector, §2.7); hidden with the stage when the List view is open. */
   const body = el("div", "graph-body");
   body.append(stage);
-  root.append(toolbar, body, list);
+  const scope = el("div", "graph-scope");
+  scope.setAttribute("role", "status");
+  const linkKey = el("div", "graph-link-legend");
+  linkKey.setAttribute("role", "group");
+  linkKey.setAttribute("aria-label", "Link legend");
+  root.append(toolbar, linkKey, scope, body, list);
 
   ui = { root, toolbar, modes, depth, search, count, tiers, sources, unconnected,
-    unconnectedLabel, derivedAll, derivedLabel, derivedText, tags, colour, filtersToggle, filtersBadge, host, legend, notice, status, announcer, card, stage, list, body,
+    unconnectedLabel, links, scope, linkKey, tags, colour, filtersToggle, filtersBadge, host, legend, notice, status, announcer, card, stage, list, body,
     listView: mountGraphList(list, { onOpen: openNote }) };
 
   search.addEventListener("input", () => {
@@ -224,10 +232,6 @@ function build() {
   unconnected.addEventListener("change", () => {
     session.unconnected.set(session.mode, unconnected.checked);
     applyFilters();
-  });
-  derivedAll.addEventListener("change", () => {
-    session.derivedAll.set(session.mode, derivedAll.checked);
-    load();
   });
   ui.root.closest("section").addEventListener("keydown", onEscape);
   buildModes();
@@ -311,10 +315,7 @@ function buildTags() {
   }
 }
 
-/* All derived links: a view that always reads them (the Workbench's diagnostics,
-   GS-00 review of the PR-T merge), or the switch where a view has one. */
-const derivedAllOn = () => config().derivedDefault === "all"
-  || Boolean(config().derivedSwitch && session.derivedAll.get(session.mode));
+const linkMode = () => config().derivedDefault || session.linkModes.get(session.mode) || "backbone";
 
 const ALL = "\u0000all";
 
@@ -349,56 +350,20 @@ function syncChips() {
   const noSources = ui.sources.dataset.count === "0";
   ui.sources.toggleAttribute("hidden", !cfg.chips || noSources);
   ui.unconnectedLabel.toggleAttribute("hidden", !cfg.chips && !cfg.plain);
-  /* Shown only where it can change something: derived links are built and the
-     backbone hid some, or it is already on (design review MINOR-3). */
-  const meta = session.graph ? session.graph.meta : null;
-  const switchUseful = derivedAllOn()
-    || Boolean(meta && meta.derivedBuilt && meta.derivedMode === "backbone" && meta.hiddenDerived > 0);
-  ui.derivedLabel.toggleAttribute("hidden", !cfg.derivedSwitch || !switchUseful);
-  ui.derivedAll.checked = derivedAllOn();
-  syncDerivedText(meta);
+  ui.links.toggleAttribute("hidden", !cfg.linkChoices || !hasChoice(session.graph, linkMode()));
+  syncPressed(ui.links, (v) => v === linkMode());
   ui.tags.toggleAttribute("hidden", !cfg.tagNodes);
   syncPressed(ui.tags, (v) => v === M.tagModeOf({ tags: session.tags }, cfg));
   ui.colour.toggleAttribute("hidden", cfg.plain);
   searchBox.toggleAttribute("hidden", !cfg.search);
   ui.unconnected.checked = showUnconnected();
-  /* The disclosure names how many chip rows narrow the graph. Every mode has a
-     group to fold now (Plain: Tags, Show unconnected, All links; GS-00). */
-  /* GS-00b MINOR-7: and the folded switches a user turned away from the view's
-     default (All links on, a Tags mode other than the default). */
-  const derivedOn = cfg.derivedSwitch && derivedAllOn() ? 1 : 0;
+  const derivedOn = cfg.linkChoices && linkMode() !== "backbone" ? 1 : 0;
   const tagsMoved = cfg.tagNodes && M.tagModeOf({ tags: session.tags }, cfg) !== cfg.tagsDefault ? 1 : 0;
-  const active = (session.tiers.size ? 1 : 0) + (session.sources.size ? 1 : 0) + derivedOn + tagsMoved;
+  const active = (cfg.chips && session.tiers.size ? 1 : 0)
+    + (cfg.chips && session.sources.size ? 1 : 0) + derivedOn + tagsMoved;
   ui.filtersBadge.textContent = active ? String(active) : "";
   ui.filtersBadge.toggleAttribute("hidden", !active);
   ui.filtersToggle.setAttribute("aria-label", active ? `Filters, ${active} active` : "Filters");
-}
-
-/* "All links", or "All links · 8,572 hidden" while the backbone hides some; the
-   full sentence is the switch's title and accessible description. */
-function syncDerivedText(meta) {
-  const hidden = !derivedAllOn() && meta && meta.derivedMode === "backbone" ? meta.hiddenDerived : 0;
-  const n = hidden.toLocaleString("en-US");
-  ui.derivedText.textContent = hidden ? `All links \u00b7 ${n} hidden` : "All links";
-  const why = hidden ? `${n} weaker shared-participant link${hidden === 1 ? " is" : "s are"} hidden. `
-    + "Turn on to show every derived link." : "Every derived link is shown.";
-  ui.derivedLabel.title = why;
-  ui.derivedAll.setAttribute("aria-description", why);
-  /* The legend's note, drawn by restyle(): only a view with the switch has links
-     to show, so Local never says any are hidden (GS-00b audit). */
-  session.hiddenLinks = config().derivedSwitch ? hidden : 0;
-}
-
-/* GS-00b design NIT-B: a note that links are hidden, shown only where the switch
-   folds behind Filters (≤780 px, graph_view.css), with its own "off" mark, not
-   the Derived link dash (design NIT-D). */
-function hiddenCue() {
-  const n = session.hiddenLinks || 0;
-  if (!n) return null;
-  const note = el("span", "graph-legend-note");
-  note.append(el("span", "graph-legend-mark-off"),
-    document.createTextNode(`${n.toLocaleString("en-US")} weaker link${n === 1 ? "" : "s"} hidden`));
-  return note;
 }
 
 function toggle(set, value) {
@@ -440,12 +405,6 @@ function payloadNotices(graph) {
     /* Plain draws no derived styling, so the notice would explain nothing there. */
     lines.push(sentence(["Derived links have not been built (", { code: "brain vault relink-derived" }, ")."]));
   }
-  if (meta.truncatedNodes > 0) {
-    const shown = graph.nodes.length.toLocaleString("en-US");
-    const total = meta.totalNodes.toLocaleString("en-US");
-    const order = meta.root ? "nearest first" : "most connected first";
-    lines.push(sentence([`Showing ${shown} of ${total} notes, ${order}.`]));
-  }
   return lines;
 }
 
@@ -466,47 +425,48 @@ function errorNotice(error) {
 }
 
 /* ---------------------------------------------------------------- data --- */
-function requestKey() {
-  if (modeSpec().rooted) return `${session.rootId}?depth=${session.depth}`;
-  return derivedAllOn() ? "all?derived=all" : "all";
+function graphUrl() {
+  if (modeSpec().rooted) {
+    return `/api/notes/${encodeURIComponent(session.rootId)}/graph?depth=${session.depth}`;
+  }
+  return linkMode() === "backbone" ? "/api/graph" : `/api/graph?derived=${linkMode()}`;
 }
 
 /* A backbone that hid nothing, with no node or edge cut by a cap, is the
-   all-links payload, so a view that wants them all (the Workbench, or the switch)
+   all-links payload, so a view that wants them all (the Workbench)
    reuses it, layout and all. Under a cap the two modes rank differently and
    hidden_derived counts only shipped pairs, so that payload is refetched (GS-00
    audit @ 8d47221e; GS-00b for the edge cap). */
 function backboneIsComplete(key) {
   const meta = session.graph.meta;
-  return key === "all?derived=all" && session.fetched.key === "all"
+  return session.mode === "workbench" && key === "/api/graph?derived=all"
+    && session.fetched.key === "/api/graph"
     && meta.derivedMode === "backbone" && meta.hiddenDerived === 0
     && meta.truncatedNodes === 0 && meta.truncatedEdges === 0;
 }
 
 async function load({ force = false } = {}) {
   if (!ui) return;
+  const token = ++session.token;
   const rooted = modeSpec().rooted;
   if (rooted && !session.rootId) {
-    session.graph = null; clearView();
+    session.graph = null; clearView(); syncChips(); setLoading(false);
     setNotice([sentence(["Open a note to see its local graph."])]);
     return;
   }
-  const key = requestKey();
+  const key = graphUrl();
   const rev = corpusRevision();
   if (!force && session.fetched.rev === rev && session.graph
       && (session.fetched.key === key || backboneIsComplete(key))) {
     session.fetched = { key, rev };
     draw({ keepPositions: true });
+    setLoading(false);
     return;
   }
-  const token = ++session.token;
   const keep = session.fetched.key === key;
   setLoading(true);
   try {
-    const url = rooted
-      ? `/api/notes/${encodeURIComponent(session.rootId)}/graph?depth=${session.depth}`
-      : derivedAllOn() ? "/api/graph?derived=all" : "/api/graph";
-    const payload = await api(url);
+    const payload = await api(key);
     if (token !== session.token) return;
     session.graph = M.normalise(payload);
     session.fetched = { key, rev };
@@ -515,7 +475,7 @@ async function load({ force = false } = {}) {
     if (token !== session.token) return;
     session.graph = null;
     session.fetched = { key: null, rev: -1 };
-    clearView();
+    clearView(); syncChips();
     const [lines, opts] = errorNotice(error);
     setNotice(lines, opts);
   } finally {
@@ -541,6 +501,8 @@ function setLoading(on) {
 function clearView() {
   if (view) view.setGraph({ nodes: [], edges: [], byId: new Map(), meta: {} }, { config: config() });
   ui.legend.replaceChildren();
+  ui.scope.textContent = "";
+  ui.linkKey.replaceChildren();
   ui.listView.render([], () => 0);
   ui.host.setAttribute("aria-label", "Graph");
   hook("render", hookContext(), { nodes: [], edges: [] });
@@ -575,18 +537,21 @@ function applyFilters() {
   const f = filters();
   if (view) view.setFilters(f);
   const shown = M.visible(session.graph, f, config());
+  ui.scope.textContent = scopeText(session.graph, session.mode === "workbench");
   const degree = M.degree(shown);
   const lines = payloadNotices(session.graph);
   /* "No notes match these filters." only when a chip actually filters (§2.12);
      an unlinked corpus draws its nodes and a rooted view keeps its root
-     (graph_model.visible), so nothing else empties the view. */
-  const filtering = session.tiers.size > 0 || session.sources.size > 0;
+     (graph_model.visible). Link modes and caps can leave only orphans. */
+  const filtering = config().chips && (session.tiers.size > 0 || session.sources.size > 0);
   if (!shown.nodes.length && filtering) {
     setNotice([...lines, sentence(["No notes match these filters."])], { reset: true });
   } else if (!shown.nodes.length) {
-    /* Linked elsewhere, but no two of these notes link to each other (a
-       truncated payload): orphan hiding left nothing, so say how to see them. */
-    setNotice([...lines, sentence(["None of these notes link to each other. Turn on Show unconnected to see them."])],
+    // Strong can omit the last remaining relationship. A capped response
+    // can also have no connected pairs among the notes it returned.
+    const suggest = linkMode() === "strong" && session.graph.meta.hiddenDerived > 0
+      ? " Choose Backbone to include shared-participant links." : "";
+    setNotice([...lines, sentence([`No notes are linked in this view.${suggest} Turn on Show unconnected to see the notes.`])],
       { reset: true });
   } else if (isolatedRoot()) {
     setNotice([...lines, sentence(["No links to or from this note."])]);
@@ -628,8 +593,8 @@ function restyle(shown) {
     row.append(mark, document.createTextNode(item.label));
     ui.legend.append(row);
   }
-  const cue = hiddenCue();
-  if (cue) ui.legend.append(cue);
+  ui.linkKey.replaceChildren();
+  linkLegend(ui.linkKey, session.graph, drawn, ui.links.hidden ? null : linkMode());
 }
 
 /* -------------------------------------------------------------- search --- */

@@ -207,9 +207,24 @@
 }
 .graph-legend:empty { display: none; }
 .graph-legend-item { display: flex; align-items: center; gap: var(--s-2); }
-/* GS-00b design NIT-B/NIT-D: the hidden-links note, only where the switch folds
-   behind Filters (≤780 px, below). No swatch, muted: it is a note, not a line type. */
-.graph-legend-note { display: none; align-items: center; gap: var(--s-2); color: var(--ink-muted); font-style: italic; }
+/* Mode and scope stay visible when the Filters group folds. */
+.graph-scope, .graph-link-legend {
+  border-bottom: var(--hair);
+  padding: var(--s-1) var(--s-4);
+  font-size: 0.8125rem;
+  background: var(--paper-raised);
+  color: var(--ink);
+}
+.graph-link-legend {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1) var(--s-4);
+  flex-wrap: wrap;
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+}
+.graph-scope:empty, .graph-link-legend:empty { display: none; }
+.graph-legend-note { display: flex; align-items: center; gap: var(--s-2); color: var(--ink-muted); font-style: italic; }
 /* Its own mark, a struck-through ring ("off"), unlike any line or dot above it. */
 .graph-legend-mark-off {
   flex: none;
@@ -561,8 +576,27 @@
     justify-content: center;
   }
 }
+/* At the narrow end of the tablet range, Plain stacks the two group
+   labels above their chips so the controls stay on one row. */
+@media (min-width: 781px) and (max-width: 959px) {
+  .graph-toolbar:has(.graph-tags:not([hidden])) {
+    column-gap: var(--s-1);
+    padding-inline: var(--s-1);
+  }
+  .graph-toolbar:has(.graph-tags:not([hidden])) :is(.graph-links, .graph-tags):not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(3, max-content);
+  }
+  .graph-toolbar:has(.graph-tags:not([hidden])) .graph-group-label {
+    grid-column: 1 / -1;
+    text-align: center;
+  }
+  .graph-toolbar:has(.graph-tags:not([hidden])) .graph-chip {
+    padding-inline: 0.125rem;
+  }
+}
 /* >=1280 px: two deliberate rows (GS-00b design review of MINOR-A). Row 1 holds
-   the controls of fixed width: mode, search, Tags, Show unconnected, All links,
+   the controls of fixed width: mode, search, Tags, Show unconnected, Links,
    Colour by and the tools. Row 2 holds Tier and Source, the groups that grow with
    the corpus (every group on one row needs about 1,650 px with one source, and
    each source adds a chip). A zero-height break (the ::after, order 1, one row
@@ -570,6 +604,18 @@
    without them (Plain) stays one row. Local's Depth leads row 2 (it pushed the
    tools to a third row at 1280-1390: design re-review MINOR-1). ≤780 px the
    wrapper is a flex box of its own, folded behind Filters, so none of this applies. */
+/* At narrow desktop widths, reserve space for wider system fonts and
+   coarse-pointer tools. Flex wrapping uses the search basis before shrink. */
+@media (min-width: 1280px) and (max-width: 1439px) {
+  .graph-toolbar:has(.graph-links:not([hidden])) {
+    column-gap: var(--s-2);
+    padding-inline: var(--s-3);
+  }
+  .graph-toolbar:has(.graph-links:not([hidden])) .graph-search { flex-basis: 7.5rem; }
+  .graph-toolbar:has(.graph-links:not([hidden])) :is(.graph-links, .graph-modes) .graph-chip {
+    padding-inline: var(--s-1);
+  }
+}
 @media (min-width: 1280px) {
   .graph-toolbar { row-gap: calc(var(--s-1) / 2); }
   .graph-toolbar > .graph-depth,
@@ -597,7 +643,6 @@
     gap: var(--s-2) var(--s-4);
   }
   .graph-toolbar[data-filters="closed"] .graph-filters { display: none; }
-  .graph-legend-note { display: flex; }
   .graph-col-wide { display: none; }
   .graph-list { padding-inline: var(--s-3); }
 }

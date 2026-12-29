@@ -18,8 +18,8 @@ Usage::
 
 GS-00: ``--shape clique`` seeds the synthetic clique+tag corpus instead
 (``tests/graph_clique_fixture.py``: R2 cliques around one prolific participant,
-half the corpus isolated, long-tailed tags) and times ``/api/graph`` in both derived
-modes, the backbone default and ``?derived=all``. Pass ``--shape clique --docs 2200``
+half the corpus isolated, long-tailed tags) and times the global and rooted
+routes in Backbone, Strong and All. Pass ``--shape clique --docs 2200``
 to both scripts for the GS-08 baseline. Bytes refer to the actual JSON response
 body, excluding HTTP headers. Timings exclude JSON decoding by the test client.
 """
@@ -39,10 +39,13 @@ import uuid
 from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT)]
+
+if TYPE_CHECKING:
+    from tests.graph_clique_fixture import CliqueCorpus
 
 TEST_DB_PREFIX = "second_brain_test"
 #: The owner's database (55432) and the old production port (5433, still refused by
@@ -117,11 +120,8 @@ def _seed(conn: Any, docs: int, links: int, derived: int) -> list[str]:
     return ids
 
 
-def _seed_clique(conn: Any, docs: int) -> str:
+def _seed_clique(conn: Any, corpus: CliqueCorpus) -> str:
     """Seed the GS-00 clique+tag corpus; return its most-connected document (the rooted probe)."""
-    from tests.graph_clique_fixture import clique_corpus
-
-    corpus = clique_corpus(n_docs=docs, seed=SEED)
     conn.execute("TRUNCATE documents, sources CASCADE")
     with conn.cursor() as cur:
         cur.executemany(
@@ -152,17 +152,18 @@ def _report(label: str, times: list[float], body: dict[str, Any], size: int) -> 
           f"max {max(times) * 1000:.0f})")
 
 
-def _measure_clique(url: str, docs: int) -> None:
+def _measure_clique(url: str, corpus: CliqueCorpus) -> None:
     import psycopg
 
     with psycopg.connect(url, autocommit=True, connect_timeout=5) as conn:
-        hub = _seed_clique(conn, docs)
+        docs = len(corpus.ids)
         try:
+            hub = _seed_clique(conn, corpus)
             with tempfile.TemporaryDirectory() as vault:
                 client = _client(url, Path(vault))
-                for path in ("/api/graph", "/api/graph?derived=all"):
+                for path in ("/api/graph", "/api/graph?derived=strong", "/api/graph?derived=all"):
                     _report(f"{path}, clique corpus of {docs} docs", *_time(client, path))
-                for query in ("depth=3", "depth=3&derived=all"):
+                for query in ("depth=3", "depth=3&derived=strong", "depth=3&derived=all"):
                     rooted = f"/api/notes/{hub}/graph?{query}"
                     _report(f"/api/notes/{{hub}}/graph?{query}", *_time(client, rooted))
         finally:
@@ -220,8 +221,25 @@ def main(argv: list[str] | None = None) -> int:
         print(f"measure_graph_server: {exc}", file=sys.stderr)
         return 2
     if args.shape == "clique":
-        _measure_clique(url, args.docs)
+        from tests.graph_clique_fixture import clique_corpus
+
+        if not 2 <= args.docs <= 3000:
+            parser.error("clique --docs must be between 2 and 3000")
+        corpus = clique_corpus(n_docs=args.docs, seed=SEED)
+        if not corpus.r2:
+            parser.error("no shared-participant hub in this fixture; increase --docs")
+        _measure_clique(url, corpus)
         return 0
+
+    # The root probe uses ids[5]. Written pairs are directed, derived pairs
+    # are undirected. Impossible requests would spin after truncating tables.
+    if args.docs < 6:
+        parser.error("random --docs must be at least 6")
+    directed = args.docs * (args.docs - 1)
+    if not 0 <= args.links <= directed:
+        parser.error(f"--links must be between 0 and {directed}")
+    if not 0 <= args.derived <= directed // 2:
+        parser.error(f"--derived must be between 0 and {directed // 2}")
     import psycopg
 
     with psycopg.connect(url, autocommit=True, connect_timeout=5) as conn:

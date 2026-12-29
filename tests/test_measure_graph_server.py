@@ -79,3 +79,45 @@ def test_anything_else_is_refused(url: str) -> None:
 def test_main_exits_2_without_touching_a_database(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TEST_DATABASE_URL", f"{_PG}localhost:{55432}/{_PROD}")
     assert _load().main([]) == 2
+
+
+@pytest.mark.parametrize("args", [
+    ["--docs", "5", "--links", "1", "--derived", "1"],
+    ["--docs", "6", "--links", "31", "--derived", "1"],
+    ["--docs", "6", "--links", "1", "--derived", "16"],
+    ["--links", "-1"], ["--derived", "-1"],
+    ["--shape", "clique", "--docs", "1"],
+    ["--shape", "clique", "--docs", "3001"],
+    ["--shape", "clique", "--docs", "2"],
+])
+def test_invalid_fixture_never_opens_the_database(
+    monkeypatch: pytest.MonkeyPatch, args: list[str],
+) -> None:
+    import psycopg
+
+    def forbidden(*args: object, **kwargs: object) -> None:
+        pytest.fail("fixture validation must run before connecting or truncating")
+
+    monkeypatch.setenv("TEST_DATABASE_URL", _PG + "127.0.0.1:5434/" + _TEST + "_probe")
+    monkeypatch.setattr(psycopg, "connect", forbidden)
+    with pytest.raises(SystemExit) as exc:
+        _load().main(args)
+    assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("links,derived", [(0, 0), (30, 15)])
+def test_exact_random_bounds_get_through_preflight_without_real_database(
+    monkeypatch: pytest.MonkeyPatch, links: int, derived: int,
+) -> None:
+    import psycopg
+
+    class WouldConnect(Exception):
+        pass
+
+    def stop(*args: object, **kwargs: object) -> None:
+        raise WouldConnect
+
+    monkeypatch.setenv("TEST_DATABASE_URL", _PG + "127.0.0.1:5434/" + _TEST + "_probe")
+    monkeypatch.setattr(psycopg, "connect", stop)
+    with pytest.raises(WouldConnect):
+        _load().main(["--docs", "6", "--links", str(links), "--derived", str(derived)])

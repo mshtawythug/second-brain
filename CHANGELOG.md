@@ -113,6 +113,15 @@ to `compare/v0.4.0...HEAD`. -->
   a link and an embed) is listed once. Two different pages with the same title show their folders.
   A draft shows the tree's draft dot. The rows look like the Related rows.
 
+### Changed — Graph link choices and coverage
+
+Global and Plain now offer **Links**. Strong shows written links, shared email
+threads and same-day participant links. Backbone, the default, adds each note’s
+top three shared-participant links. All requests every eligible link. The graph
+still has size limits. A message above the graph or list reports cuts and warns
+when Workbench rankings and diagnostics cover only a partial graph. The legend
+counts links hidden by the choice separately from links filtered out.
+
 ### Fixed — Latest recorded calls in Agent and `brain ask`
 
 - In Hybrid mode, asking when the last call with a named participant took
