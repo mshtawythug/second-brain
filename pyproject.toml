@@ -319,7 +319,7 @@ dependencies = [
   # and error text. The expanded CLI comparison also covers filter_validation,
   # limit_bounds and usage_golden (127 tests per version), including refusal
   # before the command callback and the exact zero or one lower bound.
-  "typer>=0.26,<0.30",
+  "typer>=0.26,<0.31",
   "rich>=13.9",
   "python-dotenv>=1.0",
   "tiktoken>=0.8",
