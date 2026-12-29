@@ -1708,7 +1708,8 @@ non-loopback bind.) On a **non-loopback** bind they are withheld unless you pass
 `--include-confidential`, since the material is then crossing the wire. A
 **loopback alias** — any other name that resolves to loopback — is guarded like
 a network bind: a token is required, and bodies are withheld unless you pass
-`--include-confidential`. The startup banner reports the server's confidentiality settings.
+`--include-confidential`. The startup banner states which of the three you got
+and whether the server serves confidential bodies.
 On a writable loopback server, the Agent tab can draw on confidential
 documents, as `brain ask` does.
 
