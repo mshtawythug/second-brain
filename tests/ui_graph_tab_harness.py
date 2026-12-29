@@ -132,7 +132,7 @@ def big_graph(n_nodes: int, n_edges: int, seed: int = 7) -> dict[str, Any]:
 
 
 def clique_graph(
-    n_docs: int = 1100, *, derived: Literal["backbone", "all"] = "backbone",
+    n_docs: int = 1100, *, derived: Literal["backbone", "strong", "all"] = "backbone",
     seed: int = DEFAULT_SEED, n_participants: int = DEFAULT_PARTICIPANTS,
     owner_share: float = DEFAULT_OWNER_SHARE,
 ) -> dict[str, Any]:
@@ -214,8 +214,7 @@ class Api:
         elif path.startswith("/api/notes/") and path.count("/") == 3:
             status, body = 200, NOTE_PAYLOAD
         elif path in self.stubs:
-            # GS-00: "/api/graph?derived=all" may have its own stub.
-            variant = f"{path}?derived=all" if "derived=all" in query.split("&") else path
+            variant = path_q if query in ("derived=all", "derived=strong") else path
             found = self.stubs.get(variant, self.stubs[path])
             status, body = found if isinstance(found, tuple) else (200, found)
         route.fulfill(status=status, body=json.dumps(body) if not isinstance(body, str) else body,

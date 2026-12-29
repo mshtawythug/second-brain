@@ -46,13 +46,13 @@ eq([C.global.hubBudget, C.plain.hubBudget, Boolean(C.local.hubBudget), Boolean(C
 eq([C.global.densityAlpha, C.plain.densityAlpha, C.local.densityAlpha || null],
    ["derived", "all", null],
    "density alpha: Global derived only, Plain every edge");
-eq([C.global.derivedSwitch, C.plain.derivedSwitch, Boolean(C.local.derivedSwitch)],
+eq([C.global.linkChoices, C.plain.linkChoices, Boolean(C.local.linkChoices)],
    [true, true, false],
-   "the All derived links switch is in both whole-corpus toolbars");
+   "the Links control is in both whole-corpus toolbars");
 eq([C.plain.hideUnconnected, C.plain.tagsDefault], [true, "off"], "Plain: orphans and tags off");
 eq([C.workbench.derivedDefault, C.global.derivedDefault, C.plain.derivedDefault,
-    Boolean(C.workbench.derivedSwitch)], ["all", undefined, undefined, false],
-   "the Workbench always reads every derived link and needs no switch");
+    Boolean(C.workbench.linkChoices)], ["all", undefined, undefined, false],
+   "the Workbench requests all links and needs no Links group");
 
 /* ---- hub budget: k = clamp(floor(area / 90,000), 6, 16) ---- */
 eq([M.hubBudget(0, 0), M.hubBudget(375, 667), M.hubBudget(1440, 900), M.hubBudget(2560, 1440)],
@@ -301,6 +301,9 @@ eq([meta({ derived_mode: "all", hidden_derived: 7 }).derivedMode,
 eq([meta({}).derivedMode, meta({ hidden_derived: -1 }).hiddenDerived,
     meta({ hidden_derived: "9" }).hiddenDerived],
    ["backbone", 0, 0], "absent or malformed fields fail safe");
+
+eq([meta({ derived_mode: "strong" }).derivedMode, meta({ derived_mode: "unknown" }).derivedMode],
+   ["strong", "backbone"], "Strong is a distinct server choice");
 
 if (failures.length) { console.log(failures.join("\n")); process.exit(1); }
 console.log("ok");

@@ -257,11 +257,54 @@ def test_an_unknown_derived_mode_is_a_value_error() -> None:
     graph = GraphData(nodes=[_node(A)], edges=[])
 
     with pytest.raises(ValueError, match="derived must be one of"):
-        _build(graph, _attrs(A), derived="strong")
+        _build(graph, _attrs(A), derived="Strong")
 
 
 def test_backbone_constants() -> None:
     assert graph_payload.BACKBONE_K == 3
     assert graph_payload.BACKBONE_RULE == "shared_participant"
-    assert graph_payload.DERIVED_MODES == ("backbone", "all")
+    assert graph_payload.DERIVED_MODES == ("backbone", "strong", "all")
     assert graph_payload.DEFAULT_DERIVED == "backbone"
+
+
+def test_strong_allowed_rules_match_the_fence_policy() -> None:
+    from brain.vault.derived_links.fence import FENCE_RULES
+
+    assert frozenset(FENCE_RULES) == graph_payload.STRONG_RULES
+
+
+def test_strong_is_a_rule_allowlist_not_a_weight_threshold() -> None:
+    edges = [
+        _wiki(A, B), _wiki(B, A, kind="embed"),
+        _derived(A, C, rule="shared_thread", weight=1),
+        _derived(B, C, rule="same_day_participant", weight=0.7),
+        _r2(B, C, 200), _derived(A, B, rule="future_rule", weight=1),
+    ]
+    graph = GraphData(nodes=[_node(x) for x in (A, B, C)], edges=edges)
+    full = _build(graph, _attrs(A, B, C), derived="strong")
+    assert full["derived_mode"] == "strong"
+    assert (full["hidden_derived"], full["truncated_edges"]) == (2, 0)
+    assert sorted(e.get("rule", e["kind"]) for e in full["edges"]) == [
+        "embed", "same_day_participant", "shared_thread", "wiki",
+    ]
+    capped = _build(graph, _attrs(A, B, C), derived="strong", edge_cap=3)
+    assert (capped["hidden_derived"], capped["truncated_edges"]) == (2, 1)
+    assert {e.get("rule") for e in capped["edges"]} == {None, "shared_thread"}
+    reversed_graph = GraphData(nodes=graph.nodes[::-1], edges=edges[::-1])
+    assert _build(reversed_graph, _attrs(A, B, C), derived="strong", edge_cap=3) == capped
+
+
+def test_strong_recomputes_bfs_and_counts_only_omitted_pairs_between_kept_nodes() -> None:
+    graph = GraphData(
+        nodes=[_node(x) for x in (A, B, C, S)],
+        edges=[_r2(A, B, 1), _r2(B, C, 2), _wiki(B, S), _r2(B, S, 3)],
+    )
+    attrs = _attrs(A, B, C, S)
+    rooted = _build(graph, attrs, root=A, depth=3, derived="strong")
+    assert {n["id"] for n in rooted["nodes"]} == {A, B, S}
+    assert _pairs(rooted) == {frozenset((A, B)), frozenset((B, S))}
+    assert rooted["hidden_derived"] == 1
+    capped = _build(graph, attrs, root=A, depth=3, derived="strong", node_cap=2)
+    assert (capped["hidden_derived"], capped["truncated_nodes"], capped["truncated_edges"]) == (
+        0, 1, 1,
+    )

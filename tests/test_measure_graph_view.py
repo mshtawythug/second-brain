@@ -52,6 +52,10 @@ def test_same_corpus_backs_both_requests(monkeypatch: pytest.MonkeyPatch) -> Non
     assert len(full["edges"]) > len(backbone["edges"])
     assert len(backbone["edges"]) + backbone["hidden_derived"] == len(full["edges"])
     assert full["derived_mode"] == "all"
+    strong = api.stubs["/api/graph?derived=strong"]
+    assert strong["derived_mode"] == "strong"
+    assert len(strong["edges"]) == len(corpus.wiki)
+    assert strong["hidden_derived"] == len(corpus.r2)
 
 
 def test_server_reports_response_bytes_outside_the_timing_loop(

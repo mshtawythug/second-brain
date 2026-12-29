@@ -73,7 +73,7 @@ def _derived_of(request: Request) -> graph_payload.DerivedMode:
     for mode in graph_payload.DERIVED_MODES:
         if raw == mode:
             return mode
-    raise UiBadRequest("derived must be backbone or all", code="invalid_derived")
+    raise UiBadRequest("derived must be backbone, strong or all", code="invalid_derived")
 
 
 def _depth_of(request: Request) -> int:

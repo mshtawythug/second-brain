@@ -44,7 +44,7 @@ eq([W.radiusCeil * W.radiusMult, W.hubLabelMult, W.labelMax, W.hubBudget, W.dens
 eq([W.radiusCeil, W.hubLabelMult, W.labelMax, W.hubBudget, W.densityAlpha],
    [G.radiusCeil, G.hubLabelMult, G.labelMax, G.hubBudget, G.densityAlpha],
    "the same scale settings as Global");
-eq([W.derivedDefault, Boolean(W.derivedSwitch), W.hideUnconnected], ["all", false, false],
+eq([W.derivedDefault, Boolean(W.linkChoices), W.hideUnconnected], ["all", false, false],
    "it still reads every derived link, has no switch and keeps orphans (diagnostics)");
 eq(M.radius(10_000, W), 24, "no disc over 24 px whatever the degree");
 
