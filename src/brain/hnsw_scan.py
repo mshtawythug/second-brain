@@ -7,11 +7,13 @@ the values are in ``docs/specs/2026-10-13-search-vector-leg-design.md`` (search)
 and ``docs/specs/2026-10-15-related-connect-vector-leg-design.md`` (related docs,
 ``connect``).
 
-**Why every vector leg needs them.** With pgvector's default session settings the
+**Why every vector leg needs them.** With pgvector 0.8's default session settings the
 planner serves ``ORDER BY embedding <=> q LIMIT n`` from the HNSW index, which
 hands over at most ``hnsw.ef_search`` rows (default **40**) and applies every
 ``WHERE`` condition afterwards. A filtered leg therefore under-returns, and even
-an unfiltered one is only as good as a 40-wide graph search. The three settings:
+an unfiltered one is only as good as a 40-wide graph search. pgvector 1.0
+defaults to strict iterative scans. Explicit settings keep each leg's chosen
+ordering and recall budget consistent across both releases. The three settings:
 
 - ``hnsw.ef_search = 1000`` (pgvector's maximum): the recall decision;
 - ``hnsw.iterative_scan``: keep scanning until ``n`` rows survive the filters

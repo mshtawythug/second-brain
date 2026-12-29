@@ -221,6 +221,26 @@ jobs:
           docker compose -f docker-compose.age-test.yml logs --tail=50
           exit 1
 
+      - name: Verify fresh AGE image and pgvector scan defaults
+        run: |
+          psql "$TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN;
+          CREATE EXTENSION IF NOT EXISTS age CASCADE;
+          LOAD 'age';
+          CREATE EXTENSION IF NOT EXISTS vector;
+          LOAD 'vector';
+          SELECT extname, extversion FROM pg_extension WHERE extname IN ('age', 'vector');
+          SHOW hnsw.iterative_scan;
+          DO $$
+          BEGIN
+            IF NOT EXISTS (SELECT FROM pg_extension WHERE extname = 'vector' AND extversion = '1.0.0')
+              OR current_setting('hnsw.iterative_scan') <> 'strict_order' THEN
+              RAISE EXCEPTION 'Unexpected pgvector version or HNSW default';
+            END IF;
+          END $$;
+          ROLLBACK;
+          SQL
+
       - name: Run the quality gate (default markers + 85% coverage floor)
         # No extra flags on purpose — pyproject.toml owns the marker filter and
         # the coverage floor. Adding flags here would let CI drift from what a

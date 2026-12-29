@@ -38,6 +38,7 @@ from tests.hnsw_fixtures import (
     apply_planner_pressure,
     build_hnsw_index,
     current_scan_settings,
+    default_scan_settings,
     floor_hitting_distance_exactly,
     index_scan_nodes,
     insert_ineligible_twins,
@@ -363,7 +364,7 @@ def test_settings_do_not_leak_from_the_leg(
     source = _insert_doc(test_db, fake_embedder, 1)
     _insert_doc(test_db, fake_embedder, 2)
     _leg(test_db, source)
-    assert current_scan_settings(test_db) == ("40", "off", "on")
+    assert current_scan_settings(test_db) == default_scan_settings(test_db)
 
 
 # ---------------------------------------------------------------------------

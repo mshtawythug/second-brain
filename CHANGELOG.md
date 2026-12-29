@@ -15,7 +15,7 @@ git tag scheme:
   the sdist+wheel to PyPI (`.github/workflows/release.yml`).
 - **`age-image-*` tags** — the prebuilt **Apache AGE Postgres image**
   (`ghcr.io/mshtawythug/second-brain-age`, tag
-  `pg16-v1.5.0-rc0-pgv0.8.7`). Its version string is pinned to the AGE +
+  `pg16-v1.5.0-rc0-pgv1.0.0`). Its version string is pinned to the AGE +
   pgvector versions baked into the Dockerfile, not to the CLI version, and it is
   published by `.github/workflows/publish-age-image.yml`. Bumping the CLI does
   not rebuild the image; rebuilding the image does not bump the CLI.
@@ -31,11 +31,13 @@ to `compare/v0.4.0...HEAD`. -->
 
 ### Changed — dependencies
 
-- The CLI supports Typer 0.26 through 0.29. The development tools now
+- The CLI supports Typer 0.26 through 0.30. The development tools now
   accept coverage 7.18 and mypy 2.5.
-- The full profile and AGE test image use pgvector 0.8.7 with PostgreSQL
+- The full profile and AGE test image use pgvector 1.0.0 with PostgreSQL
   16 and Apache AGE 1.5.0-rc0. Existing databases retain their installed
-  extension version until it is updated separately.
+  extension version until it is updated separately. The base now uses Debian
+  Trixie. Review [upgrade considerations](docs/graphrag.md#pgvector-10)
+  before switching an existing volume.
 
 ### Upgrading from 0.3.0
 
@@ -2486,15 +2488,15 @@ wiki-as-fallback option, RA-8, was declined).
   `$BRAIN_HOME/docker-compose.yml`. That tag still exists on GHCR, so a full
   install pulled the 0.8.2 image. If the pull failed, the local build compiled
   0.8.6 and labelled it `pgv0.8.2`. The template now names
-  `pg16-v1.5.0-rc0-pgv0.8.7`, matching the Dockerfile. `bin/brain-graphrag-gif`
+  `pg16-v1.5.0-rc0-pgv1.0.0`, matching the Dockerfile. `bin/brain-graphrag-gif`
   had the same stale tag and is fixed too.
 - **What this does to an existing full install.** Nothing changes until you
   re-run `brain setup --profile full`. Run it with the stack stopped: while
   Postgres is up, the port preflight stops setup before it writes anything.
   The re-run rewrites `$BRAIN_HOME/docker-compose.yml`, then runs
   `docker compose pull` and `up -d` itself. So in that same run it pulls the
-  0.8.7 image and recreates the Postgres container. The major version stays
-  PostgreSQL 16, so the data directory is used as it is. The `vector`
+  1.0.0 image and recreates the Postgres container. The major version stays
+  PostgreSQL 16. Check collation compatibility before reusing the data directory. The `vector`
   extension in each database keeps its installed version until you run
   `ALTER EXTENSION vector UPDATE;` there. Check with
   `SELECT extversion FROM pg_extension WHERE extname = 'vector';`.

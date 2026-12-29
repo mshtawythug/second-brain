@@ -235,7 +235,7 @@ def test_age_dockerfile_packaged_and_loadable() -> None:
     text = (root_pkg / "docker" / "age" / "Dockerfile").read_text(encoding="utf-8")
     assert text, "brain.templates/docker/age/Dockerfile is empty or unreadable"
     # Pins must be present + honestly labelled (rc0, not GA).
-    assert "FROM pgvector/pgvector:0.8.7-pg16" in text
+    assert "FROM pgvector/pgvector:1.0.0-pg16" in text
     assert "PG16/v1.5.0-rc0" in text
 
 

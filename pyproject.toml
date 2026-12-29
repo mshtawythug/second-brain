@@ -254,7 +254,7 @@ dependencies = [
   # So `>=0.18` would in fact fix the defect AND be caught by the suite if it
   # regressed. The floor is nevertheless 0.26, for a narrower reason than the
   # one first written here: from 0.26 on click is VENDORED (`typer._click`) and
-  # the external-click axis ceases to exist, so the supported window is four
+  # the external-click axis ceases to exist, so the supported window is five
   # minors with ONE dimension instead of eight minors crossed with every click
   # release yet to be published. [0.18, 0.26) was measured clean against both
   # the oldest (8.0.4) and newest (8.4.2) click a resolver can reach — the
@@ -319,7 +319,10 @@ dependencies = [
   # and error text. The expanded CLI comparison also covers filter_validation,
   # limit_bounds and usage_golden (127 tests per version), including refusal
   # before the command callback and the exact zero or one lower bound.
-  "typer>=0.26,<0.30",
+  # Repeated all 127 tests on Python 3.11.15 for #234 (2026-12-29).
+  # On 4aab89a3 with the two dependency diffs and plan, Typer 0.29.5,
+  # 0.30.0, 0.30.1, 0.30.2 and 0.30.3 passed. Keep 0.31 excluded.
+  "typer>=0.26,<0.31",
   "rich>=13.9",
   "python-dotenv>=1.0",
   "tiktoken>=0.8",

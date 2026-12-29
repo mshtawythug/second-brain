@@ -399,7 +399,7 @@ app = typer.Typer(
     # This is set EXPLICITLY rather than left to Typer's default because that
     # default is not stable: it was `True` through typer 0.22, and only became
     # `False` in 0.23. `[project.dependencies]` currently pins `typer>=0.26,
-    # <0.30`, so the range in force today happens to be safe — but the ceiling
+    # <0.31`, so the range in force today happens to be safe — but the ceiling
     # gets raised every few months by whoever is greening the gate, and relying
     # on an upstream default that has already flipped once is exactly the kind
     # of invisible dependency this file has been bitten by before (see the
