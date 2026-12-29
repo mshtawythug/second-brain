@@ -1,24 +1,31 @@
 """Measure the Graph tab's layout time and pan frame rate (U2-02 §2.13, PR-S S9).
 
 Runs headless Chromium against the real static tree with every API stubbed by a
-synthetic corpus (``tests/ui_graph_tab_harness.big_graph``) — no Postgres, no
-Ollama, no real data. For each size it prints:
+synthetic corpus from ``tests/ui_graph_tab_harness.py``. It needs no Postgres,
+Ollama or real data. For each size it reports
 
-* layout: wall time from the Graph tab click to ``canvas[data-state=ready]``,
-  which is the 300-tick pre-settle (time-sliced) plus the first fit and draw;
-* pan fps: canvas draws per second while the mouse drags the background for 2 s.
+* elapsed time from activating the graph to ``canvas[data-state=ready]``
+  after the 300 time-sliced ticks. This does not time first paint.
+* canvas draws per second while the mouse drags the background for 2 s.
 
 Usage::
 
     python scripts/measure_graph_view.py              # 1500/6000 and 3000/15000
     python scripts/measure_graph_view.py --sizes 500x2000 1500x6000
+    python scripts/measure_graph_view.py --shape clique --docs 2200
+
+The clique run uses the GS-08 corpus at seed 7. Pair it with the server
+benchmark at the same document count. It measures both Global and Plain
+(or just one with --mode global or --mode plain), first from opening the
+tab, then from activating All links. Drawn counts describe the filtered
+graph, including any tag spokes. Missing counts compare drawn document IDs
+with every document connected in the uncapped fixture. All can still be capped.
 
 The §2.13 budget, on the owner's Mac: layout (300 ticks) ≤ 1.0 s at 1,500 nodes
 and ≤ 2.5 s at 3,000 / 15,000; pan ≥ 55 fps at 1,500 and ≥ 30 fps at 3,000. The CI
-floor (20 fps at 1,500 / 6,000) is tests/test_ui_browser_graph_tab.py. The numbers
-this prints go in the PR body; they are a record, not a gate. The layout figure
-includes the module import, the fetch and the first fit, so it is an upper bound
-on the ticks themselves.
+floor (20 fps at 1,500 / 6,000) is tests/test_ui_browser_graph_tab.py. Record
+these numbers in the PR body. The layout time includes module loading and
+the stubbed fetch, so it is an upper bound on the ticks themselves.
 """
 
 from __future__ import annotations
@@ -33,6 +40,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "src")]
 
 from tests import ui_graph_tab_harness as H  # noqa: E402
+from tests.graph_clique_fixture import DEFAULT_DOCS, DEFAULT_SEED, clique_corpus  # noqa: E402
 from tests.ui_boot import wait_for_boot  # noqa: E402
 from tests.ui_static_server import serve_static_tree  # noqa: E402
 
@@ -43,8 +51,13 @@ VIEWPORT = {"width": 1440, "height": 900}
 
 
 def _parse(size: str) -> tuple[int, int]:
-    nodes, _, edges = size.partition("x")
-    return int(nodes), int(edges)
+    left, _, right = size.partition("x")
+    nodes, edges = int(left), int(right)
+    # big_graph samples distinct directed pairs without self-loops. More
+    # edges than possible would leave the fixture generator looping forever.
+    if nodes < 2 or not 1 <= edges <= nodes * (nodes - 1):
+        raise argparse.ArgumentTypeError("expected a positive, feasible NODESxEDGES pair")
+    return nodes, edges
 
 
 def _measure(browser: Any, origin: str, nodes: int, edges: int) -> tuple[float, float]:
@@ -59,12 +72,13 @@ def _measure(browser: Any, origin: str, nodes: int, edges: int) -> tuple[float, 
         page.click('.tab[data-tab="graph"]')
         page.wait_for_function(H.READY, timeout=LAYOUT_TIMEOUT_MS)
         layout_s = time.monotonic() - started
-        return layout_s, _pan_fps(page)
+        frames, elapsed = _pan(page)
+        return layout_s, frames / elapsed
     finally:
         ctx.close()
 
 
-def _pan_fps(page: Any) -> float:
+def _pan(page: Any) -> tuple[int, float]:
     x0, y0, _, height = page.eval_on_selector(
         "#tab-graph .graph-canvas",
         "c => { const r = c.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }")
@@ -81,14 +95,115 @@ def _pan_fps(page: Any) -> float:
     elapsed = time.monotonic() - started
     last = page.evaluate(draws)
     page.mouse.up()
-    return float((last - first) / elapsed)
+    return int(last - first), elapsed
+
+
+def _options(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--shape", choices=("random", "clique"), default="random")
+    parser.add_argument("--sizes", nargs="+", type=_parse, help="Random NODESxEDGES pairs")
+    parser.add_argument("--docs", type=int, help="Clique documents (default 2200)")
+    parser.add_argument("--mode", choices=("global", "plain", "both"), help="Clique views")
+    args = parser.parse_args(argv)
+    if args.shape == "random":
+        if args.docs is not None or args.mode:
+            parser.error("--docs and --mode require --shape clique")
+        args.sizes = args.sizes or [_parse(size) for size in DEFAULT_SIZES]
+    else:
+        if args.sizes:
+            parser.error("Clique edges come from the corpus. Use --docs instead of --sizes.")
+        if args.docs is None:
+            args.docs = DEFAULT_DOCS
+        # Shared-participant pairs can grow quadratically. Keep this probe
+        # within the documented range of the 3,000-document benchmark.
+        if not 2 <= args.docs <= 3000:
+            parser.error("--docs must be between 2 and 3000")
+        args.mode = args.mode or "both"
+    return args
+
+
+def _clique_api(docs: int) -> H.Api:
+    api = H.Api(graph=H.clique_graph(docs, seed=DEFAULT_SEED))
+    api.stubs["/api/graph?derived=all"] = H.clique_graph(
+        docs, derived="all", seed=DEFAULT_SEED,
+    )
+    return api
+
+
+def _measure_clique(
+    browser: Any, origin: str, api: H.Api, mode: str, connected: set[str],
+) -> None:
+    """Time the initial view first and the All links switch separately."""
+    ctx = browser.new_context(viewport=VIEWPORT)
+    try:
+        page = ctx.new_page()
+        page.route("**/api/**", api.route)
+        page.goto(f"{origin}/static/index.html")
+        wait_for_boot(page)
+        for path in ("/api/graph", "/api/graph?derived=all"):
+            body = api.stubs[path]
+            api.requests.clear()
+            if body["derived_mode"] == "backbone":
+                started = time.monotonic()
+                page.evaluate(
+                    "async mode => (await import('/static/js/graph_tab.js')).openGraph(mode, null)",
+                    mode,
+                )
+            else:
+                switch = page.locator("#graph-derived-all")
+                if not switch.is_visible():
+                    if api.stubs["/api/graph"]["hidden_derived"]:
+                        raise RuntimeError(f"missing All links switch in {mode}")
+                    print(f"{mode} all: no additional links")
+                    break
+                started = time.monotonic()
+                switch.check()
+                # The previous canvas may still be ready while All is loading.
+                page.wait_for_selector("#graph-derived-all:checked:enabled")
+            page.wait_for_function(H.READY, timeout=LAYOUT_TIMEOUT_MS)
+            ready = time.monotonic() - started
+            active = page.locator('.graph-modes [aria-pressed="true"]')
+            if active.get_attribute("data-value") != mode:
+                raise RuntimeError(f"expected {mode} mode")
+            if path not in api.requests:
+                raise RuntimeError(f"missing request for {path} in {mode}")
+            frames, elapsed = _pan(page)
+            drawn_ids, drawn_edges, tags = page.evaluate(
+                """async () => {
+                    const tab = await import('/static/js/graph_tab.js');
+                    const {nodes, edges} = tab.currentView().debug();
+                    return [nodes.map(n => n.id), edges.length,
+                            edges.filter(e => e.kind === 'tag').length];
+                }"""
+            )
+            print(f"{mode} {body['derived_mode']}: "
+                  f"shipped {len(body['nodes'])} nodes, {len(body['edges'])} edges, "
+                  f"hidden {body['hidden_derived']}, truncated {body['truncated_edges']}, "
+                  f"drawn {len(drawn_ids)} nodes, {drawn_edges} edges ({tags} tag edges), "
+                  f"missing {len(connected.difference(drawn_ids))} connected docs, "
+                  f"ready {ready:.3f} s, pan {frames} draws in {elapsed:.3f} s "
+                  f"({frames / elapsed:.1f} fps)")
+    finally:
+        ctx.close()
+
+
+def _clique(browser: Any, origin: str, docs: int, mode: str) -> None:
+    corpus = clique_corpus(n_docs=docs, seed=DEFAULT_SEED)
+    if not corpus.wiki and not corpus.r2:
+        raise SystemExit("No connections in this fixture. Increase --docs.")
+    connected = {doc for pair in corpus.wiki for doc in pair}
+    connected.update(doc for a, b, _ in corpus.r2 for doc in (a, b))
+    print(f"clique seed {DEFAULT_SEED}, {docs} docs, {len(connected)} connected, "
+          f"{len(corpus.wiki)} written, "
+          f"{sum(count for _, _, count in corpus.r2)} shared pairs, "
+          f"{len(corpus.r2)} distinct shared edges")
+    api = _clique_api(docs)
+    for view in ("global", "plain") if mode == "both" else (mode,):
+        _measure_clique(browser, origin, api, view, connected)
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--sizes", nargs="+", default=list(DEFAULT_SIZES),
-                        help="NODESxEDGES pairs (default: %(default)s)")
-    args = parser.parse_args(argv)
+    args = _options(argv)
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
@@ -97,9 +212,11 @@ def main(argv: list[str] | None = None) -> int:
     with serve_static_tree() as origin, sync_playwright() as p:
         browser = p.chromium.launch()
         try:
+            if args.shape == "clique":
+                _clique(browser, origin, args.docs, args.mode)
+                return 0
             print(f"{'nodes':>6} {'edges':>7} {'layout (s)':>11} {'pan (fps)':>10}")
-            for size in args.sizes:
-                nodes, edges = _parse(size)
+            for nodes, edges in args.sizes:
                 layout_s, fps = _measure(browser, origin, nodes, edges)
                 print(f"{nodes:>6} {edges:>7} {layout_s:>11.2f} {fps:>10.1f}")
         finally:
