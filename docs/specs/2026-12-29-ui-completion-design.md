@@ -48,9 +48,29 @@ Keep the software-rendered CI floor of 20 fps over two seconds on the smaller ca
 
 ### G1. GS-08 baseline before optimization
 
-`tests/graph_clique_fixture.py`, `tests/test_graph_clique_fixture.py`, `tests/ui_graph_tab_harness.py` and the server script already support a minimal clique corpus. The client script currently calls `big_graph`. Add `--shape clique` to `scripts/measure_graph_view.py` and retain the existing random default and sizes. Pair the run with `scripts/measure_graph_server.py` using the same seed and document count. Use a throwaway test database for the server and mocked API responses for browser measurement. Never seed a live database.
+The client script now accepts `python scripts/measure_graph_view.py --shape clique --docs 2200`. Omit both flags for the existing random sizes. Both Global and Plain start with fresh profiles, hidden unconnected notes and default filters. Each measures Backbone, then the switch to All. The client uses `tests/ui_graph_tab_harness.py` and mocked API responses built by the real payload code. The server probe uses the same `tests/graph_clique_fixture.py` seed and document count. Run `scripts/measure_graph_server.py --shape clique --docs 2200` **only in a disposable, migrated test database**. It truncates the fixture tables. Never seed a live database.
 
-Use the deterministic 2,200-document shape with about half connected, more than 90% shared-participant edges, 25,000–50,000 such edges, maximum degree 200–400 and large and small tags. Report generated, deduplicated, capped, delivered and drawn counts separately. Do not assume that requested edge counts describe the actual payload. Test reproducibility, option validation, legacy output and the paths that actually load the clique fixture. Record revision, environment, seed, shape, mode, filters, payload bytes, server median, click-to-ready time, pan frames and elapsed seconds. Report multiple runs and dispersion where practical. Establish a before/after table using identical settings for each optimization. No private corpus is needed.
+**Measured baseline.** Runtime `e701544a`, measurement tree `e0ac43b2` before this documentation update. Synthetic seed 7, 2,200 documents, 1,069 connected, 1,131 isolated, peak degree 285. The two large tags have 605 and 597 documents. Another 120 tags have 2–20 documents and 101 occur once. The generator formed 36,243 shared pairs, reduced to 35,670 distinct participant edges (98.2% of edges) plus 642 written links. The shape and request tests are in `tests/test_graph_clique_fixture.py` and `tests/test_measure_graph_view.py`.
+
+| Links | Payload edges | Omitted by mode | Truncated by cap | Drawn docs / missing connected | Bytes | Server median (range) |
+|---|---:|---:|---:|---:|---:|---:|
+| Backbone | 3,024 | 33,288 | 0 | 1,069 / 0 | 1,050,972 | 480 ms (390–584) |
+| All | 15,000 | 0 | 21,312 | 1,051 / 18 | 3,206,647 | 502 ms (478–784) |
+
+Both modes receive 2,200 document records and draw every delivered edge with zero tag spokes. Counts compare visible document IDs with the original connected set. The 18 absent documents in All lose their incident edges at the cap. They remain in the payload. The depth-three hub probe returned 400 documents in both cases, with 1,023 edges in Backbone (615 ms median) and 4,000 in All (481 ms). The legacy server probe returned 3,000 documents and 15,000 edges in 235 ms median. The server figures cover seven requests per route, including JSON serialization.
+
+| Client case | Ready median (range), seconds | Pan median (range), fps |
+|---|---:|---:|
+| Global Backbone | 3.499 (3.485–3.505) | 55.6 (55.3–57.5) |
+| Global All | 3.998 (3.992–4.041) | 20.1 (19.9–20.2) |
+| Plain Backbone | 3.486 (3.474–3.514) | 57.4 (55.9–59.0) |
+| Plain All | 3.825 (3.814–3.863) | 29.3 (29.3–30.1) |
+| Random 1,500 / 6,000 | 2.75 (2.69–2.77) | 57.1 (52.4–57.6) |
+| Random 3,000 / 15,000 | 5.33 (5.29–5.35) | 23.7 (21.8–24.0) |
+
+Each browser case ran three times at 1440×900 in headless Chromium 161 on arm64 macOS with Python 3.12.13. Pan measures canvas draws over two seconds. Ready includes client work through the 300-tick layout with a stubbed fetch. It excludes live database latency and does not establish time to first paint. The host was busy (one-minute load averages 75–80). Repeat both probes under comparable conditions for each optimization and retain the run counts and ranges.
+
+**Open budgets.** Backbone meets the edge, connected-document and median server targets but misses the 1 s ready target. All and the Backbone hub exceed the 500 ms comparison point. Both legacy random cases miss ready targets and the larger misses the pan floor. Address reachability and disclosure in GS-01 and FT-02. Measure readiness again after GS-02 through GS-04 before reconsidering the frozen forces. These results establish the baseline only.
 
 ### G2. Ordered work after the baseline
 
@@ -153,8 +173,8 @@ Update this register with stable PR numbers, tested SHAs, review evidence, measu
 
 - [x] Baseline through #228 identified at `ce1ac114`. Historical outcomes are above.
 - [x] S0 — The coordinator recorded the five-stage order and this specification for inclusion in the stage-one integration.
-- [ ] S1 — A1–A4 implementation and regression cases are in the same change as this specification. See `src/brain/latest_call.py`, `tests/test_ask_latest_call.py` and `tests/test_ui_browser_agent.py`. Confirm the merged revision and deployment before marking complete. Resume at G1.
-- [ ] S2a — Gates completes GS-08 client coverage and paired synthetic measurements. Record both shapes before optimizing.
+- [x] S1 — A1–A4 merged in #229 at `e701544a` after reviews and five passing checks on `95cef060`. The installed package, static assets and service health matched. See `tests/test_ask_latest_call.py` and `tests/test_ui_browser_agent.py`.
+- [x] S2a — GS-08 measured on the S1 runtime. G1 records the paired baseline and missed budgets. Resume at GS-09 and GS-01 with FT-02.
 - [ ] S2b — Graph owners complete G2 and G3 in dependency order. Record FT-02, FT-04 and any deferred thresholds. Resume at P1.
 - [ ] S3 — Watcher and GWS close P1, E1, E2 and P2 or record reviewed decisions. Resume at R1.
 - [ ] S4 — Reader owners resolve R1–R4, including each waiver and its rationale. Resume at F1.

@@ -15,6 +15,13 @@ import json
 import random
 from typing import Any, Literal
 
+from tests.graph_clique_fixture import (
+    DEFAULT_OWNER_SHARE,
+    DEFAULT_PARTICIPANTS,
+    DEFAULT_SEED,
+    clique_corpus,
+)
+
 ROOT_ID = "a0000000-0000-4000-8000-000000000001"
 VAULT_PATH = "projects/planning-sync.md"
 
@@ -125,7 +132,9 @@ def big_graph(n_nodes: int, n_edges: int, seed: int = 7) -> dict[str, Any]:
 
 
 def clique_graph(
-    n_docs: int = 1100, *, derived: Literal["backbone", "all"] = "backbone", seed: int = 7
+    n_docs: int = 1100, *, derived: Literal["backbone", "all"] = "backbone",
+    seed: int = DEFAULT_SEED, n_participants: int = DEFAULT_PARTICIPANTS,
+    owner_share: float = DEFAULT_OWNER_SHARE,
 ) -> dict[str, Any]:
     """The GS-00 clique+tag corpus as the server would ship it (``graph_payload``).
 
@@ -137,9 +146,10 @@ def clique_graph(
 
     from brain.ui.graph_payload import NodeAttributes, build_payload
     from brain.vault.graph import GraphData, GraphEdge, GraphNode
-    from tests.graph_clique_fixture import clique_corpus
 
-    corpus = clique_corpus(n_docs=n_docs, seed=seed)
+    corpus = clique_corpus(
+        n_docs=n_docs, n_participants=n_participants, owner_share=owner_share, seed=seed,
+    )
     when = datetime(2026, 11, 2, tzinfo=UTC)
     attrs = {
         doc_id: NodeAttributes(vault_path=f"meetings/{doc_id}.md", source="manual", tags=tags,

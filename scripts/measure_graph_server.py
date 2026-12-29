@@ -19,7 +19,9 @@ Usage::
 GS-00: ``--shape clique`` seeds the synthetic clique+tag corpus instead
 (``tests/graph_clique_fixture.py``: R2 cliques around one prolific participant,
 half the corpus isolated, long-tailed tags) and times ``/api/graph`` in both derived
-modes, the backbone default and ``?derived=all``. ``--docs`` sets its size.
+modes, the backbone default and ``?derived=all``. Pass ``--shape clique --docs 2200``
+to both scripts for the GS-08 baseline. Bytes refer to the actual JSON response
+body, excluding HTTP headers. Timings exclude JSON decoding by the test client.
 """
 
 from __future__ import annotations
@@ -142,11 +144,12 @@ def _seed_clique(conn: Any, docs: int) -> str:
     return min(degree, key=lambda doc_id: (-degree[doc_id], doc_id))
 
 
-def _report(label: str, times: list[float], body: dict[str, Any]) -> None:
-    print(f"{label}: {len(body['nodes'])} nodes, {len(body['edges'])} edges shipped, "
+def _report(label: str, times: list[float], body: dict[str, Any], size: int) -> None:
+    print(f"{label}: {len(body['nodes'])} nodes, {len(body['edges'])} edges shipped, {size} bytes, "
           f"hidden_derived {body.get('hidden_derived', 'n/a')}, "
           f"truncated_edges {body.get('truncated_edges', 'n/a')}; "
-          f"median {statistics.median(times) * 1000:.0f} ms (min {min(times) * 1000:.0f})")
+          f"median {statistics.median(times) * 1000:.0f} ms (min {min(times) * 1000:.0f}, "
+          f"max {max(times) * 1000:.0f})")
 
 
 def _measure_clique(url: str, docs: int) -> None:
@@ -189,9 +192,10 @@ def _client(url: str, vault: Path) -> Any:
     return TestClient(create_app(ctx), base_url="http://127.0.0.1:8765")
 
 
-def _time(client: Any, path: str) -> tuple[list[float], dict[str, Any]]:
+def _time(client: Any, path: str) -> tuple[list[float], dict[str, Any], int]:
     times: list[float] = []
     body: dict[str, Any] = {}
+    size = 0
     for _ in range(RUNS):
         started = time.perf_counter()
         response = client.get(path)
@@ -199,7 +203,8 @@ def _time(client: Any, path: str) -> tuple[list[float], dict[str, Any]]:
         if response.status_code != 200:
             raise RuntimeError(f"{path} answered {response.status_code}")
         body = response.json()
-    return times, body
+        size = len(response.content)
+    return times, body, size
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -224,12 +229,12 @@ def main(argv: list[str] | None = None) -> int:
         try:
             with tempfile.TemporaryDirectory() as vault:
                 client = _client(url, Path(vault))
-                times, body = _time(client, "/api/graph")
-                rooted, rbody = _time(client, f"/api/notes/{ids[5]}/graph?depth=3")
+                times, body, size = _time(client, "/api/graph")
+                rooted, rbody, _ = _time(client, f"/api/notes/{ids[5]}/graph?depth=3")
         finally:
             conn.execute("TRUNCATE documents, sources CASCADE")
     print(f"/api/graph, {args.docs} docs / {args.links} links / {args.derived} derived: "
-          f"{len(body['nodes'])} nodes, {len(body['edges'])} edges shipped; "
+          f"{len(body['nodes'])} nodes, {len(body['edges'])} edges shipped; {size} bytes; "
           f"median {statistics.median(times) * 1000:.0f} ms (min {min(times) * 1000:.0f})")
     print(f"/api/notes/{{id}}/graph?depth=3: {len(rbody['nodes'])} nodes; "
           f"median {statistics.median(rooted) * 1000:.0f} ms")
