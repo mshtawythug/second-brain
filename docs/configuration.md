@@ -756,19 +756,34 @@ between you and your own corpus:
 | CLI | serves everything | You are reading your own notes on your own machine. Hiding them from you protects nobody and makes the tier unusable. |
 | MCP | withholds by default | It feeds a model that may be hosted. This is the egress point F6 exists for. |
 | Generated vault pages | gated (People Hub, `brief --wiki`, the weekly review) | The vault is plain files that sync and get shared; a confidential body or title should not land in a page brain writes unprompted. |
-| `brain ui` | serves confidential bodies on loopback, and withholds them on a LAN bind unless started with `--include-confidential`; names confidential titles in listings **and search** only with `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES=true` (search needs both: the titles setting and served bodies) | A LAN bind can be reached by other devices, and a list or a search result shows a title the reader never opened. |
+| `brain ui` | serves confidential bodies on loopback and withholds them on a LAN bind unless started with `--include-confidential`. Ordinary listings hide confidential titles by default. Local Notes search can include confidential hits. | Browsing and deliberate local searches have different disclosure rules. |
 
 `brain search --sensitivity confidential` is therefore a **lens, not an access
 control** — it answers "show me only what I've marked", the same way `--kind`
 answers "show me only transcripts". `search_predicate.py` says so at the filter
 itself.
 
-`brain ui` holds two separate settings, and its startup banner prints both. Bodies
-follow the bind, as in the table. Titles follow `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES`
-(off by default) on every bind, and search and the related-notes rail name a
-confidential document only when both allow it. The Agent tab runs only on a writable loopback server, where bodies
-are always served, so there its answers draw on confidential documents, as
-`brain ask` does.
+For `brain ui`, body access follows the bind. The Agent tab can draw on
+confidential documents on a writable loopback server. Related requires
+both title and body access. The search and ingest receipt exceptions below
+apply only on a writable, non-demo server bound to a literal loopback IP
+with confidential bodies available. They do not apply to a hostname such
+as `localhost`. Loopback does not authenticate the person at the keyboard.
+
+| `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES` | Ordinary listings | Notes search and successful ingest receipts |
+|---|---|---|
+| Unset or blank | Confidential titles hidden | Eligible local search includes locked confidential results by default. A receipt can open the document while keeping its title hidden. |
+| `false` | Confidential titles hidden | Disable both local exceptions. |
+| `true` | Confidential titles allowed | Search can show confidential hits when bodies are served. Receipts follow the existing title setting. |
+
+**Hide confidential results** narrows a search and its facet counts before
+results are returned. It also hides the Open document action on withheld
+receipts. The browser stores this preference per origin when available. It does
+not control server access or change the tree, Recent, tags, Related, the jobs
+list, direct note links, CLI or MCP. On eligible servers, searches from this
+switch stay out of search history reports in both positions. Query terms
+can still appear in the address bar and browser history.
+See the [UI reference](cli-reference.md#brain-ui).
 
 > If you are about to make CLI `recall` withhold bodies "for consistency with
 > MCP": don't. That is a regression dressed as hardening. The consistent thing

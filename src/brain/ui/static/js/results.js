@@ -7,6 +7,7 @@
  * The meta line is the count alone (U2-24): no phase timing ships to the browser.
  */
 
+import { onPrivateSearchChange, privateSearchMode } from "/static/js/private_search.js";
 import { api } from "/static/js/api.js";
 import { $, el, syncTruncationTitles, watchTruncation } from "/static/js/dom.js";
 import { dayTime } from "/static/js/dates.js";
@@ -158,6 +159,9 @@ export function renderResults() {
     row.appendChild(gutter);
 
     const main = el("div", "result-main");
+    if (result.sensitivity === "confidential") {
+      main.appendChild(el("span", "confidential-badge", "Confidential"));
+    }
     main.appendChild(el("div", "result-title", displayTitle(result.title, result.vault_path)));
     main.appendChild(el("div", "result-snippet",
       result.withheld ? "— snippet withheld (confidential) —" : (result.snippet || "")));
@@ -238,6 +242,10 @@ function renderPager(meta) {
 /* Wired once, from boot(). The elements are static, so unlike the result rows
    these listeners are attached a single time and survive every render. */
 export function wirePager() {
+  onPrivateSearchChange((initial) => {
+    // Boot schedules the initial URL search after loading the tree.
+    if (!initial || state.searchStatus !== "idle") runSearch({ resetScope: true });
+  });
   $("pager-prev").addEventListener("click", () => goToPage(pagerModel(state.meta).prevOffset));
   $("pager-next").addEventListener("click", () => goToPage(pagerModel(state.meta).nextOffset));
 }
@@ -254,6 +262,7 @@ let searchTimer = null;
 let inFlight = null;
 
 export function scheduleSearch() {
+  if (inFlight) inFlight.abort();
   clearTimeout(searchTimer);
   searchTimer = setTimeout(runSearch, 180);
 }
@@ -263,18 +272,29 @@ export function scheduleSearch() {
    see runSearch. */
 let lastSearchKey = null;
 
-export async function runSearch() {
+export async function runSearch({ resetScope = false } = {}) {
+  clearTimeout(searchTimer);
+  if (inFlight) inFlight.abort();
+  if (resetScope) {
+    // Clear counts, page range, scoped tag facets and snippets synchronously.
+    state.offset = 0;
+    dispatch({ results: [], meta: null, sessionId: null, searchStatus: "idle" });
+  }
   if (!state.q.trim()) {
     state.offset = 0;
     dispatch({ results: [], meta: null, searchStatus: "idle" });
     return;
   }
 
+  // A query typed during boot is replayed after the health check in main.js.
+  const scope = privateSearchMode();
+  if (scope === undefined) return;
+
   /* Every in-flight request is cancelled by the next keystroke, so a slow
      query can never overwrite a newer result. With a multi-second embed on a
      real corpus this is load-bearing, not a nicety. */
-  if (inFlight) inFlight.abort();
   inFlight = new AbortController();
+  const { signal } = inFlight;
 
   const params = new URLSearchParams({ q: state.q });
   for (const [key, value] of Object.entries(state.filters)) if (value) params.set(key, value);
@@ -294,6 +314,7 @@ export async function runSearch() {
 
      Compared BEFORE the offset is appended, so paging — which changes nothing
      but the offset — leaves the key equal and the offset intact. */
+  if (scope !== null) params.set("include_confidential", scope);
   const searchKey = params.toString();
   if (searchKey !== lastSearchKey) {
     state.offset = 0;
@@ -308,13 +329,19 @@ export async function runSearch() {
 
   dispatch({ searchStatus: "loading" });
   try {
-    const payload = await api(`/api/search?${params}`, { signal: inFlight.signal });
+    const payload = await api(`/api/search?${params}`, { signal, cache: "no-store" });
+    if (signal.aborted) return;
+    // Fail closed if a server sends private rows despite the narrower request.
+    if (scope === "0" && payload.results.some((row) => row.sensitivity === "confidential")) {
+      throw new Error("Search unavailable.");
+    }
     dispatch({
       results: payload.results, meta: payload, searchStatus: "ready",
-      sessionId: payload.session_id,
+      // Hiding reruns the previous private query. Neither scope logs opens.
+      sessionId: scope === null ? payload.session_id : null,
     });
   } catch (error) {
-    if (error.name === "AbortError") return;
+    if (signal.aborted || error.name === "AbortError") return;
     state.searchError = searchErrorText(error);
     dispatch({ searchStatus: "error" });
   }

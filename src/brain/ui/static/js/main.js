@@ -74,6 +74,7 @@ import { wireThread } from "/static/js/thread.js";
 /* The Ingest tab (RM-11). Order-free like wirePalette(): it owns #tab-ingest,
    which no renderer touches, and subscribes to nothing. It loads its config the
    first time the tab is shown, so boot makes no extra request. */
+import { wirePrivateSearch } from "/static/js/private_search.js";
 import { wireIngest } from "/static/js/ingest.js";
 /* RM-18b: the Agent tab, mounted like the Ingest tab (order-free, owns #tab-agent). */
 import { wireAsk } from "/static/js/ask.js";
@@ -395,6 +396,7 @@ async function boot() {
   try {
     const health = await api("/api/health");
     dispatch({ health });
+    wirePrivateSearch(health);
     if (health.read_only) {
       $("mode-badge").hidden = false;
       /* Hide every write affordance, not just the inspector's. The middleware
@@ -403,7 +405,10 @@ async function boot() {
       $("new-note").hidden = true;
     }
     for (const notice of health.notices || []) toast(notice);
-  } catch (e) { toast("Cannot reach the brain server.", "error"); }
+  } catch (e) {
+    wirePrivateSearch(null);
+    toast("Cannot reach the brain server. Reload to retry.", "error");
+  }
 
   await Promise.all([loadTree(), loadFacets()]);
   if (state.q) runSearch();

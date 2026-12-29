@@ -71,6 +71,7 @@ def _panel(
     alias_of: str = "",
     serve_titles: bool = False,
     agent_enabled: bool = False,
+    private_search: bool = False,
 ) -> None:
     """Print the startup panel, in the `brain doctor` / `brain setup` style.
 
@@ -127,7 +128,12 @@ def _panel(
         )
     else:
         typer.echo("  Confidential  bodies withheld (non-loopback bind)")
-    typer.echo(f"                {_titles_line(serve_titles, serve_confidential)}")
+    if private_search and not serve_titles:
+        typer.echo(
+            "                listings hide titles · local search can include confidential notes"
+        )
+    else:
+        typer.echo(f"                {_titles_line(serve_titles, serve_confidential)}")
     typer.echo("")
 
     if alias_of:
@@ -391,6 +397,7 @@ def _start(
         alias_of=host if is_loopback_alias(host, resolved) else "",
         # Round 1 (security): the context's own gates, not re-derived here.
         serve_titles=context.serve_confidential_titles,
+        private_search=context.private_search_available,
         agent_enabled=ask_unavailable_reason(context) is None,
     )
     serve(

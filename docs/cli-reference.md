@@ -616,9 +616,9 @@ brain generates into the vault (People Hub, `brief --wiki`, the weekly review),
 and withheld from `brain ui` on a LAN bind unless it is started with
 `--include-confidential`. On a loopback bind `brain ui` serves confidential
 bodies, and on a writable loopback bind (not `--read-only`) its Agent tab
-answers from them. Its listings and its search name a
-confidential document only with `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES=true` (off by
-default), and search also needs bodies served.
+answers from them. Listings keep confidential titles hidden by default.
+On the default writable local server, a Notes search can show confidential
+titles and snippets. See [brain ui](#brain-ui) for the scope and opt-out.
 
 Both commands are idempotent. **`mark-normal` is the only sanctioned
 downgrade**: re-ingest is escalate-only, so it can raise a document's tier but
@@ -1708,27 +1708,52 @@ non-loopback bind.) On a **non-loopback** bind they are withheld unless you pass
 `--include-confidential`, since the material is then crossing the wire. A
 **loopback alias** — any other name that resolves to loopback — is guarded like
 a network bind: a token is required, and bodies are withheld unless you pass
-`--include-confidential`. The startup banner states which of the three you got,
-in two **Confidential** lines. The bodies line adds *the Agent tab answers from
-them* on a writable loopback server, the only server where that tab runs: there
-an answer can draw on confidential documents, as `brain ask` does. The titles
-line says whether `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES` lets the listings and
-search name confidential documents; search and the related-notes rail name one
-only when bodies are served too, so with the setting on and bodies withheld the
-line says search and related notes leave them out.
+`--include-confidential`. The startup banner states which of the three you got
+and whether the server serves confidential bodies.
+On a writable loopback server, the Agent tab can draw on confidential
+documents, as `brain ask` does.
 
-Confidential **titles** follow a separate setting, `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES`
-(off by default), on every bind. With it off, the vault tree, the recent rail, the
-tag index and tag pages, the Tag dropdown shown before a search, the links and
-related-notes rails, **and the Notes tab's search** leave confidential documents
-out. (The Source and Type dropdowns' counts before a search still include them:
-those vocabularies are fixed, so they name nothing a user wrote.) Search returns a
-confidential document only when its title may be shown *and* its body may be
-served (both settings allow it); otherwise the document is not in the results or
-the search's facet counts at all, rather than listed with its snippet blanked. So under the
-default, the UI's search box does not find confidential documents. A direct note
-link still opens one when bodies are served, and `brain search` at the terminal is
-unchanged.
+**Notes search.** On the default writable server bound to `127.0.0.1`,
+search includes matching confidential documents. A lock and **Confidential**
+identify each such result. Titles, snippets and search facet counts can
+reveal private information to anyone viewing the page. Before sharing the
+screen, select **Hide confidential results**. The browser remembers that
+choice for this origin and shares it with other tabs on the same origin.
+If storage is unavailable, the UI warns that the setting applies to this
+tab only. Hiding results also removes the action on receipts whose titles
+are withheld. It cannot conceal an open note, block direct links or restrict
+what another client may request.
+
+This local behavior requires a writable, non-demo server bound to a literal
+loopback IP address with confidential bodies available. A `localhost` bind,
+other hostnames, network binds and read-only or demo servers keep the
+existing search rules. The server evaluates its bind at startup. Loopback
+restricts network reachability but does not authenticate individual users.
+
+**Confidential titles.** With `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES` unset or
+blank, the vault tree, Recent, tags, links, Related and Recent jobs still hide
+confidential titles. Set it explicitly to `false` to disable the local search
+and receipt exceptions as well. Setting it to `true` allows listings to name
+confidential documents. Related and ordinary API search also require body
+access. Source and Type counts before a search use fixed vocabularies and
+still include confidential documents. Direct note links and terminal
+`brain search` keep their existing behavior.
+
+`GET /api/health` reports `private_search_available`. When true, the Notes
+tab requests `GET /api/search` with `include_confidential=1` to include these
+hits, or `0` to exclude them before ranking, paging and search facet counts.
+Omitting this parameter keeps the usual requirement for both title and
+body access. The browser does not add the setting to the page URL.
+Opening a search URL uses the receiving browser's own preference. Search
+terms can still appear in the address bar and browser history. The UI waits
+for the health check before searching. If that check fails, searches request
+only normal documents until you reload.
+
+On eligible servers, both switch positions skip search telemetry. Hiding
+confidential results reruns the query without logging it. The API still
+returns hit and facet counts, with a null `session_id` even for zero hits.
+Opening a result has no search session to log. Requests without the option
+and servers without this capability keep their existing logging rules.
 
 **Copy path.** The note pane's **Copy path** button puts the note's path on the
 clipboard, so you can open the file in any editor. On a loopback server it copies
@@ -1762,8 +1787,8 @@ own notice says which ranking it shows.
 the brain. Give it a title, paste the body, and optionally add tags, pick the
 type (`note` or `transcript`) and the sensitivity, or skip the summary. The job
 panel beside the form shows the job queued, then embedding (`Embedding 3 of 20
-chunks`, with a progress bar), then the outcome: **Added** with an *Open in
-Notes* link, **Already in your brain** for a body you pasted before, or the
+chunks`, with a progress bar), then the outcome: **Added** with an **Open document**
+action when available, **Already in your brain** for a body you pasted before, or the
 reason it failed. It also shows the summary and graph status, any credential-like
 strings the secret guard found (masked), and a note when a confidential paste
 was kept off a hosted embedder. **Cancel** works until writing starts; the job
@@ -1776,10 +1801,12 @@ server still keeps (finished ingest jobs for an hour, at most 50; questions for
 state, when it finished, the title and *Open in Notes*. A question from the
 Agent tab appears as *Agent question*, with no title and no link. The list is
 read when you open the tab and when one of your jobs finishes; it does not poll.
-A confidential document's title is shown only
-when `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES` is on; otherwise the panel and the
-list say the title is withheld and offer no link. On a `--read-only` or
-`--host` / `--lan` server the tab is disabled and says why.
+With confidential titles hidden, Recent jobs withholds the title and link.
+On an eligible local server, the successful ingest receipt can still offer
+**Open document**. It uses the document ID to open the note without putting
+its title, file name or path on the receipt. Select **Hide confidential
+results** in Notes to remove this action on withheld receipts. The Ingest
+tab is disabled on a read-only or network server and says why.
 
 **Uploading a file.** Switch the tab to **Upload a file**, then choose a file or
 drop one on the zone (the zone is a button, so the keyboard works too). One
@@ -1834,10 +1861,15 @@ or `confidential`) and `enrich` (default true). It answers 202 with a job, which
 a client polls with `GET /api/jobs/{id}?after=<seq>` and can cancel with
 `POST /api/jobs/{id}/cancel` (body `{}`) until writing starts; after that cancel
 answers 409 `not_cancellable`. Pasting the same body again is a no-op that names
-the existing document. A result whose document is confidential (or whose level is
-unknown) has its title, vault path and document id withheld
-(`title_withheld: true`) unless `BRAIN_UI_SERVE_CONFIDENTIAL_TITLES` is on, as in
-the tree. A job's `state` is `queued`, `running`, `cancelling`, `succeeded`,
+the existing document. When titles are hidden, confidential or
+unclassified results withhold the title, vault path and document ID
+(`title_withheld: true`). On an eligible server, a client with the job ID
+can add `include_confidential=1` to the individual job request to get the
+`document_id` of a successful confidential ingest. The title remains
+withheld. This exception does not apply to unknown sensitivity, suggested
+duplicates, Agent answers or the jobs list.
+
+A job's `state` is `queued`, `running`, `cancelling`, `succeeded`,
 `failed` or `cancelled`. Cancelling a queued job answers 200 `cancelled`;
 cancelling a running one answers 202 `cancelling`, and the job reads `cancelling`
 (with `cancel_requested: true`) until it stops at its next checkpoint.

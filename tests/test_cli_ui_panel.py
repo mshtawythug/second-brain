@@ -212,6 +212,7 @@ def test_the_panel_follows_the_built_context_not_the_bind(
         started.context_kwargs = kwargs
         return SimpleNamespace(
             serve_confidential_bodies=True, serve_confidential_titles=True,
+            private_search_available=False,
             read_only=False, ingest_enabled=False,
             jobs=object(), ingest_runtime=object(), ask_runtime=object(),
             notices=(), token=kwargs["token"],
@@ -224,3 +225,19 @@ def test_the_panel_follows_the_built_context_not_the_bind(
     assert result.exit_code == 0, result.output
     assert _AGENT_PHRASE not in result.output, result.output
     assert _TITLES_SHOWN in result.output, result.output
+
+
+def test_literal_local_search_banner(
+    app: typer.Typer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from brain.ui import server
+
+    build = server.build_context
+    install_started(tmp_path, monkeypatch)
+    monkeypatch.setattr(server, "build_context", build)
+    monkeypatch.setattr(server, "preflight", lambda cfg: (False, ()))
+    monkeypatch.delenv("BRAIN_UI_SERVE_CONFIDENTIAL_TITLES", raising=False)
+    result = runner.invoke(app, ["ui", "--host", "127.0.0.1", "--no-open"])
+    assert result.exit_code == 0, result.output
+    assert "local search can include confidential notes" in result.output
+    assert _TITLES_HIDDEN not in result.output

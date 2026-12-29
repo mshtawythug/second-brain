@@ -430,6 +430,7 @@ jobs:
           tests/test_ui_browser_note_page.py
           tests/test_ui_browser_pager.py
           tests/test_ui_browser_picker.py
+          tests/test_ui_browser_private_search.py
           tests/test_ui_browser_reading.py
           tests/test_ui_browser_refresh.py
           tests/test_ui_browser_related.py
