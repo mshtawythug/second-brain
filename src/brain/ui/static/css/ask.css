@@ -219,7 +219,7 @@
 /* "cancelling" is still running (UI-04): it styles as running. */
 .agent-pane .turn-state[data-state="running"],
 .agent-pane .turn-state[data-state="cancelling"] { color: var(--accent); border-color: var(--accent); }
-.agent-pane .turn-state[data-state="succeeded"] { color: var(--flag-ok-ink); border-color: var(--flag-ok); }
+.agent-pane .turn-state.turn-supported { color: var(--flag-ok-ink); border-color: var(--flag-ok); }
 .agent-pane .turn-state[data-state="failed"]    { color: var(--flag-danger-ink); border-color: var(--flag-danger); }
 .agent-pane .turn-state[data-state="unknown"]   { color: var(--flag-draft-ink); border-color: var(--flag-draft); }
 .agent-pane .turn-cancel { font-family: var(--font-ui); font-size: var(--t-meta); }

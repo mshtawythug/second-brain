@@ -24,6 +24,7 @@ import psycopg
 from .ask_history import AskTurn, cap_history, history_block
 from .chat import coerce_bool
 from .citations import cited_refs, strip_dangling_citations
+from .latest_call import AMBIGUOUS, UNVERIFIED, CallStatus, call_target, latest_call
 from .search import SearchResult, hybrid_search
 from .search_fallback import SearchFallback, fallback_json
 from .search_pipeline import PipelineResult, run_search
@@ -140,6 +141,7 @@ class AskResult:
     fallback_used: bool
     session_id: str
     retrieval_fallback: SearchFallback | None = None
+    call_status: CallStatus | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """JSON projection shared by the CLI ``--json`` output and the MCP tool."""
@@ -151,6 +153,7 @@ class AskResult:
             "fallback_used": self.fallback_used,
             "session_id": self.session_id,
             **fallback_json(self.retrieval_fallback),
+            **({"call_status": self.call_status} if self.call_status else {}),
         }
 
 
@@ -490,6 +493,32 @@ def _truncate(text: str, limit: int) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _answer_call(
+    conn: psycopg.Connection[Any], target: str, on_step: OnStep | None,
+) -> AskResult:
+    _step(on_step, "retrieve", 1)
+    status, call = latest_call(conn, target, lambda: _step(on_step, "retrieve", 1))
+    _step(on_step, "synthesize", 1)
+    citations: list[Citation] = []
+    if call is None:
+        answer = AMBIGUOUS if status == "ambiguous" else UNVERIFIED
+    else:
+        claim = (
+            "The latest call I can verify from a transcript" if call.speaker
+            else "The latest recorded call I found with this participant listed"
+        )
+        answer = f"{claim} was on {call.date_text} [1]."
+        role = "Speaker" if call.speaker else "Listed participant"
+        citations.append(Citation(
+            ref=1, document_id=call.document_id, title=call.title,
+            source_kind="krisp", snippet=f"{role}: {call.participant} · {call.date_text}",
+        ))
+    return AskResult(
+        answer=answer, citations=citations, iterations_used=1, sub_queries=[],
+        fallback_used=True, session_id=uuid.uuid4().hex, call_status=status,
+    )
+
+
 def ask_no_loop(
     conn: psycopg.Connection[Any],
     cfg: Config,
@@ -511,6 +540,8 @@ def ask_no_loop(
     agentic planning was performed).
     """
     _validate_mode(mode)
+    if mode == HYBRID_MODE and (target := call_target(question)):
+        return _answer_call(conn, target, on_step)
     session_id = uuid.uuid4().hex
     _step(on_step, "retrieve", 1)
     docs, graph_summary, retrieval_fallback = _retrieve(
@@ -596,6 +627,8 @@ def ask(
             on_step=on_step,
         )
 
+    if mode == HYBRID_MODE and (target := call_target(question)):
+        return _answer_call(conn, target, on_step)
     session_id = uuid.uuid4().hex
 
     # Step 1 — Plan. Fall back to the raw question when the planner yields none.

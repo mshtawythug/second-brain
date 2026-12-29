@@ -29,10 +29,14 @@ from tests.ui_ask_harness import (
     HOSTILE_SNIPPET,
     HOSTILE_SUBQUERY,
     HOSTILE_TITLE,
+    SCRIPTS,
     SETTLE_MS,
     AskHarness,
+    Frame,
     _ask_harness_fixture,  # noqa: F401 — registers `ask_harness`
+    citation,
     listed_job,
+    result,
 )
 from tests.ui_ingest_harness import (
     _browser_fixture,  # noqa: F401 — registers `browser`
@@ -42,6 +46,14 @@ from tests.ui_ingest_harness import (
 pytestmark = pytest.mark.browser
 
 _PANE = "#tab-agent"
+
+
+def _assert_announcement(harness: AskHarness, text: str) -> None:
+    # Announcements are published on the frame after the turn settles.
+    harness.page.wait_for_function(
+        "expected => document.getElementById('agent-announce').textContent === expected",
+        arg=text, timeout=SETTLE_MS)
+    assert harness.announced()[-1] == text
 
 
 def _elements(page: Any, selector: str) -> int:
@@ -156,7 +168,7 @@ def test_the_steps_render_in_order_and_the_answer_is_cited(ask_harness: AskHarne
     assert turn.locator("progress").count() == 0
     assert ask_harness.fake.asks == [
         {"question": "scenario:answer quarkle zibbit", "no_loop": False}]
-    assert ask_harness.announced()[-1] == "Agent: answer ready."
+    _assert_announcement(ask_harness, "Agent: answer ready with citations.")
 
 
 def test_a_withheld_answer_says_so_and_links_nothing(ask_harness: AskHarness) -> None:
@@ -164,6 +176,8 @@ def test_a_withheld_answer_says_so_and_links_nothing(ask_harness: AskHarness) ->
     ask_harness.ask("withheld")
     turn = ask_harness.settled()
 
+    assert turn.locator(".turn-state").text_content() == "Withheld"
+    _assert_announcement(ask_harness, "Agent: answer withheld.")
     assert "The answer is withheld on this server" in turn.inner_text()
     assert "A confidential note (withheld on this server)" in turn.inner_text()
     assert turn.locator("a").count() == 0
@@ -473,7 +487,10 @@ def test_follow_up_sends_the_previous_turns_and_then_stops(ask_harness: AskHarne
     _follow_up(ask_harness)
     notice = page.locator("#agent-follow-up")
     assert "scenario:quick turn one" in notice.inner_text()
-    # A follow-up always plans (plan doc D3): Quick answer is off while it is set.
+    # A complete latest-call question bypasses the planner even in a follow-up.
+    hint = page.locator("#agent-follow-up-hint").inner_text()
+    assert "For a call date, repeat the name or email. Quick answer is off." in hint
+    assert "always plans" not in hint
     assert page.locator("#agent-no-loop").is_disabled()
     assert not page.locator("#agent-no-loop").is_checked()
     # A11y (rev-85 item 4): the button names the question it follows up, by a job
@@ -601,3 +618,99 @@ def test_a_follow_up_is_spent_by_the_submit_that_evicts_its_turn(ask_harness: As
     assert page.locator("#agent-no-loop").is_enabled()
     _ask_next(ask_harness, "quick", words="fresh again")
     assert "history" not in ask_harness.fake.asks[-1]
+
+
+# A completed job and an answer backed by a source are distinct outcomes.
+
+
+@pytest.mark.parametrize("answer", [
+    "The latest call I can verify from a transcript was on 2026-04-12 [1].",
+    "The latest call I can verify from a transcript was on 2026-04-12 at 18:10 UTC [1].",
+    "The latest recorded call I found with this participant listed was on 2026-04-12 [1].",
+])
+def test_latest_call_keeps_the_transcript_date_and_opens_its_source(
+    ask_harness: AskHarness, monkeypatch: pytest.MonkeyPatch, answer: str,
+) -> None:
+    page = ask_harness.page
+    page.set_viewport_size({"width": 375, "height": 812})
+    role = "Listed participant" if "participant listed" in answer else "Speaker"
+    stamp = "2026-04-12 at 18:10 UTC" if "UTC" in answer else "2026-04-12"
+    evidence = f"{role}: quarkle · {stamp}"
+    source = citation(1, DOC_ID, source_kind="krisp", snippet=evidence)
+    payload = result(answer=answer, call_status="verified", sub_queries=[], fallback_used=True,
+                     citations=[source])
+    monkeypatch.setitem(SCRIPTS, "latest", [Frame("succeeded", [], payload, cancellable=False)])
+    ask_harness.open_tab()
+    ask_harness.ask("latest", words="When was my last call with Quarkle?")
+    turn = ask_harness.settled()
+    assert turn.locator(".turn-state").text_content() == "Call found"
+    assert turn.locator(".turn-answer").inner_text() == answer
+    assert turn.locator(".turn-answer a").get_attribute("href") == f"/?id={DOC_ID}"
+    assert turn.locator(".turn-snippet").inner_text() == evidence
+    assert turn.locator(".turn-citation a").get_attribute("href") == f"/?id={DOC_ID}"
+    _assert_announcement(ask_harness, "Agent: dated transcript found.")
+    assert turn.evaluate("(el) => el.scrollWidth <= el.clientWidth")
+    assert turn.locator(".turn-follow-up").is_visible()
+    turn.locator(".turn-citation a").press("Enter")
+    page.wait_for_selector("#tab-notes:not([hidden])")
+    page.wait_for_url(f"**/*id={DOC_ID}*", timeout=SETTLE_MS)
+
+
+@pytest.mark.parametrize(("status", "answer", "label", "spoken"), [
+    ("ambiguous", "I couldn’t identify a single participant. Try a full name or email address.",
+     "Clarify name", "Agent: clarify the participant’s name."),
+    ("unverified", "I couldn’t verify the latest call from a dated transcript.",
+     "Unverified", "Agent: no call could be verified."),
+    (None, "I found no supporting notes.", "Uncited", "Agent: no sources cited."),
+])
+def test_no_evidence_never_looks_or_sounds_like_a_cited_answer(
+    ask_harness: AskHarness, monkeypatch: pytest.MonkeyPatch, status: str | None,
+    answer: str, label: str, spoken: str,
+) -> None:
+    payload = result(answer=answer, citations=[], sub_queries=[])
+    if status:
+        payload.update(call_status=status, fallback_used=True)
+    monkeypatch.setitem(SCRIPTS, "empty", [Frame("succeeded", [], payload, cancellable=False)])
+    ask_harness.open_tab()
+    ask_harness.ask("empty", words="When was my last call with Quarkle?")
+    turn = ask_harness.settled()
+    badge = turn.locator(".turn-state")
+    assert badge.text_content() == label
+    assert badge.get_attribute("data-state") == "succeeded"
+    _assert_announcement(ask_harness, spoken)
+    assert turn.locator(".turn-answer").inner_text() == answer
+    assert turn.locator("a, .turn-outcome, .turn-citations").count() == 0
+    assert turn.locator(".turn-uncited").is_visible()
+    if status == "unverified":
+        assert "full name" in turn.inner_text()
+    assert badge.evaluate(
+        "el => getComputedStyle(el).color === getComputedStyle(el.closest('.turn')"
+        ".querySelector('.turn-uncited')).color")
+
+
+@pytest.mark.parametrize(("citations", "expected"), [
+    ([], "Unverified"),
+    ([citation(1, "broken-id", source_kind="krisp")], "Unverified"),
+    ([citation(2, DOC_ID, source_kind="krisp")], "Unverified"),
+    ([citation(1, DOC_ID, source_kind="calendar")], "Unverified"),
+    ([None, citation(1, DOC_ID, source_kind="krisp")], "Unverified"),
+    ([citation(1, DOC_ID, withheld=True)], "Withheld"),
+    ([citation(1, DOC_ID, source_kind="krisp", sensitivity=None)], "Withheld"),
+    ([citation(1, DOC_ID, source_kind="krisp", sensitivity="confidential")], "Withheld"),
+])
+def test_a_malformed_call_reply_cannot_claim_a_date_or_reveal_a_withheld_source(
+    ask_harness: AskHarness, monkeypatch: pytest.MonkeyPatch,
+    citations: list[dict[str, Any] | None], expected: str,
+) -> None:
+    # Defend the presentation even when the server sent inconsistent fields.
+    payload = result(call_status="verified", answer="Claim on 2026-04-12 [1].",
+                     citations=citations, sub_queries=[])
+    monkeypatch.setitem(SCRIPTS, "broken", [Frame("succeeded", [], payload, cancellable=False)])
+    ask_harness.open_tab()
+    ask_harness.ask("broken")
+    turn = ask_harness.settled()
+    assert turn.locator(".turn-state").text_content() == expected
+    assert turn.locator("a").count() == 0
+    assert "2026-04-12" not in turn.inner_text()
+    assert "Quarkle ledger" not in turn.inner_text()
+    assert DOC_ID not in turn.inner_html()

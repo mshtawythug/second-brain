@@ -105,6 +105,16 @@ to `compare/v0.4.0...HEAD`. -->
   a link and an embed) is listed once. Two different pages with the same title show their folders.
   A draft shows the tree's draft dot. The rows look like the Related rows.
 
+### Fixed — Latest recorded calls in Agent and `brain ask`
+
+- In Hybrid mode, asking when the last call with a named participant took
+  place now compares eligible Krisp transcript dates. A verified answer
+  links to its source. If a name is ambiguous or dates cannot establish
+  which call came last, the answer explains the uncertainty.
+- Agent distinguishes completed work from a supported answer. A direct
+  transcript lookup runs without the chat model and leaves any earlier
+  model outage warning visible.
+
 ### Fixed — `brain ui`: the Ingest and Agent tabs' layout, wording and states (U2-22, U2-25, U2-30)
 
 - On a wide screen the Ingest tab is centred and at most 80rem wide, and Recent jobs sits directly

@@ -21,8 +21,9 @@
  * `config.max_history_turns` of them. Both come from the turn records this page
  * holds in memory, the text it is already showing: nothing is stored or
  * re-fetched, so a reload ends the conversation and no answer outlives its page
- * (A10, RM-18b's D3). A fresh ask sends no `history` at all, and a follow-up always
- * plans, so Quick answer is off while one is set up. The server re-checks the shape
+ * (A10, RM-18b's D3). A fresh ask sends no `history` at all. Quick answer is off
+ * during follow-ups. Direct transcript lookups use only the current question,
+ * even when the request includes history. The server re-checks the shape
  * and applies the cap itself. The context is spent by the submit that sends it,
  * which is also the only thing that can evict the turn it quotes (track() runs
  * after clearFollowUp(); a settled turn is no longer polled, so onGone never
@@ -58,7 +59,7 @@ import {
   rememberedJobs, submitJob, wasSettled,
 } from "/static/js/jobs.js";
 import {
-  UUID_RE, announcement, canFollowUp, createTurn, isSettled, updateTurn,
+  UUID_RE, announcement, canFollowUp, createTurn, isSettled, updateTurn, visibleResult,
 } from "/static/js/ask_view.js";
 
 const SCOPE = "ask";
@@ -102,8 +103,8 @@ function showError(message) {
   node.hidden = !message;
 }
 
-/* The model-down notice: shown after a chat_unavailable failure, until an ask
-   succeeds. Built once by wireAsk(), not in index.html, and placed above the
+/* The model-down notice: shown after a chat_unavailable failure, until a model
+   answer succeeds. Built once by wireAsk(), not in index.html, and placed above the
    form. `role` by property: the Agent tab sets no attribute from data. */
 function buildModelNotice() {
   const notice = el("p", "agent-model-notice");
@@ -126,7 +127,8 @@ function showModelDown(message) {
 }
 
 function syncModelNotice(record) {
-  if (record.state === "succeeded" && !record.gone) {
+  // A direct transcript lookup bypasses the model and cannot confirm recovery.
+  if (record.state === "succeeded" && !record.gone && !record.result?.call_status) {
     $("agent-model-notice").hidden = true;
   } else if (record.state === "failed" && record.error
              && record.error.code === CHAT_UNAVAILABLE) {
@@ -191,8 +193,8 @@ function chosenMode() {
 /* The server's turn cap, never restated here (RM-18c). */
 function followUpHint(max) {
   const seen = max === 1 ? "the last question and answer" : `the last ${max} questions and answers`;
-  return `The search plan sees ${seen}; the answer cites only what it finds now. `
-    + "A follow-up always plans, so Quick answer is off.";
+  return `The Agent can use ${seen} to plan a search. `
+    + "For a call date, repeat the name or email. Quick answer is off.";
 }
 
 function fromSnapshot(snapshot) {
@@ -201,7 +203,7 @@ function fromSnapshot(snapshot) {
     state: snapshot.state,
     cancellable: snapshot.cancellable,
     cancelRequested: snapshot.cancel_requested,
-    result: snapshot.result,
+    result: visibleResult(snapshot.result),
     error: snapshot.error,
     newEvents: snapshot.events || [],
     unreachable: false,
@@ -219,7 +221,7 @@ function newRecord(snapshot, question, history = [], mode = HYBRID) {
     cancellable: snapshot.cancellable,
     cancelRequested: snapshot.cancel_requested,
     events: snapshot.events || [],
-    result: snapshot.result,
+    result: visibleResult(snapshot.result),
     error: snapshot.error,
     gone: false,
     unreachable: false,

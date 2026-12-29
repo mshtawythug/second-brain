@@ -91,11 +91,17 @@ def extract_krisp_speakers(body: str) -> set[str]:
     Drops Speaker_N placeholders. Returns the set of normalized participant
     keys (emails preferred, names where no email is present).
     """
-    if not body:
-        return set()
+    return krisp_speaker_evidence(body) or set()
 
-    speakers: set[str] = set()
+
+def krisp_speaker_evidence(body: str) -> set[str] | None:
+    """None for unlabelled imports, an empty set for unidentifiable labels."""
+    if not body:
+        return None
+    speakers: set[str] | None = None
     for match in _KRISP_SPEAKER_RE.finditer(body):
+        if speakers is None:
+            speakers = set()
         normalized = normalize_participant(match.group(1))
         if normalized is not None:
             speakers.add(normalized)

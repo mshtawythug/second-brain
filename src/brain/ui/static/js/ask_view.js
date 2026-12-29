@@ -156,10 +156,58 @@ function headline(record) {
   return "";
 }
 
+/* A transcript date depends on a single usable [1]. Drop a broken claim
+   before either displaying it or putting it into follow-up history. The
+   server owns authorization. A withheld turn wins over a stale success flag. */
+export function visibleResult(result) {
+  if (!result) return result;
+  const sources = Array.isArray(result.citations) ? result.citations : [];
+  const refs = sources.filter(Boolean);
+  const restricted = refs.some((ref) => ref.withheld || ref.sensitivity !== "normal");
+  if (result.title_withheld || typeof result.answer !== "string"
+      || (result.call_status && restricted)) {
+    return { ...result, answer: null, sub_queries: [],
+      citations: refs.filter((ref) => ref.withheld) };
+  }
+  if (!result.call_status) return { ...result, citations: refs };
+  const source = sources[0];
+  if (result.call_status === "verified" && sources.length === 1 && source?.ref === 1
+      && source.source_kind === "krisp" && linkableId(source)
+      && result.answer.includes("[1]")) return result;
+  if (["ambiguous", "unverified"].includes(result.call_status) && !refs.length) {
+    return { ...result, citations: [] };
+  }
+  return { ...result, call_status: "unverified", citations: [], sub_queries: [],
+    answer: "I couldn’t verify the call from the source provided." };
+}
+
+/* The job state drives polling. The badge and live region describe what the
+   reader actually received. Never infer evidence from an answer's prose. */
+function answerStatus(result) {
+  if (typeof result?.answer !== "string") {
+    return { label: "Withheld", message: "Agent: answer withheld." };
+  }
+  if (result.call_status === "ambiguous") {
+    return { label: "Clarify name", message: "Agent: clarify the participant’s name." };
+  }
+  const cited = result.citations.some((ref) =>
+    Number.isInteger(ref.ref) && ref.ref > 0 && linkableId(ref));
+  if (result.call_status === "verified" && cited) {
+    return { label: "Call found", message: "Agent: dated transcript found.", supported: true };
+  }
+  if (result.call_status) {
+    return { label: "Unverified", message: "Agent: no call could be verified." };
+  }
+  if (cited) {
+    return { label: "Cited", message: "Agent: answer ready with citations.", supported: true };
+  }
+  return { label: "Uncited", message: "Agent: no sources cited." };
+}
+
 /* One sentence for the live region per state change. */
 export function announcement(record) {
   if (record.gone) return "Agent: the answer is no longer available.";
-  if (record.state === "succeeded") return "Agent: answer ready.";
+  if (record.state === "succeeded") return answerStatus(record.result).message;
   if (record.state === "failed") return "Agent: the question failed.";
   if (record.state === "cancelled") return "Agent: cancelled.";
   if (record.state === CANCELLING) return "Agent: cancelling.";
@@ -191,8 +239,10 @@ export function updateTurn(row, record) {
     || `Asked at ${timeLabel(record.createdAt) || "an earlier visit"}`;
   row.querySelector(".turn-context").textContent = contextText(record);
   const state = row.querySelector(".turn-state");
-  state.textContent = record.gone ? "unknown" : record.state;
   state.dataset.state = record.gone ? "unknown" : record.state;
+  const outcome = state.dataset.state === "succeeded" ? answerStatus(record.result) : null;
+  state.textContent = outcome ? outcome.label : state.dataset.state;
+  state.classList.toggle("turn-supported", Boolean(outcome?.supported));
   syncSteps(row, record);
   row.querySelector(".turn-phase").textContent = phaseText(record);
   syncProgress(row, record, settled);
@@ -298,7 +348,12 @@ function resultNodes(result) {
   if (citations.length) nodes.push(citationList(citations));
   // A fact about the answer, not a warning: plain, so the amber rule stays
   // the turn's one caveat (the text-only notice) when both apply.
-  else nodes.push(el("p", "turn-uncited", "No note was cited."));
+  else if (typeof result.answer === "string") {
+    const hint = result.call_status === "unverified"
+      ? "Try the participant’s full name or check that the transcript has a date."
+      : "No note was cited.";
+    nodes.push(el("p", "turn-uncited", hint));
+  }
   if (Array.isArray(result.sub_queries) && result.sub_queries.length) {
     nodes.push(subQueryList(result.sub_queries));
   }
