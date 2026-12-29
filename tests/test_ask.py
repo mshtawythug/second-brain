@@ -609,3 +609,18 @@ def test_ask_loop_end_to_end(
     )
     assert result.iterations_used == 1
     assert doc_id in {c.document_id for c in result.citations}
+
+
+def test_general_search_rejects_fabricated_dates_and_repeated_queries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chat = _ScriptedChat([
+        {"sub_queries": ["ZRX rollout", "ZRX on 2026-01-01"]},
+        {"sufficient": False, "follow_up_queries": ["zrx   ROLLOUT", "ZRX 2026-02-15"]},
+        {"answer": "Staged rollout [1]."},
+    ])
+    seen = _patch_retrieve(monkeypatch, [[_doc("one")]])
+    result = ask(None, _cfg(), embedder=FakeEmbedder(), chat=chat,
+                 question="What did we decide about the ZRX rollout?")
+    assert result.iterations_used == 1
+    assert seen == result.sub_queries == ["ZRX rollout"]

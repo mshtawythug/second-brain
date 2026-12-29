@@ -30,7 +30,7 @@ only.
 
 **Follow-ups** (RM-18c): :attr:`AskSpec.history` holds the earlier turns the tab
 sent, shape-checked by the route and capped by ``ask`` itself before the plan step,
-the only step that sees them.
+the only model step that sees them. Meeting routing reads capped user questions.
 """
 from __future__ import annotations
 
@@ -47,6 +47,7 @@ import psycopg
 from ..ask_connection import HYBRID_MODE, GraphModeUnavailable, ask_connection
 from ..ask_deadline import AskTimedOut, Deadline
 from ..ask_errors import describe_ask_failure
+from ..ask_history import MAX_QUESTION_CHARS as MAX_QUESTION_CHARS
 from ..ask_history import AskTurn
 from ..db import age_extension_available
 from ..errors import (
@@ -80,9 +81,6 @@ ASK_KIND = "ask"
 #: (``id`` null, nothing named; UI-03): its result is readable only by the id its
 #: submitter holds.
 ASK_RETAIN_FOR = timedelta(minutes=10)
-
-#: The longest question ``POST /api/ask`` accepts, in characters.
-MAX_QUESTION_CHARS = 2_000
 
 #: Chat calls per iteration the deadline allows for: plan, reflect, synthesize.
 _CHAT_CALLS_PER_ITERATION = 3
@@ -321,7 +319,7 @@ def _ask_and_record(
 ) -> tuple[AskResult, dict[str, str]]:
     """Run the ask, read the cited levels back, then (past the last cancel point) record."""
     # Here, not at module level: see ASK_MODES.
-    from ..ask import ask
+    from ..ask import ask, recheck_direct_sources
 
     # UI-05: the seam the CLI and MCP share. ``ctx.connect`` is already autocommit.
     with ask_connection(spec.mode, open_hybrid=ctx.connect, open_graph=ctx.connect) as (
@@ -345,15 +343,17 @@ def _ask_and_record(
             on_step=on_step,
             history=spec.history,
         )
-        levels = stored_sensitivity(conn, [c.document_id for c in result.citations])
-        if result.call_status == "verified" and any(
-            levels.get(c.document_id) != "normal" for c in result.citations
+        inputs = list(result.direct_source_ids) or [c.document_id for c in result.citations]
+        levels = stored_sensitivity(conn, inputs)
+        if (result.direct_source_ids or result.call_status == "verified") and any(
+            levels.get(doc_id) != "normal" for doc_id in inputs
         ):
-            # A removed or newly private transcript can no longer support a
-            # date, even on servers which otherwise serve confidential bodies.
+            # A removed or newly private transcript can no longer support an
+            # answer, even on servers which otherwise serve confidential bodies.
             from ..latest_call import UNVERIFIED
 
             result = replace(result, answer=UNVERIFIED, citations=[], call_status="unverified")
+        result = recheck_direct_sources(conn, result)
         # The last cancel point: nothing has been recorded yet (A4).
         handle.check_cancelled()
         _record_opens(ctx, conn, result)
@@ -361,13 +361,13 @@ def _ask_and_record(
 
 
 def _record_opens(ctx: UiContext, conn: psycopg.Connection[Any], result: AskResult) -> None:
-    """One ``opened`` interaction per citation, grouped by the ask's session (as the CLI)."""
+    """One ``opened`` interaction per document, grouped by the ask's session (as the CLI)."""
     session_id = uuid.UUID(result.session_id)
-    for citation in result.citations:
+    for doc_id in dict.fromkeys(c.document_id for c in result.citations):
         record_ui_open(
             conn,
             enabled=ctx.logging_enabled,
-            document_id=citation.document_id,
+            document_id=doc_id,
             query=None,
             session_id=session_id,
         )
@@ -395,6 +395,12 @@ def _payload(
         }
         for citation in payload["citations"]
     ]
+    if (result.direct_source_ids or not result.used_chat) and not result.call_status:
+        payload["meeting_evidence"] = True
+        if result.action_items:
+            payload["action_items"] = True
+            payload["incomplete"] = result.incomplete
+        payload["used_chat"] = result.used_chat
     payload["elapsed_ms"] = elapsed_ms
     return payload
 

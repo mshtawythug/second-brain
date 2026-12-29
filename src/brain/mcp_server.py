@@ -3089,7 +3089,7 @@ def brain_brief(
 def _log_ask_interactions_mcp(
     conn: psycopg.Connection[Any], result: "AskResult"
 ) -> None:
-    """Best-effort: one ``opened`` interaction per emitted citation (source=mcp).
+    """Best-effort: one ``opened`` interaction per cited document (source=mcp).
 
     Document rows only (``document_id`` set, ``target_type`` unset). A logging
     failure is warned + swallowed so the answer still returns (mirrors
@@ -3098,11 +3098,11 @@ def _log_ask_interactions_mcp(
         session_uuid: uuid.UUID | None = uuid.UUID(result.session_id)
     except ValueError:
         session_uuid = None
-    for citation in result.citations:
+    for doc_id in dict.fromkeys(c.document_id for c in result.citations):
         try:
             record_interaction(
                 conn,
-                document_id=citation.document_id,
+                document_id=doc_id,
                 action="opened",
                 source="mcp",
                 session_id=session_uuid,
@@ -3122,50 +3122,35 @@ def brain_ask(
     limit: int | None = None,
     max_iterations: int | None = None,
     include_confidential: bool = False,
+    history: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
-    """Agentic multi-hop cited answer synthesis over the second brain.
+    """Ask a question over notes or recorded meetings and get inline [N] citations.
 
-    Unlike ``brain_search`` (which returns a ranked list you must read and
-    synthesize yourself), this plans sub-queries, retrieves across iterations,
-    optionally reflects to fill coverage gaps, and returns a single direct
-    ANSWER with inline ``[N]`` citations into your documents. Reach for it on
-    multi-hop / synthesis questions like "what did I learn negotiating across my
-    job searches?" or "what did we decide about the data pipeline?".
+    Stateless follow-ups accept up to three prior {question, answer} pairs, oldest
+    first. Questions have a 2,000 character limit and prior answers 8,000. Earlier
+    answers are context only. Supply no history with no_loop=true.
 
-    ``mode``: ``hybrid`` (vector/FTS only, default) | ``auto`` (graph router) |
-    ``fuse`` (RRF of graph + hybrid) | ``local`` (graph entity-centric). The
-    three graph modes require the Apache AGE image. ``no_loop`` skips
-    plan/reflect for a single fast retrieve+synthesize pass. ``max_iterations``
-    defaults to ``cfg.ask_max_iterations``.
+    Supported meeting questions use normal Krisp transcripts ordered by event date.
+    Date lookups skip chat. Check call_status (verified, ambiguous or unverified)
+    before relaying a date. Meeting summaries cite selected passages.
 
-    Returns ``{answer, citations[], iterations_used, sub_queries[],
-    fallback_used, session_id}`` plus the four ``fallback*`` keys
-    ``brain_search`` emits. ``fallback_used``: the planning loop was skipped or
-    degraded; ``fallback == "fts_only"``: the embedder was down and retrieval
-    was text-only. Relay ``fallback_note`` to the user when it is set.
-    Requires a local Ollama for the LLM steps; an unavailable Ollama (or any
-    other ``ask`` failure) is ``INTERNAL_ERROR`` with one fixed sentence. A bad
-    ``mode`` is ``INVALID_PARAMS``, and so is any mode but ``hybrid`` on a server
-    run without ``--include-confidential``.
+    Other questions use hybrid search and local Ollama synthesis. no_loop skips
+    planning and reflection. max_iterations defaults to cfg.ask_max_iterations.
+    Modes auto, fuse and local also require Apache AGE. A server hiding confidential
+    documents allows only hybrid. Confidential documents are excluded by default
+    unless include_confidential=true and the server allows access.
 
-    F6 confidentiality: documents marked ``sensitivity='confidential'`` are
-    **excluded from retrieval** — from BOTH the hybrid leg and (for the graph
-    modes) the graph leg — unless ``include_confidential=true``.
-
-    This tool leaks harder than any other retrieval surface when ungated, and
-    the line that used to sit here ("Document snippets only reach the LLM —
-    never full bodies") is why it went unnoticed: it reads as a safety
-    property, but a snippet IS body text, just less of it. Worse, ``answer`` is
-    an LLM synthesis OVER those snippets, so a confidential document reaching
-    the retriever escapes twice — once verbatim in ``citations[].snippet``, and
-    once paraphrased into prose that no marker-based check could recognise as
-    derived from it.
+    Returns answer, citations, iterations_used, sub_queries, fallback_used and
+    session_id plus the brain_search fallback keys. fallback_used means planning
+    was skipped or degraded. Relay fallback_note when fallback is fts_only.
+    Invalid arguments raise INVALID_PARAMS. Model failures raise INTERNAL_ERROR.
     """
-    from .ask import ASK_MODES, HYBRID_MODE
+    from .ask import ASK_MODES, HYBRID_MODE, recheck_direct_sources
     from .ask import ask as run_ask
     from .ask_connection import GraphModeUnavailable, ask_connection
     from .ask_deadline import AskTimedOut, Deadline, deadline_on_step
     from .ask_errors import ASK_FAILURES, describe_ask_failure
+    from .ask_history import validate_ask_input
     from .chat import chat_json
     from .mcp_tool_classes import ASK_GRAPH_MODES_REFUSAL
 
@@ -3200,6 +3185,7 @@ def brain_ask(
         on_step = deadline_on_step(Deadline(time.monotonic, state.call_timeout_s))
 
     try:
+        question, turns = validate_ask_input(question, history, no_loop)
         # UI-05: hybrid keeps the persistent DB-08 connection (never LOAD 'age' on
         # it); a graph mode opens a fresh one. One seam with the CLI and the UI.
         with ask_connection(
@@ -3213,6 +3199,7 @@ def brain_ask(
                 embedder=state.embedder,
                 chat=chat_json,
                 question=question,
+                history=turns,
                 mode=mode,
                 no_loop=no_loop,
                 limit=resolved_limit,
@@ -3221,6 +3208,7 @@ def brain_ask(
                 exclude_confidential=not include_confidential,
                 on_step=on_step,
             )
+            result = recheck_direct_sources(conn, result)
             _log_ask_interactions_mcp(conn, result)
     except GraphModeUnavailable:
         raise _age_unavailable_error() from None

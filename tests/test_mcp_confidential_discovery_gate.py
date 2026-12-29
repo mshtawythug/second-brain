@@ -191,8 +191,13 @@ def _registered_tools() -> dict[str, dict[str, Any]]:
     }
 
 
+# These readers always apply sensitivity=normal and exclude drafts before selection.
+# Their real database tests assert that hidden hits cannot affect the output.
+_NORMAL_ONLY = frozenset({"brain_meetings", "brain_todo"})
+
+
 def _exempt() -> frozenset[str]:
-    return _WRITE_TOOLS | _PROMPTED | _NO_DOCUMENT_DATA | _KNOWN_UNGATED
+    return _WRITE_TOOLS | _PROMPTED | _NO_DOCUMENT_DATA | _KNOWN_UNGATED | _NORMAL_ONLY
 
 
 def _ungated(tools: dict[str, dict[str, Any]]) -> set[str]:
@@ -261,6 +266,7 @@ def test_the_registry_is_fully_partitioned() -> None:
     names = set(tools)
 
     sets = {
+        "_NORMAL_ONLY": _NORMAL_ONLY,
         "_WRITE_TOOLS": _WRITE_TOOLS,
         "_PROMPTED": _PROMPTED,
         "_NO_DOCUMENT_DATA": _NO_DOCUMENT_DATA,

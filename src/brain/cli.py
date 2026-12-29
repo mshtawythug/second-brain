@@ -5076,14 +5076,13 @@ def ask(
 ) -> None:
     """Agentic multi-hop cited answer synthesis over the corpus.
 
-    Plans sub-queries, retrieves (and optionally reflects to fill gaps), then
-    composes a single answer with inline [N] citations into your documents.
-    Requires a local Ollama for the plan/reflect/synthesize steps; if Ollama is
-    unavailable the command exits non-zero with a clear message (no partial
-    answer). If only the embedder is down, retrieval is text-only and stderr
-    says so. Document snippets only are sent to the LLM — never full bodies.
+    Ask about recorded meetings or open tasks. Supported dates and lists use
+    direct lookups without chat. Meeting summaries cite transcript passages.
+    General questions use local Ollama to plan, retrieve and synthesize from
+    snippets with inline [N] citations. Model failures exit non-zero. If only
+    the embedder is down, retrieval is text-only and stderr says so.
     """
-    from .ask import ASK_MODES
+    from .ask import ASK_MODES, recheck_direct_sources
     from .ask import ask as run_ask
     from .ask_connection import GraphModeUnavailable, ask_connection
     from .ask_errors import ASK_FAILURES, describe_ask_failure
@@ -5115,6 +5114,7 @@ def ask(
                 max_iterations=max_iterations,
                 backend=backend,
             )
+            result = recheck_direct_sources(conn, result)
             _log_ask_interactions(conn, result, source="cli")
     except GraphModeUnavailable:
         _exit_age_unavailable()
@@ -5134,7 +5134,7 @@ def ask(
 def _log_ask_interactions(
     conn: psycopg.Connection[Any], result: AskResult, *, source: str
 ) -> None:
-    """Best-effort: record one ``opened`` interaction per emitted citation.
+    """Best-effort: record one ``opened`` interaction per cited document.
 
     Document rows (``document_id`` set, ``target_type`` unset). The session id
     groups the answer's opens; a logging failure never breaks the command
@@ -5144,10 +5144,10 @@ def _log_ask_interactions(
         session_uuid: uuid.UUID | None = uuid.UUID(result.session_id)
     except ValueError:
         session_uuid = None
-    for citation in result.citations:
+    for doc_id in dict.fromkeys(c.document_id for c in result.citations):
         _record_interaction_best_effort(
             conn,
-            document_id=citation.document_id,
+            document_id=doc_id,
             action="opened",
             source=source,
             query=None,

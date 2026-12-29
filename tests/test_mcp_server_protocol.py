@@ -38,7 +38,7 @@ TEST_DATABASE_URL = os.environ.get(
 )
 
 #: The tools of ``brain.mcp_tools.related`` (RM-12), the first real extension module.
-EXTENSION_TOOLS = {"brain_related", "brain_explain"}
+EXTENSION_TOOLS = {"brain_related", "brain_explain", "brain_todo", "brain_meetings"}
 
 EXPECTED_TOOLS = {
     "brain_search",
@@ -316,7 +316,7 @@ def test_brain_mcp_tools_list_advertises_all_tools() -> None:
 #: Every tool the server registers: 42 in ``mcp_server`` plus 10 extension
 #: tools (RM-46's 9, plus RM-55's ``brain_tags_summarize``). The HTTP transport's
 #: read-only mode withholds 23 of them; stdio must keep serving all of them.
-RM46_TOOL_COUNT = 52
+RM46_TOOL_COUNT = 54
 
 
 @pytest.mark.skipif(

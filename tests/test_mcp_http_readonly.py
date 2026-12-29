@@ -26,8 +26,8 @@ pytestmark = pytest.mark.nodb
 
 #: The registry: 42 tools in ``mcp_server`` plus 10 extension tools (RM-55 added
 #: brain_tags_summarize).
-REGISTERED = 52
-READS = 29
+REGISTERED = 54
+READS = 31
 WRITES = 23
 
 

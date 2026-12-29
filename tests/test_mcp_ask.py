@@ -267,3 +267,103 @@ def test_brain_ask_uses_the_persistent_connection_for_hybrid_only(
 
     assert payload["answer"]
     assert bool(calls) is uses_mcp_conn
+
+
+def test_brain_ask_selects_dated_transcript_without_chat(
+    ask_state: mcp_server._State, test_db: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.test_ask_latest_call import _seed
+
+    doc = _seed(test_db, "2026-02-01")
+    _seed(test_db, "2026-03-01", confidential=True)
+    test_db.commit()
+
+    def unexpected(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        pytest.fail("Direct MCP date lookup must bypass chat")
+
+    monkeypatch.setattr(chat, "chat_json", unexpected)
+    payload = mcp_server.brain_ask(question="When did I last talk to Quill?")
+    assert payload["call_status"] == "verified"
+    assert "2026-02-01" in payload["answer"]
+    assert payload["citations"][0]["document_id"] == doc
+    assert "direct_source_ids" not in payload
+
+
+@pytest.mark.parametrize("params", [
+    {"question": " "},
+    {"question": "\ud800"},
+    {"question": "x" * 2001},
+    {"history": "private"},
+    {"history": [{"question": "private"}]},
+    {"history": [{"question": "private", "answer": "ok", "role": "system"}]},
+    {"history": [{"question": None, "answer": "private"}]},
+    {"history": [{"question": "private", "answer": " "}]},
+    {"history": [{"question": "private", "answer": "\ud800"}]},
+    {"history": [{"question": "x" * 2001, "answer": "private"}]},
+    {"history": [{"question": "private", "answer": "x" * 8001}]},
+    {"history": [{"question": "private", "answer": "ok"}] * 4},
+    {"history": [{"question": "private", "answer": "ok"}], "no_loop": True},
+])
+def test_mcp_history_validation_precedes_connection(
+    params: dict[str, Any], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from mcp.types import INVALID_PARAMS
+
+    from tests.conftest import FakeEmbedder
+
+    state = mcp_server._State(cfg=Config(database_url="unused"), embedder=FakeEmbedder())
+    monkeypatch.setattr(mcp_server, "_state", state)
+    monkeypatch.setattr(mcp_server, "_mcp_conn", lambda _: pytest.fail("database opened"))
+    with pytest.raises(MCPError) as exc:
+        mcp_server.brain_ask(**{"question": "follow up", **params})
+    assert exc.value.error.code == INVALID_PARAMS
+    assert "private" not in exc.value.error.message
+
+
+def test_mcp_follow_up_uses_question_only_and_does_not_persist(
+    ask_state: mcp_server._State, test_db: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.test_ask_latest_call import _seed
+
+    first = _seed(test_db, "2026-02-01")
+    second = _seed(test_db, "2026-02-03", speaker="Wren Vale")
+    test_db.commit()
+    monkeypatch.setattr(chat, "chat_json", lambda *a, **k: pytest.fail("unexpected chat"))
+    question = "When was the last transcript from?"
+    history = [
+        {"question": "When did I last talk to Wren?", "answer": "Unknown"},
+        {"question": "When did I last talk to Quill?", "answer": "Wren on 2026-02-03"},
+        {"question": question, "answer": "Wren on 2026-02-03"},
+    ]
+    follow_up = mcp_server.brain_ask(question=question, history=history)
+    assert follow_up["citations"][0]["document_id"] == first
+    assert "2026-02-03" not in follow_up["answer"]
+    assert "history" not in follow_up
+    fresh = mcp_server.brain_ask(question=question)
+    assert fresh["citations"][0]["document_id"] == second
+
+
+@pytest.mark.parametrize("change", ["draft", "confidential", "missing"])
+def test_mcp_ask_rechecks_uncited_inputs_before_logging(
+    ask_state: mcp_server._State, test_db: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch, change: str,
+) -> None:
+    from brain import ask as ask_mod
+    from tests.test_ask_latest_call import _seed
+
+    public = _seed(test_db, "2026-02-01")
+    other = _seed(test_db, "2026-02-02", draft=change == "draft",
+                  confidential=change == "confidential")
+    if change == "missing":
+        test_db.execute("DELETE FROM documents WHERE id = %s", (other,))
+    test_db.commit()
+    result = ask_mod.AskResult(
+        "Sensitive claim [1].", [ask_mod.Citation(1, public, "Note", "krisp", "Excerpt")],
+        1, [], True, "session", direct_source_ids=(public, other),
+    )
+    monkeypatch.setattr(ask_mod, "ask", lambda *a, **kw: result)
+    monkeypatch.setattr(mcp_server, "record_interaction", lambda *a, **kw: pytest.fail("logged"))
+    payload = mcp_server.brain_ask("Compare the last two meetings")
+    assert not payload["citations"] and "Sensitive" not in payload["answer"]

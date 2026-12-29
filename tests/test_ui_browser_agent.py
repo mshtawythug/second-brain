@@ -489,7 +489,8 @@ def test_follow_up_sends_the_previous_turns_and_then_stops(ask_harness: AskHarne
     assert "scenario:quick turn one" in notice.inner_text()
     # A complete latest-call question bypasses the planner even in a follow-up.
     hint = page.locator("#agent-follow-up-hint").inner_text()
-    assert "For a call date, repeat the name or email. Quick answer is off." in hint
+    assert "Meeting questions can reuse the earlier person, topic and dates." in hint
+    assert "Quick answer is off." in hint
     assert "always plans" not in hint
     assert page.locator("#agent-no-loop").is_disabled()
     assert not page.locator("#agent-no-loop").is_checked()
@@ -551,6 +552,7 @@ def test_only_a_shown_answer_can_be_followed_up(ask_harness: AskHarness, scenari
     ask_harness.open_tab()
     turn = _ask_next(ask_harness, scenario)
 
+    assert turn.locator(".turn-suggestion").count() == 0
     offered = turn.locator("button.turn-follow-up").count()
     assert offered == (1 if scenario == "hostile" else 0)
     if offered:
@@ -711,6 +713,130 @@ def test_a_malformed_call_reply_cannot_claim_a_date_or_reveal_a_withheld_source(
     turn = ask_harness.settled()
     assert turn.locator(".turn-state").text_content() == expected
     assert turn.locator("a").count() == 0
+    assert turn.locator(".turn-suggestion").count() == 0
     assert "2026-04-12" not in turn.inner_text()
     assert "Quarkle ledger" not in turn.inner_text()
     assert DOC_ID not in turn.inner_html()
+
+
+def test_transcript_evidence_badge(
+    ask_harness: AskHarness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    payload = result(answer="Aster spoke [1].", meeting_evidence=True, used_chat=False,
+                     citations=[citation(1, DOC_ID, source_kind="krisp")])
+    monkeypatch.setitem(SCRIPTS, "speakers", [Frame("succeeded", [], payload, cancellable=False)])
+    ask_harness.open_tab()
+    ask_harness.ask("speakers", words="Who spoke at the last meeting?")
+    turn = ask_harness.settled()
+    assert turn.locator(".turn-state").text_content() == "Transcript evidence"
+    assert turn.locator(".turn-answer a").get_attribute("href") == f"/?id={DOC_ID}"
+
+
+def test_agent_examples_fill_editable_questions_and_open_tasks(
+    ask_harness: AskHarness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page = ask_harness.page
+    page.set_viewport_size({"width": 375, "height": 812})
+    payload = result(answer="Open · Send the draft [1].", action_items=True,
+                     meeting_evidence=True, used_chat=False,
+                     citations=[citation(1, DOC_ID, source_kind="krisp")])
+    monkeypatch.setitem(SCRIPTS, "tasks", [Frame("succeeded", [], payload, cancellable=False)])
+    ask_harness.open_tab()
+    for label, question in [
+        ("Recent meetings", "List my last 5 meetings"),
+        ("Decisions", "What did we decide in our last meeting?"),
+        ("Open tasks", "What are my open action items?"),
+    ]:
+        page.get_by_role("button", name=label, exact=True).click()
+        assert page.input_value("#agent-question") == question
+    assert page.locator("#agent-examples").evaluate("(el) => el.scrollWidth <= el.clientWidth")
+    ask_harness.ask("tasks")
+    turn = ask_harness.settled()
+    assert turn.locator(".turn-state").text_content() == "Recorded tasks"
+    assert turn.locator(".turn-suggestion").count() == 0
+    assert turn.locator(".turn-answer a").get_attribute("href") == f"/?id={DOC_ID}"
+
+
+def test_incomplete_empty_tasks_badge(
+    ask_harness: AskHarness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    payload = result(answer="Partial results.", action_items=True, incomplete=True,
+                     meeting_evidence=True, used_chat=False, citations=[])
+    monkeypatch.setitem(SCRIPTS, "partial", [Frame("succeeded", [], payload, cancellable=False)])
+    ask_harness.open_tab()
+    ask_harness.ask("partial", words="List tasks")
+    turn = ask_harness.settled()
+    assert turn.locator(".turn-state").text_content() == "Partial results"
+
+
+def test_more_examples_selects_placeholders_on_mobile(ask_harness: AskHarness) -> None:
+    page = ask_harness.page
+    page.set_viewport_size({"width": 375, "height": 812})
+    ask_harness.open_tab()
+    toggle = page.get_by_role("button", name="More examples", exact=True)
+    field = page.locator("#agent-question")
+    assert toggle.get_attribute("aria-expanded", timeout=1800) == "false"
+    toggle.press("Enter")
+    page.keyboard.press("Tab")
+    assert page.get_by_role("button", name="Last conversation").evaluate(
+        "el => el === document.activeElement"
+    )
+    page.keyboard.press("Escape")
+    assert toggle.evaluate("el => el === document.activeElement")
+    for label, question, placeholder in [
+        ("Last conversation", "When did I last talk to [person]?", "[person]"),
+        ("Meeting recap", "What did we discuss in the last [topic] meeting?", "[topic]"),
+    ]:
+        toggle.press("Enter")
+        assert toggle.get_attribute("aria-expanded") == "true"
+        assert page.locator("#agent-examples").evaluate("el => el.scrollWidth <= el.clientWidth")
+        choice = page.get_by_role("button", name=label)
+        assert choice.evaluate("el => el.offsetHeight >= 44")
+        choice.press("Enter")
+        assert toggle.get_attribute("aria-expanded") == "false"
+        assert field.input_value() == question
+        selected = field.evaluate("el => el.value.slice(el.selectionStart, el.selectionEnd)")
+        assert selected == placeholder
+        page.keyboard.insert_text("Quill")
+        assert field.input_value() == question.replace(placeholder, "Quill")
+    assert ask_harness.fake.asks == []
+
+
+@pytest.mark.parametrize("dated", [True, False])
+def test_meeting_shortcuts_reuse_history_and_mode_without_auto_submit(
+    ask_harness: AskHarness, monkeypatch: pytest.MonkeyPatch, dated: bool,
+) -> None:
+    page = ask_harness.page
+    page.set_viewport_size({"width": 375, "height": 812})
+    ask_harness.fake.config = {**ask_harness.fake.config, "modes": ["hybrid", "auto"]}
+    answer = "Meeting on 2026-01-01 [1]."
+    flags = {"call_status": "verified"} if dated else {"meeting_evidence": True}
+    payload = result(answer=answer, citations=[citation(1, DOC_ID, source_kind="krisp")], **flags)
+    monkeypatch.setitem(SCRIPTS, "meeting", [Frame("succeeded", [], payload, cancellable=False)])
+    ask_harness.open_tab()
+    page.locator("#agent-mode").select_option("auto", force=True)
+    ask_harness.ask("meeting", words="Summarize the last ZRX meeting.")
+    turn = ask_harness.settled()
+    assert turn.evaluate("el => el.scrollWidth <= el.clientWidth")
+    page.locator("#agent-mode").select_option("hybrid", force=True)
+    page.check("#agent-no-loop")
+    assert turn.get_by_role("button", name="Who owns it?").is_hidden()
+    page.uncheck("#agent-no-loop")
+    for label in ["Who owns it?", "When is it due?", "What changed?"]:
+        button = turn.get_by_role("button", name=label, exact=True)
+        assert button.evaluate("el => el.offsetHeight >= 44")
+        button.click()
+        assert page.locator("#agent-follow-up").is_visible()
+        assert page.locator("#agent-no-loop").is_disabled()
+        assert page.locator("#agent-mode").input_value() == "auto"
+        assert page.locator("#agent-question").is_editable()
+        expected = "What changed since the previous meeting?" if label == "What changed?" else label
+        assert page.input_value("#agent-question") == expected
+        assert len(ask_harness.fake.asks) == 1
+    page.click("#agent-submit")
+    ask_harness.wait_until(lambda: len(ask_harness.fake.asks) == 2, "follow-up submitted")
+    assert ask_harness.fake.asks[-1] == {
+        "question": "What changed since the previous meeting?",
+        "mode": "auto", "no_loop": False,
+        "history": [{"question": ask_harness.fake.asks[0]["question"], "answer": answer}],
+    }

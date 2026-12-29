@@ -497,7 +497,7 @@ settings leaf `brain/settings/engagement.py`.
 
 The stage is on when **either** weight is above zero. Two kinds of read never
 count: one made in the current search's own session, and the `opened` row
-`brain ask` records for each citation (its session names no logged search), so
+`brain ask` records for each cited document (its session names no logged search), so
 the stage cannot boost what it made you see. Turn it on only once all three hold:
 
 1. `brain usage --engagement` reports its gate met (see
@@ -1060,7 +1060,20 @@ For the Voyage backend, swap the embedder-specific keys: `"BRAIN_EMBEDDER": "voy
 | `brain_review_scan` | Run a contradiction / staleness scan into the review queue. Params: `scan_type` (`conflicts`\|`stale`\|`all`), `dry_run`, `limit`. |
 | `brain_review_findings_list` | Read the contradiction + staleness queue without scanning. Params: `kind` (`all`\|`conflicts`\|`stale`), `limit`. |
 | `brain_timeline` | How a theme/entity evolved over time. Params: `query`, `person`, `granularity`, `since`, `until`, `limit`, `synthesize`, `tenant`. Needs the graph layer. |
-| `brain_ask` | Agentic multi-hop cited answer synthesis. Params: `question`, `mode` (`hybrid`\|`auto`\|`fuse`\|`local`), `no_loop`, `limit`, `max_iterations`. Snippets only. Retrieves text-only when the query embed fails, and says so in the `fallback*` keys; every other `ask` failure is `INTERNAL_ERROR` with one fixed, class-only sentence. |
+| `brain_ask` | Ask a question with inline source links. Accepts `question`, `mode`, `no_loop`, `limit`, `max_iterations`, `include_confidential` and optional `history` of up to three question and answer pairs. Omit history for Quick answer. Meeting dates use direct evidence in every available mode. Check `call_status` when present. General search reports text-only fallback in the `fallback*` keys. |
+| `brain_meetings` | Find dated transcripts by `person`, `topic`, inclusive ISO `since` and `until`, `order` and `limit` up to ten. Returns source metadata and matching evidence. |
+| `brain_todo` | List recorded action items with source IDs. Use `include_closed`, `since_days` by ingestion time and `limit`. Check `incomplete` before interpreting an empty result. |
+| `brain_capture` | Save a thought to the inbox with optional title and tags. |
+| `brain_note_move` | Move a vault note to another folder. Review the target before setting `confirm=true`. |
+| `brain_note_rename` | Rename a vault note and optionally refactor links. Requires confirmation. |
+| `brain_rm` | Permanently delete a document and its mirror. Requires confirmation. |
+| `brain_rate` | Record feedback on a document or graph result. |
+| `brain_graphrag_aliases_apply` | Apply curated entity merges. Preview with `dry_run=true`. |
+| `brain_graphrag_communities_refresh` | Force a rebuild of community assignments and summaries. |
+| `brain_graphrag_entities` | List graph entities by type and sort order. |
+| `brain_graphrag_refresh` | Recompute aggregate edges for a tenant. |
+| `brain_graphrag_remove` | Remove graph remnants of deleted documents by ID. |
+| `brain_graphrag_stats` | Inspect graph size and structure. |
 | `brain_connect_list` | List auto-link suggestions. Params: `status` (`pending`\|`accepted`\|`rejected`\|`all`), `limit`. |
 | `brain_connect_accept` | Accept a suggestion; with `write=True` append the wikilink. Params: `id` (6+ char prefix), `write`. |
 | `brain_connect_reject` | Reject a suggestion; frozen and never re-proposed. Param: `id` (6+ char prefix). |
@@ -1069,6 +1082,7 @@ For the Voyage backend, swap the embedder-specific keys: `"BRAIN_EMBEDDER": "voy
 | `brain_graphrag_themes` | "Themes in my conversations with X" — required `person` arg. Returns ranked theme groups. |
 | `brain_graphrag_entity` | One entity's co-occurrence neighbourhood. |
 | `brain_graphrag_build` | Backfill or force-rebuild the graph from existing documents. Idempotent + resumable. |
+| `brain_graphrag_communities` | List stored clusters for a `tenant`, largest first, up to `limit`. Clusters with confidential evidence are excluded unless `include_confidential` is allowed and enabled. |
 | `brain_graphrag_communities_build` | Detect + summarize communities (Louvain over the entity graph). Required for `--mode global`. |
 
 #### Environment variables

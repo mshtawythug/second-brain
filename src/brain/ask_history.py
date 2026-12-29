@@ -1,14 +1,15 @@
-"""Follow-up history for `brain ask`'s plan step: the turn, its cap, its prompt block (RM-18c).
+"""Bounded follow-up history for the Agent UI and stateless MCP requests.
 
 Roadmap spec RM-18, decision A5, and ticket RM-18c. A follow-up question in the
-Agent tab sends the previous turns' questions and answers so the PLAN step can
+Agent tab or MCP client sends the previous turns' questions and answers so the PLAN step can
 write sub-queries that stand on their own ("and who owns that?" becomes a search
-for the thing). Nothing else sees them: reflect and synthesis are built from the
+for the thing). Meeting selection uses only earlier questions.
+For general questions, reflect and synthesis are built from the
 current question and the retrieved notes only (RM-18c.D1), so an earlier answer's
 claims cannot enter a new answer without a citation.
 
-History is UNTRUSTED prompt input. It comes from the browser, so :func:`cap_history`
-re-applies the cap whoever the caller is (``brain.ask.ask`` calls it before the
+History is UNTRUSTED prompt input. :func:`cap_history` re-applies the cap
+for every caller (``brain.ask.ask`` calls it before the
 plan step): the newest :data:`MAX_HISTORY_TURNS` turns, then newest-first while
 the total stays within :data:`MAX_HISTORY_TOKENS`, so the OLDEST go first.
 :func:`history_block` labels the turns as context, not instructions, and each turn
@@ -21,7 +22,7 @@ exactly two lines and the real question is the only line that starts
 default ``num_ctx`` (``brain.ollama_budget``), and ``ask``'s calls are bounded by the
 server's over-window refusal in any case.
 
-A LEAF: it imports only :mod:`brain.token_budget`, so ``brain.ui`` can import
+At module load this imports only :mod:`brain.token_budget`, so ``brain.ui`` can import
 :class:`AskTurn` without loading ``brain.ask`` (and with it ``httpx``;
 ``tests/test_import_cycles.py``).
 """
@@ -32,6 +33,8 @@ from dataclasses import dataclass
 
 from .token_budget import TokenCost, truncate_to_token_budget
 
+#: The Agent UI and MCP tool share one question bound.
+MAX_QUESTION_CHARS = 2_000
 #: A5: a follow-up sends at most the previous three turns.
 MAX_HISTORY_TURNS = 3
 #: A5: server-capped at 2,000 tokens, oldest dropped first.
@@ -53,6 +56,38 @@ class AskTurn:
 
     question: str
     answer: str
+
+
+def _checked_text(raw: object, field: str, maximum: int) -> str:
+    from .ingest.text_safety import encodes_utf8
+
+    if not isinstance(raw, str) or len(raw) > maximum:
+        raise ValueError(f"{field} must be text of at most {maximum} characters")
+    if not raw.strip() or not encodes_utf8(raw):
+        raise ValueError(f"{field} must be non-empty UTF-8 text")
+    return raw.strip()
+
+
+def validate_ask_input(
+    question: object, history: object, no_loop: bool,
+) -> tuple[str, tuple[AskTurn, ...]]:
+    """Validate stateless MCP input before opening a connection or counting tokens."""
+    current = _checked_text(question, "question", MAX_QUESTION_CHARS)
+    if history is None:
+        return current, ()
+    if not isinstance(history, list) or len(history) > MAX_HISTORY_TURNS:
+        raise ValueError(f"history must be a list of at most {MAX_HISTORY_TURNS} turns")
+    if history and no_loop:
+        raise ValueError("history cannot be used with no_loop")
+    turns = []
+    for turn in history:
+        if not isinstance(turn, dict) or set(turn) != {"question", "answer"}:
+            raise ValueError("each history turn must be {question, answer}")
+        turns.append(AskTurn(
+            _checked_text(turn["question"], "history question", MAX_QUESTION_CHARS),
+            _checked_text(turn["answer"], "history answer", MAX_HISTORY_ANSWER_CHARS),
+        ))
+    return current, tuple(turns)
 
 
 def _flatten(turn: AskTurn) -> AskTurn:

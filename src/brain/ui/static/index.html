@@ -353,10 +353,9 @@
   <div class="agent-layout">
     <header class="agent-head">
       <h2 id="agent-heading">Agent</h2>
-      <p class="agent-help">Ask a question and a local model plans searches of your
-         brain, reads what they find, and writes a short answer that cites its
-         notes. It runs on this machine, takes a minute or more, and an ingest
-         waits behind it. Nothing is written to your brain.</p>
+      <p class="agent-help">Find a meeting, review action items or ask about your notes.
+         Direct lookups use recorded evidence. A local model summarizes longer answers.
+         Open a citation to check the original note.</p>
     </header>
     <p class="agent-unavailable" id="agent-unavailable" role="status" hidden></p>
     <form class="agent-form" id="agent-form" novalidate>
@@ -367,6 +366,19 @@
           <textarea id="agent-question" rows="3" required
                     aria-describedby="agent-question-hint agent-follow-up-text"></textarea>
           <p class="agent-hint" id="agent-question-hint"></p>
+          <div class="agent-examples" id="agent-examples" role="group" aria-label="Sample questions">
+            <button type="button" class="ghost-btn" data-question="List my last 5 meetings">Recent meetings</button>
+            <button type="button" class="ghost-btn" data-question="What are my open action items?">Open tasks</button>
+            <button type="button" class="ghost-btn" data-question="What did we decide in our last meeting?">Decisions</button>
+            <button type="button" class="ghost-btn" id="agent-more-examples"
+                    aria-controls="agent-extra-questions" aria-expanded="false">More examples</button>
+            <div id="agent-extra-questions" role="group" aria-label="More examples" hidden>
+              <button type="button" class="ghost-btn"
+                      data-question="When did I last talk to [person]?">Last conversation</button>
+              <button type="button" class="ghost-btn"
+                      data-question="What did we discuss in the last [topic] meeting?">Meeting recap</button>
+            </div>
+          </div>
         </div>
         <!-- RM-18c: shown after "Follow up". The quoted question is set as text. -->
         <div class="agent-follow-up" id="agent-follow-up" hidden>

@@ -36,11 +36,11 @@ TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL", "postgresql://brain:brain@localhost:5434/second_brain_test"
 )
 #: The registry and its read-only slice (RM-46; RM-55 added brain_tags_summarize, a read).
-ALL_TOOLS = 52
-READ_TOOLS = 29
+ALL_TOOLS = 54
+READ_TOOLS = 31
 #: Round 5: without --include-confidential the graph family (6 read tools; 12
 #: prefixed) plus brain_review_weekly and brain_gaps (sec-118e/f) are withheld, so
-#: the default serves 23 and --allow-writes serves 38.
+#: the default serves 25 and --allow-writes serves 40.
 GRAPH_READ_TOOLS = 6
 GRAPH_TOOLS = 14
 STARTUP_DEADLINE_S = 60.0
@@ -175,7 +175,7 @@ def test_streamable_http_serves_the_read_tools(tmp_path: Path) -> None:
     with _serve(tmp_path, "--no-auth") as url:
         names = asyncio.run(_with_session(url, None, _tool_names))
 
-    assert "brain_search" in names
+    assert {"brain_search", "brain_meetings", "brain_todo"} <= names
     assert len(names) == READ_TOOLS - GRAPH_READ_TOOLS
     assert not {"brain_edit", "brain_rm", "brain_graphrag_build", "brain_graphrag_search"} & names
 

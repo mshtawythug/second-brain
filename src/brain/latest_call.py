@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any, Literal
 
 import psycopg
@@ -12,7 +12,6 @@ import psycopg
 from .ingest.sent_at import parse_sent_at
 from .vault.derived_links.participants import (
     is_email_like,
-    krisp_speaker_evidence,
     normalize_participant,
 )
 
@@ -58,6 +57,7 @@ class RecordedCall:
     day_only: bool
     participant: str
     speaker: bool
+    title_match_only: bool = False
 
     @property
     def date_text(self) -> str:
@@ -120,66 +120,9 @@ _TRANSCRIPTS = """
 def latest_call(
     conn: psycopg.Connection[Any], target: str, checkpoint: Callable[[], None],
 ) -> tuple[CallStatus, RecordedCall | None]:
-    """Find a unique latest event across all applicable visible transcripts.
+    """Preserve the standalone call API over the shared event selector."""
+    from .meeting_evidence import select_events
+    from .meeting_intent import MeetingQuery
 
-    A day-only event may be anywhere on that day. Missing dates and unresolved
-    ties cannot be broken using import time, title, relevance or document id.
-    """
-    now = datetime.now(UTC)
-    identities: set[str] = set()
-    matches: list[RecordedCall] = []
-    missing_date = False
-    # Stream bodies one at a time. A search top-k can omit the most recent
-    # call, and fetching the entire transcript corpus at once is unbounded.
-    # Gate the entire snapshot before returning any evidence. An over-budget
-    # corpus yields an unverified answer, never a claim about a partial scan.
-    limits = (MAX_TRANSCRIPTS + 1, MAX_TRANSCRIPTS, MAX_TOTAL_BYTES, MAX_RECORD_BYTES)
-    with conn.cursor() as cur:
-        for index, row in enumerate(cur.stream(_TRANSCRIPTS, limits)):
-            if index % 16 == 0:
-                checkpoint()
-            doc_id, title, raw, keys, listed, body = row
-            if not body.strip():
-                continue
-            speakers = krisp_speaker_evidence(body)
-            if speakers is None and keys not in (None, []):
-                continue
-            names = _keys(listed) if speakers is None else speakers
-            for key in names:
-                if key != target and ("@" in key or key.split()[0] != target):
-                    continue
-                identities.add(key)
-                when, day_only = _event_date(raw)
-                if when is None:
-                    missing_date = True
-                    continue
-                if when <= now:
-                    matches.append(RecordedCall(
-                        doc_id, title, when, day_only, key, bool(speakers),
-                    ))
-
-    if len(identities) > 1:
-        return "ambiguous", None
-    if missing_date or not matches:
-        return "unverified", None
-
-    best = max(matches, key=lambda call: call.when)
-    # Never assume two directory identities sharing a speaker label are one.
-    # Restrict this check to a visible label and independent address books.
-    # Mail/calendar directory rows can come from confidential documents.
-    if "@" not in best.participant:
-        collision = conn.execute(
-            "SELECT 1 FROM directory_entries WHERE display_name = %s "
-            "AND source IN ('contacts', 'people_yml') HAVING count(DISTINCT email) > 1",
-            (best.participant,),
-        ).fetchone()
-        if collision:
-            return "ambiguous", None
-    for other in matches:
-        if other is best:
-            continue
-        if other.when == best.when or (
-            (other.day_only or best.day_only) and other.when.date() == best.when.date()
-        ):
-            return "unverified", None
-    return "verified", best
+    status, events = select_events(conn, MeetingQuery("date", person=target), checkpoint)
+    return status, events[0][0] if events else None

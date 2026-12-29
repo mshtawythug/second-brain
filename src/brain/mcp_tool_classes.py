@@ -53,6 +53,8 @@ READ_ONLY_TOOLS: frozenset[str] = frozenset(
         "brain_search",
         "brain_recall",
         "brain_ask",
+        "brain_meetings",
+        "brain_todo",
         "brain_explain",  # brain_search's diagnostics, per result
         "brain_show",  # logs an ``opened`` interaction
         "brain_related",  # "No embed call is made"

@@ -20,6 +20,7 @@ from brain.ask_history import (
     AskTurn,
     cap_history,
     history_block,
+    validate_ask_input,
 )
 from brain.config import Config
 from tests.conftest import FakeEmbedder
@@ -237,16 +238,25 @@ def test_empty_history_with_no_loop_is_a_plain_quick_answer(
     assert result.fallback_used is True
 
 
-# ------------------------------------------------------------ MCP unchanged --
+# ------------------------------------------------------- MCP tool contract --
 
 
-def test_mcp_brain_ask_takes_no_history() -> None:
-    # AC3: scope out. The tool's parameters are exactly what they were at 7a3931c.
+def test_mcp_brain_ask_history_is_optional() -> None:
     from brain import mcp_server
 
     tools = asyncio.run(mcp_server.mcp_app.list_tools())
     (tool,) = [t for t in tools if t.name == "brain_ask"]
 
+    assert tool.input_schema["required"] == ["question"]
     assert sorted(tool.input_schema["properties"]) == [
-        "include_confidential", "limit", "max_iterations", "mode", "no_loop", "question",
+        "history", "include_confidential", "limit", "max_iterations", "mode", "no_loop", "question",
     ]
+
+
+def test_history_bounds_are_inclusive_and_checked_per_request() -> None:
+    q = "z" * 2000
+    a = "x" * 8000
+    recent = [{"question": q, "answer": a}] * 3
+    assert validate_ask_input(q, recent, False) == (q, (AskTurn(q, a),) * 3)
+    assert validate_ask_input(" fresh ", [], True) == ("fresh", ())
+    assert validate_ask_input(" fresh ", None, False) == ("fresh", ())

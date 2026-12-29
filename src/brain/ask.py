@@ -7,16 +7,18 @@ CLI or MCP knowledge. The three LLM steps go through an injected
 :data:`ChatJson` callable (the public :func:`brain.chat.chat_json`) so the whole
 loop is unit-testable with a fake chat and never needs a live Ollama.
 
-Privacy: the prompts receive document ``title + snippet`` only (snippet capped at
+Meeting requests use bounded transcript passages in a separate direct path.
+Privacy: general search prompts receive document ``title + snippet`` only (snippet capped at
 :data:`_SYNTH_SNIPPET_CHARS`), never full bodies -- mirroring the enricher's
 head-only truncation policy so no transcript/email body is sent to the LLM.
 """
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Protocol
 
 import psycopg
@@ -24,7 +26,7 @@ import psycopg
 from .ask_history import AskTurn, cap_history, history_block
 from .chat import coerce_bool
 from .citations import cited_refs, strip_dangling_citations
-from .latest_call import AMBIGUOUS, UNVERIFIED, CallStatus, call_target, latest_call
+from .latest_call import CallStatus
 from .search import SearchResult, hybrid_search
 from .search_fallback import SearchFallback, fallback_json
 from .search_pipeline import PipelineResult, run_search
@@ -142,6 +144,11 @@ class AskResult:
     session_id: str
     retrieval_fallback: SearchFallback | None = None
     call_status: CallStatus | None = None
+    # Include uncited inputs in authorization checks, never on the wire.
+    direct_source_ids: tuple[str, ...] = ()
+    used_chat: bool = True
+    action_items: bool = False
+    incomplete: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         """JSON projection shared by the CLI ``--json`` output and the MCP tool."""
@@ -155,6 +162,24 @@ class AskResult:
             **fallback_json(self.retrieval_fallback),
             **({"call_status": self.call_status} if self.call_status else {}),
         }
+
+
+def recheck_direct_sources(conn: psycopg.Connection[Any], result: AskResult) -> AskResult:
+    """Reauthorize every direct input, including evidence used but left uncited."""
+    if not result.direct_source_ids:
+        return result
+    ids = set(result.direct_source_ids) | {c.document_id for c in result.citations}
+    rows = conn.execute(
+        "SELECT id::text FROM documents WHERE id = ANY(%s::uuid[]) "
+        "AND sensitivity = 'normal' AND NOT draft",
+        (list(ids),),
+    ).fetchall()
+    if {row[0] for row in rows} == ids:
+        return result
+    return replace(
+        result, answer="The selected notes are no longer available. Please ask again.",
+        citations=[], direct_source_ids=(), call_status="unverified", sub_queries=[],
+    )
 
 
 @dataclass(frozen=True)
@@ -181,6 +206,7 @@ def _plan_prompt(question: str, history: Sequence[AskTurn] = ()) -> str:
         "the user's question into 1 to 3 focused search sub-queries that, "
         "together, would retrieve the documents needed to answer it. Each "
         "sub-query should be a short keyword phrase, not a full sentence. "
+        "Keep identifying names and project terms. Never add a date the user did not give. "
         "Respond ONLY with a JSON object of the form "
         '{"sub_queries": ["...", "..."]}.\n\n'
         f"{history_block(history)}Question: {question}"
@@ -261,7 +287,10 @@ def _synthesize_prompt(
         "the source it came from using its bracketed number exactly as shown "
         "below — for example [1] or [2] (use the real digits, never a literal "
         "letter). If the documents do not contain enough information to answer, "
-        "say so plainly and do not invent facts. Respond ONLY with a JSON object "
+        "say which details are missing. Distinguish proposals from decisions, "
+        "open tasks from completed work, and unresolved blockers from past ones. "
+        "Give owners and deadlines only when explicit. For a request to find "
+        "a source, give its title and citation. Respond ONLY with a JSON object "
         'of the form {"answer": "your answer with [1]-style citations"}.\n',
         f"Question: {question}\n",
     ]
@@ -488,35 +517,22 @@ def _truncate(text: str, limit: int) -> str:
     return text[:limit].rstrip()
 
 
-# ---------------------------------------------------------------------------
-# Public entry points
-# ---------------------------------------------------------------------------
+_CALENDAR_DATE = re.compile(r"\b(?:19|20)\d{2}(?:[-/]\d{1,2}(?:[-/]\d{1,2})?)?\b")
 
 
-def _answer_call(
-    conn: psycopg.Connection[Any], target: str, on_step: OnStep | None,
-) -> AskResult:
-    _step(on_step, "retrieve", 1)
-    status, call = latest_call(conn, target, lambda: _step(on_step, "retrieve", 1))
-    _step(on_step, "synthesize", 1)
-    citations: list[Citation] = []
-    if call is None:
-        answer = AMBIGUOUS if status == "ambiguous" else UNVERIFIED
-    else:
-        claim = (
-            "The latest call I can verify from a transcript" if call.speaker
-            else "The latest recorded call I found with this participant listed"
-        )
-        answer = f"{claim} was on {call.date_text} [1]."
-        role = "Speaker" if call.speaker else "Listed participant"
-        citations.append(Citation(
-            ref=1, document_id=call.document_id, title=call.title,
-            source_kind="krisp", snippet=f"{role}: {call.participant} · {call.date_text}",
-        ))
-    return AskResult(
-        answer=answer, citations=citations, iterations_used=1, sub_queries=[],
-        fallback_used=True, session_id=uuid.uuid4().hex, call_status=status,
-    )
+def _fresh_queries(
+    candidates: Sequence[str], question: str, previous: Sequence[str] = (),
+) -> list[str]:
+    """Do not let the model invent a date constraint or repeat a search."""
+    allowed = set(_CALENDAR_DATE.findall(question))
+    seen = {" ".join(q.casefold().split()) for q in previous}
+    fresh = []
+    for query in candidates:
+        key = " ".join(query.casefold().split())
+        if key not in seen and allowed.issuperset(_CALENDAR_DATE.findall(query)):
+            fresh.append(query)
+            seen.add(key)
+    return fresh
 
 
 def ask_no_loop(
@@ -539,9 +555,12 @@ def ask_no_loop(
     synthesizes a cited answer. ``fallback_used`` is always ``True`` here (no
     agentic planning was performed).
     """
+    from .ask_direct import direct_result
+
     _validate_mode(mode)
-    if mode == HYBRID_MODE and (target := call_target(question)):
-        return _answer_call(conn, target, on_step)
+    direct = direct_result(conn, cfg, question, chat, mode, backend, on_step)
+    if direct is not None:
+        return direct
     session_id = uuid.uuid4().hex
     _step(on_step, "retrieve", 1)
     docs, graph_summary, retrieval_fallback = _retrieve(
@@ -607,6 +626,8 @@ def ask(
     no-loop path has no plan step, so ``no_loop`` with any turn is a ``ValueError``
     rather than history dropped without a word.
     """
+    from .ask_direct import direct_result
+
     _validate_mode(mode)
     if max_iterations < 1:
         raise ValueError(f"max_iterations must be >= 1 (got {max_iterations})")
@@ -627,14 +648,15 @@ def ask(
             on_step=on_step,
         )
 
-    if mode == HYBRID_MODE and (target := call_target(question)):
-        return _answer_call(conn, target, on_step)
+    turns = cap_history(history, cost=embedder.count_tokens)
+    direct = direct_result(conn, cfg, question, chat, mode, backend, on_step, turns)
+    if direct is not None:
+        return direct
     session_id = uuid.uuid4().hex
 
     # Step 1 — Plan. Fall back to the raw question when the planner yields none.
     _step(on_step, "plan", 1)
-    turns = cap_history(history, cost=embedder.count_tokens)
-    sub_queries = _call_plan_step(chat, cfg, question, turns)
+    sub_queries = _fresh_queries(_call_plan_step(chat, cfg, question, turns), question)
     fallback_used = False
     if not sub_queries:
         sub_queries = [question]
@@ -682,10 +704,10 @@ def ask(
         )
         if verdict.sufficient or not verdict.follow_up_queries:
             break
-        sub_queries = verdict.follow_up_queries
-        for follow_up in sub_queries:
-            if follow_up not in all_sub_queries:
-                all_sub_queries.append(follow_up)
+        sub_queries = _fresh_queries(verdict.follow_up_queries, question, all_sub_queries)
+        if not sub_queries:
+            break
+        all_sub_queries.extend(sub_queries)
 
     # Step 4 — Synthesize over the accumulated, deduplicated documents.
     docs = list(all_docs.values())

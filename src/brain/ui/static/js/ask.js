@@ -22,8 +22,8 @@
  * holds in memory, the text it is already showing: nothing is stored or
  * re-fetched, so a reload ends the conversation and no answer outlives its page
  * (A10, RM-18b's D3). A fresh ask sends no `history` at all. Quick answer is off
- * during follow-ups. Direct transcript lookups use only the current question,
- * even when the request includes history. The server re-checks the shape
+ * during follow-ups. Direct transcript lookups can inherit a subject and date
+ * window from earlier user questions. The server re-checks the shape
  * and applies the cap itself. The context is spent by the submit that sends it,
  * which is also the only thing that can evict the turn it quotes (track() runs
  * after clearFollowUp(); a settled turn is no longer polled, so onGone never
@@ -128,7 +128,8 @@ function showModelDown(message) {
 
 function syncModelNotice(record) {
   // A direct transcript lookup bypasses the model and cannot confirm recovery.
-  if (record.state === "succeeded" && !record.gone && !record.result?.call_status) {
+  if (record.state === "succeeded" && !record.gone && !record.result?.call_status
+      && record.result?.used_chat !== false) {
     $("agent-model-notice").hidden = true;
   } else if (record.state === "failed" && record.error
              && record.error.code === CHAT_UNAVAILABLE) {
@@ -194,7 +195,7 @@ function chosenMode() {
 function followUpHint(max) {
   const seen = max === 1 ? "the last question and answer" : `the last ${max} questions and answers`;
   return `The Agent can use ${seen} to plan a search. `
-    + "For a call date, repeat the name or email. Quick answer is off.";
+    + "Meeting questions can reuse the earlier person, topic and dates. Quick answer is off.";
 }
 
 function fromSnapshot(snapshot) {
@@ -353,14 +354,19 @@ function syncFollowUp() {
   if (followUp) select.value = followUp.mode;
 }
 
-function startFollowUp(id) {
+function startFollowUp(id, suggestion) {
   const entry = turns.get(id);
   if (!entry || !canFollowUp(entry.record)) return;
   const history = historyAfter(entry.record);
   if (!history.length) return;
   followUp = { id, history, mode: entry.record.mode || HYBRID };
   syncFollowUp();
-  $("agent-question").focus();
+  const field = $("agent-question");
+  if (suggestion) {
+    field.value = suggestion;
+    showError("");
+  }
+  field.focus();
 }
 
 function clearFollowUp() {
@@ -447,7 +453,7 @@ function onTurnsClick(event) {
     return;
   }
   if (target.dataset.action === "follow-up") {
-    startFollowUp(target.closest(".turn").dataset.jobId);
+    startFollowUp(target.closest(".turn").dataset.jobId, target.dataset.question);
     return;
   }
   /* A citation is a real link, so a modified click opens a new tab. */
@@ -467,6 +473,37 @@ export function wireAsk() {
   buildModelNotice();
   document.querySelector('.tab[data-tab="agent"]').addEventListener("click", onTabShown);
   $("agent-form").addEventListener("submit", onSubmit);
+  const examples = $("agent-examples");
+  const toggle = $("agent-more-examples");
+  const extra = $("agent-extra-questions");
+  function expand(open) {
+    toggle.ariaExpanded = String(open);
+    extra.hidden = !open;
+  }
+  toggle.addEventListener("click", () => expand(extra.hidden));
+  examples.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !extra.hidden) {
+      event.stopPropagation(); // Keep the global Escape shortcut from blurring the toggle.
+      expand(false);
+      toggle.focus();
+    }
+  });
+  examples.addEventListener("focusout", (event) => {
+    if (event.relatedTarget && !examples.contains(event.relatedTarget)) expand(false);
+  });
+  examples.addEventListener("click", (event) => {
+    const example = event.target.closest("button[data-question]");
+    if (!example) return;
+    expand(false);
+    clearFollowUp();
+    showError("");
+    const field = $("agent-question");
+    field.value = example.dataset.question;
+    field.focus();
+    const slot = /\[(person|topic)\]/.exec(field.value);
+    if (slot) field.setSelectionRange(slot.index, slot.index + slot[0].length);
+    else field.select();
+  });
   $("agent-turns").addEventListener("click", onTurnsClick);
   $("agent-follow-up-clear").addEventListener("click", () => {
     clearFollowUp();

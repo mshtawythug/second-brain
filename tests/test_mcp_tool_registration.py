@@ -119,3 +119,12 @@ def test_no_private_helper_is_exposed_as_a_tool() -> None:
         "An underscore-prefixed name reaching agents means an @mcp_app.tool() "
         "decorator bound to the wrong function."
     )
+
+
+def test_configuration_lists_every_registered_tool() -> None:
+    import re
+    from pathlib import Path
+
+    guide = (Path(__file__).parents[1] / "docs/configuration.md").read_text()
+    table = guide.split("#### MCP tools", 1)[1].split("#### ", 1)[0]
+    assert set(re.findall(r"^\| `(brain_\w+)` \|", table, re.M)) == _registered_tool_names()

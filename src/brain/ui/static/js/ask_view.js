@@ -165,7 +165,7 @@ export function visibleResult(result) {
   const refs = sources.filter(Boolean);
   const restricted = refs.some((ref) => ref.withheld || ref.sensitivity !== "normal");
   if (result.title_withheld || typeof result.answer !== "string"
-      || (result.call_status && restricted)) {
+      || ((result.call_status || result.meeting_evidence) && restricted)) {
     return { ...result, answer: null, sub_queries: [],
       citations: refs.filter((ref) => ref.withheld) };
   }
@@ -197,6 +197,16 @@ function answerStatus(result) {
   }
   if (result.call_status) {
     return { label: "Unverified", message: "Agent: no call could be verified." };
+  }
+  if (result.action_items) {
+    if (result.incomplete) {
+      return { label: "Partial results", message: "Agent: task results incomplete.", supported: cited };
+    }
+    return { label: cited ? "Recorded tasks" : "No matches",
+      message: "Agent: task search complete.", supported: cited };
+  }
+  if (result.meeting_evidence && cited && result.used_chat === false) {
+    return { label: "Transcript evidence", message: "Agent: transcript evidence found.", supported: true };
   }
   if (cited) {
     return { label: "Cited", message: "Agent: answer ready with citations.", supported: true };
@@ -317,7 +327,25 @@ function detailNodes(record) {
     button.type = "button";
     button.dataset.action = "follow-up";
     button.setAttribute("aria-describedby", `turn-${record.id}-question`);
-    nodes.push(button);
+    const actions = el("div", "turn-actions");
+    actions.append(button);
+    const result = record.result;
+    const meeting = result.call_status === "verified"
+      || (result.meeting_evidence && !result.action_items && !result.call_status);
+    const refs = result.citations;
+    if (meeting && refs.length && refs.every((ref) =>
+      ref.source_kind === "krisp" && linkableId(ref) && ref.document_id === refs[0].document_id)) {
+      for (const label of ["Who owns it?", "When is it due?", "What changed?"]) {
+        const shortcut = el("button", "ghost-btn turn-suggestion", label);
+        shortcut.type = "button";
+        shortcut.dataset.action = "follow-up";
+        shortcut.dataset.question = label === "What changed?"
+          ? "What changed since the previous meeting?" : label;
+        shortcut.setAttribute("aria-describedby", `turn-${record.id}-question`);
+        actions.append(shortcut);
+      }
+    }
+    nodes.push(actions);
   }
   if (record.unreachable && !isSettled(record)) {
     nodes.push(el("p", "turn-note", "Cannot reach the server; still trying."));

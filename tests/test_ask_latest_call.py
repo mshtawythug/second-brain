@@ -142,8 +142,6 @@ def test_ui_result_directly_cites_the_matching_transcript(test_db: DB, tmp_path:
 
 
 @pytest.mark.parametrize("question", [
-    "What was my last call with Quill Finch about?",
-    "When was my last call with Quill Finch about funding?",
     "When was my last call with them?",
     "When was my last call with Quill and Finch?",
     "When was my last call with Quill before May?",
@@ -299,7 +297,7 @@ def test_graph_mode_still_requires_its_backend_for_explicit_question(
     with pytest.raises(ValueError, match="requires a graph backend"):
         ask(test_db, Config(database_url="postgresql://unused/none"), question=QUESTION,
             mode="auto", backend=None, no_loop=no_loop, embedder=FakeEmbedder(), chat=chat)
-    assert ("plan" in chat.steps) is (not no_loop)
+    assert chat.steps == []
 
 
 def test_standalone_follow_up_never_takes_a_date_or_identity_from_history(test_db: DB) -> None:
@@ -314,3 +312,189 @@ def test_standalone_follow_up_never_takes_a_date_or_identity_from_history(test_d
     with pytest.raises(ValueError, match="history needs the planning loop"):
         ask(test_db, Config(database_url="postgresql://unused/none"), question=QUESTION,
             no_loop=True, history=history, embedder=FakeEmbedder(), chat=chat)
+
+
+@pytest.mark.parametrize("mode", ["hybrid", "auto", "fuse", "local"])
+@pytest.mark.parametrize("quick", [True, False])
+def test_conversation_date_uses_direct_evidence_in_every_mode(
+    test_db: DB, mode: str, quick: bool,
+) -> None:
+    from brain.graph_rag.backends.age import AgeBackend
+
+    class NoEmbedding(FakeEmbedder):
+        def embed(self, texts: list[str], input_type: str = "document") -> list[list[float]]:
+            raise AssertionError("Direct dates should not embed queries")
+
+    winner = _seed(test_db, "2026-03-10")
+    _seed(test_db, "2026-04-20", speaker="Other Speaker")
+    chat = _SchemaChat()
+    result = ask(
+        test_db, Config(database_url="postgresql://unused/none"),
+        question="When was the last time I talked to Quill?", mode=mode,
+        backend=AgeBackend(), embedder=NoEmbedding(), chat=chat, no_loop=quick,
+    )
+    assert not chat.steps and result.citations[0].document_id == winner
+    assert "2026-03-10" in result.answer
+
+
+@pytest.mark.parametrize("suffix", ["", "?"])
+def test_transcript_follow_up_ignores_fabricated_prior_answer(test_db: DB, suffix: str) -> None:
+    doc = _seed(test_db, "2026-03-10")
+    _seed(test_db, "2026-04-20", speaker="Other Speaker")
+    chat = _SchemaChat()
+    result = ask(
+        test_db, Config(database_url="postgresql://unused/none"),
+        question="When was the last transcript from" + suffix,
+        history=[AskTurn("When did I last talk to Quill?", "Other Speaker on 2026-04-20")],
+        embedder=FakeEmbedder(), chat=chat,
+    )
+    assert not chat.steps and result.citations[0].document_id == doc
+    assert "2026-03-10" in result.answer
+
+
+@pytest.mark.parametrize("question", [
+    "What was my last call with Quill Finch about?",
+    "When was my last call with Quill Finch about funding?",
+    "What did I talk about in my last funding meeting?",
+])
+def test_focus_on_dated_meeting_without_a_planning_loop(test_db: DB, question: str) -> None:
+    doc = _seed(test_db, "2026-03-10", topic="Funding review")
+    chat = _SchemaChat()
+    result = ask(
+        test_db, Config(database_url="postgresql://unused/none"),
+        question=question, embedder=FakeEmbedder(), chat=chat,
+    )
+    assert chat.steps in ([], ["synthesize"])
+    assert result.citations[0].document_id == doc
+    assert "direct_source_ids" not in result.to_dict()
+
+
+def test_ui_rechecks_every_summary_input(
+    test_db: DB, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from brain.ui import ask_service
+
+    doc = _seed(test_db, "2026-03-10", topic="ZRX review")
+    ctx = _ctx(test_db, tmp_path, _SchemaChat())
+    client = TestClient(create_app(ctx), base_url=ORIGIN)
+    req = client.post("/api/ask", headers=WRITE_HEADERS, json={
+        "question": "What did I talk about in my last ZRX meeting?",
+    })
+    checked = []
+
+    def missing(conn: DB, ids: list[str]) -> dict[str, str]:
+        checked.extend(ids)
+        return {}
+
+    monkeypatch.setattr(ask_service, "stored_sensitivity", missing)
+    assert ctx.jobs and ctx.jobs.run_next()
+    response = client.get(f"/api/jobs/{req.json()['id']}").json()["result"]
+    assert checked == [doc]
+    assert response["call_status"] == "unverified"
+    assert not response["citations"] and doc not in json.dumps(response)
+
+
+@pytest.mark.parametrize("tasks", [True, False])
+def test_agent_examples_return_linked_records_without_model(
+    test_db: DB, tmp_path: Path, tasks: bool,
+) -> None:
+    from tests.test_mcp_todo import _seed as seed_tasks
+
+    if tasks:
+        doc = seed_tasks(test_db, "- [ ] Publish [88] draft\n- [x] Already done")
+        seed_tasks(test_db, "- [ ] Secret", confidential=True)
+        question = "What are my open action items?"
+    else:
+        doc = _seed(test_db, "2026-04-12")
+        _seed(test_db, "2026-04-12", topic="Another same-day call")
+        question = "List my last 5 meetings"
+    chat = _SchemaChat()
+    ctx = _ctx(test_db, tmp_path, chat)
+    client = TestClient(create_app(ctx), base_url=ORIGIN)
+    req = client.post("/api/ask", headers=WRITE_HEADERS, json={"question": question})
+    assert ctx.jobs and ctx.jobs.run_next()
+    result = client.get(f"/api/jobs/{req.json()['id']}").json()["result"]
+    assert not chat.steps and not result["used_chat"]
+    assert doc in {c["document_id"] for c in result["citations"]}
+    if tasks:
+        assert "Publish draft [1]" in result["answer"]
+        assert not any(word in result["answer"] for word in ("Secret", "done", "[88]"))
+    else:
+        assert len(result["citations"]) == 2 and "order" in result["answer"]
+
+
+def test_quotes_stay_in_the_selected_meeting(test_db: DB) -> None:
+    _seed(test_db, "2026-03-12", speaker="Wren")
+    original = _seed(test_db, "2026-03-10")
+    test_db.execute("UPDATE documents SET content = content || %s WHERE id = %s",
+                    ("\n**Wren | 01:04**\nDiscuss hiring.", original))
+    result = ask(
+        test_db, Config(database_url="postgresql://unused/none"),
+        question="What did Wren say?", embedder=FakeEmbedder(), chat=_SchemaChat(),
+        history=[AskTurn("When did I last talk to Quill?", "Unknown")],
+    )
+    assert result.citations[0].document_id == original
+    assert "Discuss hiring" in result.answer and "Agenda" not in result.answer
+
+
+def test_no_match_for_earliest_transcript_is_scoped(test_db: DB) -> None:
+    result = _ask(test_db, "When was the earliest transcript?")
+    assert "latest" not in result.answer and "transcript" in result.answer
+
+
+def test_ui_tasks_disclose_scope_and_log_once_per_document(
+    test_db: DB, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from brain.ui import ask_service
+    from tests.test_mcp_todo import _seed as seed_tasks
+
+    doc = seed_tasks(test_db, "- [ ] First\n- [ ] Second")
+    opened: list[str] = []
+    monkeypatch.setattr(ask_service, "record_ui_open", lambda conn, **kw: opened.append(
+        kw["document_id"]
+    ))
+    ctx = _ctx(test_db, tmp_path, _SchemaChat())
+    client = TestClient(create_app(ctx), base_url=ORIGIN)
+    req = client.post("/api/ask", headers=WRITE_HEADERS, json={
+        "question": "What are my open tasks from the past 7 days?",
+    })
+    assert ctx.jobs and ctx.jobs.run_next()
+    result = client.get(f"/api/jobs/{req.json()['id']}").json()["result"]
+    assert "all owners" in result["answer"] and "ingested" in result["answer"]
+    assert len(result["citations"]) == 2 and opened == [doc]
+
+
+def test_ui_incomplete_empty_task_scan(test_db: DB, tmp_path: Path) -> None:
+    from tests.test_mcp_todo import _seed as seed_tasks
+
+    seed_tasks(test_db, "x" * 33000)
+    ctx = _ctx(test_db, tmp_path, _SchemaChat())
+    client = TestClient(create_app(ctx), base_url=ORIGIN)
+    req = client.post("/api/ask", headers=WRITE_HEADERS, json={"question": "List my tasks"})
+    assert ctx.jobs and ctx.jobs.run_next()
+    result = client.get(f"/api/jobs/{req.json()['id']}").json()["result"]
+    assert result["incomplete"] and not result["citations"]
+
+
+def test_ui_hides_transcript_returned_to_draft_after_retrieval(
+    test_db: DB, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from brain import ask as ask_mod
+
+    doc = _seed(test_db, "2026-02-01")
+    original = ask_mod.ask
+
+    def returned_to_draft(conn: DB, *args: Any, **kwargs: Any) -> AskResult:
+        result = original(conn, *args, **kwargs)
+        assert result.citations
+        conn.execute("UPDATE documents SET draft = TRUE WHERE id = %s", (doc,))
+        return result
+
+    monkeypatch.setattr(ask_mod, "ask", returned_to_draft)
+    ctx = _ctx(test_db, tmp_path, _SchemaChat())
+    client = TestClient(create_app(ctx), base_url=ORIGIN)
+    req = client.post("/api/ask", headers=WRITE_HEADERS, json={"question": QUESTION})
+    assert ctx.jobs and ctx.jobs.run_next()
+    result = client.get(f"/api/jobs/{req.json()['id']}").json()["result"]
+    assert result["call_status"] == "unverified" and not result["citations"]
+    assert doc not in json.dumps(result) and "2026" not in result["answer"]

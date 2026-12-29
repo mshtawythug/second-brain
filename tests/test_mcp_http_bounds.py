@@ -17,13 +17,14 @@ stdio (``call_timeout_s`` unset) is unchanged. Every document is synthetic.
 """
 from __future__ import annotations
 
-import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import psycopg
 import pytest
+from mcp.types import INTERNAL_ERROR
 
 from brain import ask as ask_mod
 from brain import chat, mcp_server
@@ -131,13 +132,12 @@ def test_stdio_brain_ask_keeps_any_value_and_has_no_deadline(
 # ---------------------------------------------------------- brain_ask's deadline
 
 
-def _counting_chat(calls: list[str], *, plan_sleep_s: float) -> Callable[..., dict[str, Any]]:
-    """Plans slowly, then never finds coverage sufficient, so the loop wants to go on."""
+def _counting_chat(calls: list[str]) -> Callable[..., dict[str, Any]]:
+    """Record every model step and request more evidence on each reflection."""
 
     def _chat(prompt: str, *, schema: dict[str, Any], **_: Any) -> dict[str, Any]:
         if "sub_queries" in schema:
             calls.append("plan")
-            time.sleep(plan_sleep_s)
             return {"sub_queries": ["synthetic"]}
         if "sufficient" in schema:
             calls.append("reflect")
@@ -153,12 +153,22 @@ def test_http_brain_ask_stops_working_once_its_deadline_has_passed(
 ) -> None:
     make_state(call_timeout_s=0.05)
     calls: list[str] = []
-    monkeypatch.setattr(chat, "chat_json", _counting_chat(calls, plan_sleep_s=0.2))
+    # The deadline starts before connecting. Advance only the server's clock
+    # when planning runs so slow database setup cannot expire the budget first.
+    clock = SimpleNamespace(monotonic=lambda: 100.2 if calls else 100.0)
+    monkeypatch.setattr(mcp_server, "time", clock)
+    monkeypatch.setattr(chat, "chat_json", _counting_chat(calls))
+
+    def unexpected_retrieval(*args: Any, **kwargs: Any) -> None:
+        pytest.fail("retrieval ran after the planning step exceeded its deadline")
+
+    monkeypatch.setattr(ask_mod, "_retrieve", unexpected_retrieval)
 
     with pytest.raises(MCPError) as excinfo:
         mcp_server.brain_ask(question="synthetic question")
 
     assert calls == ["plan"]
+    assert excinfo.value.error.code == INTERNAL_ERROR
     assert "deadline" in str(excinfo.value)
 
 
@@ -170,7 +180,7 @@ def test_http_brain_ask_within_its_deadline_answers_as_before(
     seed_doc(title="Synthetic playbook", content="The synthetic playbook covers mentorship.")
     make_state(call_timeout_s=CALL_TIMEOUT_S)
     calls: list[str] = []
-    monkeypatch.setattr(chat, "chat_json", _counting_chat(calls, plan_sleep_s=0.0))
+    monkeypatch.setattr(chat, "chat_json", _counting_chat(calls))
 
     payload = mcp_server.brain_ask(question="synthetic playbook")
 
