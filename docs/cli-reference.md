@@ -1713,6 +1713,22 @@ and whether the server serves confidential bodies.
 On a writable loopback server, the Agent tab can draw on confidential
 documents, as `brain ask` does.
 
+**Plain graph.** Choose Graph → Plain for a monochrome view. Search dims
+notes that don’t match the title or tags. Tier and Source filter both the
+drawing and List. Notes without a source pass the Source filter. At 780 px
+or narrower, expand Filters to reach these controls.
+
+Tags start off. Small includes tags on 2–20 notes. All includes every tag.
+Above 20 notes, the number beside a tag shows how many notes carry it.
+Counts use distinct notes after Tier and Source, within the graph the
+server returned. Tag memberships can keep otherwise unconnected notes
+visible. They don’t add to the Links column.
+
+Choose **Focus tag** to show a busy tag’s connections. List then shows its
+notes. In the drawing, focus a tag and press Enter or click it to open that
+list. On a touchscreen, tap the tag and choose **List notes**. Choose **All
+notes** in the picker to clear the tag. Changing filters also clears focus.
+
 **Notes search.** On the default writable server bound to `127.0.0.1`,
 search includes matching confidential documents. A lock and **Confidential**
 identify each such result. Titles, snippets and search facet counts can

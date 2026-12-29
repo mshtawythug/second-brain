@@ -81,12 +81,12 @@ export const VIEW_CONFIGS = Object.freeze({
        ones the owner wrote; the R2 hairball is the derived ones. */
     hubBudget: true, densityAlpha: "derived",
   }),
-  /* "stock" (GI:396,518-543): every brain extension off; tag nodes available but
+  /* "stock" (GI:396,518-543): monochrome with search and chips; tag nodes available but
      off by default, orphans hidden (GS-00 rulings: at corpus scale the stock
      defaults drew 2,443 nodes and 21,862 edges). */
   plain: view({
     name: "plain", depth: null, scale: 0.9, repel: 4.5, centre: 0.05, linkDistance: 280,
-    radial: true, hideUnconnected: true, recency: false, search: false, chips: false,
+    radial: true, hideUnconnected: true, recency: false, search: true, chips: true,
     radiusMult: 1, radiusExp: 0.5, radiusCeil: 10, hubThreshold: null, hubLabelMult: 1.5,
     labelMax: 20, fontSize: 0.6, opacityScale: 1, wikiAlpha: 1,
     labelNeighbours: false, restingAlpha: 0.15, restingFloor: 0, plain: true, tagNodes: true,
@@ -216,17 +216,16 @@ export function normalise(payload) {
 
 /* The chip rules (GI:188-224, 764-832): an empty set is no filter, a node
    missing the field passes, and orphans are hidden LAST, after the chips, so a
-   note whose only partner was filtered out disappears with it. Plain mode has
-   no chips; it adds tag nodes (GI:697-710) per `filters.tags` (Off · Small ·
+   note whose only partner was filtered out disappears with it. Plain mode
+   adds tag nodes (GI:697-710) per `filters.tags` (Off · Small ·
    All, default `config.tagsDefault`), and hides orphans like Global (GS-00).
    Two exceptions to orphan hiding (§2.12): a corpus with no links at all is drawn
    as its nodes, as dots, and a rooted view never hides its own root (an isolated
    note shows the lone node, as the rail card does, §2.8). */
 export function visible(graph, filters, config) {
-  const plain = config.plain;
   const meta = graph.meta || {};
-  const tiers = plain ? new Set() : (filters.tiers || new Set());
-  const sources = plain ? new Set() : (filters.sources || new Set());
+  const tiers = filters.tiers || new Set();
+  const sources = filters.sources || new Set();
   const showUnconnected = filters.showUnconnected !== false || meta.corpusLinked === false;
   let nodes = graph.nodes.filter((n) => (tiers.size === 0 || tiers.has(n.tier))
     && (sources.size === 0 || n.source === null || sources.has(n.source)));
@@ -236,19 +235,23 @@ export function visible(graph, filters, config) {
   if (tagMode !== "off") {
     const uses = new Map();
     for (const n of nodes) for (const tag of new Set(n.tags)) uses.set(tag, (uses.get(tag) || 0) + 1);
+    // The layout reserves a position for hubs even in Small. A chip may
+    // bring them below the threshold without moving any other nodes.
     const shown = (tag) => tagMode === "all"
-      || (uses.get(tag) >= TAG_SMALL_MIN && uses.get(tag) <= TAG_SMALL_MAX);
+      || (uses.get(tag) >= TAG_SMALL_MIN && (filters.layout || uses.get(tag) <= TAG_SMALL_MAX));
     const tagNodes = new Map();
     const tagEdges = [];
     for (const n of nodes) {
       for (const tag of new Set(n.tags)) {
         if (!shown(tag)) continue;
         const id = `tag:${tag}`;
+        const hub = uses.get(tag) > TAG_SMALL_MAX;
         if (!tagNodes.has(id)) {
-          tagNodes.set(id, Object.freeze({ id, title: `#${tag}`, tier: "tag", source: null,
+          const title = hub ? `#${tag} · ${uses.get(tag)}` : `#${tag}`;
+          tagNodes.set(id, Object.freeze({ id, title, tier: "tag", hub, source: null,
             contentType: null, folder: "/", tags: [], date: null, distance: null }));
         }
-        tagEdges.push(Object.freeze({ src: n.id, dst: id, kind: "tag" }));
+        tagEdges.push(Object.freeze({ src: n.id, dst: id, kind: "tag", collapsed: hub }));
       }
     }
     nodes = [...nodes, ...tagNodes.values()];

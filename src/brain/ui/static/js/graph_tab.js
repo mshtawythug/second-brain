@@ -37,7 +37,7 @@ const VISITED_KEY = "brain-ui-graph-visited";
 const SEARCH_DEBOUNCE_MS = 100;
 const JUMP_ZOOM = 2;
 const KEY_HELP = "Arrow keys move between notes; ] and [ step through the neighbours; "
-  + "Enter opens the note; + and - zoom; 0 fits; / searches; Escape goes back.";
+  + "Enter opens a note or lists a tag’s notes. + and - zoom, 0 fits, / searches, Escape goes back.";
 
 /* The segmented control's modes, in order; the Workbench registers itself before
    Plain at the bottom of this module. */
@@ -223,7 +223,11 @@ function build() {
 
   ui = { root, toolbar, modes, depth, search, count, tiers, sources, unconnected,
     unconnectedLabel, links, scope, linkKey, tags, colour, filtersToggle, filtersBadge, host, legend, notice, status, announcer, card, stage, list, body,
-    listView: mountGraphList(list, { onOpen: openNote }) };
+    listView: mountGraphList(list, { onOpen: openNote, onTag: (id) => {
+      if (id) view?.focusNode(id);
+      else view?.clearFocus();
+      showCard(null);
+    } }) };
 
   search.addEventListener("input", () => {
     clearTimeout(searchTimer);
@@ -251,10 +255,11 @@ function makeView() {
   view = createGraphView(ui.host, {
     view: session.mode,
     onOpen: openNote,
-    onSelect: (id) => { showCard(id); hook("onSelect", id); },
+    onClear: () => { ui.listView.focus(null); showCard(null); },
+    onSelect: (id) => { ui.listView.focus(id); showCard(id); hook("onSelect", id); },
     onHover: (id) => hook("onHover", id),
     onStatus: (phase) => { ui.status.textContent = phase === "layout" ? "Laying out…" : ""; },
-    onFocus: (id, text) => { ui.announcer.textContent = text; hook("onFocus", id); },
+    onFocus: (id, text) => { ui.listView.focus(id); ui.announcer.textContent = text; hook("onFocus", id); },
   });
   if (!view) {
     /* No canvas (§2.12): the list is the graph, opened, with a sentence. */
@@ -304,7 +309,8 @@ function buildColour() {
    are laid out), so it re-lays out, keeping the positions of every survivor. */
 const TAG_LABELS = Object.freeze({ off: "Off", small: "Small", all: "All" });
 const TAG_TITLES = Object.freeze({ off: "No tag nodes",
-  small: `Tags used by ${M.TAG_SMALL_MIN}–${M.TAG_SMALL_MAX} notes`, all: "Every tag" });
+  small: `Tags used by ${M.TAG_SMALL_MIN}–${M.TAG_SMALL_MAX} notes`,
+  all: `Focus tags used by more than ${M.TAG_SMALL_MAX} notes to show their links` });
 function buildTags() {
   ui.tags.replaceChildren(el("span", "graph-group-label", "Tags"));
   for (const mode of M.TAG_MODES) {
@@ -314,6 +320,7 @@ function buildTags() {
       if (session.graph && session.graph.nodes.length) draw({ keepPositions: true });
     });
     button.title = TAG_TITLES[mode];
+    button.setAttribute("aria-description", button.title);
     ui.tags.append(button);
   }
 }
@@ -550,10 +557,13 @@ function applyFilters() {
   syncChips();
   if (!session.graph || !session.graph.nodes.length) return;
   const f = filters();
+  if (config().plain) { view?.clearFocus(); showCard(null); }
   if (view) view.setFilters(f);
   const shown = M.visible(session.graph, f, config());
   ui.scope.textContent = scopeText(session.graph, session.mode === "workbench");
-  const degree = M.degree(shown);
+  const notes = shown.nodes.filter((n) => n.tier !== "tag");
+  const edges = shown.edges.filter((e) => e.kind !== "tag");
+  const degree = M.degree({ nodes: notes, edges });
   const lines = payloadNotices(session.graph);
   /* "No notes match these filters." only when a chip actually filters (§2.12);
      an unlinked corpus draws its nodes and a rooted view keeps its root
@@ -577,9 +587,9 @@ function applyFilters() {
   } else {
     setNotice(lines);
   }
-  const links = shown.edges.length;
+  const links = edges.length;
   ui.host.setAttribute("aria-label",
-    `Graph of ${shown.nodes.length} note${shown.nodes.length === 1 ? "" : "s"} and ${links} link${links === 1 ? "" : "s"}`);
+    `Graph of ${notes.length} note${notes.length === 1 ? "" : "s"} and ${links} link${links === 1 ? "" : "s"}`);
   ui.listView.render(shown.nodes, (id) => degree.get(id) || 0);
   restyle(shown);
   hook("render", hookContext(), shown);
@@ -614,6 +624,7 @@ function restyle(shown) {
   }
   ui.linkKey.replaceChildren();
   linkLegend(ui.linkKey, session.graph, drawn, ui.links.hidden ? null : linkMode());
+  ui.listView.appendPicker(ui.linkKey);
 }
 
 /* -------------------------------------------------------------- search --- */
@@ -621,10 +632,13 @@ function applySearch(value, { jump = false } = {}) {
   session.query = value;
   if (!session.graph) return;
   const shown = M.visible(session.graph, filters(), config());
-  const result = M.search(shown.nodes, value);
+  const result = M.search(shown.nodes.filter((n) => n.tier !== "tag"), value);
   if (view) view.setSearch(result);
   ui.count.textContent = result.matches ? M.matchCountText(result.count) : "";
-  if (jump && result.target && view) view.focusNode(result.target, { zoom: JUMP_ZOOM });
+  if (jump && result.target && view) {
+    ui.listView.focus(result.target);
+    view.focusNode(result.target, { zoom: JUMP_ZOOM });
+  }
 }
 
 function clearSearch() {
@@ -638,7 +652,15 @@ function clearSearch() {
 
 /* ------------------------------------------------------------ open note --- */
 async function openNote(id) {
-  if (!id || id.startsWith("tag:")) return;
+  if (!id) return;
+  if (id.startsWith("tag:")) {
+    ui.listView.focus(id);
+    view?.focusNode(id);
+    session.listOpen = true;
+    syncList();
+    $("graph-tag-focus-picker")?.focus();
+    return;
+  }
   markVisited(id);
   const { openNote: open } = await import("/static/js/inspector.js");
   document.querySelector('.tab[data-tab="notes"]').click();
@@ -649,9 +671,9 @@ function showCard(id) {
   ui.card.replaceChildren();
   ui.card.toggleAttribute("hidden", !id);
   if (!id || !session.graph) return;
-  const node = session.graph.byId.get(id);
+  const node = session.graph.byId.get(id) || view?.visibleNodes().find((n) => n.id === id);
   if (!node) { ui.card.toggleAttribute("hidden", true); return; }
-  const button = el("button", "ghost-btn graph-open", "Open note");
+  const button = el("button", "ghost-btn graph-open", node.tier === "tag" ? "List notes" : "Open note");
   button.type = "button";
   button.addEventListener("click", () => openNote(id));
   ui.card.append(el("strong", "graph-card-title", node.title), button);

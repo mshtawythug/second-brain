@@ -373,3 +373,149 @@ def test_a_resize_resizes_the_backing_store_and_refits(page_for: Any) -> None:
     assert backing == [after["w"] * 2, after["h"] * 2]
     assert _inside_padding(after), after["nodes"]
     assert after["cam"] != before["cam"]
+
+
+def _tag_boundary(page_for: Any, *, touch: bool = False) -> Any:
+    nodes = [
+        H.node(H.nid(i), f"Topic {i}", tags=["focus", "focus"] if i < 21 else [],
+               source="primary" if i < 20 else "other")
+        for i in range(22)
+    ]
+    edges = [{"src": H.nid(0), "dst": H.nid(21), "kind": "wiki"}]
+    pg = page_for(H.Api(graph=H.payload(nodes, edges)), has_touch=touch).pg
+    H.open_tab(pg)
+    pg.click('.graph-modes [data-value="plain"]')
+    pg.wait_for_function(H.READY)
+    pg.click('.graph-tags [data-value="all"]')
+    pg.wait_for_function(H.READY)
+    return pg
+
+
+def _spokes(pg: Any, expected: int) -> None:
+    pg.evaluate("async () => { window.__graph = await import('/static/js/graph_tab.js'); }")
+    pg.wait_for_function(
+        "n => window.__graph.currentView().debug().edges.filter("
+        "e => e.kind === 'tag' && e.alpha !== null).length === n",
+        arg=expected, timeout=3000,
+    )
+
+
+def test_plain_collapsed_hub_keyboard_and_list(page_for: Any) -> None:
+    pg = _tag_boundary(page_for)
+    _spokes(pg, 0)
+    choose = pg.locator("#graph-tag-focus-picker")
+    assert choose.is_visible()
+    assert H.debug(pg)["forces"]["linkCount"] == 1
+    assert "#focus · 21" in [label["text"] for label in H.debug(pg)["labels"]]
+    choose.focus()
+    pg.keyboard.press("Enter")
+    pg.keyboard.press("End")
+    pg.keyboard.press("Enter")
+    assert "#focus · 21" in choose.inner_text()
+    _spokes(pg, 21)
+    pg.focus("#tab-graph .graph-host")
+    pg.keyboard.press("Enter")
+    assert pg.locator(".graph-table tbody tr").count() == 21
+    assert pg.is_visible(".graph-table")
+    choose.click()
+    pg.get_by_role("option", name="All notes").click()
+    assert pg.locator(".graph-table tbody tr").count() == 22
+    pg.click("#graph-list-toggle")
+    _spokes(pg, 0)
+
+
+def test_plain_filters_cross_tag_cap_and_reset(page_for: Any) -> None:
+    pg = _tag_boundary(page_for)
+    source = pg.locator('.graph-sources [data-value="primary"]')
+    assert source.is_visible()
+    before = H.node_at(pg, H.nid(0))
+    source.click()
+    _spokes(pg, 20)
+    assert H.node_at(pg, H.nid(0)) == pytest.approx(before)
+    assert H.debug(pg)["forces"]["linkCount"] == 1
+    assert pg.inner_text(".graph-filter-count") == "1 link filtered out"
+    assert pg.inner_text(".graph-filters-badge") == "2"
+    pg.click('.graph-tags [data-value="small"]')
+    pg.wait_for_function(H.READY)
+    _spokes(pg, 20)
+    source.click()
+    _spokes(pg, 0)
+    assert not any(n["id"].startswith("tag:") for n in H.debug(pg)["nodes"])
+    pg.click('.graph-tags [data-value="all"]')
+    pg.wait_for_function(H.READY)
+    pg.click("#graph-tag-focus-picker")
+    pg.get_by_role("option", name="#focus · 21").click()
+    _spokes(pg, 21)
+    source.click()
+    source.click()
+    _spokes(pg, 0)
+
+
+def test_plain_search_and_folded_chips(page_for: Any) -> None:
+    pg = page_for().pg
+    pg.set_viewport_size({"width": 390, "height": 844})
+    H.open_tab(pg)
+    pg.click('.graph-modes [data-value="plain"]')
+    pg.wait_for_function(H.READY)
+    assert pg.is_hidden(".graph-tiers") and pg.is_visible(".graph-search-input")
+    pg.fill(".graph-search-input", "Budget")
+    pg.wait_for_function("() => document.querySelector('#graph-count').textContent === '1 match'")
+    assert H.debug(pg)["searchMatches"] == [H.nid(2)]
+    pg.click("#graph-filters-toggle")
+    assert pg.is_visible(".graph-sources") and pg.is_hidden(".graph-colour")
+    pg.click('.graph-tiers [data-value="vault"]')
+    pg.click('.graph-sources [data-value="manual"]')
+    assert pg.inner_text(".graph-filters-badge") == "2"
+    pg.click("#graph-list-toggle")
+    assert pg.locator(".graph-table tbody .graph-link").all_inner_texts() == [
+        "Planning Sync", "Roadmap Draft", "Hiring Plan",
+    ]
+
+
+def test_plain_touch_focus_and_escape(page_for: Any) -> None:
+    pg = _tag_boundary(page_for, touch=True)
+    _spokes(pg, 0)
+    x, y = H.node_at(pg, "tag:focus")
+    pg.mouse.move(x, y)
+    pg.wait_for_function("() => window.__graph.currentView().debug().hoveredId === 'tag:focus'")
+    _spokes(pg, 0)
+    pg.touchscreen.tap(x, y)
+    _spokes(pg, 21)
+    assert pg.locator(".graph-card-title").inner_text() == "#focus · 21"
+    pg.keyboard.press("Escape")
+    _spokes(pg, 0)
+    assert pg.is_hidden(".graph-card")
+    pg.touchscreen.tap(x, y)
+    pg.get_by_role("button", name="List notes").tap()
+    assert pg.locator(".graph-table tbody tr").count() == 21
+
+
+def test_plain_all_without_tags_has_no_picker(page_for: Any) -> None:
+    graph = H.small_graph()
+    for note in graph["nodes"]:
+        note["tags"] = []
+    pg = page_for(H.Api(graph=graph)).pg
+    H.open_tab(pg)
+    pg.click('.graph-modes [data-value="plain"]')
+    pg.wait_for_function(H.READY)
+    pg.click('.graph-tags [data-value="all"]')
+    pg.wait_for_function(H.READY)
+    assert pg.is_hidden("#graph-tag-focus-picker")
+    assert not any(n["id"].startswith("tag:") for n in H.debug(pg)["nodes"])
+
+
+def test_plain_focus_tag_while_layout_is_pending(page_for: Any) -> None:
+    """A picker change during pre-settle must survive until the overlay exists."""
+    pg = _tag_boundary(page_for)
+    state = pg.evaluate("""() => {
+      document.querySelector('.graph-tags [data-value=all]').click();
+      const picker = document.querySelector('#graph-tag-focus');
+      picker.value = 'tag:focus';
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+      return document.querySelector('#tab-graph .graph-canvas').dataset.state;
+    }""")
+    assert state == "layout"
+    pg.wait_for_function(H.READY)
+    _spokes(pg, 21)
+    assert H.debug(pg)["focusedId"] == "tag:focus"
+    assert "#focus · 21" in pg.inner_text("#graph-tag-focus-picker")

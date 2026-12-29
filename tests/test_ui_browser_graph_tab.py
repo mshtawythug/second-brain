@@ -379,8 +379,8 @@ def test_local_with_no_note_open_says_so(page_for: Any) -> None:
     _wait_notice(page.pg, "Open a note to see its local graph.")
 
 
-def test_plain_adds_tag_nodes_and_hides_the_chips(page_for: Any) -> None:
-    """BT Plain: notes plus ``#tag`` nodes; the tier/source chips do not apply.
+def test_plain_adds_tag_nodes_and_shows_the_chips(page_for: Any) -> None:
+    """BT Plain: notes plus ``#tag`` nodes; the tier/source chips apply.
 
     GS-00 ruling (§2.14): tag nodes are off by default, behind the Tags chip.
     """
@@ -396,7 +396,7 @@ def test_plain_adds_tag_nodes_and_hides_the_chips(page_for: Any) -> None:
 
     assert not any(i.startswith("tag:") for i in before)
     assert {"tag:planning", "tag:retro"} <= ids
-    assert page.pg.is_hidden("#tab-graph .graph-tiers")
+    assert page.pg.is_visible("#tab-graph .graph-tiers")
 
 
 def test_the_list_view_is_the_text_alternative(page_for: Any) -> None:
@@ -772,8 +772,8 @@ def test_the_toolbar_keeps_deliberate_rows_from_1280(
     group for a real corpus, so at >=1280 px the fixed-width controls share row
     one (mode, search, Show unconnected, Links, Colour by, the tools) and the
     groups that grow with the corpus (Tier, Source) take row two, even at 1599 with
-    one source, where Tier alone would fit row one. Plain, with no Tier or Source,
-    stays one row. Nothing folds above 780."""
+    one source, where Tier alone would fit row one. Plain substitutes Tags for Colour by.
+    Nothing folds above 780."""
     # Workbench always uses the full graph, so offer it the same five sources.
     api = _five_source_api(0 if mode == "workbench" else 33_288, sources)
     page = page_for(api, viewport={"width": width, "height": 900})
@@ -791,11 +791,10 @@ def test_the_toolbar_keeps_deliberate_rows_from_1280(
     assert page.pg.is_hidden("#graph-filters-toggle"), "nothing folds above 780"
     first = {k for k, r in rows.items() if r == 0}
     if mode == "plain":
-        assert set(rows.values()) == {0}, rows
         assert {"graph-tags", "graph-switch", "graph-tools", "graph-links"} <= first, rows
-        return
     assert set(rows.values()) == {0, 1}, rows
-    assert {"graph-modes", "graph-search", "graph-colour", "graph-tools"} <= first, rows
+    colour = "graph-tags" if mode == "plain" else "graph-colour"
+    assert {"graph-modes", "graph-search", colour, "graph-tools"} <= first, rows
     if mode == "global":
         assert {"graph-switch", "graph-links"} <= first, rows
     assert rows["graph-tiers"] == 1 and rows["graph-sources"] == 1, rows
@@ -970,14 +969,15 @@ def test_phone_workbench_hover_keeps_the_relation_count_visible(page_for: Any) -
 
 
 @pytest.mark.parametrize("width", [781, 1024, 1279])
-def test_plain_toolbar_on_tablets_is_one_row(page_for: Any, width: int) -> None:
+def test_plain_toolbar_on_tablets_wraps_filters_below_tools(page_for: Any, width: int) -> None:
     page = page_for(_five_source_api(33_288), viewport={"width": width, "height": 900})
     H.open_tab(page.pg)
     page.pg.click('#tab-graph .graph-modes [data-value="plain"]')
     _wait_hidden(page.pg, 33_288)
     page.pg.wait_for_selector("#tab-graph .graph-tags")
     rows = _rows_of(page.pg)
-    assert set(rows.values()) == {0}, rows
+    assert rows["graph-modes"] == rows["graph-tools"] == rows["graph-search"] == 0, rows
+    assert 1 <= rows["graph-tiers"] <= rows["graph-sources"] <= 3, rows
     assert page.pg.is_hidden("#graph-filters-toggle")
     assert page.pg.eval_on_selector(
         "#tab-graph .graph-toolbar", "bar => bar.scrollWidth <= innerWidth")
@@ -1132,13 +1132,17 @@ def test_gs01_links_legend_clears_the_canvas_and_survives_list(page_for: Any, wi
 
 
 @pytest.mark.parametrize("touch", [False, True])
-def test_gs01_global_at_1280_reserves_room_for_wider_font_metrics(
-    page_for: Any, touch: bool,
+@pytest.mark.parametrize("mode", ["global", "plain"])
+def test_gs01_at_1280_reserves_room_for_wider_font_metrics(
+    page_for: Any, touch: bool, mode: str,
 ) -> None:
     page = page_for(_five_source_api(33_288), viewport={"width": 1280, "height": 900},
                     has_touch=touch)
     pg = page.pg
     H.open_tab(pg)
+    if mode == "plain":
+        pg.click(".graph-modes [data-value=plain]")
+        _wait_hidden(pg, 33_288)
     # A fixed allowance per letter reproduces the wrapping seen with wider
     # Linux font metrics, regardless of which fonts are installed locally.
     pg.add_style_tag(content=".graph-toolbar, .graph-toolbar * { letter-spacing: .65px }")

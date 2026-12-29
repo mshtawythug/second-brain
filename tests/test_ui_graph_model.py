@@ -70,7 +70,7 @@ eq(pick(C.global), [null, 0.9, 4.5, 0.05, 280, true, true, false, true, true, 2,
 eq(pick(C.workbench), [null, 0.9, 4.5, 0.05, 280, true, false, false, true, true, 2, 0.85, 12,
   8, 1.3, 20, 1.0, 6, 0.25], "workbench");
 /* GS-00 rulings: Plain hides orphans by default and gets hub budget labels (1.5×, GS-00b). */
-eq(pick(C.plain), [null, 0.9, 4.5, 0.05, 280, true, true, false, false, false, 1, 0.5, 10,
+eq(pick(C.plain), [null, 0.9, 4.5, 0.05, 280, true, true, false, true, true, 1, 0.5, 10,
   null, 1.5, 20, 0.6, 1, 1], "plain");  // GS-00b NIT-5: Plain hubs at 1.5x
 eq([C.rail.labelNeighbours, C.local.labelNeighbours, C.global.labelNeighbours,
     C.plain.labelNeighbours, C.workbench.labelNeighbours],
@@ -156,8 +156,8 @@ eq(plainV.edges.filter((e) => e.kind === "tag").length, 3, "one tag edge per (no
 ok(!M.visible(g, noFilter, C.global).nodes.some((n) => n.tier === "tag"),
    "no tag nodes outside Plain");
 eq(ids(M.visible(g, { tiers: new Set(["vault"]), sources: new Set(["gmail"]),
-   showUnconnected: true }, C.plain)).filter((i) => !i.startsWith("tag:")), [A, B, Cc, D, E],
-   "Plain ignores the chips");
+   showUnconnected: true }, C.plain)).filter((i) => !i.startsWith("tag:")), [D],
+   "Plain combines tier and source, including null source");
 /* Code review M1 (§2.12): an unlinked corpus is drawn as its nodes, as dots, even
    with "Show unconnected" off; a rooted view never hides its own root. */
 const unlinked = M.normalise({ ...payload, edges: [], corpus_linked: false });

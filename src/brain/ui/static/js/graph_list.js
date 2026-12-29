@@ -8,6 +8,7 @@
  */
 
 import { el } from "/static/js/dom.js";
+import { upgradeSelect } from "/static/js/picker.js";
 
 const PAGE = 50;
 /* [heading, class]: Folder and Source drop out of a narrow pane (graph_view.css),
@@ -15,7 +16,7 @@ const PAGE = 50;
 const COLUMNS = [["Title", ""], ["Folder", "graph-col-wide"], ["Tier", ""],
   ["Source", "graph-col-wide"], ["Links", ""], ["Date", "graph-col-date"]];
 
-export function mountGraphList(host, { onOpen }) {
+export function mountGraphList(host, { onOpen, onTag }) {
   const table = el("table", "graph-table");
   table.append(el("caption", "graph-table-caption", "Notes in the graph, most linked first"));
   const head = el("thead");
@@ -34,6 +35,17 @@ export function mountGraphList(host, { onOpen }) {
   scroller.append(table);
   host.append(scroller, more);
 
+  // The same picker works over the canvas and its text alternative. A
+  // choice lights the spokes and restricts only the table to member notes.
+  const control = el("div", "graph-tag-focus");
+  const select = el("select");
+  select.dataset.upgrade = "picker";
+  select.id = "graph-tag-focus";
+  select.setAttribute("aria-label", "Focus tag");
+  select.dataset.filterNoun = "tags";
+  control.append(el("span", "", "Focus tag"), select);
+  const picker = upgradeSelect(select);
+  let all = [];
   let rows = [];
   let shown = 0;
 
@@ -64,14 +76,44 @@ export function mountGraphList(host, { onOpen }) {
 
   more.addEventListener("click", page);
 
+  function show(id) {
+    const tag = id ? id.slice(4) : null;
+    rows = tag === null ? all : all.filter(({ node }) => node.tags.includes(tag));
+    shown = 0;
+    body.replaceChildren();
+    page();
+  }
+
+  function focus(id) {
+    const next = id && id.startsWith("tag:") ? id : "";
+    if (select.value === next) return;
+    select.value = next;
+    show(select.value);
+  }
+
+  select.addEventListener("change", () => {
+    show(select.value);
+    onTag(select.value);
+  });
+
   return {
+    focus,
+    appendPicker(legend) {
+      if (select.options.length > 1) legend.append(control);
+    },
     render(nodes, linksOf) {
-      rows = nodes.filter((n) => n.tier !== "tag")
+      const tags = nodes.filter((n) => n.tier === "tag")
+        .sort((a, b) => b.hub - a.hub || a.title.localeCompare(b.title));
+      picker.close(false);
+      const options = document.createDocumentFragment();
+      options.append(new Option("All notes", ""));
+      for (const n of tags) options.append(new Option(n.title, n.id));
+      select.replaceChildren(options);
+      picker.refresh();
+      all = nodes.filter((n) => n.tier !== "tag")
         .map((node) => ({ node, links: linksOf(node.id) }))
         .sort((a, b) => b.links - a.links || a.node.title.localeCompare(b.node.title));
-      shown = 0;
-      body.replaceChildren();
-      page();
+      show("");
     },
   };
 }

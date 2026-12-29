@@ -123,6 +123,12 @@ top three shared-participant links. All requests every eligible link. The graph
 still has size limits. A message above the graph or list reports cuts. The legend
 counts links hidden by the choice separately from links filtered out.
 
+Plain keeps its monochrome look and now supports search, Tier and Source.
+Under Tags, Small shows tags on 2–20 matching notes. All includes singletons
+and folds tags on more than 20 notes into counted hubs. Choose **Focus tag**
+to see those connections and restrict List to the tag’s notes. Escape clears
+focus. Tier and Source wrap below the main controls on tablets and desktops.
+
 When the drawing omits notes or links, Workbench checks the full graph you
 can access with the current filters. It shows exact counts and the selected
 note’s five strongest partners. Evidence, Suspicious and Missing without a
@@ -303,8 +309,8 @@ the drawing. If the check fails, retry from the inspector.
   Filters badge counts "All links" and a changed Tags choice. The hover tooltip lists 8 relations,
   then "+N more". On phones that count stays in view, and the legend shows how many links are hidden.
   At ≥1280 px, Global, Local and Workbench keep the tools on the first toolbar row and put Tier and
-  Source on a second row just below it. Depth comes first in Local. Plain has larger hub labels and
-  keeps a single toolbar row at ≥781 px. Filters fold only at ≤780 px.
+  Source on a second row just below it. Depth comes first in Local. Plain has larger hub labels.
+  Its Tier and Source controls now follow the other modes. Filters fold only at ≤780 px.
   Hub labels are measured at the weight they are drawn at, so they no longer overlap or run off a
   phone's edge.
 
