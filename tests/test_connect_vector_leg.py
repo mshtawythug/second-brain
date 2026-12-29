@@ -34,6 +34,7 @@ from tests.hnsw_fixtures import (
     apply_planner_pressure,
     build_hnsw_index,
     current_scan_settings,
+    default_scan_settings,
     floor_hitting_distance_exactly,
     insert_ineligible_twins,
     plan_text,
@@ -186,12 +187,13 @@ def test_settings_do_not_leak_from_embedding_affinity(
 ) -> None:
     ids = [_make_doc(test_db, fake_embedder, i) for i in range(3)]
     _affinity(test_db, ids[0])
-    assert current_scan_settings(test_db) == ("40", "off", "on")
+    assert current_scan_settings(test_db) == default_scan_settings(test_db)
     with test_db.transaction():
         test_db.execute("SET LOCAL hnsw.ef_search = 77")
+        test_db.execute("SET LOCAL hnsw.iterative_scan = off")
         _affinity(test_db, ids[0])
         assert current_scan_settings(test_db) == ("77", "off", "on")
-    assert current_scan_settings(test_db) == ("40", "off", "on")
+    assert current_scan_settings(test_db) == default_scan_settings(test_db)
 
 
 def _make_doc(conn: psycopg.Connection[Any], embedder: FakeEmbedder, i: int) -> str:

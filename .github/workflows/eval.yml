@@ -15,7 +15,7 @@
 #
 #   * PINNED Apache AGE image, same as benchmark.yml. One of the eval-marked
 #     tests (test_graphrag_concept_gate) reaches the AGE-backed graph layer, so
-#     we bring up the custom PG16 + pgvector 0.8.7 + AGE image via
+#     we bring up the custom PG16 + pgvector 1.0.0 + AGE image via
 #     docker-compose.age-test.yml (port 5434, db `second_brain_test`) — the same
 #     instance the local test suite uses. A GitHub Actions `services:` block
 #     can't `build:` an image inline, so compose is used instead of a service

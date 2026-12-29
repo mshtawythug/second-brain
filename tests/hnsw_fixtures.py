@@ -99,6 +99,21 @@ class SettingsProbe:
         return getattr(self._inner, name)
 
 
+def default_scan_settings(conn: psycopg.Connection[Any]) -> tuple[str, str, str]:
+    """Expected defaults from the server package, independent of session settings.
+
+    The loaded library controls the GUC even when an existing database still
+    has an older SQL extension. Query only after testing first-use behavior.
+    """
+    row = conn.execute(
+        "SELECT default_version FROM pg_available_extensions WHERE name = 'vector'"
+    ).fetchone()
+    assert row and row[0], "pgvector is missing from the test image"
+    major = int(row[0].split(".")[0])
+    assert major in (0, 1), f"verify HNSW scan defaults for pgvector {row[0]}"
+    return ("40", "strict_order" if major == 1 else "off", "on")
+
+
 def current_scan_settings(conn: psycopg.Connection[Any]) -> tuple[Any, ...]:
     """The three design-D settings as the connection sees them now."""
     row = conn.execute(

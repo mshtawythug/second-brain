@@ -20,7 +20,7 @@ from brain.hnsw_scan import (
     scan_settings,
     scoped_settings,
 )
-from tests.hnsw_fixtures import current_scan_settings
+from tests.hnsw_fixtures import current_scan_settings, default_scan_settings
 
 
 def _load_pgvector(conn: psycopg.Connection[Any]) -> None:
@@ -65,7 +65,7 @@ def test_scoped_settings_do_not_leak_from_an_autocommit_connection(
 ) -> None:
     _load_pgvector(test_db)
     before = current_scan_settings(test_db)
-    assert before == ("40", "off", "on")  # pgvector's and Postgres's defaults
+    assert before == default_scan_settings(test_db)  # pgvector's and Postgres's defaults
     with scoped_settings(test_db, RELAXED_SCAN_SETTINGS):
         pass
     assert current_scan_settings(test_db) == before
@@ -86,7 +86,7 @@ def test_scoped_settings_restore_inside_the_callers_transaction(
             assert current_scan_settings(test_db)[0] == "1000"
         assert current_scan_settings(test_db) == before
         assert before[:2] == ("77", "relaxed_order")
-    assert current_scan_settings(test_db) == ("40", "off", "on")
+    assert current_scan_settings(test_db) == default_scan_settings(test_db)
 
 
 def test_scoped_settings_revert_when_the_block_raises(
@@ -103,7 +103,7 @@ def test_scoped_settings_revert_when_the_block_raises(
         with pytest.raises(_Boom), scoped_settings(test_db, STRICT_SCAN_SETTINGS):
             raise _Boom
         assert current_scan_settings(test_db) == before
-    assert current_scan_settings(test_db) == ("40", "off", "on")
+    assert current_scan_settings(test_db) == default_scan_settings(test_db)
 
 
 def test_scoped_settings_restore_on_a_fresh_session_before_pgvector_is_loaded(
@@ -116,7 +116,7 @@ def test_scoped_settings_restore_on_a_fresh_session_before_pgvector_is_loaded(
     with psycopg.connect(TEST_DATABASE_URL, autocommit=True) as fresh, fresh.transaction():
         with scoped_settings(fresh, RELAXED_SCAN_SETTINGS):
             _load_pgvector(fresh)
-        assert current_scan_settings(fresh) == ("40", "off", "on")
+        assert current_scan_settings(fresh) == default_scan_settings(fresh)
 
 
 @pytest.mark.parametrize("count", [1, 2])

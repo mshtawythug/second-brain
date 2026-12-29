@@ -41,7 +41,7 @@ from brain.search import CANDIDATE_LIMIT, hybrid_search
 from brain.search_predicate import SearchPredicate, build_predicate
 from brain.search_vector_leg import vector_leg_sql
 from tests.conftest import FakeEmbedder
-from tests.hnsw_fixtures import floor_hitting_distance_exactly
+from tests.hnsw_fixtures import default_scan_settings, floor_hitting_distance_exactly
 
 # The production HNSW-capable dimensionality (arctic / voyage).
 _DIM = 1024
@@ -553,7 +553,7 @@ def test_settings_do_not_leak_from_an_autocommit_search(
     before = _settings(test_db)
     hybrid_search(test_db, embedder=fake_embedder, query=_NO_FTS_QUERY, limit=5)
     assert _settings(test_db) == before
-    assert before[1] == "off"  # pgvector's default; the leg's relaxed_order is gone
+    assert before == default_scan_settings(test_db)
 
 
 def test_settings_do_not_leak_inside_the_callers_transaction(
@@ -575,7 +575,7 @@ def test_settings_do_not_leak_inside_the_callers_transaction(
         assert _settings(test_db) == before
         assert before[:2] == ("77", "strict_order")
     assert _settings(test_db) == session_before
-    assert session_before[:2] == ("40", "off")
+    assert session_before == default_scan_settings(test_db)
 
 
 def test_settings_restore_on_a_fresh_session_before_pgvector_is_loaded(
@@ -588,7 +588,7 @@ def test_settings_restore_on_a_fresh_session_before_pgvector_is_loaded(
 
     with psycopg.connect(TEST_DATABASE_URL, autocommit=True) as fresh, fresh.transaction():
         hybrid_search(fresh, embedder=fake_embedder, query=_NO_FTS_QUERY, limit=5)
-        assert _settings(fresh) == ("40", "off", "on")
+        assert _settings(fresh) == default_scan_settings(fresh)
 
 
 @pytest.mark.fresh_schema

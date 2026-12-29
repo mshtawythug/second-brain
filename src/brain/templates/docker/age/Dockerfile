@@ -17,7 +17,7 @@
 #   PG16 server headers, so the resulting .so/.control/.sql match the server exactly.
 #
 # Pins (immutable):
-#   - Base: pgvector/pgvector:0.8.7-pg16   (PG16 + pgvector 0.8.7)
+#   - Base: pgvector/pgvector:1.0.0-pg16   (PG16 + pgvector 1.0.0)
 #   - AGE : release tag PG16/v1.5.0-rc0    (commit 0048900f372d4dfd5c236f78b8a8453bcdbb458e)
 #           NOTE: upstream Apache AGE has NO GA PG16 tag. `PG16/v1.5.0-rc0` is the
 #           latest released PG16 tag (the only newer one is `PG16/v1.6.0-rc0`). It is
@@ -25,7 +25,7 @@
 #
 # BUMPING THE BASE IMAGE — the FROM line alone is NEVER enough.
 #   The published image TAG encodes both pins:
-#       pg16-v<AGE_REF version>-pgv<pgvector version>   e.g. pg16-v1.5.0-rc0-pgv0.8.7
+#       pg16-v<AGE_REF version>-pgv<pgvector version>   e.g. pg16-v1.5.0-rc0-pgv1.0.0
 #   docker-compose.age-test.yml (and CI, which does `docker compose pull` FIRST and
 #   only falls back to `build:` when the pull FAILS) resolves that tag. So if you
 #   change this FROM without changing the tag, the pull SUCCEEDS, the old image is
@@ -43,7 +43,7 @@
 # `LOAD 'age';` bootstrap used by `brain init` / `connect`. It can be enabled
 # optionally for performance (see docs/specs/2026-05-20-graphrag-age-image.md).
 
-FROM pgvector/pgvector:0.8.7-pg16
+FROM pgvector/pgvector:1.0.0-pg16
 
 # Pinned Apache AGE source. AGE_COMMIT is the immutable checkout; AGE_REF is the
 # release tag it must resolve to — verified at build time so the build FAILS if the
@@ -88,8 +88,8 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/*
 
 LABEL org.opencontainers.image.title="second-brain-pg16-age-pgvector" \
-      org.opencontainers.image.description="PostgreSQL 16 + pgvector 0.8.7 + pgcrypto + Apache AGE 1.5.0-rc0 for second-brain GraphRAG" \
-      org.opencontainers.image.base.name="pgvector/pgvector:0.8.7-pg16" \
+      org.opencontainers.image.description="PostgreSQL 16 + pgvector 1.0.0 + pgcrypto + Apache AGE 1.5.0-rc0 for second-brain GraphRAG" \
+      org.opencontainers.image.base.name="pgvector/pgvector:1.0.0-pg16" \
       brain.age.ref="PG16/v1.5.0-rc0" \
       brain.age.commit="0048900f372d4dfd5c236f78b8a8453bcdbb458e" \
-      brain.pgvector.version="0.8.7"
+      brain.pgvector.version="1.0.0"

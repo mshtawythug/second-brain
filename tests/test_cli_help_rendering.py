@@ -8,7 +8,7 @@ developer machine. ``tests/__init__.py`` neutralises it using Typer's own
 ``_TYPER_FORCE_DISABLE_TERMINAL`` hatch, before anything imports Typer.
 
 Why these tests exist rather than trusting the one-liner: that hatch is a
-*private* Typer API and the dependency pin is a range (``typer>=0.26,<0.30``).
+*private* Typer API and the dependency pin is a range (``typer>=0.26,<0.31``).
 If an upgrade renames or drops it, the hatch would silently stop working and
 those 20 tests would fail again with the same opaque
 ``assert '--port' in '\\x1b[1m...'`` message that cost a release. These two

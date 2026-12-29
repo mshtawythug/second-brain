@@ -61,7 +61,7 @@ document's row (`FOR KEY SHARE`) before they touch the graph. Details:
 
 GraphRAG is on by default after `brain setup` (the one-liner installer). The
 packaged `docker-compose.yml` template provisions a custom Postgres image —
-`second-brain-age:pg16-v1.5.0-rc0-pgv0.8.7` (PostgreSQL 16 + pgvector 0.8.7 +
+`second-brain-age:pg16-v1.5.0-rc0-pgv1.0.0` (PostgreSQL 16 + pgvector 1.0.0 +
 pgcrypto + Apache AGE 1.5.0-rc0), built from
 `src/brain/templates/docker/age/Dockerfile` — and `brain init` bootstraps the
 AGE extension and the recomputable graph mirror automatically.
@@ -127,6 +127,20 @@ The same surface is available to any MCP client (Claude Desktop, Claude Code, an
 `brain_graphrag_search`, `brain_graphrag_themes`, `brain_graphrag_entity`,
 `brain_graphrag_build`, `brain_graphrag_remove`, and `brain_graphrag_communities_build` MCP tools.
 
+## pgvector 1.0
+
+The new full-profile image targets PostgreSQL 16 on Debian Trixie. The
+[upstream upgrade notes](https://github.com/pgvector/pgvector/blob/v1.0.0/README.md#10)
+explain the change to iterative HNSW scans and the IVFFlat probe default.
+Search, Related and Connect set their own transaction-scoped scan modes.
+
+For an existing volume, back up first and test the change on a restored copy.
+A change of operating system can affect locale-dependent indexes even when
+the PostgreSQL major stays the same. Check for collation version warnings
+and resolve any affected indexes before switching over. Replacing the image
+does not update the SQL extension installed in an existing database.
+Plan that separately and verify the installed version after the change.
+
 ## Upgrading an existing brain to the AGE image
 
 If your brain was installed before 2026-05-22 (or you used the step-by-step
@@ -143,7 +157,7 @@ docker exec second-brain-postgres pg_dump -U brain -Fc -d second_brain \
   > ~/brain-backups/second_brain-precutover-$(date +%Y%m%d-%H%M%S).dump
 
 # 2. Build the AGE image locally. The Dockerfile is packaged in this repo.
-docker build -t second-brain-age:pg16-v1.5.0-rc0-pgv0.8.7 \
+docker build -t second-brain-age:pg16-v1.5.0-rc0-pgv1.0.0 \
   -f src/brain/templates/docker/age/Dockerfile src/brain/templates/docker/age/
 
 # 3. Create a gitignored docker-compose.override.yml that pins the AGE image
@@ -152,7 +166,7 @@ docker build -t second-brain-age:pg16-v1.5.0-rc0-pgv0.8.7 \
 cat > docker-compose.override.yml <<'YAML'
 services:
   postgres:
-    image: second-brain-age:pg16-v1.5.0-rc0-pgv0.8.7
+    image: second-brain-age:pg16-v1.5.0-rc0-pgv1.0.0
 YAML
 
 # 4. Restart the container so Compose picks up the new image.

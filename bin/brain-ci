@@ -259,7 +259,7 @@ apply_ci_environment() {
   #
   # They stay for a different, load-bearing reason: this script's job is to
   # reproduce the CI ENVIRONMENT, and that neutraliser leans on a PRIVATE Typer
-  # API behind a range pin (typer>=0.26,<0.30). If an upgrade renames or drops
+  # API behind a range pin (typer>=0.26,<0.31). If an upgrade renames or drops
   # the hatch, the breakage only manifests where GITHUB_ACTIONS is set. Without
   # these exports, that means: CI red, every developer green — the precise
   # asymmetry this script exists to end. Setting them costs nothing and keeps
