@@ -50,6 +50,7 @@ from typing import Any, Literal
 
 from ..sensitivity import is_confidential
 from ..vault.graph import GraphData, GraphEdge, GraphNode
+from .workbench import FullGraph, WorkbenchQuery, stale_graph
 
 GLOBAL_NODE_CAP = 3000
 GLOBAL_EDGE_CAP = 15000
@@ -296,6 +297,9 @@ def build_payload(
     node_cap: int | None = None,
     edge_cap: int | None = None,
     derived: DerivedMode = DEFAULT_DERIVED,
+    serve_confidential_titles: bool = False,
+    workbench_query: WorkbenchQuery | None = None,
+    checkpoint: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """The wire payload of ``GET /api/graph`` (``root=None``) or the rooted route."""
     if derived not in DERIVED_MODES:
@@ -346,26 +350,50 @@ def build_payload(
     among = [e for e in edges if e.src_document_id in kept_set and e.dst_document_id in kept_set]
     # Mode exclusions count only between shipped nodes. A node the cap dropped
     # takes its hidden edges with it (code review and audit, GS-00 L1 / gap 2).
-    kept_keys = {_edge_key(e) for e in edges}
-    hidden_derived = sum(
+    kept_keys = {_edge_key(e) for e in edges} if derived != "all" else set()
+    hidden_derived = 0 if derived == "all" else sum(
         1 for e in gated
         if e.link_kind == "derived" and _edge_key(e) not in kept_keys
         and e.src_document_id in kept_set and e.dst_document_id in kept_set
     )
-    shipped = sorted(sorted(among, key=_edge_priority(shared_count))[:edge_cap], key=_edge_key)
 
+    def check() -> None:
+        if checkpoint is not None:
+            checkpoint()
+
+    def wire(edge: GraphEdge) -> dict[str, Any]:
+        return _serialise_edge(
+            edge, attributes, serve_confidential_bodies=serve_confidential_bodies,
+        )
+
+    check()
+    analyze = not rooted and derived == "all" and (
+        len(ordered) > node_cap or len(among) > edge_cap
+    )
+    if workbench_query is not None and not analyze:
+        raise stale_graph()
+    rows = [
+        _serialise_node(nodes[i], attributes[i], distance.get(i) if rooted else None)
+        for i in (ordered if analyze else kept)
+    ]
+    extra: dict[str, Any] = {}
+    if analyze:
+        scope = FullGraph(rows, edges, wire, len(kept), corpus_linked, derived_built, check)
+        revision = scope.revision(
+            policy=(serve_confidential_titles, serve_confidential_bodies),
+            caps=(node_cap, edge_cap),
+        )
+        if workbench_query is not None:
+            return scope.analyze(workbench_query, revision)
+        extra["revision"] = revision
+    shipped = sorted(sorted(among, key=_edge_priority(shared_count))[:edge_cap], key=_edge_key)
     return {
+        **extra,
         "scope": "note" if rooted else "all",
         "root": root,
         "depth": depth if rooted else None,
-        "nodes": [
-            _serialise_node(nodes[i], attributes[i], distance.get(i) if rooted else None)
-            for i in kept
-        ],
-        "edges": [
-            _serialise_edge(e, attributes, serve_confidential_bodies=serve_confidential_bodies)
-            for e in shipped
-        ],
+        "nodes": rows[:len(kept)],
+        "edges": [wire(e) for e in shipped],
         "total_nodes": len(ordered),
         "truncated_nodes": len(ordered) - len(kept),
         "truncated_edges": len(edges) - len(shipped),

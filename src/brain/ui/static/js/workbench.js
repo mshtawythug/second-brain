@@ -13,6 +13,10 @@
  * Every string reaches the page through textContent.
  */
 
+import { api } from "/static/js/api.js";
+import { scopeText } from "/static/js/graph_links.js";
+import { readScore, scoreRequest } from "/static/js/workbench_results.js";
+import { derivedLine } from "/static/graph_model.js";
 import { el } from "/static/js/dom.js";
 import { state } from "/static/js/store.js";
 import * as W from "/static/workbench_model.js";
@@ -23,8 +27,8 @@ const NO_RELATIONS = "No relations in this filtered view.";
 
 const wb = {
   lens: "overview", selectedId: null, shown: { nodes: [], edges: [] },
-  diagnostics: new Map(), titles: new Map(), ctx: null, rail: null, inspector: null,
-  status: null,
+  diagnostics: new Map(), ids: new Set(), ctx: null, rail: null, inspector: null,
+  status: null, active: false, pending: null, timer: 0, refreshed: false, capped: false,
 };
 
 function buildPanes(ctx) {
@@ -57,6 +61,7 @@ function buildPanes(ctx) {
   rail.append(status);
   wb.status = status;
   const inspector = el("aside", "graph-inspector");
+  inspector.tabIndex = -1;
   inspector.setAttribute("aria-label", "Graph inspector");
   ctx.ui.body.prepend(rail);
   ctx.ui.body.append(inspector);
@@ -77,13 +82,110 @@ function setLens(name) {
 }
 
 function select(id) {
-  const next = id && wb.diagnostics.has(id) ? id : null;
+  const next = id && wb.ids.has(id) ? id : null;
   if (next === wb.selectedId) return;
   wb.selectedId = next;
   apply();
 }
 
+function cancelScore() {
+  clearTimeout(wb.timer);
+  if (wb.pending) wb.pending.abort();
+  wb.pending = null;
+}
+
+function suspend() {
+  cancelScore();
+  wb.active = false;
+  if (wb.ctx?.view) wb.ctx.view.setLens(null);
+  wb.inspector?.replaceChildren();
+  if (wb.status) wb.status.textContent = "";
+}
+
+function scoreFailed() {
+  wb.status.textContent = "Full results unavailable.";
+  const retry = el("button", "ghost-btn graph-score-retry", "Retry full results");
+  retry.type = "button";
+  retry.addEventListener("click", () => {
+    wb.refreshed = false;
+    wb.rail.querySelector('[aria-pressed="true"]').focus();
+    wb.ctx.refresh();
+  });
+  wb.inspector.replaceChildren(el("p", "graph-inspector-empty", "The drawing is partial."), retry);
+}
+
+function queueScore() {
+  const ctx = wb.ctx;
+  ctx.ui.scope.textContent = scopeText(ctx.graph, true);
+  if (ctx.view) ctx.view.setLens(null);
+  wb.inspector.replaceChildren();
+  if (!ctx.graph.meta.revision || ctx.graph.meta.derivedMode !== "all" || ctx.graph.meta.root) { scoreFailed(); return; }
+  const pending = new AbortController();
+  wb.pending = pending;
+  wb.status.textContent = "Checking the full graph…";
+  // A fast pointer sweep should not schedule one database read per node.
+  wb.timer = setTimeout(async () => {
+    try {
+      const request = scoreRequest(ctx, wb.lens, wb.selectedId);
+      const result = await api(request.path, { signal: pending.signal });
+      if (wb.pending !== pending) return;
+      const { overlay, d } = readScore(result, request, ctx.graph, wb.shown);
+      if (ctx.view) ctx.view.setLens(overlay);
+      renderInspector(d);
+      renderRanking(result);
+      ctx.ui.scope.textContent = scopeText(ctx.graph, false);
+      wb.status.textContent = scoreStatus(result);
+      wb.refreshed = false;
+    } catch (error) {
+      if (wb.pending !== pending) return;
+      if (error.status === 409 && error.code === "stale_graph" && !wb.refreshed) {
+        wb.refreshed = true;
+        ctx.refresh();
+      } else scoreFailed();
+    } finally {
+      if (wb.pending === pending) wb.pending = null;
+    }
+  }, 100);
+}
+
+function scoreStatus(result) {
+  const amount = (n, word, ending = "s") => n.toLocaleString("en-US") + " " + word
+    + (n === 1 ? "" : ending);
+  const lines = [
+    "Full results after filters.",
+    amount(result.visible_nodes, "note") + ", " + amount(result.visible_edges, "link") + ".",
+  ];
+  if (result.matches !== null) {
+    lines.push((result.matches === 0 && W.LENS_EMPTY[wb.lens])
+      || amount(result.matches, "match", "es") + ".");
+  }
+  const more = result.ranked_count - result.ranked.length;
+  if (more > 0) lines.push("Top " + W.LENS_EDGE_BUDGET + " links listed. +" + more.toLocaleString("en-US") + " more.");
+  return lines.join(" ");
+}
+
+function renderRanking(result) {
+  if (!result.ranked.length) return;
+  const list = el("ol", "graph-ranked");
+  for (const row of result.ranked) {
+    const item = el("li");
+    for (const [id, title] of [[row.src, row.src_title], [row.dst, row.dst_title]]) {
+      const button = el("button", "graph-relation", title || "Untitled");
+      button.type = "button";
+      button.addEventListener("click", () => wb.ctx.openNote(id));
+      item.append(button);
+    }
+    item.append(el("span", "graph-relation-kind", derivedLine(row)));
+    list.append(item);
+  }
+  wb.inspector.append(el("h4", "graph-inspector-section", "Ranked links"),
+    el("p", "graph-inspector-empty", "Open either note, including notes outside the drawing."), list);
+}
+
 function apply() {
+  cancelScore();
+  if (!wb.active) return;
+  if (wb.capped) { queueScore(); return; }
   const view = wb.ctx && wb.ctx.view;
   const lens = W.lensActive(wb.lens, { view: wb.shown, diagnostics: wb.diagnostics,
     selectedId: wb.selectedId });
@@ -95,7 +197,7 @@ function apply() {
   const empty = lens.dims && lens.matches === 0 ? W.LENS_EMPTY[wb.lens] : null;
   const line = empty || W.lensCapText(lens);
   if (wb.status && wb.status.textContent !== line) wb.status.textContent = line;
-  renderInspector();
+  renderInspector(d);
 }
 
 /* A relation button selects its note, which rebuilds the inspector for that
@@ -103,16 +205,17 @@ function apply() {
    M2: focus used to fall to <body>). The button itself cannot survive: a note is
    never among its own relations. */
 function selectFromRelation(id) {
+  if (!wb.ids.has(id)) { wb.ctx.openNote(id); return; }
   select(id);
   const title = wb.inspector && wb.inspector.querySelector(".graph-inspector-title");
   if (title) title.focus();
+  else wb.inspector.focus();
 }
 
 /* ------------------------------------------------------------ inspector --- */
-function renderInspector() {
+function renderInspector(d) {
   const box = wb.inspector;
   if (!box) return;
-  const d = wb.selectedId && wb.diagnostics.get(wb.selectedId);
   if (!d) {
     box.replaceChildren(el("h3", "graph-inspector-heading", "Graph inspector"),
       el("p", "graph-inspector-empty", EMPTY));
@@ -154,6 +257,7 @@ function relationButton(r) {
   button.dataset.id = r.id;
   button.append(el("span", "graph-relation-title", r.title),
     el("span", "graph-relation-kind", r.line));
+  if (!wb.ids.has(r.id)) button.append(el("span", "graph-relation-kind", "Open outside the drawing"));
   button.addEventListener("click", () => selectFromRelation(r.id));
   return button;
 }
@@ -169,15 +273,18 @@ export const workbenchMode = Object.freeze({
     /* Nothing from the last visit is trusted before the first render (code
        review L4): a hover before it must not select from stale diagnostics. */
     wb.selectedId = null;
+    wb.ids = new Set();
+    wb.refreshed = false;
     wb.diagnostics = new Map();
     wb.shown = { nodes: [], edges: [] };
     syncRail();
     renderInspector();
   },
+  suspend,
   teardown(ctx) {
+    suspend();
     if (wb.rail) { wb.rail.toggleAttribute("hidden", true); wb.inspector.toggleAttribute("hidden", true); }
     delete ctx.ui.body.dataset.mode;
-    if (ctx.view) ctx.view.setLens(null);
     wb.ctx = null;
   },
   /* Per draw, on the post-filter graph (§2.7). The selection starts on the open
@@ -185,9 +292,13 @@ export const workbenchMode = Object.freeze({
   render(ctx, shown) {
     wb.ctx = ctx;
     wb.shown = shown;
-    wb.diagnostics = W.diagnostics(shown);
+    wb.active = !ctx.ui.root.closest("[hidden]");
+    wb.ids = new Set(shown.nodes.map((node) => node.id));
+    const meta = ctx.graph?.meta;
+    wb.capped = meta && (meta.truncatedNodes > 0 || meta.truncatedEdges > 0);
+    wb.diagnostics = wb.capped ? new Map() : W.diagnostics(shown);
     const wanted = wb.selectedId || state.selectedId;
-    wb.selectedId = wanted && wb.diagnostics.has(wanted) ? wanted : null;
+    wb.selectedId = wanted && wb.ids.has(wanted) ? wanted : null;
     apply();
   },
   onHover(id) { if (id) select(id); },

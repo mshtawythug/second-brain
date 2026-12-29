@@ -152,3 +152,8 @@ def graph_snapshot(conn: psycopg.Connection[Any]) -> Iterator[psycopg.Connection
     with conn.transaction():
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         yield conn
+
+
+def limit_workbench_read(conn: psycopg.Connection[Any]) -> None:
+    """Bound reads to five seconds per statement inside the snapshot only."""
+    conn.execute("SET LOCAL statement_timeout = '5s'")

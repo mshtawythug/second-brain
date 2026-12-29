@@ -196,7 +196,8 @@ Update this register with stable PR numbers, tested SHAs, review evidence, measu
 - [x] S0 — The coordinator recorded the five-stage order and this specification for inclusion in the stage-one integration.
 - [x] S1 — A1–A4 merged in #229 at `e701544a` after reviews and five passing checks on `95cef060`. The installed package, static assets and service health matched. See `tests/test_ask_latest_call.py` and `tests/test_ui_browser_agent.py`.
 - [x] S2a — GS-08 merged in #230 at `29b3418e`. G1 records the paired baseline on the S1 runtime and the missed budgets.
-- [ ] S2b.1 — GS-01, GS-09 and the FT-02 warning and comparison are in the Links change. Confirm the deployed revision. Keep full-scope Workbench scoring and GS-02 open.
+- [x] S2b.1 — GS-01, GS-09 and the FT-02 warning and comparison shipped in #232 (`b1061842`). The 2,200-note test kept all 1,069 linked notes with 3,024 Backbone links. Readiness still took 3.483 s in Global and 3.517 s in Plain. The two integrated server medians were 534 and 510 ms. Keep both performance targets open. Include the icon legend in the GS-04 fit check.
+- [ ] S2b.2 — Verify deployment of the [FT-02 scorer](../plans/2026-12-29-workbench-results.md) before starting GS-02. Confirm off-canvas results and exact counts on a capped synthetic graph. Keep the drawing, chip and lens limits separate.
 - [ ] S2b — Graph owners complete G2 and G3 in dependency order. Record FT-02, FT-04 and any deferred thresholds. Resume at P1.
 - [ ] S3 — Watcher and GWS close P1, E1, E2 and P2 or record reviewed decisions. Resume at R1.
 - [ ] S4 — Reader owners resolve R1–R4, including each waiver and its rationale. Resume at F1.

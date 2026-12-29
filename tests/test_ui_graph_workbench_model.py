@@ -165,6 +165,11 @@ eq(Object.keys(M.LENS_EMPTY), ["incoming", "outgoing", "missing", "suspicious", 
 /* Code review round 2, finding 1: a lens about a property of the notes (Missing,
    Suspicious, Evidence) counts the selection too, so an orphan that is open and
    lit as missing never reads "No thin or unlinked notes in view." */
+/* Equal-strength partners use NFC scalar order independent of host locale. */
+const tied = { nodes: [node(HUB, "Hub"), node(IN1, "\u{10000}"), node(OUT1, "\ue000"),
+  node(DER1, "é"), node(DER2, "e\u0301"), node(BOTH, "Z")],
+  edges: [IN1, OUT1, DER1, DER2, BOTH].map(dst => ({src:HUB, dst, kind:"wiki"})) };
+eq(M.diagnostics(tied).get(HUB).order, [BOTH, DER1, DER2, OUT1, IN1], "NFC scalar order");
 const loneOnly = { nodes: [graph.byId.get(LONE)], edges: [] };
 const loneLens = M.lensActive("missing", { view: loneOnly, diagnostics: M.diagnostics(loneOnly),
   selectedId: LONE });

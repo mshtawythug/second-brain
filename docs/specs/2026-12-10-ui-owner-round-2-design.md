@@ -2376,10 +2376,13 @@ iterations (a G5 change), and the coordinator decides which.
     distances up to 400 notes. Announce the limit, offer a new Local view and preserve
     existing refusal handling. Provide buttons for keyboard actions.
   - **§2.7, FT-02.** Display cap counts persistently above canvas or List. Keep them separate
-    from chip exclusions and lens label overflow. Until full-scope scoring ships, warn that
-    Workbench uses a partial graph whenever either cap cuts the response. The next step
-    scores all authorized incident edges and lens candidates on the server under the same
-    filters, independently of the drawing cap. Keep Evidence focused on the selected star.
+    from chip exclusions and lens label overflow. Use local scores on a complete graph.
+    On capped All graphs, [score the full authorized view](../plans/2026-12-29-workbench-results.md)
+    after the same filters. Keep the drawing cap and highlight only the intersection.
+    Count every match. List up to 40 ranked links for Evidence, Suspicious and unselected
+    Missing. Prefer the selected star. Allow opening either endpoint even off the canvas.
+    The inspector lists up to five distinct partners. On failed or stale reads, remove
+    prior scores, label the drawing partial and offer retry. Refresh once on a stale graph.
     Later Overview selections report group size and internal and external counts separately
     from per-note strongest relations.
   - **§2.8, FT-04.** Reserve the rail's 24 neighbour labels for direct links first, then

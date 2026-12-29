@@ -460,3 +460,255 @@ def test_under_a_lens_the_selection_is_named_and_the_open_note_follows_it(
     labels = {label["id"]: label["alpha"] for label in H.debug(pg)["labels"]}
     assert HUB not in _lit(pg)
     assert labels.get(HUB, 0) < 0.5, "the open note, unlit, is faded like any other"
+
+# FT-02: these responses deliberately include a partner beyond the canvas cap.
+_REV = "8a" * 32
+_SCORE = "/api/graph/workbench"
+_OTHER = H.nid(99)
+_LATE = "Late <b>partner</b>"
+
+
+def _capped() -> H.Api:
+    api = H.Api()
+    api.stubs["/api/graph"].update(truncated_edges=8)
+    api.stubs["/api/graph?derived=all"] = {
+        **H.small_graph(), "revision": _REV, "derived_mode": "all", "total_nodes": 8,
+        "truncated_nodes": 1, "truncated_edges": 8,
+    }
+    api.stubs[_SCORE] = _score()
+    return api
+
+
+def _score(lens: str = "overview", **kw: Any) -> dict[str, Any]:
+    return {
+        "revision": _REV, "lens": lens, "selected": None, "visible_nodes": 7,
+        "visible_edges": 13, "matches": None, "lit_nodes": None, "ranked_count": None,
+        "ranked": [], "diagnostics": None, **kw,
+    }
+
+
+def _evidence() -> dict[str, Any]:
+    return _score("evidence", matches=2, lit_nodes=[0], ranked_count=1, ranked=[{
+        "kind": "derived", "src": HUB, "dst": _OTHER, "src_title": "Planning Sync",
+        "dst_title": _LATE, "rule": "shared_participant", "weight": 0.4,
+    }])
+
+
+def _wait_result(pg: Any, text: str) -> None:
+    pg.wait_for_function(
+        "s => document.querySelector('.graph-lens-status').textContent.includes(s)",
+        arg=text, timeout=3000,
+    )
+
+
+@pytest.mark.parametrize("width", [375, 1440])
+def test_full_rankings_open_off_canvas_partner_by_keyboard(page_for: Any, width: int) -> None:
+    api = _capped()
+    page = page_for(api, viewport={"width": width, "height": 900})
+    pg = _open(page)
+    _wait_result(pg, "7 notes")
+    assert "13 links" in pg.inner_text(".graph-lens-status")
+    assert "partial" not in pg.inner_text(".graph-scope")
+    assert "8 links" in pg.inner_text(".graph-scope")
+    api.stubs[_SCORE] = _evidence()
+    _lens(pg, "evidence")
+    _wait_result(pg, "2 matches")
+    assert _lit(pg) == {HUB}
+    assert pg.locator(".graph-ranked b").count() == 0
+    assert "0.40" not in pg.inner_text(".graph-ranked")
+    assert "Shared participant" in pg.inner_text(".graph-ranked")
+    assert pg.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    partner = pg.locator(".graph-ranked button").filter(has_text=_LATE)
+    partner.focus()
+    pg.keyboard.press("Enter")
+    pg.wait_for_selector("#tab-notes:visible")
+    assert any(req.startswith(f"/api/notes/{_OTHER}") for req in api.requests)
+    assert not page.errors
+
+
+def test_full_diagnostics_and_request_use_original_indices(page_for: Any) -> None:
+    api = _capped()
+    api.stubs[_SCORE] = _score(selected=1, matches=1, lit_nodes=[1], diagnostics={
+        "incoming": 0, "outgoing": 0, "derived": 3, "low": True, "more": 0,
+        "relations": [{"kind": "derived", "id": _OTHER, "title": _LATE,
+                       "rule": "shared_participant", "weight": 0.4}],
+    })
+    pg = _open(page_for(api), VENDOR)
+    _wait_result(pg, "1 match")
+    assert _LATE in pg.inner_text(".graph-relations")
+    assert "low-confidence" in pg.inner_text(".graph-issues")
+    assert pg.locator(".graph-metric-value").all_text_contents() == ["0", "0", "3", "3"]
+    assert "selected=1" in next(r for r in reversed(api.requests) if r.startswith(_SCORE))
+    api.stubs[_SCORE] = _score(visible_nodes=0, visible_edges=0)
+    pg.click('.graph-sources [data-value="manual"]')
+    _wait_result(pg, "0 notes")
+    query = next(r for r in reversed(api.requests) if r.startswith(_SCORE))
+    assert "source=0" in query and "selected=" not in query
+    assert all(v not in query for v in [HUB, VENDOR, "manual", "Planning", "slack"])
+    assert _LATE not in pg.inner_text(".graph-inspector")
+
+
+@pytest.mark.parametrize("bad", [{"revision": "b" * 64}, {"lit_nodes": [-1]}, {"selected": 2},
+                                 {"ranked_count": 50}, {"matches": "2"}])
+def test_reject_mismatched_scores_before_display(page_for: Any, bad: dict[str, Any]) -> None:
+    api = _capped()
+    pg = _open(page_for(api))
+    api.stubs[_SCORE] = {**_evidence(), **bad}
+    _lens(pg, "evidence")
+    _wait_result(pg, "unavailable")
+    assert _LATE not in pg.inner_text(".graph-inspector")
+    assert "partial" in pg.inner_text(".graph-scope")
+    api.stubs[_SCORE] = _evidence()
+    pg.click(".graph-score-retry")
+    _wait_result(pg, "2 matches")
+
+
+def test_stale_revision_refreshes_once_then_stops(page_for: Any) -> None:
+    api = _capped()
+    api.stubs[_SCORE] = (409, {"error": {"code": "stale_graph", "message": "private detail"}})
+    pg = _open(page_for(api))
+    _wait_result(pg, "unavailable")
+    assert api.requests.count("/api/graph?derived=all") == 2
+    assert len([r for r in api.requests if r.startswith(_SCORE)]) == 2
+    assert "private detail" not in pg.inner_text("#tab-graph")
+
+
+def _hold_evidence(pg: Any) -> Any:
+    pending: list[Any] = []
+    pg.route("**/api/graph/workbench?*lens=evidence*", pending.append, times=1)
+    _lens(pg, "evidence")
+    # An emitted request precedes delivery to Playwright's interceptor.
+    for _ in range(100):
+        if pending:
+            return pending[0]
+        pg.wait_for_timeout(30)
+    pytest.fail("missing Workbench score request")
+
+
+def test_obsolete_response_cannot_restore_ranking(page_for: Any) -> None:
+    api = _capped()
+    pg = _open(page_for(api))
+    _wait_result(pg, "7 notes")
+    held = _hold_evidence(pg)
+    _lens(pg, "overview")
+    _wait_result(pg, "7 notes")
+    held.fulfill(json=_evidence())
+    pg.wait_for_timeout(100)
+    assert _LATE not in pg.inner_text(".graph-inspector")
+    assert "7 notes" in pg.inner_text(".graph-lens-status")
+
+
+def test_complete_graph_scores_locally_even_with_revision(page_for: Any) -> None:
+    api = H.Api()
+    api.stubs["/api/graph"]["revision"] = _REV
+    pg = _open(page_for(api))
+    _lens(pg, "evidence")
+    assert not any(r.startswith(_SCORE) for r in api.requests)
+    assert _lit(pg)
+
+
+@pytest.mark.parametrize("lens", ["missing", "suspicious", "evidence"])
+@pytest.mark.parametrize("count", [39, 40, 41])
+def test_ft02_lens_budget_and_off_canvas_order(page_for: Any, lens: str, count: int) -> None:
+    api = _capped()
+    api.stubs["/api/graph?derived=all"].update(
+        truncated_nodes=count, total_nodes=7 + count, truncated_edges=count,
+    )
+    pg = _open(page_for(api))
+    _wait_result(pg, "7 notes")
+    rows = [{**_evidence()["ranked"][0], "dst": H.nid(1000 + i), "dst_title": f"Late {i}"}
+            for i in range(min(count, 40))]
+    api.stubs[_SCORE] = _score(
+        lens, visible_nodes=count + 6, visible_edges=count + 6, matches=count + 1,
+        lit_nodes=[0], ranked_count=count, ranked=rows,
+    )
+    _lens(pg, lens)
+    _wait_result(pg, f"{count + 1} matches")
+    assert pg.locator(".graph-ranked li").count() == min(count, 40)
+    assert ("+1 more" in pg.inner_text(".graph-lens-status")) == (count == 41)
+    assert pg.locator(".graph-ranked li button").last.inner_text() == f"Late {min(count, 40) - 1}"
+
+
+def test_ft02_vanished_source_stays_restricted_until_explicit_reset(page_for: Any) -> None:
+    api = _capped()
+    pg = _open(page_for(api))
+    _wait_result(pg, "7 notes")
+    pg.click('.graph-sources [data-value="slack"]')
+    _wait_result(pg, "7 notes")
+    assert "source=1" in next(r for r in reversed(api.requests) if r.startswith(_SCORE))
+    graph = api.stubs["/api/graph?derived=all"]
+    for node in graph["nodes"]:
+        node["source"] = None
+    pg.get_by_role("button", name="Reload the graph").click()
+    pg.wait_for_function("() => document.querySelector('.graph-sources').dataset.count === '0'")
+    _wait_result(pg, "7 notes")
+    assert "source=missing" in next(r for r in reversed(api.requests) if r.startswith(_SCORE))
+    # A later refresh cannot silently restore an expired source selection.
+    graph["nodes"][1]["source"] = "slack"
+    pg.get_by_role("button", name="Reload the graph").click()
+    pg.wait_for_function("() => document.querySelector('.graph-sources').dataset.count === '1'")
+    _wait_result(pg, "7 notes")
+    assert "source=missing" in next(r for r in reversed(api.requests) if r.startswith(_SCORE))
+    assert not pg.locator('.graph-sources [data-value="slack"][aria-pressed="true"]').count()
+    pg.locator(".graph-sources button").first.click(timeout=2000)
+    _wait_result(pg, "7 notes")
+    assert "source=" not in next(r for r in reversed(api.requests) if r.startswith(_SCORE))
+
+
+def test_ft02_reject_untrusted_evidence_before_render(page_for: Any) -> None:
+    api = _capped()
+    pg = _open(page_for(api))
+    api.stubs[_SCORE] = _evidence()
+    api.stubs[_SCORE]["ranked"][0]["evidence"] = {"shared_count": -3, "identity": "hidden"}
+    _lens(pg, "evidence")
+    _wait_result(pg, "unavailable")
+    assert _LATE not in pg.inner_text(".graph-inspector")
+
+
+@pytest.mark.parametrize("leave", ["source", "tab", "mode"])
+def test_ft02_cancels_on_filters_or_navigation(page_for: Any, leave: str) -> None:
+    api = _capped()
+    pg = _open(page_for(api))
+    _wait_result(pg, "7 notes")
+    held = _hold_evidence(pg)
+    with pg.expect_event("requestfailed", predicate=lambda r: _SCORE in r.url, timeout=3000):
+        if leave == "tab":
+            pg.locator('.tab[data-tab="notes"]').click()
+        elif leave == "mode":
+            pg.locator('.graph-modes [data-value="global"]').click()
+        else:
+            api.stubs[_SCORE] = _score(
+                "evidence", visible_nodes=0, visible_edges=0, ranked_count=0,
+                matches=0, lit_nodes=[],
+            )
+            pg.locator('.graph-sources [data-value="slack"]').click()
+        held.fulfill(json=_evidence())
+    if leave == "source":
+        _wait_result(pg, "No derived relations")
+    assert _LATE not in pg.locator(".graph-inspector").text_content()
+
+
+def test_ft02_only_surviving_selections_follow_new_source_positions(page_for: Any) -> None:
+    api = _capped()
+    pg = _open(page_for(api))
+    _wait_result(pg, "7 notes")
+    pg.locator('.graph-sources [data-value="slack"]').click()
+    pg.locator('.graph-sources [data-value="gmail"]').click()
+    _wait_result(pg, "7 notes")
+    graph = api.stubs["/api/graph?derived=all"]
+    for node in graph["nodes"]:
+        if node["source"] == "slack":
+            node["source"] = None
+    graph["nodes"].reverse()
+    graph["nodes"][0]["source"] = "gmail"
+    pg.get_by_role("button", name="Reload the graph").click()
+    pg.wait_for_function("() => document.querySelector('.graph-sources').dataset.count === '2'")
+    _wait_result(pg, "7 notes")
+    query = next(r for r in reversed(api.requests) if r.startswith(_SCORE))
+    assert query.count("source=") == 1 and "source=0" in query
+    graph["nodes"][1]["source"] = "slack"
+    pg.get_by_role("button", name="Reload the graph").click()
+    pg.wait_for_function("() => document.querySelector('.graph-sources').dataset.count === '3'")
+    _wait_result(pg, "7 notes")
+    again = next(r for r in reversed(api.requests) if r.startswith(_SCORE))
+    assert again == query

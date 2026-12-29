@@ -48,6 +48,6 @@ export function scopeText(graph, workbench) {
     parts.push(`Showing ${count(graph.nodes.length)} of ${count(m.totalNodes)} notes, ${order}.`);
   }
   if (m.truncatedEdges > 0) parts.push(`Graph limit excluded ${links(m.truncatedEdges)}.`);
-  if (workbench && parts.length) parts.push("Workbench rankings and diagnostics use a partial graph.");
+  if (workbench && parts.length) parts.push("The drawing is partial. Full rankings and diagnostics require a separate check.");
   return parts.join(" ");
 }

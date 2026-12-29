@@ -70,7 +70,10 @@ const config = () => M.VIEW_CONFIGS[session.mode];
 const modeSpec = () => MODES.find((m) => m.name === session.mode) || MODES[0];
 /* Calls the current mode's hook, if it has one (the Workbench's; the others have none). */
 const hook = (name, ...args) => { const fn = modeSpec()[name]; return fn ? fn(...args) : undefined; };
-const hookContext = () => ({ view, ui, openNote });
+const hookContext = () => ({
+  view, ui, openNote, graph: session.graph, filters: filters(),
+  refresh: () => load({ force: true }),
+});
 
 function readVisited() {
   try { return JSON.parse(localStorage.getItem(VISITED_KEY) || "[]"); } catch (e) { return []; }
@@ -333,6 +336,14 @@ function buildChips() {
   for (const n of session.graph ? session.graph.nodes : []) {
     if (n.source) counts.set(n.source, (counts.get(n.source) || 0) + 1);
   }
+  // Expired source chips cannot silently reappear on another refresh.
+  // An empty set means unrestricted, so retain null until an explicit choice.
+  if (session.mode === "workbench" && session.sources.size) {
+    for (const source of session.sources) {
+      if (!counts.has(source)) session.sources.delete(source);
+    }
+    if (!session.sources.size) session.sources.add(null);
+  }
   ui.sources.append(chip("All", ALL, () => { session.sources.clear(); applyFilters(); }));
   for (const [source, n] of [...counts].sort((a, b) => b[1] - a[1])) {
     ui.sources.append(chip(source, source, () => toggle(session.sources, source), String(n)));
@@ -347,8 +358,10 @@ function syncChips() {
   syncPressed(ui.sources, (v) => (v === ALL ? session.sources.size === 0 : session.sources.has(v)));
   const searchBox = ui.search.closest(".graph-search");
   ui.tiers.toggleAttribute("hidden", !cfg.chips);
+  ui.sources.querySelector(".graph-group-label").textContent = session.sources.has(null)
+    ? "Source · unnamed only" : "Source";
   const noSources = ui.sources.dataset.count === "0";
-  ui.sources.toggleAttribute("hidden", !cfg.chips || noSources);
+  ui.sources.toggleAttribute("hidden", !cfg.chips || (noSources && !session.sources.size));
   ui.unconnectedLabel.toggleAttribute("hidden", !cfg.chips && !cfg.plain);
   ui.links.toggleAttribute("hidden", !cfg.linkChoices || !hasChoice(session.graph, linkMode()));
   syncPressed(ui.links, (v) => v === linkMode());
@@ -367,6 +380,7 @@ function syncChips() {
 }
 
 function toggle(set, value) {
+  if (set === session.sources) set.delete(null);
   if (set.has(value)) set.delete(value); else set.add(value);
   applyFilters();
 }
@@ -464,6 +478,7 @@ async function load({ force = false } = {}) {
     return;
   }
   const keep = session.fetched.key === key;
+  hook("suspend");
   setLoading(true);
   try {
     const payload = await api(key);
@@ -544,7 +559,11 @@ function applyFilters() {
      an unlinked corpus draws its nodes and a rooted view keeps its root
      (graph_model.visible). Link modes and caps can leave only orphans. */
   const filtering = config().chips && (session.tiers.size > 0 || session.sources.size > 0);
-  if (!shown.nodes.length && filtering) {
+  const partial = session.mode === "workbench"
+    && (session.graph.meta.truncatedNodes > 0 || session.graph.meta.truncatedEdges > 0);
+  if (!shown.nodes.length && partial) {
+    setNotice([...lines, sentence(["No notes on the canvas with these filters."])], { reset: true });
+  } else if (!shown.nodes.length && filtering) {
     setNotice([...lines, sentence(["No notes match these filters."])], { reset: true });
   } else if (!shown.nodes.length) {
     // Strong can omit the last remaining relationship. A capped response
@@ -715,6 +734,7 @@ export function showGraphTab(previousTab) {
 }
 
 export function hideGraphTab() {
+  hook("suspend");
   if (view) view.pause();
 }
 

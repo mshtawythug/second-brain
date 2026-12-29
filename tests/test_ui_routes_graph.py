@@ -29,6 +29,7 @@ from brain.ui import (
     queries_graph,
     routes_graph,
     routes_related,
+    workbench,
 )
 from brain.ui.app import create_app
 from brain.ui.context import UiContext
@@ -470,6 +471,7 @@ def test_a_database_failure_is_a_leak_free_503(tmp_path: Path, fake_embedder: An
 _SECTION_6_5_SURFACES = [
     (routes_graph, "brain.vault.graph"),
     (graph_payload, "brain.vault.graph"),
+    (workbench, "brain.vault.graph"),
     (queries_graph, "brain.sensitivity"),
     (routes_related, "brain.related"),
 ]
@@ -492,7 +494,7 @@ def test_a_phase5_surface_cannot_reach_a_build_path(module: Any, known_import: s
 
 @pytest.mark.nodb
 @pytest.mark.parametrize(
-    "module", [routes_graph, graph_payload, queries_graph], ids=lambda m: m.__name__
+    "module", [routes_graph, graph_payload, queries_graph, workbench], ids=lambda m: m.__name__
 )
 def test_no_graph_module_imports_connect_or_a_sync(module: Any) -> None:
     """Spec §2.3: no graph route reaches ``brain.connect`` or any link/derived sync."""
