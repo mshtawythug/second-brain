@@ -206,6 +206,11 @@ export function normalise(payload) {
     hiddenDerived: Number.isInteger(payload.hidden_derived) && payload.hidden_derived > 0
       ? payload.hidden_derived : 0,
   };
+  // Revision is optional. Keep the existing shape for complete and rooted graphs.
+  if (!meta.root && meta.derivedMode === "all" && (meta.truncatedEdges > 0 || meta.truncatedNodes > 0)
+      && isStr(payload.revision) && /^[0-9a-f]{64}$/.test(payload.revision)) {
+    meta.revision = payload.revision;
+  }
   return { nodes, edges, byId, meta };
 }
 

@@ -18,10 +18,11 @@ and ``brain.ui.queries_graph`` are the only UI modules allowed to hold any; the
 reads these routes need beyond ``graph_data`` (``root_state``, ``corpus_flags``,
 ``graph_node_attributes``) live in ``queries_graph``.
 
-``?derived=backbone|all`` (GS-00) picks the derived-edge set of the new shape:
-``backbone`` (the default) thins R2 to each node's top 3 and keeps a rooted
-payload's every root edge; ``all`` ships every edge. Any other value is a typed
-400 ``invalid_derived`` on either route.
+``?derived=backbone|strong|all`` selects links before drawing caps. Backbone
+retains each note's top three R2 links. Strong keeps written, shared-thread
+and same-day participant links. Both preserve the direct rooted star.
+All requests every gated link. Only capped unrooted All responses carry a
+revision for ``GET /api/graph/workbench`` to recheck before scoring.
 
 The payload carries no geometry: the browser lays it out (U2-02 §2.4). Titles
 are plain strings — nothing in it is HTML, and the client must render them as
@@ -39,10 +40,14 @@ cannot disclose how many neighbours were withheld.
 """
 from __future__ import annotations
 
+import asyncio
 import re
+from contextlib import suppress
+from threading import Event
 from typing import Any
 
 import psycopg
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -51,7 +56,8 @@ from ..vault.graph import GraphData, graph_data
 from . import graph_payload, notes_service, queries_graph
 from ._http import context_of, db_guard, ok
 from .context import UiContext
-from .errors import UiBadRequest, UiForbidden, UiNotFound, wrap_db_error
+from .errors import UiBadRequest, UiForbidden, UiNotFound, UiUnavailable, wrap_db_error
+from .workbench import WorkbenchQuery, parse_query
 
 #: ``?depth`` on the rooted route: one ASCII digit 1-3. A regex, not ``int()``,
 #: which would also accept ``" 2"``, ``"+2"`` and non-ASCII digits.
@@ -92,11 +98,47 @@ async def all_graph(request: Request) -> JSONResponse:
     Never a 403: a confidential or draft document is simply absent (G7, G8), and
     every count is taken after those gates.
     """
-    ctx = context_of(request)
+    return await run_in_threadpool(_read_global, context_of(request), _derived_of(request))
+
+
+async def workbench_graph(request: Request) -> JSONResponse:
+    """Recompute a ranking from the current authorized snapshot."""
+    query = parse_query(request.query_params)
+    stop = Event()
+
+    async def monitor() -> None:
+        while not await request.is_disconnected():
+            await asyncio.sleep(0.05)
+        stop.set()
+
+    watcher = asyncio.create_task(monitor())
+    try:
+        return await run_in_threadpool(_read_global, context_of(request), "all", query, stop)
+    finally:
+        stop.set()
+        watcher.cancel()
+        with suppress(asyncio.CancelledError):
+            await watcher
+
+
+def _check_cancelled(stop: Event | None) -> None:
+    if stop is not None and stop.is_set():
+        raise UiUnavailable("Analysis cancelled", code="workbench_cancelled")
+
+
+def _read_global(
+    ctx: UiContext,
+    derived: graph_payload.DerivedMode,
+    query: WorkbenchQuery | None = None,
+    stop: Event | None = None,
+) -> JSONResponse:
     strict = not ctx.serve_confidential_titles
-    derived = _derived_of(request)
+    _check_cancelled(stop)
     try:
         with ctx.connect() as conn, queries_graph.graph_snapshot(conn):
+            if query is not None:
+                queries_graph.limit_workbench_read(conn)
+            _check_cancelled(stop)
             graph = graph_data(
                 conn,
                 include_ingested=True,
@@ -105,7 +147,8 @@ async def all_graph(request: Request) -> JSONResponse:
                 exclude_confidential=strict,
             )
             payload = _new_shape(
-                conn, ctx, graph, root=None, depth=None, strict=strict, derived=derived
+                conn, ctx, graph, root=None, depth=None, strict=strict, derived=derived,
+                query=query, stop=stop,
             )
     except psycopg.Error as exc:
         raise db_guard(exc) from exc
@@ -124,13 +167,21 @@ def _new_shape(
     depth: int | None,
     strict: bool,
     derived: graph_payload.DerivedMode,
+    query: WorkbenchQuery | None = None,
+    stop: Event | None = None,
 ) -> dict[str, Any]:
+    def checkpoint() -> None:
+        _check_cancelled(stop)
+
+    checkpoint()
     attributes = queries_graph.graph_node_attributes(
         conn, [n.document_id for n in graph.nodes], exclude_confidential=strict
     )
+    checkpoint()
     corpus_linked, derived_built = queries_graph.corpus_flags(
         conn, exclude_confidential=strict
     )
+    checkpoint()
     return graph_payload.build_payload(
         graph,
         attributes,
@@ -139,7 +190,8 @@ def _new_shape(
         corpus_linked=corpus_linked,
         derived_built=derived_built,
         serve_confidential_bodies=ctx.serve_confidential_bodies,
-        derived=derived,
+        serve_confidential_titles=ctx.serve_confidential_titles,
+        derived=derived, workbench_query=query, checkpoint=checkpoint,
     )
 
 

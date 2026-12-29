@@ -117,6 +117,12 @@ eq(g.edges.length, 3, "an edge to a node not in the payload is dropped");
 eq(g.meta, { scope: "all", root: null, depth: null, totalNodes: 5, truncatedNodes: 0,
   truncatedEdges: 0, corpusLinked: true, derivedBuilt: true, derivedMode: "backbone",
   hiddenDerived: 0 }, "meta (GS-00 adds derivedMode and hiddenDerived)");
+const capped = { ...payload, derived_mode: "all", truncated_edges: 1, revision: "a".repeat(64) };
+eq(M.normalise(capped).meta.revision, capped.revision, "capped all retains revision");
+for (const change of [{revision: "unsafe"}, {derived_mode: "strong"},
+                      {root: A}, {truncated_edges: 0}]) {
+  ok(!("revision" in M.normalise({...capped, ...change}).meta), "revision needs valid capped all");
+}
 for (const bad of [null, {}, { nodes: [], edges: {} }, { nodes: [{ id: 3 }], edges: [] },
                    { nodes: [{ id: A, title: 7 }], edges: [] }]) {
   let threw = false;

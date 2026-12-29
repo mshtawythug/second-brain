@@ -16,9 +16,11 @@ from __future__ import annotations
 
 import contextlib
 import re
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 import psycopg
 import pytest
@@ -28,6 +30,7 @@ from starlette.testclient import TestClient
 from brain.config import Config, ConfigError
 from brain.search import hybrid_search
 from brain.sensitivity import CONFIDENTIAL
+from brain.ui import graph_payload
 from brain.ui.app import create_app
 from brain.ui.context import UiContext
 from brain.ui.jobs import JobRegistry
@@ -290,6 +293,8 @@ _KNOWN_GATED = frozenset(
         # lists the root's neighbourhood up to depth 3.
         "/api/graph",
         "/api/notes/{id_prefix}/graph",
+        # FT-02 can name partners outside the drawing in diagnostics and ranked links.
+        "/api/graph/workbench",
     }
 )
 
@@ -331,6 +336,33 @@ def _url_for(path: str, *, open_id: str) -> str:
     return f"{url}?{query}" if query else url
 
 
+@contextlib.contextmanager
+def _listing_url(client: TestClient, url: str, *, open_id: str) -> Iterator[str]:
+    if url != "/api/graph/workbench":
+        yield url
+        return
+
+    # The open note has two ordinary links even with confidential titles hidden.
+    # Force a cut for this request pair only. Resolve the position independently
+    # in each visibility policy, exactly as the browser does.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(graph_payload, "GLOBAL_EDGE_CAP", 1)
+        drawing = client.get("/api/graph?derived=all")
+        assert drawing.status_code == 200, drawing.text
+        payload = drawing.json()
+        assert payload["truncated_edges"] > 0
+        selected = [node["id"] for node in payload["nodes"]].index(open_id)
+        query = urlencode(
+            {
+                "revision": payload["revision"],
+                "selected": str(selected),
+                "lens": "evidence",
+                "show_unconnected": "1",
+            }
+        )
+        yield f"{url}?{query}"
+
+
 def _names_the_sealed_document(
     client: TestClient, path: str, *, open_id: str
 ) -> bool:
@@ -349,7 +381,8 @@ def _names_the_sealed_document(
     limited itself to what it already knew.
     """
     url = _url_for(path, open_id=open_id)
-    response = client.get(url)
+    with _listing_url(client, url, open_id=open_id) as target:
+        response = client.get(target)
     # A 404 ``tag_not_found`` ON THE TAG PAGE IS THE HIDING (UI-08). Since
     # 2026-12-02 a tag no listable document carries is a 404, decided on the
     # same lensed query the 200 uses, so under the strict lens the sealed tag's
@@ -382,7 +415,8 @@ def _names_the_open_document(
     on the open note already.
     """
     url = _url_for(path.replace("{tag}", OPEN_TAG), open_id=open_id)
-    response = client.get(url)
+    with _listing_url(client, url, open_id=open_id) as target:
+        response = client.get(target)
     assert response.status_code == 200, f"{path}: {response.text}"
     ordinary = (OPEN_TITLE, OPEN_TAG, OPEN_NEIGHBOUR_TITLE)
     return any(marker in response.text for marker in ordinary)

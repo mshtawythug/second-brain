@@ -120,9 +120,14 @@ to `compare/v0.4.0...HEAD`. -->
 Global and Plain now offer **Links**. Strong shows written links, shared email
 threads and same-day participant links. Backbone, the default, adds each note’s
 top three shared-participant links. All requests every eligible link. The graph
-still has size limits. A message above the graph or list reports cuts and warns
-when Workbench rankings and diagnostics cover only a partial graph. The legend
+still has size limits. A message above the graph or list reports cuts. The legend
 counts links hidden by the choice separately from links filtered out.
+
+When the drawing omits notes or links, Workbench checks the full graph you
+can access with the current filters. It shows exact counts and the selected
+note’s five strongest partners. Evidence, Suspicious and Missing without a
+selection list up to 40 ranked links. Open either note even if it falls outside
+the drawing. If the check fails, retry from the inspector.
 
 ### Fixed — Latest recorded calls in Agent and `brain ask`
 

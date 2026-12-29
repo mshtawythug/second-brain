@@ -662,3 +662,8 @@
 @media (max-width: 599px) {
   .graph-search { flex: 1 1 9rem; }
 }
+
+/* FT-02. A ranked pair can include a note the canvas could not draw. */
+.graph-ranked { margin: 0; padding-inline-start: 1.6rem; }
+.graph-ranked li + li { margin-top: var(--s-3); }
+.graph-ranked .graph-relation { overflow-wrap: anywhere; margin-bottom: var(--s-1); }

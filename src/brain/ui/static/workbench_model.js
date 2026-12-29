@@ -84,7 +84,7 @@ export function diagnostics(view) {
 
 const weightOf = (e) => (typeof e.weight === "number" ? e.weight : -1);
 
-function issuesOf(id, d) {
+export function issuesOf(id, d) {
   const issues = [];
   if (d.incoming === 0) issues.push(ISSUES.noBacklinks);
   if (d.outgoing === 0 && !id.startsWith("tag:")) issues.push(ISSUES.noOutgoing);
@@ -92,11 +92,23 @@ function issuesOf(id, d) {
   return issues;
 }
 
+/* Match the full graph scorer across locales, including non-BMP titles. */
+function compareTitles(left, right) {
+  const a = left.normalize("NFC");
+  const b = right.normalize("NFC");
+  if (a === b) return 0;
+  for (let i = 0; i < Math.min(a.length, b.length); i += 1) {
+    const delta = a.codePointAt(i) - b.codePointAt(i);
+    if (delta) return delta;
+  }
+  return a.length - b.length;
+}
+
 /* Each relation carries its own line: "written link" (or "…, both ways"), or the
    tooltip's derivedLine for the strongest derived edge, so the inspector says no
    more than the tooltip does (the rule alone when evidence is withheld). */
 function rankRelations(d, { title, links }) {
-  const byTitle = (x, y) => title.get(x).localeCompare(title.get(y)) || (x < y ? -1 : 1);
+  const byTitle = (x, y) => compareTitles(title.get(x), title.get(y)) || (x < y ? -1 : 1);
   const partners = new Set([...d.outTo, ...d.inFrom]);
   const mutual = (id) => d.outTo.has(id) && d.inFrom.has(id);
   const written = [...partners].sort((x, y) => Number(mutual(y)) - Number(mutual(x))
