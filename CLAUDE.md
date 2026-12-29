@@ -231,7 +231,7 @@ docker compose up -d && brain init && brain ingest-dir <…> && brain reembed
 
 # GraphRAG (experimental — entity graph alongside vector/FTS search)
 # Requires the custom Apache AGE Postgres image
-#   (second-brain-age:pg16-v1.5.0-rc0-pgv0.8.6), NOT the stock pgvector prod
+#   (second-brain-age:pg16-v1.5.0-rc0-pgv0.8.7), NOT the stock pgvector prod
 #   image. `pip install -e ".[dev]"` pulls the networkx dep. Set
 #   BRAIN_GRAPH_ENABLED=true in .env to enable the ingest-time graph sync.
 brain init                               # also bootstraps AGE + applies graph migrations when the image ships AGE

@@ -521,7 +521,7 @@ def test_script_exports_the_github_actions_environment() -> None:
     private ``_TYPER_FORCE_DISABLE_TERMINAL`` before anything imports Typer — so
     these exports are not what makes help text render identically. They are
     pinned because the neutraliser rides a PRIVATE API behind a range pin
-    (``typer>=0.26,<0.28``): when an upgrade breaks it, the breakage appears
+    (``typer>=0.26,<0.30``): when an upgrade breaks it, the breakage appears
     only where ``GITHUB_ACTIONS`` is set. Drop these and that failure goes back
     to being CI-only, which is the whole disease.
     """

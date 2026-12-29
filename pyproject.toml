@@ -254,7 +254,7 @@ dependencies = [
   # So `>=0.18` would in fact fix the defect AND be caught by the suite if it
   # regressed. The floor is nevertheless 0.26, for a narrower reason than the
   # one first written here: from 0.26 on click is VENDORED (`typer._click`) and
-  # the external-click axis ceases to exist, so the supported window is two
+  # the external-click axis ceases to exist, so the supported window is four
   # minors with ONE dimension instead of eight minors crossed with every click
   # release yet to be published. [0.18, 0.26) was measured clean against both
   # the oldest (8.0.4) and newest (8.4.2) click a resolver can reach — the
@@ -306,30 +306,17 @@ dependencies = [
   # while the uncapped 0.16.0 is not — the old floor drew its line one release
   # short of the protection.
   #
-  # Cap <0.28: 0.27.1 is the newest release and is verified green. The cap is
-  # not a claim that 0.28 will break — it is a requirement that the next minor
-  # be *tested* before users get it. (Typer 0.26's vendoring is also what broke
-  # a hand-raised `click.UsageError` into exit 1 + traceback; `cli_errors.py`
-  # routes through `ctx.fail()` so both sides of that split behave identically.)
-  #
-  # WHAT IS ACTUALLY ENFORCED, as opposed to claimed. CI installs
-  # `pip install -e ".[dev]"` and so resolves only the CEILING — currently
-  # 0.27.1. It is one point, not a matrix. The floor 0.26.x is NOT exercised by
-  # CI; it was covered by hand (see the run counts above) and will go stale.
-  # The honest summary of coverage inside the shipped range:
-  #
-  #     0.27.1  CI, every push          <- the only automated leg
-  #     0.26.0  hand-run 2026-08-07, full 20-file CLI-surface set + CLI probes
-  #     0.26.8, 0.27.0                  <- CLI probes only, no suite run
-  #
-  # Every figure in this block was produced by hand in throwaway venvs on
-  # 2026-08-07. Dated measurements, not a standing guarantee — if you move
-  # either bound, re-run them, because nothing in this repo will do it for you.
-  # The one thing that IS self-enforcing is the missing-argument gate in
-  # `tests/test_cli_config_error_presentation.py`: it goes red on a broken
-  # pairing (shown above), so a future floor change that reopens this hole
-  # fails the suite rather than shipping quietly.
-  "typer>=0.26,<0.28",
+  # Re-measured 2026-12-29 for #134 on Python 3.11.15 with the three
+  # proposed dependency diffs and plan on e701544a. Typer 0.26.0, 0.27.3,
+  # 0.28.0 and 0.29.5 each passed 90 tests with -W error in
+  # tests/test_cli_{config_error_presentation,help_rendering,smoke,version}.py.
+  # On all four, brain --help and brain show --help succeeded. Omitting the
+  # argument to brain show produced a usage error (exit 2, no traceback).
+  # Typer 0.26 vendored Click, so cli_errors.py routes through ctx.fail().
+  # Keep the missing-argument regression in test_cli_config_error_presentation.py.
+  # CI resolves one allowed version. Repeat these manual checks before
+  # raising the cap again.
+  "typer>=0.26,<0.30",
   "rich>=13.9",
   "python-dotenv>=1.0",
   "tiktoken>=0.8",
@@ -489,7 +476,7 @@ http = ["mcp>=2.0,<3.0"]
 #
 # Note the asymmetry, since it is what misled two passes at this file: click
 # < 8.2 breaks the TEST HARNESS only. The shipped CLI is clean there — verified
-# at the ceiling, `typer 0.27.1 + click 8.1.8` and `+ click 8.0.4`, every probe
+# at the August ceiling, `typer 0.27.1 + click 8.1.8` and `+ click 8.0.4`, every probe
 # identical to the default resolve. So an environment that caps click below 8.2
 # does NOT give a user a broken CLI. The pairing that does is the inverse — an
 # environment that caps TYPER, which is what the floor above now blocks.
@@ -569,9 +556,15 @@ http = ["mcp>=2.0,<3.0"]
 # measurement are 3.11, so 7.16 on 3.14 is NOT measured; branch coverage is
 # off (`meta.branch_coverage: false` in the JSON), which removes one of them.
 #
-# Cap <7.17: 7.16.2 is the newest release and is verified green. Not a claim that
-# 7.17 breaks — a requirement that the next minor be MEASURED before users get
-# it, same convention as `typer` and `pgvector` above.
+# RE-MEASURED 2026-12-29 for #157 on Python 3.11.15, master e701544a plus
+# the three proposed dependency diffs and their plan. Only coverage changed
+# in uv pip freeze. Run pytest --cov-fail-under=0 --cov-report=json on
+# tests/test_{queries,search,vault_graph}*.py with a fresh COVERAGE_FILE.
+# On 7.16.2, 7.17.5 and 7.18.1, all 537 selected tests passed. Each report
+# showed 13,818 of 38,977 statements covered (35.451677%). Executed and
+# missing lines matched per file across 390 files. Both newer versions
+# excluded 650 lines versus 579 previously. All 71 additions were blank.
+# Cap at the next minor, <7.19. CI checks the full-suite threshold.
 #
 # NO FLOOR, deliberately: `pytest-cov` already bounds coverage from below for
 # every install (7.1.0 requires coverage[toml]>=7.10.6; even the declared floor
@@ -592,9 +585,8 @@ http = ["mcp>=2.0,<3.0"]
 # and so must MEASURED_COVERAGE_VERSION, the measured release the ceiling is
 # the next minor above; the bound as written must admit it.
 # ---------------------------------------------------------------------------
-# ruff<0.18 / mypy<2.5 — MEASURED 2026-08-20 on feat/agentic-token-reduction;
-# mypy RE-MEASURED 2026-10-12 for the 2.4 line and ruff RE-MEASURED 2026-10-13
-# for the 0.17 line (both below the first table).
+# ruff<0.18 / mypy<2.6. Measurements below cover the August baseline,
+# the October ruff 0.17 line and the December mypy 2.5 line.
 #
 # WHY THESE GAINED BOUNDS. Both were unbounded (`ruff>=0.7`, `mypy>=1.13`), and
 # the pre-commit gate in scripts/hooks/pre-commit resolved whichever copy `$PATH`
@@ -623,11 +615,17 @@ http = ["mcp>=2.0,<3.0"]
 # controlled comparison, not two absolute runs that might have measured two
 # different trees. 0.16.4 and 2.3.1 are the newest releases on PyPI as of
 # 2026-08-20 (`pip index versions`), so the caps are the next unreleased minor
-# above the newest MEASURED release, the same rule the `coverage<7.17` block
+# above the newest MEASURED release, the same rule the `coverage<7.19` block
 # above states. Not a claim that 0.17 or 2.4 breaks — a requirement that the
 # next minor be measured before it silently becomes the local gate. For ruff,
 # 0.x minors ARE its breaking-change unit (new rules and rule-behaviour changes
 # land there), so 0.17 is the right granularity rather than a patch cap.
+#
+# mypy RE-MEASURED 2026-12-29 for #157 on Python 3.11.15. On master e701544a
+# with the three proposed dependency diffs and their plan, mypy 2.4.1 and
+# 2.5.0 each checked 390 files cleanly with `mypy --no-incremental src/`.
+# Only the mypy version differed in `uv pip freeze`. Keep the existing floor
+# and cap at the next minor, <2.6.
 #
 # mypy RE-MEASURED 2026-10-12 for the 2.4 line (Dependabot #16 proposed `<2.5`
 # and the contract test refused it, as designed — the same shape as coverage's
@@ -734,7 +732,7 @@ http = ["mcp>=2.0,<3.0"]
 # tests/test_dev_dependency_pins.py: MEASURED_PYTEST_TIMEOUT_VERSION /
 # MEASURED_PYTEST_TIMEOUT_CEILING, entered in MEASURED_PINS, so the admits and
 # next-minor checks run over it. Move this bound and those must move with it.
-dev = ["pytest>=8.3", "pytest-cov>=5.0", "coverage<7.17", "pytest-mock>=3.14", "pytest-timeout>=2.4.0,<2.5", "ruff>=0.7,<0.18", "mypy>=1.13,<2.5", "reportlab>=4.0", "types-PyYAML>=6.0"]
+dev = ["pytest>=8.3", "pytest-cov>=5.0", "coverage<7.19", "pytest-mock>=3.14", "pytest-timeout>=2.4.0,<2.5", "ruff>=0.7,<0.18", "mypy>=1.13,<2.6", "reportlab>=4.0", "types-PyYAML>=6.0"]
 
 [project.scripts]
 brain = "brain.cli:app"

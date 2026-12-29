@@ -11,14 +11,10 @@ from packaging.version import Version
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PYPROJECT = REPO_ROOT / "pyproject.toml"
 
-# The newest `coverage` release measured green against this tree — 7.16.2 on
-# 2026-09-29 (re-measured for Dependabot #12, landed in #15) — and the cap
-# derived from it, the next unreleased minor. Bumping either without re-running
-# the measurement recorded beside the pin in pyproject.toml is exactly the
-# mistake the evidence block there exists to prevent; the next-minor test below
-# fails if one moves without the other.
-MEASURED_COVERAGE_VERSION = "7.16.2"
-MEASURED_COVERAGE_CEILING = "7.17"
+# Measured against 7.16.2 and 7.17.5 on 2026-12-29. See pyproject.toml
+# for the exact test slice and the change to excluded blank lines.
+MEASURED_COVERAGE_VERSION = "7.18.1"
+MEASURED_COVERAGE_CEILING = "7.19"
 
 # The newest `ruff` release measured green on this tree, and the cap derived
 # from it: the next unreleased MINOR above it. 0.17.0 was newest on 2026-10-13
@@ -31,13 +27,10 @@ MEASURED_COVERAGE_CEILING = "7.17"
 MEASURED_RUFF_VERSION = "0.17.0"
 MEASURED_RUFF_CEILING = "0.18"
 
-# Same rule for `mypy`: 2.4.0 was newest on 2026-10-12 and is verified green
-# (byte-identical to 2.3.1 on the same tree). NOTE the floor is `>=1.13`, two
-# majors below what actually resolves — see the evidence block in
-# pyproject.toml, which records that as an UNMEASURED gap rather than quietly
-# raising it.
-MEASURED_MYPY_VERSION = "2.4.0"
-MEASURED_MYPY_CEILING = "2.5"
+# mypy 2.5.0 and 2.4.1 checked the same source cleanly on 2026-12-29.
+# See the evidence next to the pin. The floor remains unmeasured.
+MEASURED_MYPY_VERSION = "2.5.0"
+MEASURED_MYPY_CEILING = "2.6"
 
 # `pytest-timeout`, added 2026-10-12 so a hung browser test FAILS the run instead
 # of stalling it (tests/browser_timeout.py). 2.4.0 is the newest release and the
@@ -275,7 +268,7 @@ def test_ceiling_admits_the_version_that_was_measured(name: str) -> None:
     bound then looks deliberate. This is the counterfactual half of the pin: the
     test above proves the bound EXISTS, this one proves it ADMITS its own
     evidence. It checks the specifier AS WRITTEN, so it holds for `coverage`'s
-    upper-bound-only `<7.17` as much as for `ruff`'s `>=0.7,<0.18`.
+    upper-bound-only `<7.19` as much as for `ruff`'s `>=0.7,<0.18`.
     """
     measured, _ceiling = MEASURED_PINS[name]
     requirement = _dev_requirement(name)

@@ -10,7 +10,7 @@
 #     `-m benchmark`. Local use of the gate is manual only.
 #
 #   * PINNED Apache AGE image. The gate REQUIRES AGE (not stock pgvector), so we
-#     start the custom PG16 + pgvector 0.8.6 + AGE 1.5.0-rc0 image via
+#     start the custom PG16 + pgvector 0.8.7 + AGE 1.5.0-rc0 image via
 #     docker-compose.age-test.yml (the same image + port 5434 + db
 #     `second_brain_test` the local test suite uses). The image tag is pinned in
 #     that compose file's `image:` line. PULL-FIRST, like ci.yml:
