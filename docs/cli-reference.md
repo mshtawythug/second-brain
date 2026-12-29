@@ -1822,6 +1822,15 @@ becomes two documents: the upload has no path to dedup on. An uploaded file you
 never submit is deleted once it is 15 minutes old, at the next upload or submit,
 or when the server stops; a submitted one when its job ends.
 
+**Checking the date of a call.** In **Agent**, use **Hybrid** and ask a
+complete question such as “When was my last call with Participant A?”
+**Call found** includes a date and a link to the supporting transcript.
+For **Clarify name**, try a full name or email. For **Unverified**, check
+the transcript and date. A completed job can have insufficient evidence.
+Other answers show **Cited**, **Uncited** or **Withheld**. A citation lets
+you check the source. It does not certify every claim in an answer.
+See [brain ask](#brain-ask) for which recordings qualify.
+
 **Asking from the browser.** The **Agent** tab answers a question from your
 brain, as `brain ask` does. Type a question (at most 2,000 characters), tick
 *Quick answer* to skip the planning loop, and press **Ask**. The answer card shows
@@ -1838,13 +1847,13 @@ confidential note is withheld, and the card says so with no link. The tab
 remembers the questions this browser tab asked, by id only, for as long as the
 server keeps the answer (10 minutes); after a reload a card is labelled by the
 time it was asked. **Follow up** on an answer asks the next question in context:
-the search plan sees the earlier questions and answers (at most the last three),
+a search plan can use earlier questions and answers (at most the last three),
 so a question such as *and when?* is planned as a search for the thing you were
 asking about, while the answer itself is written only from what the searches find
 now. Those turns come from the cards on the page and are never stored, so a reload
 ends the conversation and a card restored after one offers no **Follow up**. A
-follow-up always plans, so *Quick answer* is off for it; **New question** drops
-the context. **Search mode** picks `brain ask`'s retrieval mode: *Hybrid* (your
+follow-up has *Quick answer* turned off. **New question** drops the context.
+**Search mode** picks `brain ask`'s retrieval mode: *Hybrid* (your
 notes only, the default), *Auto*, *Fuse* or *Local*, the three that also read the
 entity graph. The picker appears only when the server can run the graph modes: the
 database has Apache AGE, and the server serves confidential bodies (the graph is
@@ -1927,8 +1936,9 @@ If the result cannot be read back after the commit, the job still succeeds, with
 The Agent tab's backend asks a question as a job
 on the same worker, one at a time with ingest. `POST /api/ask` with JSON
 `{question, no_loop?, history?, mode?}` (a question of at most 2,000 characters;
-`no_loop` defaults to false) answers 202 with a job of kind `ask`, which runs
-`brain ask`'s plan, retrieve, reflect and synthesize loop. `mode` is one of
+`no_loop` defaults to false) answers 202 with a job of kind `ask`, which uses
+`brain ask`. A direct call lookup adds `result.call_status` with the value
+`verified`, `ambiguous` or `unverified`. Other answers omit the field. `mode` is one of
 `hybrid` (the default), `auto`, `fuse` and `local`, as for `brain ask --mode`;
 anything else is 400 `invalid_mode`, and a graph mode on a server that withholds
 confidential bodies is 400 `mode_unavailable`. Poll it with
@@ -2391,6 +2401,28 @@ duplicates). The default minimum blended score is **0.60**
 (`BRAIN_CONNECT_MIN_SCORE`, retuned up from 0.30 on live-corpus evidence).
 
 ### brain ask
+
+**Latest recorded call.** In the default hybrid mode, a direct question
+about the last or most recent call or meeting with a named participant
+uses a transcript lookup. This also works with `--no-loop`. Supply the
+name or email in the question itself, even in a follow-up. Graph modes
+and questions that rely on pronouns use the ordinary answer flow.
+
+The lookup compares recording dates across eligible, nonempty Krisp
+transcripts with normal sensitivity, excluding drafts. A first name must
+identify one participant. The lookup checks speaker labels. For an unlabeled
+transcript a matching participant list supports only a
+qualified answer that the person was listed. A title or a calendar invite
+alone cannot establish attendance. Timed records use UTC and date-only
+records retain that date. Missing time zones on timed calls, ambiguous
+identities or insufficient date evidence
+can prevent a reliable answer. The result covers the available recordings
+and cannot establish whether a later unrecorded call happened. The lookup declines to answer if the eligible
+corpus exceeds 10,000 transcripts, 4 MiB in one body or 256 MiB in total.
+
+This path skips the chat model and reports `fallback_used` because it skips
+the planning loop. A successful lookup leaves an existing model outage
+notice in the browser until a model request succeeds.
 
 Agentic multi-hop **cited** answer synthesis. Where `brain search` returns a
 ranked list you read yourself, `brain ask` plans sub-queries, retrieves across

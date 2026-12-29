@@ -38,7 +38,7 @@ import logging
 import time
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -280,10 +280,18 @@ def ask_runner(
         deadline = Deadline(ask_runtime.clock, deadline_seconds(ctx.cfg))
         guard = _Guard(handle, deadline)
         total = 1 if spec.no_loop else ctx.cfg.ask_max_iterations
+        previous: tuple[str, int] | None = None
 
         def on_step(step: str, iteration: int) -> None:
+            nonlocal previous, total
             guard()
-            handle.progress(step, done=iteration, total=total)
+            # A direct lookup starts at retrieval. Its internal cancellation
+            # checkpoints must not publish how many records were scanned.
+            if previous is None and step == "retrieve":
+                total = 1
+            if previous != (step, iteration):
+                handle.progress(step, done=iteration, total=total)
+                previous = step, iteration
 
         embedder = StepGuardEmbedder(ingest_runtime.embedder(), handle, deadline)
         try:
@@ -338,6 +346,14 @@ def _ask_and_record(
             history=spec.history,
         )
         levels = stored_sensitivity(conn, [c.document_id for c in result.citations])
+        if result.call_status == "verified" and any(
+            levels.get(c.document_id) != "normal" for c in result.citations
+        ):
+            # A removed or newly private transcript can no longer support a
+            # date, even on servers which otherwise serve confidential bodies.
+            from ..latest_call import UNVERIFIED
+
+            result = replace(result, answer=UNVERIFIED, citations=[], call_status="unverified")
         # The last cancel point: nothing has been recorded yet (A4).
         handle.check_cancelled()
         _record_opens(ctx, conn, result)

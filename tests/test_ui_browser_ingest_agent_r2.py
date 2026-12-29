@@ -187,7 +187,9 @@ def test_a_failure_shows_code_spans_as_code_and_never_the_raw_code(
 
 
 @pytest.mark.usefixtures("scripts")
-def test_the_model_down_notice_stays_until_an_ask_succeeds(ask_harness: AskHarness) -> None:
+def test_the_model_down_notice_stays_until_a_model_answer_succeeds(
+    ask_harness: AskHarness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     page = ask_harness.page
     ask_harness.open_tab()
     assert _notice(page).count() == 0 or _notice(page).is_hidden()
@@ -208,8 +210,15 @@ def test_the_model_down_notice_stays_until_an_ask_succeeds(ask_harness: AskHarne
         ".turn-outcome").text_content() == "Failed"
     assert notice.is_visible()
 
-    assert _ask_and_settle(ask_harness, "answer", 3).locator(
-        ".turn-state").text_content() == "succeeded"
+    # A transcript lookup does not contact the model, even when its job succeeds.
+    lookup = result(answer="I couldn’t verify the latest call from a dated transcript.",
+                    call_status="unverified", sub_queries=[], citations=[], fallback_used=True)
+    monkeypatch.setitem(SCRIPTS, "lookup", [Frame("succeeded", [], lookup, cancellable=False)])
+    _ask_and_settle(ask_harness, "lookup", 3)
+    assert notice.is_visible()
+
+    assert _ask_and_settle(ask_harness, "answer", 4).locator(
+        ".turn-state").text_content() == "Cited"
     notice.wait_for(state="hidden")
 
 
