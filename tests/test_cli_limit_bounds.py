@@ -11,8 +11,10 @@ touches a database.
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 import typer
@@ -65,19 +67,27 @@ def _limit_options() -> list[tuple[str, Any]]:
     ]
 
 
+def _minimum(param: Any) -> int | None:
+    # Typer 0.29 stores the numeric bound on the option and the scalar
+    # type on its descriptor. Older versions use a Click range type.
+    if hasattr(param, "type"):
+        assert param.type.name.startswith("int"), param.opts
+        minimum = getattr(param.type, "min", None)
+    else:
+        assert param.type_descriptor.annotation is int, param.opts
+        minimum = param.min
+    assert minimum is None or isinstance(minimum, int), param.opts
+    return minimum
+
+
 def test_every_limit_option_has_a_minimum() -> None:
     found = _limit_options()
     assert len(found) > 20, "the walk found too few limit options to be the real CLI"
     problems: list[str] = []
     for path, param in found:
         label = f"brain {path} {'/'.join(param.opts)}"
-        minimum = getattr(param.type, "min", None)
-        # Typer 0.27 vendors click as ``typer._click``, where these are named "int" and
-        # "int range" (measured); upstream Click says "integer" / "integer range". The
-        # prefix accepts both.
-        if not param.type.name.startswith("int"):
-            problems.append(f"{label}: not an int option ({param.type.name})")
-        elif path in OWNED_ELSEWHERE and minimum is None:
+        minimum = _minimum(param)
+        if path in OWNED_ELSEWHERE and minimum is None:
             continue
         elif path in ZERO_MEANS:
             if minimum != 0:
@@ -107,7 +117,7 @@ def test_an_owned_elsewhere_entry_expires_once_its_owner_bounds_it() -> None:
         f"stale OWNED_ELSEWHERE entry {path!r}: it is bounded now, remove it"
         for path in OWNED_ELSEWHERE
         if options.get(path)
-        and all((getattr(p.type, "min", None) or 0) >= 1 for p in options[path])
+        and all((_minimum(p) or 0) >= 1 for p in options[path])
     ]
     assert not stale, "\n".join(stale)
 
@@ -138,12 +148,33 @@ def test_an_owned_elsewhere_entry_expires_once_its_owner_bounds_it() -> None:
         ["connect", "list", "-n", "-1"],
     ],
 )
-def test_an_out_of_range_limit_is_a_usage_error(argv: list[str]) -> None:
+def test_an_out_of_range_limit_is_a_usage_error(
+    argv: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Exercise real parsing but stop any regression at the command boundary.
+    root = typer.main.get_command(app)
+    command: Any = root
+    path = []
+    for token in argv:
+        if token not in getattr(command, "commands", {}):
+            break
+        path.append(token)
+        command = command.commands[token]
+    callback = Mock(side_effect=AssertionError("invalid limit reached command body"))
+    monkeypatch.setattr(command, "callback", callback)
+    monkeypatch.setattr(typer.testing, "_get_command", lambda _: root)
+    minimum = 0 if " ".join(path) in ZERO_MEANS else 1
+
     # A wide terminal so Rich's error box cannot wrap the message mid-phrase. The
     # database and Ollama are unreachable on purpose: the refusal must come before
     # either is touched, and a regression fails here instead of reaching them.
     result = CliRunner().invoke(app, argv, env=_ISOLATED_ENV)
 
     assert result.exit_code == 2, result.output
-    assert "is not in the range" in result.output
+    callback.assert_not_called()
+    assert "Invalid value for '--limit'" in result.output
+    assert (
+        f"{argv[-1]} is not in the range x>={minimum}." in result.output
+        or re.search(rf"Input should be greater than or equal to {minimum}\b", result.output)
+    ), result.output
     assert "Traceback" not in result.output

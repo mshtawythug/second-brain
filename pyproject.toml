@@ -315,7 +315,10 @@ dependencies = [
   # Typer 0.26 vendored Click, so cli_errors.py routes through ctx.fail().
   # Keep the missing-argument regression in test_cli_config_error_presentation.py.
   # CI resolves one allowed version. Repeat these manual checks before
-  # raising the cap again.
+  # raising the cap again. The 0.29 line changed the limit metadata
+  # and error text. The expanded CLI comparison also covers filter_validation,
+  # limit_bounds and usage_golden (127 tests per version), including refusal
+  # before the command callback and the exact zero or one lower bound.
   "typer>=0.26,<0.30",
   "rich>=13.9",
   "python-dotenv>=1.0",
