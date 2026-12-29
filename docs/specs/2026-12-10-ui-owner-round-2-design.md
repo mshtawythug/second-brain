@@ -1900,9 +1900,10 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
   **Links (GS-01).** Global and Plain each remember Strong, Backbone (default) or All within
   the tab session. Offer the control for shared-participant links, possible omissions under
   caps when derived links exist, or a nondefault choice. Keep URLs unchanged. Re-fetch and lay out a changed dataset, retaining applicable focus, search and
-  filters. Keep positions for an unchanged dataset. The legend explains the mode and counts
-  links hidden by Strong or Backbone separately from links filtered out, even with Filters
-  folded. Count a nondefault mode in the Filters badge. At 780 px and below, fold filters.
+  filters. Keep positions for an unchanged dataset. The link legend sits above the canvas or List. It explains
+  the mode and counts links hidden by Strong or Backbone separately from links filtered out,
+  even with Filters folded. An empty Strong view with hidden links suggests Backbone and
+  keeps Show unconnected available. Count a nondefault mode in the Filters badge. At 780 px and below, fold filters.
   At 400 px and below a lit badge replaces the chevron and leading icon. At 1280 px and above
   reserve row two for Tier and Source in Global, Local and Workbench, with Depth first in Local.
   At 781–1279 px wrap filter groups below the tools where needed. Plain keeps one row at 781 px

@@ -208,15 +208,22 @@
 .graph-legend:empty { display: none; }
 .graph-legend-item { display: flex; align-items: center; gap: var(--s-2); }
 /* Mode and scope stay visible when the Filters group folds. */
-.graph-scope {
+.graph-scope, .graph-link-legend {
   border-bottom: var(--hair);
   padding: var(--s-1) var(--s-4);
   font-size: 0.8125rem;
   background: var(--paper-raised);
   color: var(--ink);
 }
-.graph-scope:empty { display: none; }
-.graph-link-mode { max-width: 18ch; line-height: 1.4; }
+.graph-link-legend {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1) var(--s-4);
+  flex-wrap: wrap;
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+}
+.graph-scope:empty, .graph-link-legend:empty { display: none; }
 .graph-legend-note { display: flex; align-items: center; gap: var(--s-2); color: var(--ink-muted); font-style: italic; }
 /* Its own mark, a struck-through ring ("off"), unlike any line or dot above it. */
 .graph-legend-mark-off {

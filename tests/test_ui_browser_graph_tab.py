@@ -1014,7 +1014,7 @@ def test_gs01_strong_keeps_focus_filters_and_its_own_session_choice(page_for: An
     assert pg.locator(".graph-search input").input_value() == "Budget"
     assert _filters_badge(pg) == "2"
     assert "1 link hidden" in pg.locator(".graph-legend-note").inner_text()
-    assert "filtered" in pg.locator(".graph-legend").inner_text()
+    assert "filtered" in pg.locator(".graph-link-legend").inner_text()
     pg.locator('.graph-modes [data-value="plain"]').click()
     pg.wait_for_selector('.graph-links [data-value=backbone][aria-pressed=true]:enabled')
     assert page.api.requests.count("/api/graph") == 2
@@ -1091,3 +1091,41 @@ def test_gs01_modes_explain_caps_separately_from_hidden_and_filter_counts(page_f
     pg.click("#graph-list-toggle")
     assert pg.is_visible(".graph-scope")
     assert "2,034 links" in pg.inner_text(".graph-scope")
+
+
+@pytest.mark.parametrize("mode", ["global", "plain"])
+def test_gs01_empty_strong_names_a_path_back_to_linked_notes(page_for: Any, mode: str) -> None:
+    api = _link_choices()
+    graph = H.small_graph()
+    only_shared = [e for e in graph["edges"] if e.get("rule") == "shared_participant"]
+    assert len(only_shared) == 1
+    api.stubs["/api/graph"] = {**graph, "edges": only_shared}
+    api.stubs["/api/graph?derived=strong"]["edges"] = []
+    page = page_for(api)
+    pg = page.pg
+    H.open_tab(pg)
+    if mode == "plain":
+        pg.click(".graph-modes [data-value=plain]")
+    pg.click("#graph-derived-strong")
+    pg.wait_for_selector(".graph-reset", timeout=5000)
+    assert "No notes are linked in this view." in _notice(pg)
+    assert "Backbone" in _notice(pg) and "Show unconnected" in _notice(pg)
+    pg.click(".graph-reset")
+    assert len(H.debug(pg)["nodes"]) == len(graph["nodes"])
+    pg.click("#graph-derived-backbone")
+    pg.wait_for_selector("#graph-derived-backbone[aria-pressed=true]:enabled")
+    assert pg.is_hidden(".graph-reset")
+
+
+@pytest.mark.parametrize("width", [360, 781, 1440])
+def test_gs01_links_legend_clears_the_canvas_and_survives_list(page_for: Any, width: int) -> None:
+    page = page_for(_five_source_api(33_288), viewport={"width": width, "height": 812})
+    pg = page.pg
+    H.open_tab(pg)
+    _wait_hidden(pg, 33_288)
+    note = pg.locator(".graph-legend-note")
+    assert note.evaluate("""el => el.getBoundingClientRect().bottom <=
+        document.querySelector('#tab-graph .graph-canvas').getBoundingClientRect().top""")
+    assert pg.eval_on_selector("#tab-graph", "tab => tab.scrollWidth <= innerWidth")
+    pg.click("#graph-list-toggle")
+    assert note.is_visible()

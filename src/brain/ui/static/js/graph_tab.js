@@ -213,10 +213,13 @@ function build() {
   body.append(stage);
   const scope = el("div", "graph-scope");
   scope.setAttribute("role", "status");
-  root.append(toolbar, scope, body, list);
+  const linkKey = el("div", "graph-link-legend");
+  linkKey.setAttribute("role", "group");
+  linkKey.setAttribute("aria-label", "Link legend");
+  root.append(toolbar, linkKey, scope, body, list);
 
   ui = { root, toolbar, modes, depth, search, count, tiers, sources, unconnected,
-    unconnectedLabel, links, scope, tags, colour, filtersToggle, filtersBadge, host, legend, notice, status, announcer, card, stage, list, body,
+    unconnectedLabel, links, scope, linkKey, tags, colour, filtersToggle, filtersBadge, host, legend, notice, status, announcer, card, stage, list, body,
     listView: mountGraphList(list, { onOpen: openNote }) };
 
   search.addEventListener("input", () => {
@@ -499,6 +502,7 @@ function clearView() {
   if (view) view.setGraph({ nodes: [], edges: [], byId: new Map(), meta: {} }, { config: config() });
   ui.legend.replaceChildren();
   ui.scope.textContent = "";
+  ui.linkKey.replaceChildren();
   ui.listView.render([], () => 0);
   ui.host.setAttribute("aria-label", "Graph");
   hook("render", hookContext(), { nodes: [], edges: [] });
@@ -538,14 +542,16 @@ function applyFilters() {
   const lines = payloadNotices(session.graph);
   /* "No notes match these filters." only when a chip actually filters (§2.12);
      an unlinked corpus draws its nodes and a rooted view keeps its root
-     (graph_model.visible), so nothing else empties the view. */
+     (graph_model.visible). Link modes and caps can leave only orphans. */
   const filtering = config().chips && (session.tiers.size > 0 || session.sources.size > 0);
   if (!shown.nodes.length && filtering) {
     setNotice([...lines, sentence(["No notes match these filters."])], { reset: true });
   } else if (!shown.nodes.length) {
-    /* Linked elsewhere, but no two of these notes link to each other (a
-       truncated payload): orphan hiding left nothing, so say how to see them. */
-    setNotice([...lines, sentence(["None of these notes link to each other. Turn on Show unconnected to see them."])],
+    // Strong can omit the last remaining relationship. A capped response
+    // can also have no connected pairs among the notes it returned.
+    const suggest = linkMode() === "strong" && session.graph.meta.hiddenDerived > 0
+      ? " Choose Backbone to include shared-participant links." : "";
+    setNotice([...lines, sentence([`No notes are linked in this view.${suggest} Turn on Show unconnected to see the notes.`])],
       { reset: true });
   } else if (isolatedRoot()) {
     setNotice([...lines, sentence(["No links to or from this note."])]);
@@ -587,7 +593,8 @@ function restyle(shown) {
     row.append(mark, document.createTextNode(item.label));
     ui.legend.append(row);
   }
-  linkLegend(ui.legend, session.graph, drawn, ui.links.hidden ? null : linkMode());
+  ui.linkKey.replaceChildren();
+  linkLegend(ui.linkKey, session.graph, drawn, ui.links.hidden ? null : linkMode());
 }
 
 /* -------------------------------------------------------------- search --- */
