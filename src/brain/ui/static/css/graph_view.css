@@ -604,6 +604,18 @@
    without them (Plain) stays one row. Local's Depth leads row 2 (it pushed the
    tools to a third row at 1280-1390: design re-review MINOR-1). ≤780 px the
    wrapper is a flex box of its own, folded behind Filters, so none of this applies. */
+/* At narrow desktop widths, reserve space for wider system fonts and
+   coarse-pointer tools. Flex wrapping uses the search basis before shrink. */
+@media (min-width: 1280px) and (max-width: 1439px) {
+  .graph-toolbar:has(.graph-links:not([hidden])) {
+    column-gap: var(--s-2);
+    padding-inline: var(--s-3);
+  }
+  .graph-toolbar:has(.graph-links:not([hidden])) .graph-search { flex-basis: 7.5rem; }
+  .graph-toolbar:has(.graph-links:not([hidden])) :is(.graph-links, .graph-modes) .graph-chip {
+    padding-inline: var(--s-1);
+  }
+}
 @media (min-width: 1280px) {
   .graph-toolbar { row-gap: calc(var(--s-1) / 2); }
   .graph-toolbar > .graph-depth,

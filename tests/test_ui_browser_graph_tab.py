@@ -1129,3 +1129,27 @@ def test_gs01_links_legend_clears_the_canvas_and_survives_list(page_for: Any, wi
     assert pg.eval_on_selector("#tab-graph", "tab => tab.scrollWidth <= innerWidth")
     pg.click("#graph-list-toggle")
     assert note.is_visible()
+
+
+@pytest.mark.parametrize("touch", [False, True])
+def test_gs01_global_at_1280_reserves_room_for_wider_font_metrics(
+    page_for: Any, touch: bool,
+) -> None:
+    page = page_for(_five_source_api(33_288), viewport={"width": 1280, "height": 900},
+                    has_touch=touch)
+    pg = page.pg
+    H.open_tab(pg)
+    # A fixed allowance per letter reproduces the wrapping seen with wider
+    # Linux font metrics, regardless of which fonts are installed locally.
+    pg.add_style_tag(content=".graph-toolbar, .graph-toolbar * { letter-spacing: .65px }")
+    rows = _rows_of(pg)
+    assert set(rows.values()) == {0, 1}, rows
+    assert rows["graph-tools"] == rows["graph-links"] == rows["graph-modes"] == 0
+    assert rows["graph-tiers"] == rows["graph-sources"] == 1
+    assert pg.eval_on_selector(".graph-toolbar", "bar => bar.scrollWidth <= innerWidth")
+    assert pg.eval_on_selector(".graph-search", "box => box.offsetWidth >= 120")
+    if touch:
+        assert pg.eval_on_selector_all(
+            ".graph-toolbar .graph-chip, .graph-toolbar .graph-tool",
+            "items => items.filter(b => b.offsetWidth).every(b => b.offsetHeight >= 44)",
+        )
