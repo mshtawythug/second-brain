@@ -10,8 +10,10 @@ from tests import ui_graph_tab_harness as H
 from tests.test_ui_browser_graph_overview import _after_paint
 from tests.test_ui_browser_graph_tab import (  # noqa: F401 (fixtures)
     _browser_fixture,
+    _five_source_api,
     _origin_fixture,
     _page_for,
+    _rows_of,
 )
 
 pytestmark = pytest.mark.browser
@@ -240,3 +242,30 @@ def test_when_jump_disallows_opening_an_expired_list_row(page_for: Any) -> None:
     assert page.api.requests == calls
     assert pg.is_visible(".graph-table")
     assert not page.errors
+
+
+@pytest.mark.parametrize("mode", ["global", "plain"])
+@pytest.mark.parametrize("touch", [False, True])
+def test_when_wide_filters_share_second_row(page_for: Any, mode: str, touch: bool) -> None:
+    page = page_for(_five_source_api(33_288), viewport={"width": 1280, "height": 900},
+                    has_touch=touch)
+    pg = page.pg
+    H.open_tab(pg)
+    if mode == "plain":
+        pg.click(".graph-modes [data-value=plain]")
+    pg.wait_for_selector("#graph-derived-all:visible")
+    # Recreate a wide fallback font on the four second-row groups, including
+    # the full five-source fixture and the switch alongside Links.
+    pg.add_style_tag(content="""
+      .graph-filters > :is(.graph-when, .graph-tiers, .graph-sources, .graph-links) * {
+        font-family: var(--font-mono);
+        letter-spacing: .4px;
+      }""")
+    pg.evaluate("document.fonts.ready")
+    rows = _rows_of(pg)
+    assert [rows["graph-" + key] for key in ("tiers", "sources", "links", "when")] == [1] * 4
+    if touch:
+        assert pg.eval_on_selector_all(
+            ".graph-filters .graph-chip",
+            "els => els.filter(el => el.offsetWidth).every(el => el.offsetHeight >= 44)",
+        )

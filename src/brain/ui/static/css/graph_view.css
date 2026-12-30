@@ -600,6 +600,18 @@
     height: 0;
   }
 }
+/* Wide fallback fonts can push When onto a third row at 1280. Keep
+   type size and touch height intact while tightening only the filter row. */
+@media (min-width: 1280px) and (max-width: 1439px) {
+  .graph-toolbar:has(.graph-when:not([hidden])) .graph-filters > :is(.graph-when, .graph-tiers, .graph-sources, .graph-links) {
+    column-gap: calc(var(--s-1) / 2);
+  }
+  .graph-toolbar:has(.graph-when:not([hidden])) .graph-filters > :is(.graph-when, .graph-tiers, .graph-sources, .graph-links) .graph-chip {
+    padding-inline: calc(var(--s-1) / 2);
+    column-gap: calc(var(--s-1) / 2);
+    min-inline-size: 1.5rem;
+  }
+}
 @media (max-width: 780px) {
   .graph-group-disclosure, .graph-overview-bar button, .graph-card button { min-height: 2.75rem; }
   .graph-toolbar { padding: var(--s-2) var(--s-3); gap: var(--s-2); }
