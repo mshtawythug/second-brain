@@ -14,6 +14,8 @@ import {
 import { loadTree, treeItemKey } from "/static/js/tree.js";
 import { withIcon } from "/static/js/icons.js";
 import { isDrawer } from "/static/js/shell.js";
+import * as refresh from "/static/js/note_refresh.js";
+import { conflict, recovery } from "/static/js/draft_status.js";
 import { announceOpened } from "/static/js/note_announce.js";
 import { hasUserActed, isTreeOpen } from "/static/js/open_intent.js";
 import { applyTag, decorateLinks, wireLinks } from "/static/js/links.js";
@@ -40,27 +42,7 @@ function drawSaveState(node, name) {
   withIcon(node, glyph, words);
 }
 
-/* Update the save indicator WITHOUT a dispatch.
- *
- * Every status that leaves `editing` true must come through here. dispatch()
- * notifies renderInspector, which rebuilds the <textarea> and calls focus() on
- * the new one — dropping the caret at the end of the document. That is fine
- * when the editor is going away (a successful save sets editing:false and the
- * preview replaces it), and destructive when it is not: `saving` fires before
- * the request is even sent, and `error` / `conflict` fire while the user is
- * still holding unsaved text.
- *
- * This preserves the CARET on a failed save. It does not, by itself, preserve
- * the EDIT — that is A7, and phase 4 closed it: `confirmDiscardDraft` asks
- * before the reopen that used to destroy the draft, and `overwriteOnDisk` is
- * the exit that keeps it.
- *
- * The claim this comment used to make — "a 409 still discards in-progress
- * work" — was WRONG, and measuring it is what redirected the fix. A 409 never
- * discarded the edit: the text survived the conflict and survived retries. It
- * STRANDED it, unsaveable, and the reopen the toast recommended is what
- * destroyed it. So the defect was an interface advising the one action that
- * lost the work, not an interface throwing it away. */
+/* A save transition never rebuilds an active editor. */
 function setSaveStatus(next) {
   state.saveStatus = next;
   const node = document.querySelector(".save-state");
@@ -162,21 +144,29 @@ export async function openNote(id, { origin, landing = false, resolveJob } = {})
   if (resolveJob) {
     // A receipt can be revoked while the user is deciding about a draft.
     const { selectedId, draftBody, editing } = state;
+    const ticket = refresh.selection();
     id = await resolveJob();
-    if (!id || selectedId !== state.selectedId || draftBody !== state.draftBody
+    if (!id || !refresh.current(ticket) || selectedId !== state.selectedId || draftBody !== state.draftBody
         || editing !== state.editing || refuseWhileReplacing()) return;
     document.querySelector('.tab[data-tab="notes"]').click();
   }
-  dispatch({ selectedId: id, editing: false, saveStatus: "saved", noteOrigin: backLabel(from) });
+  id = refresh.canonical(id);
+  const ticket = refresh.start(id, true);
+  dispatch({ selectedId: id, note: null, draftBody: "", editing: false, saveStatus: "saved", noteOrigin: backLabel(from) });
   syncUrl({ replace: landing });
   if (!landing) document.body.dataset.view = "note";
   try {
     const query = !resolveJob && state.sessionId ? `?session_id=${encodeURIComponent(state.sessionId)}` : "";
-    const note = await api(`/api/notes/${encodeURIComponent(id)}${query}`);
+    const note = await api(`/api/notes/${encodeURIComponent(id)}${query}`, { signal: ticket.signal });
     /* Stale: the user moved on while this was out (another note, or the brand
        link home, U2-01). Showing it now would put a note under a URL that does
        not name it. */
-    if (state.selectedId !== id) return;
+    if (!refresh.current(ticket)) return;
+    if (!refresh.resolves(id, note?.id)) { refresh.unavailable(403); return; }
+    if (note.id !== id) {
+      state.selectedId = id = note.id;
+      syncUrl({ replace: true });
+    }
     /* `?? ""` because T8 made `body` OMITTED rather than nulled on a read-only
        server — it is the largest thing on the wire and unusable without an
        editor — so `note.body` is `undefined` there and `state.draftBody` is
@@ -191,9 +181,11 @@ export async function openNote(id, { origin, landing = false, resolveJob } = {})
     dispatch({ note, draftBody: note.body ?? "" });
     focusNoteTitle(id, start);
   } catch (error) {
-    if (state.selectedId !== id) return;
-    dispatch({ note: null });
+    if (!refresh.current(ticket)) return;
+    refresh.unavailable(error.status);
     toast(error.message, "error");
+  } finally {
+    refresh.finish(ticket);
   }
 }
 
@@ -261,6 +253,24 @@ function copyPathControl(note) {
  * the tempting fix and the wrong one — it silences the guard while leaving the
  * body off the fill track. The position test stays red through that.
  */
+let editor;
+let owner;
+
+function editArea() {
+  if (!editor || owner !== state.note.id) {
+    owner = state.note.id;
+    const area = editor = el("textarea", "editor");
+    area.setAttribute("aria-label", "Note source");
+    area.addEventListener("input", () => {
+      if (area !== editor || !area.isConnected) return;
+      state.draftBody = area.value;
+      if (!state.note.blocked && state.saveStatus !== "conflict") setSaveStatus("dirty");
+    });
+  }
+  if (editor.value !== state.draftBody) editor.value = state.draftBody;
+  return editor;
+}
+
 export function renderInspector() {
   const host = $("inspector");
   wireLinks();
@@ -268,11 +278,14 @@ export function renderInspector() {
   /* U2-26: the reading position, carried across Edit and back. Read from the
      view being replaced, so it is captured BEFORE the wipe below. */
   const anchor = captureAnchor(note);
-  host.textContent = "";
+  const keep = state.editing && editor?.parentElement === host && owner === note?.id;
+  if (!keep) host.textContent = "";
+  if (!note || note.id !== owner || (!state.editing && !hasUnsavedDraft())) editor = null;
   if (!note) {
     /* U2-07: with no home note in the tree, a designed welcome; otherwise the
        plain prompt. Not before the tree has loaded, so boot does not flash it. */
-    host.appendChild(state.tree && !homeNoteId()
+    const loading = state.selectedId && refresh.busy();
+    host.appendChild(loading ? el("p", "empty", "Opening note…") : state.tree && !homeNoteId()
       ? welcomePanel() : el("p", "empty", "Select a note from the vault, or search."));
     return;
   }
@@ -285,7 +298,6 @@ export function renderInspector() {
      user's resize win (an explicit height defeats `stretch`, unlike flex-grow,
      which treats it as a mere base size) — measured, not assumed. */
   const head = el("div", "note-head");
-
   /* Below 780px the ledger and inspector are a two-view stack, so opening a
      note replaces the result list entirely. Without this the only way back is
      the browser's back button — a dead end on a touch device. CSS shows it
@@ -294,6 +306,16 @@ export function renderInspector() {
   back.type = "button";
   back.addEventListener("click", returnToList);
   head.appendChild(back);
+
+  if (note.blocked) {
+    recovery(head, note, confirmDiscardDraft);
+    if (keep) host.firstElementChild.replaceWith(head);
+    else {
+      host.append(head);
+      if (note.recovery) host.append(editArea());
+    }
+    return;
+  }
 
   /* U2-11: the folder breadcrumb above the title; each segment opens the
      folder view (an in-app `?folder=` link, answered by links.js). */
@@ -334,7 +356,7 @@ export function renderInspector() {
   const copy = copyPathControl(note);
   if (copy) bar.appendChild(copy);
 
-  if (!readOnly) {
+  if (!readOnly && !note.withheld) {
     /* U2-11: a switch, not a button whose label was either a state or an action. */
     bar.appendChild(draftSwitch(note, toggleDraft));
 
@@ -359,6 +381,13 @@ export function renderInspector() {
   fm.appendChild(metaLine(note));
   const chips = tagChips(note.tags, applyTag);
   if (chips) fm.appendChild(chips);
+  if (state.saveStatus === "conflict") conflict(head, confirmDiscardDraft, overwriteOnDisk);
+  if (keep) {
+    head.appendChild(fm);
+    host.firstElementChild.replaceWith(head);
+    editArea();
+    return;
+  }
   head.appendChild(fm);
   host.appendChild(head);
 
@@ -371,16 +400,7 @@ export function renderInspector() {
   }
 
   if (state.editing) {
-    const area = el("textarea", "editor");
-    area.value = state.draftBody;
-    area.setAttribute("aria-label", "Note source");
-    /* NO dispatch() here, and that is the whole point — see setSaveStatus. The
-       first keystroke after opening a note used to rebuild this very textarea
-       and throw away the caret position and the scroll offset. */
-    area.addEventListener("input", () => {
-      state.draftBody = area.value;
-      if (state.saveStatus !== "dirty") setSaveStatus("dirty");
-    });
+    const area = editArea();
     host.appendChild(area);
     if (anchor && anchor.kind === "edit") placeCaret(area, anchor.offset);
     else area.focus();
@@ -434,57 +454,77 @@ export function renderInspector() {
 
 export async function saveNote() {
   const note = state.note;
-  setSaveStatus("saving");     /* editing stays true — must not rebuild the editor */
+  if (!state.editing || !note?.editable || note.withheld || refresh.busy() || confirmIsOpen()) return;
+  const ticket = refresh.start(note.id);
+  const body = state.draftBody;
+  setSaveStatus("saving");
+  try {
+    await writeNote(ticket, note, body, note.body_hash, false);
+  } finally {
+    refresh.finish(ticket);
+  }
+}
+
+async function writeNote(ticket, note, body, hash, replacing) {
   try {
     const result = await api(`/api/notes/${encodeURIComponent(note.id)}`, {
-      method: "PUT",
-      body: { body_hash: note.body_hash, body: state.draftBody },
+      method: "PUT", body: { body_hash: hash, body },
     });
-    note.body = state.draftBody;
-    note.body_hash = result.body_hash;
-    note.html = result.html;
-    /* BEFORE the dispatch: the dispatch is what re-renders the backlinks rail,
-       the graph and the related rail, and they must see the new revision on
-       that render or they redraw the pre-save neighbourhood from cache. See
-       the per-note revisions note in store.js. */
-    bumpNoteRevision(note.id);
-    dispatch({ saveStatus: "saved", editing: false });
-    toast("Saved");
-  } catch (error) {
-    /* Both of these leave `editing` true — the user is still in the editor
-       holding text that did not save. Dispatching here would rebuild the
-       textarea and throw their caret to the end at the worst possible moment. */
-    if (error.code === "stale_write") {
-      setSaveStatus("conflict");
-      /* The old message advised reopening — the ONE action that destroys the
-         work, phrased as the safe option. Measured: the edit survives the 409
-         and survives retries; the reopen is what kills it. Point at the button
-         instead, which is now the only exit that keeps the text. */
-      showConflictAction();
-      toast(
-        "This note changed on disk. Your text is safe here — use “Replace on "
-        + "disk” to save it over the other version.",
-        "error",
-      );
+    if (!refresh.current(ticket) || state.note !== note) return;
+    if ((result.id && result.id !== note.id) || !result.body_hash) {
+      refresh.unavailable(409);
       return;
     }
-    setSaveStatus("error");
-    toast(error.message, "error");
+    note.body = result.body ?? body;
+    note.body_hash = result.body_hash;
+    note.html = result.html;
+    delete note.conflict;
+    bumpNoteRevision(note.id);
+    if (state.draftBody === body) {
+      dispatch({ saveStatus: "saved", editing: false, draftBody: note.body });
+      toast(replacing ? "Saved — the version on disk was replaced" : "Saved");
+    } else {
+      setSaveStatus("dirty");
+      toast("Saved. Your later edits are still unsaved.");
+    }
+  } catch (error) {
+    if (!refresh.current(ticket) || state.note !== note) return;
+    if ([403, 404].includes(error.status) || error.code === "sync_failed") {
+      refresh.unavailable(error.code === "sync_failed" ? error.code : error.status);
+      return;
+    }
+    if (error.code === "stale_write" || replacing) {
+      setSaveStatus("conflict");
+      conflict(document.querySelector(".note-head"), confirmDiscardDraft, overwriteOnDisk);
+    } else setSaveStatus("error");
+    toast(!replacing && error.code === "stale_write" ? "This note changed on disk. Your draft is safe here." : error.message, "error");
   }
 }
 
 async function toggleDraft(next) {
+  const note = state.note;
+  if (!note || note.withheld || refresh.busy() || confirmIsOpen()) {
+    dispatch({});
+    return;
+  }
+  const ticket = refresh.start(note.id);
   try {
-    await api(`/api/notes/${encodeURIComponent(state.note.id)}/draft`, {
+    await api(`/api/notes/${encodeURIComponent(note.id)}/draft`, {
       method: "POST", body: { draft: next },
     });
-    state.note.draft = next;
+    if (!refresh.current(ticket) || state.note !== note) return;
+    note.draft = next;
+    bumpNoteRevision(note.id);
     dispatch({});
     loadTree();
     toast(next ? "Marked as draft" : "Published");
   } catch (error) {
-    dispatch({});   /* redraw the switch from the unchanged payload */
+    if (!refresh.current(ticket) || state.note !== note) return;
+    if ([403, 404].includes(error.status)) refresh.unavailable(error.status);
+    else dispatch({});
     toast(error.message, "error");
+  } finally {
+    refresh.finish(ticket);
   }
 }
 
@@ -493,10 +533,12 @@ async function toggleDraft(next) {
    Move button; success reopens the note and focuses its new Move button. */
 function moveNote(button) {
   const note = state.note;
-  openMoveDialog(note, {
+  if (refresh.busy()) return;
+  const opened = openMoveDialog(note, {
     returnFocus: button,
     onMoved: async () => {
       bumpCorpusRevision();
+      if (state.note !== note) return;
       toast("Moved");
       await openNote(note.id);
       /* Awaited: the tree's dispatch redraws the note bar, and focus given to
@@ -506,6 +548,10 @@ function moveNote(button) {
       if (again) again.focus();
     },
   });
+  if (opened) {
+    refresh.holdDialog(true);
+    document.querySelector(".move-dialog").addEventListener("close", () => refresh.holdDialog(false), { once: true });
+  }
 }
 
 /* Configure the shared confirm dialog COMPLETELY, every time.
@@ -571,13 +617,23 @@ export function confirmIsOpen() {
 
 function openConfirm(fields, onClose) {
   if (confirmIsOpen()) return null;
+  const area = document.querySelector(".editor");
+  const selection = area && [area.selectionStart, area.selectionEnd, area.selectionDirection];
   const parts = configureConfirm(fields);
   const controller = new AbortController();
   confirmOpen = controller;
+  refresh.holdDialog(true);
   parts.dialog.addEventListener("close", () => {
     controller.abort();
     confirmOpen = null;
-    onClose(parts.dialog.returnValue === "ok");
+    refresh.holdDialog(false);
+    const ok = parts.dialog.returnValue === "ok";
+    if (!ok && area?.isConnected) area.setSelectionRange(...selection);
+    onClose(ok);
+    if (!confirmOpen) {
+      $("confirm-text").textContent = "";
+      parts.input.value = "";
+    }
   }, { signal: controller.signal });
   parts.dialog.showModal();
   return { ...parts, signal: controller.signal };
@@ -607,8 +663,7 @@ export function confirmDiscardDraft() {
   if (!hasUnsavedDraft()) return Promise.resolve(true);
   return askConfirm({
     title: "Discard your unsaved changes?",
-    text: `"${state.note.title}" has edits that were never saved. Leaving this `
-      + `note discards them; there is no undo.`,
+    text: "Leaving this draft discards your unsaved text. This cannot be undone.",
     okLabel: "Discard changes",
     gateOnTitle: false,
   });
@@ -656,103 +711,45 @@ function refuseWhileReplacing() {
  * snapshot (ruling 5). Otherwise the editor keeps the newer text, unsaved.
  */
 async function overwriteOnDisk(button) {
-  if (replaceInFlight || confirmIsOpen()) return;
+  if (refresh.busy() || confirmIsOpen() || !button.isConnected) return;
   const note = state.note;
-  const snapshot = { noteId: note.id, body: state.draftBody };
+  if (!note?.editable || note.withheld) return;
+  const ticket = refresh.start(note.id);
+  const body = state.draftBody;
   replaceInFlight = true;
-  /* `aria-busy` for the whole flight: assistive tech hears the wait, and the
-     browser tests read "false" as "the flight is over". */
   button.setAttribute("aria-busy", "true");
   try {
-    await replaceOnDisk(note, snapshot);
+    const fresh = await api(`/api/notes/${encodeURIComponent(note.id)}`, { cache: "no-store" });
+    if (!refresh.current(ticket) || state.note !== note) return;
+    if (!refresh.matches(fresh, note.id) || !fresh.editable) {
+      refresh.unavailable(403);
+      return;
+    }
+    const where = fresh.vault_path || "the stored copy";
+    const ok = await askConfirm({
+      title: "Replace the version on disk?",
+      text: `"${fresh.title}" changed on disk at ${where}. Replacing it saves the draft from `
+        + "when you clicked Replace. The changes made on disk will be lost.",
+      okLabel: "Replace on disk",
+      gateOnTitle: false,
+    });
+    if (ok && refresh.current(ticket) && state.note === note) {
+      await writeNote(ticket, note, body, fresh.body_hash, true);
+    }
+  } catch (error) {
+    if (refresh.current(ticket) && state.note === note) {
+      if ([403, 404, 409].includes(error.status)) refresh.unavailable(error.status);
+      else toast(error.message, "error");
+    }
   } finally {
     replaceInFlight = false;
     button.setAttribute("aria-busy", "false");
+    refresh.finish(ticket);
   }
-}
-
-/* The open note is still the one the snapshot was taken from. Checked before
-   the confirm opens and again before the PUT; a late openNote response
-   (pre-existing, deferred) is the route that can change it. */
-function snapshotStillOpen(snapshot, note) {
-  if (state.note && state.note.id === snapshot.noteId) return true;
-  toast(`Not saved: "${note.title}" is no longer the open note`, "error");
-  return false;
-}
-
-async function replaceOnDisk(note, snapshot) {
-  let fresh;
-  try {
-    /* Carries `session_id` like `openNote` — without it this read is
-       unattributed in telemetry, and it is a read the user genuinely made. */
-    const query = state.sessionId
-      ? `?session_id=${encodeURIComponent(state.sessionId)}` : "";
-    fresh = await api(`/api/notes/${encodeURIComponent(snapshot.noteId)}${query}`);
-  } catch (error) {
-    toast(error.message, "error");
-    return;
-  }
-  if (!snapshotStillOpen(snapshot, note)) return;
-
-  const where = fresh.vault_path || note.vault_path || "the stored copy";
-  const ok = await askConfirm({
-    title: "Replace the version on disk?",
-    /* Names the file, and says what is lost rather than asking "are you sure?".
-       The other version is not junk — it is usually the watcher or brain-mcp
-       having written something real — so the wording does not imply it is. */
-    text: `"${note.title}" changed on disk at ${where} after you started `
-      + `editing. Saving now replaces that version with the text in your `
-      + `editor. The changes made on disk will be lost.`,
-    okLabel: "Replace on disk",
-    /* NO typed-title gate, unlike delete — and the asymmetry is deliberate.
-       The same friction has opposite effects depending on what the user does
-       when they give up. For permanent deletion, giving up means not deleting,
-       so friction is pure benefit. Here, giving up means reopening the note —
-       which is exactly the destructive default this whole change removed. A
-       gate would push users off the safe path onto the unsafe one. */
-    gateOnTitle: false,
-  });
-  if (!ok || !snapshotStillOpen(snapshot, note)) return;
-
-  try {
-    const result = await api(`/api/notes/${encodeURIComponent(snapshot.noteId)}`, {
-      method: "PUT",
-      body: { body_hash: fresh.body_hash, body: snapshot.body },
-    });
-    note.body = snapshot.body;
-    note.body_hash = result.body_hash;
-    note.html = result.html;
-    /* The other successful save — same bump, same reason as saveNote. */
-    bumpNoteRevision(note.id);
-    if (state.note === note && state.draftBody === snapshot.body) {
-      dispatch({ saveStatus: "saved", editing: false });
-      toast("Saved — the version on disk was replaced");
-    } else {
-      setSaveStatus("dirty");
-      toast("Saved the text from when you clicked Replace; later edits are unsaved");
-    }
-  } catch (error) {
-    /* The draft stays exactly as it is (ruling 5). */
-    setSaveStatus("conflict");
-    toast(error.message, "error");
-  }
-}
-
-/* Offer the way out, WITHOUT a dispatch — the user is still holding text and a
-   rebuild would take their caret. Injected next to the save indicator rather
-   than rendered by renderInspector for exactly that reason. */
-function showConflictAction() {
-  const bar = document.querySelector(".note-bar");
-  if (!bar || bar.querySelector(".conflict-action")) return;
-  const button = withIcon(el("button", "ghost-btn conflict-action"), "refresh-cw",
-    "Replace on disk");
-  button.type = "button";
-  button.addEventListener("click", () => overwriteOnDisk(button));
-  bar.appendChild(button);
 }
 
 function deleteNote() {
-  if (refuseWhileReplacing()) return;
+  if (refuseWhileReplacing() || refresh.busy()) return;
   const note = state.note;
   const opened = openConfirm({
     title: "Delete note",
@@ -760,17 +757,24 @@ function deleteNote() {
     okLabel: "Delete",
     gateOnTitle: true,
   }, async (ok) => {
-    if (!ok) return;
+    if (!ok || state.note !== note) return;
+    const ticket = refresh.start(note.id);
     try {
       await api(`/api/notes/${encodeURIComponent(note.id)}`, {
         method: "DELETE",
         body: { confirm: true, expected_title: input.value },
       });
       bumpCorpusRevision();
-      dispatch({ note: null, selectedId: null });
+      if (!refresh.current(ticket)) return;
+      refresh.retireNote();
+      dispatch({ note: null, selectedId: null, draftBody: "", editing: false });
       loadTree();
       toast("Deleted");
-    } catch (error) { toast(error.message, "error"); }
+    } catch (error) {
+      if (refresh.current(ticket)) toast(error.message, "error");
+    } finally {
+      refresh.finish(ticket);
+    }
   });
   if (!opened) return;
   const { input, ok, signal } = opened;

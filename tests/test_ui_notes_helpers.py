@@ -16,8 +16,10 @@ from pathlib import Path
 
 import pytest
 
-from brain.ui.notes_service import _merge_frontmatter, _split_file, _wikilink_targets
+from brain.ui.errors import UiNotFound
+from brain.ui.notes_service import _merge_frontmatter, _wikilink_targets
 from brain.ui.schemas import NotePatch
+from brain.ui.vault_edits import snapshot
 
 pytestmark = pytest.mark.nodb
 
@@ -35,33 +37,20 @@ def _patch(**overrides: object) -> NotePatch:
     return NotePatch(**fields)  # type: ignore[arg-type]
 
 
-# ------------------------------------------------------------- _split_file --
-
-
-def test_a_missing_file_reads_as_empty_rather_than_raising(tmp_path: Path) -> None:
-    """The vault is edited by a watcher, ``brain-mcp`` and the CLI concurrently.
-
-    A row can name a ``vault_path`` whose file was deleted or moved between the
-    row being read and the file being opened. Raising here would turn that race
-    into a 500 on a note the user can still see listed; returning the empty pair
-    lets the caller fall back to the row's own content.
-    """
-    assert _split_file(tmp_path / "does-not-exist.md") == ({}, "")
+def test_a_missing_managed_file_is_distinct_from_empty_body(tmp_path: Path) -> None:
+    with pytest.raises(UiNotFound) as caught:
+        snapshot(tmp_path, Path("does-not-exist.md"), "note-id")
+    assert caught.value.code == "vault_file_missing"
 
 
 def test_a_real_file_is_split_into_frontmatter_and_body(tmp_path: Path) -> None:
-    """The success path, so the empty-pair case above cannot be vacuous.
-
-    A ``_split_file`` that returned ``({}, "")`` unconditionally would satisfy
-    the test above perfectly.
-    """
     note = tmp_path / "note.md"
-    note.write_text("---\ntitle: A Note\n---\n\nBody text.\n", encoding="utf-8")
+    note.write_text("---\nid: note-id\ntitle: A Note\n---\n\nBody text.\n", encoding="utf-8")
 
-    frontmatter, body = _split_file(note)
+    observed = snapshot(tmp_path, Path("note.md"), "note-id")
 
-    assert frontmatter["title"] == "A Note"
-    assert "Body text." in body
+    assert observed.fields["title"] == "A Note"
+    assert observed.body == "Body text.\n"
 
 
 # -------------------------------------------------------- _wikilink_targets --

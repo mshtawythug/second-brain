@@ -397,11 +397,11 @@ def test_body_hash_covers_the_unstripped_body(
 ) -> None:
     """GAP: nothing pinned ``body_hash`` to the body the strip cannot touch.
 
-    ``read_note`` computes ``body_hash(body)`` and renders
+    ``read_note`` computes ``the exact editor token`` and renders
     ``strip_redundant_title_heading(body, title)`` — two different strings, on
     purpose. But BOTH ``seeded`` fixture bodies open with prose, never a
     ``# Title`` heading, so the strip is a no-op on every one of them and
-    ``body_hash(strip_redundant_title_heading(body, title))`` passes the entire
+    ``hashing only the rendered Markdown`` passes the entire
     suite unchanged.
 
     The consequence is not a 409 loop — it is the opposite, and worse. Hashing
@@ -415,8 +415,12 @@ def test_body_hash_covers_the_unstripped_body(
     ``NOTE_TEMPLATE``'s own ``# Title`` — the case the strip exists for, and
     the case the fixtures never produced.
     """
+    import hashlib
+
     from brain.ui.notes_service import strip_redundant_title_heading
-    from brain.vault.frontmatter import body_hash
+
+    def body_hash(value: str) -> str:
+        return hashlib.sha256(b"brain-ui-vault-v1\0" + value.encode()).hexdigest()
 
     title = "Vendor Shortlist Hashing"
     created = client.post(
@@ -690,7 +694,7 @@ def test_a_refused_move_leaves_both_notes_exactly_where_they_were(
     assert target_path.read_text(encoding="utf-8") == target_before, (
         "the refused move overwrote the note it collided with"
     )
-    rows = dict(
+    rows: dict[str, str] = dict(
         test_db.execute(
             "SELECT id::text, vault_path FROM documents WHERE id = ANY(%s)",
             ([mover_id, target_id],),
@@ -820,6 +824,7 @@ def ingested(
         tags=["original-tag"],
         enrich=False,
     )
+    assert result.document_id is not None
     return {"id": result.document_id}
 
 

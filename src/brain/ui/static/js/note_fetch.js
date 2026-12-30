@@ -17,11 +17,8 @@
  *   drops that note's entries and no other note's.
  *
  * - THE KEY IS CAPTURED WHEN THE REQUEST IS MADE, never recomputed when the
- *   answer lands. A response asked for before a save is filed under the
- *   superseded key and never matches again; recomputing the key in `.then`
- *   would file it under the CURRENT key and repaint the pre-save
- *   neighbourhood. Pinned by test_a_pre_save_response_landing_after_the_save_
- *   never_paints (tests/test_ui_browser_refresh.py).
+ *   answer lands. Always discard superseded replies. An external change also
+ *   aborts any earlier request before protected content can reappear.
  *
  * - A FAILURE IS CACHED, as the caller's `failed` sentinel. Retrying on every
  *   later dispatch turns one failing endpoint into a request storm against a
@@ -48,7 +45,7 @@
  */
 
 import { api } from "/static/js/api.js";
-import { noteKey, state } from "/static/js/store.js";
+import { beforeNoteRevision, noteKey, state } from "/static/js/store.js";
 
 /* Returns `lookup(note)`: the normalised payload for `note` at its current
  * revision, `failed` if that fetch failed, or `undefined` while it has not
@@ -61,22 +58,30 @@ import { noteKey, state } from "/static/js/store.js";
  */
 export function perNoteFetch({ endpoint, normalise, failed, rerender }) {
   const cache = new Map();
-  const inFlight = new Set();
+  const inFlight = new Map();
+  beforeNoteRevision((key, external) => {
+    cache.delete(key);
+    if (external) inFlight.get(key)?.abort();
+    inFlight.delete(key);
+  });
 
   return function lookup(note) {
     /* Captured once, here — see "THE KEY IS CAPTURED" above. */
     const key = noteKey(note.id);
     if (cache.has(key)) return cache.get(key);
     if (inFlight.has(key)) return undefined;
-    inFlight.add(key);
+    const controller = new AbortController();
+    inFlight.set(key, controller);
 
-    api(`/api/notes/${encodeURIComponent(note.id)}/${endpoint}`).then(
+    api(`/api/notes/${encodeURIComponent(note.id)}/${endpoint}`, { signal: controller.signal }).then(
       (payload) => {
+        if (controller.signal.aborted || key !== noteKey(note.id)) return;
         inFlight.delete(key);
         cache.set(key, normalise(payload));
         if (state.note && state.note.id === note.id) rerender();
       },
       () => {
+        if (controller.signal.aborted || key !== noteKey(note.id)) return;
         inFlight.delete(key);
         cache.set(key, failed);
       },

@@ -397,3 +397,17 @@
   .card--link, .tag-chip { transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
   @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 }
+
+/* Keep the draft visible below a compact, wrapping conflict notice. */
+.note-refresh {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-2);
+  margin-bottom: var(--s-2);
+  border-inline-start: 2px solid var(--flag-draft-ink);
+  font-size: var(--t-meta);
+}
+.note-refresh p { margin: 0; flex: 1 1 18rem; }
+.note-refresh .refresh-control { min-height: 2.75rem; }

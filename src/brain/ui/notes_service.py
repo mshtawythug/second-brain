@@ -8,7 +8,7 @@ to the CLI:
 UI operation         Delegates to
 ===================  =========================================================
 create               ``vault.note_builder.create_vault_note``
-update (vault)       frontmatter merge → ``vault._atomic.atomic_write_text``
+update (vault)       frontmatter merge → ``vault_edits.replace``
                      → ``vault.sync.sync_one_file``
 update (ingested)    ``ingest.update_document`` / ``ingest.apply_tags``
 draft toggle         ``ingest.update_document(new_draft=…)``
@@ -32,6 +32,7 @@ sync this module may call.
 from __future__ import annotations
 
 import logging
+import os
 import re
 from dataclasses import asdict
 from datetime import datetime
@@ -48,13 +49,13 @@ from ..errors import (
     VaultNoteSyncError,
 )
 from ..queries import fetch_document, resolve_document_prefix
-from ..sensitivity import DEFAULT_SENSITIVITY, is_confidential
-from ..vault._atomic import atomic_write_text
+from ..sensitivity import CONFIDENTIAL, DEFAULT_SENSITIVITY, is_confidential
 from ..vault.delete import delete_document
-from ..vault.frontmatter import body_hash, dump_frontmatter, parse_frontmatter
 from ..vault.paths import assert_within_vault
 from ..vault.rename import RenameError, apply_rename, plan_rename
 from . import queries as ui_queries
+from . import vault_edits
+from .demo_marker import is_demo_database
 from .errors import UiBadRequest, UiConflict, UiForbidden, UiNotFound
 from .render import extract_headings, render_markdown
 from .render_cards import cards_enabled
@@ -121,13 +122,6 @@ def _vault_file(ctx: UiContext, vault_path: str | None) -> Path | None:
     return target
 
 
-def _split_file(path: Path) -> tuple[dict[str, Any], str]:
-    """``(frontmatter, body)`` for an on-disk note; empty pair if it is missing."""
-    if not path.is_file():
-        return {}, ""
-    return parse_frontmatter(path.read_text(encoding="utf-8"))
-
-
 def _source_kind_for(stored: str | None, tier: str) -> str | None:
     """The payload's ``source_kind``: ``vault`` for a sourceless vault note.
 
@@ -162,14 +156,24 @@ def read_note(
         raise UiNotFound("no such document", code="note_not_found")
     vault_path, tier, draft = meta
 
-    path = _vault_file(ctx, vault_path)
+    sensitivity = getattr(row, "sensitivity", DEFAULT_SENSITIVITY)
+    try:
+        path = _vault_file(ctx, vault_path)
+    except (OSError, RuntimeError, ValueError):
+        raise vault_edits.stale() from None
     frontmatter: dict[str, Any] = {}
-    if tier == "vault" and path is not None and path.is_file():
-        frontmatter, body = _split_file(path)
+    if tier == "vault" and vault_path and not (
+        ctx.read_only and is_demo_database(ctx.cfg.database_url)
+    ):
+        source = vault_edits.snapshot(ctx.cfg.vault_path, Path(vault_path), document_id)
+        frontmatter, body = source.fields, source.body
+        if vault_edits.private_source(
+            conn, ctx.cfg.vault_path, Path(vault_path), document_id, source,
+        ):
+            sensitivity = CONFIDENTIAL
     else:
         body = row.content or ""
 
-    sensitivity = getattr(row, "sensitivity", DEFAULT_SENSITIVITY)
     withheld = is_confidential(sensitivity) and not ctx.serve_confidential_bodies
 
     payload: dict[str, Any] = {
@@ -239,7 +243,11 @@ def read_note(
     # payload.
     if not ctx.read_only:
         payload["body"] = body
-    payload["body_hash"] = body_hash(body)
+    payload["body_hash"] = (
+        vault_edits.editor_hash(body)
+        if tier == "vault" and vault_path and not ctx.read_only
+        else vault_edits.reading_hash(body)
+    )
     # RM-23: the "Copy path" button's absolute path. Loopback only
     # (``ctx.serve_abs_path``), and AFTER the withheld return above, so a
     # withheld note never carries it. Only for a file an editor could open.
@@ -460,34 +468,56 @@ def _update_vault_note(
     """Vault tier: the file is the source of truth, so write it and re-sync."""
     from ..vault.sync import sync_one_file
 
-    path = _vault_file(ctx, current["vault_path"])
-    if path is None or not path.is_file():
-        raise UiNotFound(
-            "this note has no file behind it", code="vault_file_missing"
+    if not current["vault_path"]:
+        raise UiNotFound("This note has no file behind it.", code="vault_file_missing")
+    root = ctx.cfg.vault_path
+    relative = Path(current["vault_path"])
+    with vault_edits.serial_save(conn, document_id):
+        original = vault_edits.snapshot(root, relative, document_id)
+        if original.level == CONFIDENTIAL and not ctx.serve_confidential_bodies:
+            raise UiForbidden("This note is withheld.", code="body_withheld")
+        if (original.body != current.get("body")
+                or vault_edits.editor_hash(original.body) != patch.body_hash):
+            raise vault_edits.stale()
+        merged = _merge_frontmatter(original.fields, patch)
+        for key in _PROTECTED_FRONTMATTER:
+            if key in original.fields:
+                merged[key] = original.fields[key]
+        submitted = patch.body if patch.body is not None else original.body
+        text, saved_body = vault_edits.prepare(conn, document_id, merged, submitted)
+        installed = vault_edits.replace(
+            conn, document_id, root, relative, original, text, ctx.serve_confidential_bodies,
         )
 
-    frontmatter, body = _split_file(path)
-    new_body = patch.body if patch.body is not None else body
-    merged = _merge_frontmatter(frontmatter, patch)
-    for key in _PROTECTED_FRONTMATTER:
-        if key in frontmatter:
-            merged[key] = frontmatter[key]
+        def guarded_read(path: Path) -> str:
+            if path != root.resolve() / relative:
+                raise vault_edits.sync_failed()
+            saved = vault_edits.snapshot(root, relative, document_id)
+            if saved.raw != text.encode() or not os.path.samestat(installed, saved.info):
+                raise vault_edits.sync_failed()
+            return text
 
-    atomic_write_text(path, dump_frontmatter(merged, new_body))
-
-    report = sync_one_file(
-        conn,
-        embedder=ctx.embedder,
-        vault_path=ctx.cfg.vault_path,
-        file_path=path,
-        owner_participants=ctx.cfg.owner_participants,
-        graph_syncer=ctx.graph_syncer,
-    )
-    if report.errors:
-        raise UiConflict(
-            "; ".join(str(message) for _, message in report.errors),
-            code="sync_failed",
-        )
+        try:
+            report = sync_one_file(
+                conn,
+                embedder=ctx.embedder,
+                vault_path=root,
+                file_path=root.resolve() / relative,
+                owner_participants=ctx.cfg.owner_participants,
+                graph_syncer=ctx.graph_syncer,
+                link_rewrite=False,
+                guarded_read=guarded_read,
+            )
+            if report.errors:
+                raise vault_edits.sync_failed()
+            refreshed = read_note(ctx, conn, document_id)
+            if refreshed.get("body") != saved_body:
+                raise vault_edits.sync_failed()
+            vault_edits.verify_row(conn, document_id, relative, original.level, text)
+            guarded_read(root.resolve() / relative)
+        except Exception:
+            # Disk has changed. No exception text here can be treated as public.
+            raise vault_edits.sync_failed() from None
 
     changed = [
         name
@@ -499,8 +529,8 @@ def _update_vault_note(
         )
         if value is not None
     ]
-    refreshed = read_note(ctx, conn, document_id)
     return {
+        **({"body": saved_body} if saved_body != submitted else {}),
         "id": document_id,
         "fields_changed": changed,
         "rechunked": patch.body is not None,

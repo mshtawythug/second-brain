@@ -61,19 +61,19 @@ export const state = {
  * A Map, held here rather than on `state`: it is not something any renderer
  * draws, and `dispatch` has no business replacing it.
  *
- * SUPERSEDED KEYS ARE RETAINED, DELIBERATELY. A bump leaves the old `id:rev`
- * entries in each module's cache, unreachable, rather than pruning them on
- * write. This is a single-user local UI: one dead entry per module per save is
- * trivial, and the per-note caches were already unbounded (one entry per note
- * opened) before revisions existed. Pruning would add a second code path to
- * the one invalidation rule for no observable gain. */
+ * Notify each rail before a save or an external change advances the key.
+ * This drops earlier results and retires requests for withdrawn content. */
+const revisionListeners = [];
+export function beforeNoteRevision(fn) { revisionListeners.push(fn); }
+
 const noteRevisions = new Map();
 
 function noteRevision(id) {
   return noteRevisions.get(id) || 0;
 }
 
-export function bumpNoteRevision(id) {
+export function bumpNoteRevision(id, { external = false } = {}) {
+  for (const listen of revisionListeners) listen(noteKey(id), external);
   noteRevisions.set(id, noteRevision(id) + 1);
   /* Every save changes the corpus too. */
   bumpCorpusRevision();
@@ -180,7 +180,7 @@ export function hasUnsavedDraft() {
      is never dirty. A read-only payload omits `body` entirely (T8), so
      comparing a seeded `""` against `undefined` would report every such note as
      dirty and prompt on every navigation. */
-  return Boolean(state.note && state.draftBody !== (state.note.body ?? ""));
+  return Boolean(state.note && (state.note.recovery || state.note.conflict || state.draftBody !== (state.note.body ?? "")));
 }
 
 export function subscribe(fn) { listeners.push(fn); }

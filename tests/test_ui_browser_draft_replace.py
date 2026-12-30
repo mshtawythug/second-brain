@@ -39,6 +39,7 @@ from tests.ui_draft_harness import (
     _draft_body,
     _Held,
     _held_fixture,  # noqa: F401 — registers `held`, which `page` uses
+    _note,
     _note_reads,
     _open,
     _page_fixture,  # noqa: F401 — registers `page`
@@ -81,7 +82,8 @@ def _flight_over(page: Any, button: Any) -> None:
 
 
 def _toast(page: Any) -> str | None:
-    return page.locator("#toast").text_content()
+    message: str | None = page.locator("#toast").text_content()
+    return message
 
 
 def test_back_during_a_loading_replace_only_restores_the_url(
@@ -146,34 +148,39 @@ def test_a_failed_replace_put_keeps_the_draft(page: Any, api_log: Log) -> None:
     assert _toast(page) == "synthetic conflict", "the error was not shown"
 
 
-def _late_open_of_bravo_over_an_alpha_draft(page: Any, held: _Held) -> Any:
-    """ALPHA with a draft in conflict while an earlier openNote(BRAVO) is held
-    (that late response is pre-existing and deferred). Returns the button."""
+def _draft_on_alpha(page: Any) -> Any:
     _open(page, ALPHA)
-    held.armed.add(("GET", BRAVO))
-    page.evaluate("async () => { const m = await import('/static/js/inspector.js'); "
-                  "m.openNote('n-bravo'); }")
-    _barrier(page)
-    assert len(held.routes) == 1 and _shown_title(page) == TITLES[ALPHA], "setup"
     _draft(page, preview=False)
     page.click('.note-bar button:has-text("Save")')
     page.wait_for_selector(".conflict-action")
     return page.query_selector(".conflict-action")
 
 
+def _change_selection(page: Any) -> None:
+    """Exercise the final write guard independently of the openNote request guard.
+
+    The browser now clears the old note before a delayed open can be edited.
+    Use the production store action to deliver another selection under Replace.
+    """
+    page.evaluate("""async note => {
+        const {dispatch} = await import('/static/js/store.js');
+        dispatch({selectedId: note.id, note, draftBody: note.body, editing: false});
+    }""", _note(BRAVO))
+    _settle(page, TITLES[BRAVO])
+    assert _shown_title(page) == TITLES[BRAVO]
+
+
 def test_replace_never_writes_a_note_that_changed_under_its_dialog(
-    page: Any, api_log: Log, held: _Held,
+    page: Any, api_log: Log,
 ) -> None:
-    """Ruling 3: the PUT is checked against the snapshot. A late openNote lands
+    """Ruling 3: the PUT is checked against the snapshot. A new selection lands
     under the open dialog; confirming it must not write over ALPHA."""
-    button = _late_open_of_bravo_over_an_alpha_draft(page, held)
+    button = _draft_on_alpha(page)
     button.click()
     _wait_for_dialog(page, REPLACE_TITLE)
     assert _title(page) == REPLACE_TITLE, "setup"
 
-    held.release()
-    _settle(page, TITLES[BRAVO])
-    assert _shown_title(page) == TITLES[BRAVO], "setup: the late openNote did not land"
+    _change_selection(page)
     _confirm(page)
     _flight_over(page, button)
     _barrier(page)
@@ -184,14 +191,13 @@ def test_replace_never_writes_a_note_that_changed_under_its_dialog(
 def test_replace_never_asks_for_a_note_that_changed_during_its_get(
     page: Any, api_log: Log, held: _Held,
 ) -> None:
-    button = _late_open_of_bravo_over_an_alpha_draft(page, held)
+    button = _draft_on_alpha(page)
     held.armed.add(("GET", ALPHA))
     button.click()
     _barrier(page)
-    assert len(held.routes) == 2, "setup: the Replace GET is not held"
+    assert len(held.routes) == 1, "setup: the Replace GET is not held"
 
-    held.release()  # BRAVO's late openNote lands first
-    _settle(page, TITLES[BRAVO])
+    _change_selection(page)
     held.release()  # then the Replace GET
     _flight_over(page, button)
     _barrier(page)

@@ -115,6 +115,13 @@ to `compare/v0.4.0...HEAD`. -->
   a link and an embed) is listed once. Two different pages with the same title show their folders.
   A draft shows the tree's draft dot. The rows look like the Related rows.
 
+### Fixed — Changes to an open note
+
+Notes checks for changes when you return to the window or the Notes tab.
+Unsaved text stays in the editor through conflicts and access changes.
+Save preserves edits made while the request was in progress. Vault saves
+check the file again before replacement, including whitespace-only edits.
+
 ### Fixed — Access to saved job results
 
 Ingest receipts, Recent jobs and Agent answers recheck source access
