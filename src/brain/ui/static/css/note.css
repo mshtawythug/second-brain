@@ -457,3 +457,75 @@
   overflow-wrap: anywhere;
   font-size: var(--t-ui);
 }
+
+.note-body { --reader-target: var(--target-fine); }
+@media (max-width: 1279px) {
+  .note-body { --reader-target: 2.75rem; }
+}
+@media (pointer: coarse) {
+  .note-body { --reader-target: 2.75rem; }
+}
+
+/* Annotations use the reading measure. Keep a compact gutter even in a nested
+   callout, with an explicit label so the colour is never the only signal. */
+.note-body .callout {
+  margin: var(--s-4) 0;
+  padding: var(--s-3) var(--s-4);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--paper-sunk);
+}
+.note-body .callout .callout {
+  padding-inline: var(--s-2);
+  background: var(--paper);
+}
+.note-body .callout-warning, .note-body .callout-caution {
+  border-inline-start-color: var(--ink-muted);
+}
+.note-body .callout-title {
+  margin-bottom: var(--s-2);
+  font: 600 var(--t-title)/1.4 var(--font-ui);
+}
+.note-body .callout > :last-child { margin-bottom: 0; }
+.note-body .footnotes {
+  margin-top: var(--s-6);
+  border-top: var(--hair);
+  padding-top: var(--s-4);
+}
+.note-body .footnotes > ol { padding-inline-start: var(--s-6); }
+.note-body .footnotes > ol > li {
+  margin-block-end: var(--s-4);
+  scroll-margin-block: var(--s-4);
+}
+.note-body .footnote-ref, .note-body .footnote-backref {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: var(--reader-target);
+  min-block-size: var(--reader-target);
+  font: 600 var(--t-ui)/1.3 var(--font-ui);
+  text-decoration: underline;
+}
+.note-body .footnote-ref:focus, .note-body .footnotes > ol > li:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius);
+}
+.note-body .math-display {
+  margin-block: var(--s-4) var(--s-1);
+  overflow-x: auto;
+  padding: var(--s-2);
+}
+.note-body .math-display math {
+  width: max-content;
+  margin-inline: auto;
+}
+.note-body .math-source { margin-bottom: var(--s-4); }
+.note-body .math-source > summary {
+  cursor: pointer;
+  width: fit-content;
+  font: 500 var(--t-ui)/1.5 var(--font-ui);
+  color: var(--ink);
+  text-decoration: underline;
+  line-height: var(--reader-target);
+}

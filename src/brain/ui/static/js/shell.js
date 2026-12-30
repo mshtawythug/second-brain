@@ -157,6 +157,12 @@ export function toggleAside() { if (state.selectedId) toggle("aside"); }
    closes it (its column then shows by preference). */
 function onWidthChange() {
   if (drawer && !isDrawer(drawer)) drawer = null;
+  // Move focus before a collapsed drawer becomes inert on a narrower window.
+  for (const [name, { pane, toggle }] of Object.entries(PANES)) {
+    if (!isShowing(name) && $(pane)?.contains(document.activeElement)) {
+      $(toggle)?.focus({ preventScroll: true });
+    }
+  }
   apply();
 }
 

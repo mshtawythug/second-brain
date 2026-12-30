@@ -125,6 +125,15 @@ before starting.
   a link and an embed) is listed once. Two different pages with the same title show their folders.
   A draft shows the tree's draft dot. The rows look like the Related rows.
 
+### Added — Footnotes, callouts and display math in the note reader
+
+Follow numbered references and return to the original passage by keyboard.
+Recognized Markdown callouts show a labelled title. Display equations use
+native MathML with a source view and a literal fallback. These features
+work locally and preserve Markdown in the editor. The navigation drawers
+also keep focus reachable and avoid temporary horizontal overflow when
+resizing across desktop breakpoints.
+
 ### Changed — Search visibility and Agent mode checks
 
 - Search rechecks access before paging or recording results and retries once

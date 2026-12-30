@@ -307,7 +307,8 @@ def read_note(
     # headings are derived from the body, so a TOC beside a withheld body would
     # hand out the confidential document's section titles — the same reasoning
     # that already withholds `summary`, `html` and `body_hash`.
-    payload["headings"] = [asdict(h) for h in extract_headings(rendered)]
+    headings = extract_headings(rendered, content_type=payload["content_type"])
+    payload["headings"] = [asdict(h) for h in headings]
     if row.summary is not None:
         payload["summary"] = row.summary
     return payload

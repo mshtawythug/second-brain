@@ -67,6 +67,16 @@ export function renderThread() {
   mountFilter(body);
 }
 
+/* A local jump can disclose a folded reply, never a filtered one. */
+export function revealThreadTarget(target) {
+  if (!target?.isConnected || target.closest("[hidden]")) return false;
+  for (let node = target.parentElement; node; node = node.parentElement) {
+    if (node.matches("details.thread-message")) node.open = true;
+    if (node.classList.contains("note-body")) break;
+  }
+  return true;
+}
+
 function findNewestHeading(body) {
   for (const heading of body.querySelectorAll("h2")) {
     /* Skip a heading already inside a section — only a TOP-LEVEL h2 is the
@@ -78,7 +88,7 @@ function findNewestHeading(body) {
 }
 
 /* Wrap the newest message — its heading plus every sibling after it, up to the
-   next thread section or the end — in an OPEN details. */
+   next thread section, article footnotes or the end — in an OPEN details. */
 function wrapNewest(body, heading) {
   const section = el("details", "thread-message thread-newest");
   section.open = true;
@@ -86,7 +96,7 @@ function wrapNewest(body, heading) {
 
   const trailing = [];
   for (let node = heading.nextElementSibling; node; node = node.nextElementSibling) {
-    if (node.matches("details.thread-message")) break;
+    if (node.matches("details.thread-message, .footnotes")) break;
     trailing.push(node);
   }
 
