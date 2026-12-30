@@ -83,6 +83,9 @@ def test_overview_search_enter_reveals_member(page_for: Any) -> None:
     assert pg.inner_text("#graph-count") == "1 match"
     assert H.debug(pg)["focusedId"] == H.nid(1)
     assert "group:0" not in _ids(pg) and "group:1" in _ids(pg)
+    assert pg.locator("#tab-graph .graph-host").evaluate("e => e === document.activeElement")
+    # Enter moves to the revealed note. Return to the end of the query to edit it.
+    pg.press("#graph-search", "End")
     pg.press("#graph-search", "Backspace")
     assert pg.input_value("#graph-search") == "Needl"
     pg.click("#graph-collapse-all")

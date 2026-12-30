@@ -14,7 +14,7 @@ from brain.ui.app import static_dir
 #: Every pure graph module a node harness may import, in no particular order.
 MODULES = (
     "graph_labels", "graph_edges", "graph_model", "graph_detail",
-    "overview_model", "workbench_model",
+    "overview_model", "workbench_model", "graph_expand",
 )
 _SPECIFIER = re.compile(r'from "/static/([\w-]+)\.js"')
 

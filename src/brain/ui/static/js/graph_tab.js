@@ -26,7 +26,9 @@
 import { api } from "/static/js/api.js";
 import { $, el, switchInput } from "/static/js/dom.js";
 import { icon } from "/static/js/icons.js";
-import { corpusRevision, state, subscribe } from "/static/js/store.js";
+import { sentence, errorNotice, payloadNotices, iconButton, renderNotice } from "/static/js/graph_messages.js";
+import { graphAccess, mountNavigation, plainKey, refused } from "/static/js/graph_navigation.js";
+import { corpusRevision, onCorpusRevision, state, subscribe } from "/static/js/store.js";
 import * as M from "/static/graph_model.js";
 import { createGraphView } from "/static/js/graph_canvas.js";
 import { ALL, buildChips, chip, group, mountWhen, syncPressed } from "/static/js/graph_filters.js";
@@ -40,6 +42,7 @@ const SEARCH_DEBOUNCE_MS = 100;
 const JUMP_ZOOM = 2;
 const KEY_HELP = "Arrow keys move between notes; ] and [ step through the neighbours; "
   + "Enter opens a note, group or tag list. Shift+Enter or Backspace collapses a member’s group. "
+  + "Shift-click or tap to select. F focuses a note in Local, E expands its neighbours there. "
   + "+ and - zoom, 0 fits, / searches, Escape goes back.";
 
 /* The segmented control's modes, in order; the Workbench registers itself before
@@ -58,6 +61,7 @@ export function registerMode(name, spec) {
 }
 
 const session = {
+  active: false, explicit: false, loading: false,
   mode: "global", depth: 1, rootId: null, previousTab: "notes",
   tiers: new Set(), sources: new Set(), unconnected: new Map(), colourBy: "tier",
   linkModes: new Map(), focusedLinks: new Set(), tags: null,
@@ -83,24 +87,6 @@ function readVisited() {
 function markVisited(id) {
   if (!id || id.startsWith("tag:")) return;
   try { localStorage.setItem(VISITED_KEY, JSON.stringify(M.visited(readVisited(), id))); } catch (e) { /* storage off */ }
-}
-
-function iconButton(name, label, onClick, id) {
-  const button = el("button", "icon-btn graph-tool");
-  button.type = "button";
-  if (id) button.id = id;
-  button.setAttribute("aria-label", label);
-  button.title = label;
-  button.append(icon(name));
-  button.addEventListener("click", onClick);
-  return button;
-}
-
-/* A sentence with `code` spans, from ["text", {code: "brain vault sync"}, …]. */
-function sentence(parts, className = "graph-notice-line") {
-  const p = el("p", className);
-  for (const part of parts) p.append(typeof part === "string" ? document.createTextNode(part) : el("code", "", part.code));
-  return p;
 }
 
 /* -------------------------------------------------------------- building --- */
@@ -207,11 +193,15 @@ function build() {
     redraw: () => draw({ keepPositions: false }), update: applyFilters,
     announce: text => { announcer.textContent = text; }, selected: () => state.selectedId,
   });
-  root.append(toolbar, overview.bar, linkKey, scope, body, list, announcer);
+  const navigation = mountNavigation(root, session, {
+    focus: focusLocal, reset: () => load({ force: true }), invalidate, merge: mergeLocal,
+    focusRow: id => ui.listView.focusNote(id),
+  });
+  root.append(toolbar, overview.bar, linkKey, scope, navigation.bar, body, list, announcer);
 
-  ui = { root, overview, when, toolbar, modes, depth, search, count, tiers, sources, unconnected,
+  ui = { root, navigation, overview, when, toolbar, modes, depth, search, count, tiers, sources, unconnected,
     unconnectedLabel, links, linkControls, scope, linkKey, tags, colour, filtersToggle, filtersBadge, host, legend, notice, status, announcer, card, stage, list, body,
-    listView: mountGraphList(list, { onGroup: g => overview.toggle(g, "list"), onOpen: openNote, onTag: (id) => {
+    listView: mountGraphList(list, { navigation, onGroup: g => overview.toggle(g, "list"), onOpen: openNote, onTag: (id) => {
       if (id) view?.focusNode(id);
       else view?.clearFocus();
       showCard(null);
@@ -222,7 +212,9 @@ function build() {
     searchTimer = setTimeout(() => applySearch(search.value), SEARCH_DEBOUNCE_MS);
   });
   search.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") { event.preventDefault(); applySearch(search.value, { jump: true }); }
+    if (event.key === "Enter" && plainKey(event)) {
+      event.preventDefault(); clearTimeout(searchTimer); applySearch(search.value, { jump: true });
+    }
   });
   unconnected.addEventListener("change", () => {
     session.unconnected.set(session.mode, unconnected.checked);
@@ -236,20 +228,31 @@ function build() {
   makeView();
   syncList();
   subscribe(onStore);
+  onCorpusRevision(() => { if (session.loading || session.graph) invalidate("The graph has changed. Reload to continue."); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { ui.navigation.cancel(); cancelLoad(); }
+    else if (session.active && session.loading) load({ force: true });
+  });
 }
 
 function makeView() {
   if (view) view.destroy();
   view = createGraphView(ui.host, {
     view: session.mode,
-    onOpen: openNote,
+    onOpen: openNote, shiftSelect: () => session.mode !== "workbench",
     onMove: ui.overview.move,
     onCollapse: id => ui.overview.fold(id),
-    onClear: () => { ui.listView.focus(null); showCard(null); },
-    onSelect: (id) => { ui.listView.focus(id); showCard(id); hook("onSelect", id); },
+    onClear: () => { ui.navigation.select(null); ui.listView.focus(null); showCard(null); },
+    onSelect: (id) => { ui.navigation.select(id); ui.listView.focus(id); showCard(id); hook("onSelect", id); },
     onHover: (id) => hook("onHover", id),
     onStatus: (phase) => { ui.status.textContent = phase === "layout" ? "Laying out…" : ""; },
-    onFocus: (id, text) => { ui.listView.focus(id); ui.announcer.textContent = text; hook("onFocus", id); },
+    onFocus: (id, text) => {
+      showCard(null);
+      ui.navigation.select(id);
+      ui.listView.focus(id);
+      ui.announcer.textContent = text;
+      hook("onFocus", id);
+    },
   });
   if (!view) {
     /* No canvas (§2.12): the list is the graph, opened, with a sentence. */
@@ -342,54 +345,8 @@ function syncChips() {
 const showUnconnected = () => (session.unconnected.has(session.mode)
   ? session.unconnected.get(session.mode) : !config().hideUnconnected);
 
-/* -------------------------------------------------------------- notices --- */
-function setNotice(lines, { retry = false, reset = false } = {}) {
-  ui.notice.replaceChildren(...lines);
-  if (retry) {
-    const button = el("button", "ghost-btn graph-retry", "Retry");
-    button.type = "button";
-    button.addEventListener("click", () => load({ force: true }));
-    ui.notice.append(button);
-  }
-  if (reset) {
-    const button = el("button", "ghost-btn graph-reset", "Reset filters");
-    button.type = "button";
-    button.addEventListener("click", () => {
-      session.tiers.clear(); session.sources.clear(); ui.when.reset();
-      session.unconnected.set(session.mode, true);
-      applyFilters();
-    });
-    ui.notice.append(button);
-  }
-}
-
-function payloadNotices(graph) {
-  const lines = [];
-  const meta = graph.meta;
-  if (!meta.corpusLinked) {
-    lines.push(sentence(["Nothing in this brain is linked yet. Wiki links appear when vault notes are synced (",
-      { code: "brain vault sync" }, "); derived links come from ", { code: "brain vault relink-derived" }, "."]));
-  } else if (!meta.derivedBuilt && !config().plain) {
-    /* Plain draws no derived styling, so the notice would explain nothing there. */
-    lines.push(sentence(["Derived links have not been built (", { code: "brain vault relink-derived" }, ")."]));
-  }
-  return lines;
-}
-
-function errorNotice(error) {
-  if (error && error.status === 403 && error.code === "graph_withheld") {
-    return [[sentence(["The graph is hidden for confidential notes on this server."])], {}];
-  }
-  if (error && error.status === 403 && error.code === "graph_draft") {
-    return [[sentence(["Drafts are not in the graph until published."])], {}];
-  }
-  if (error && error.status === 503) {
-    return [[sentence(["The graph could not be loaded: the database is unavailable."])], { retry: true }];
-  }
-  if (error instanceof M.MalformedGraphError) {
-    return [[sentence(["The graph could not be drawn."])], { retry: true }];
-  }
-  return [[sentence(["The graph could not be loaded."])], { retry: true }];
+function setNotice(lines, options) {
+  renderNotice(ui, session, load, applyFilters, lines, options);
 }
 
 /* ---------------------------------------------------------------- data --- */
@@ -413,10 +370,48 @@ function backboneIsComplete(key) {
     && meta.truncatedNodes === 0 && meta.truncatedEdges === 0;
 }
 
+function cancelLoad() {
+  session.token++;
+  session.request?.abort();
+  ui.navigation.cancel();
+}
+
+function invalidate(message) {
+  cancelLoad();
+  session.graph = null;
+  session.returnFocus = false;
+  session.fetched = { key: null, rev: -1 };
+  clearSearch(); clearView(); buildChips(ui, session, applyFilters); syncChips(); setLoading(false);
+  session.listOpen = !view; syncList();
+  setNotice([sentence([message])], { retry: true });
+}
+
+function mergeLocal(result, id) {
+  session.graph = result.graph;
+  session.fetched.key = null;
+  view?.expand(result.graph, id, result.addedIds);
+  buildChips(ui, session, applyFilters);
+  applyFilters({ preserve: true });
+}
+
+function focusLocal(id) {
+  session.explicit = session.returnFocus = true;
+  session.rootId = id;
+  session.depth = 1;
+  clearSearch();
+  if (session.mode !== "local") setMode("local");
+  else { syncModes(); load({ force: true }); }
+}
+
 async function load({ force = false } = {}) {
-  if (!ui) return;
-  const token = ++session.token;
+  if (!ui || !session.active) return;
+  cancelLoad();
+  const token = session.token;
   const rooted = modeSpec().rooted;
+  const access = session.requestAccess = graphAccess();
+  if (rooted && refused(session.rootId)) {
+    invalidate("This note’s graph is unavailable."); return;
+  }
   if (rooted && !session.rootId) {
     session.graph = null; clearView(); syncChips(); setLoading(false);
     setNotice([sentence(["Open a note to see its local graph."])]);
@@ -424,35 +419,57 @@ async function load({ force = false } = {}) {
   }
   const key = graphUrl();
   const rev = corpusRevision();
-  if (!force && session.fetched.rev === rev && session.graph
+  if (!force && session.fetched.rev === rev && session.fetched.access === access && session.graph
       && (session.fetched.key === key || backboneIsComplete(key))) {
-    session.fetched = { key, rev };
+    session.fetched = { key, rev, access };
     draw({ keepPositions: true });
     setLoading(false);
     return;
   }
   const keep = session.fetched.key === key;
+  const current = () => {
+    if (token !== session.token || !session.active || document.hidden) return false;
+    if (rev === corpusRevision() && access === graphAccess()) return true;
+    invalidate("The graph has changed. Reload to continue.");
+    return false;
+  };
   hook("suspend");
   setLoading(true);
   try {
-    const payload = await api(key);
-    if (token !== session.token) return;
+    session.request = new AbortController();
+    const payload = await api(key, { signal: session.request.signal });
+    if (!current()) return;
     session.graph = M.normalise(payload);
-    session.fetched = { key, rev };
+    if (rooted && session.explicit && (session.graph.meta.root !== session.rootId
+        || payload.scope !== "note" || payload.derived_mode !== "backbone"
+        || session.graph.meta.depth !== session.depth || !session.graph.byId.has(session.rootId))) {
+      invalidate("Could not verify the requested neighbourhood."); return;
+    }
+    session.fetched = { key, rev, access };
     draw({ keepPositions: keep });
+    if (session.returnFocus) {
+      session.returnFocus = false;
+      setLoading(false);
+      if (session.listOpen) ui.listView.focusNote(session.rootId);
+      else ui.host.focus({ preventScroll: true });
+    }
   } catch (error) {
-    if (token !== session.token) return;
+    if (!current()) return;
+    if (error.status === 403 || error.status === 404) {
+      clearSearch(); session.listOpen = !view; syncList();
+    }
     session.graph = null;
     session.fetched = { key: null, rev: -1 };
-    clearView(); syncChips();
+    clearView(); buildChips(ui, session, applyFilters); syncChips();
     const [lines, opts] = errorNotice(error);
     setNotice(lines, opts);
   } finally {
-    if (token === session.token) setLoading(false);
+    if (session.loading && token === session.token) setLoading(false);
   }
 }
 
 function setLoading(on) {
+  session.loading = on; ui.navigation.bar.inert = on;
   ui.overview.bar.inert = ui.list.inert = ui.stage.inert = on;
   ui.root.setAttribute("aria-busy", String(on));
   /* Disabling the pressed control drops keyboard focus to <body>; remember it and
@@ -469,6 +486,7 @@ function setLoading(on) {
 }
 
 function clearView() {
+  ui.navigation.update([]);
   ui.announcer.textContent = "";
   ui.stage.removeAttribute("data-detail");
   ui.overview.sync(session.mode, null);
@@ -528,8 +546,9 @@ function applyFilters({ focus = null, origin, preserve = false, dayReady = false
   ui.scope.textContent = scopeText(session.graph, session.mode === "workbench");
   const notes = shown.nodes.filter((n) => n.tier !== "tag");
   const edges = shown.edges.filter((e) => e.kind !== "tag");
+  ui.navigation.update(notes);
   const degree = M.degree({ nodes: notes, edges });
-  const lines = payloadNotices(session.graph);
+  const lines = payloadNotices(session.graph, config().plain);
   // A link mode can leave only orphans even without a chip filter.
   const filtering = config().chips && (session.tiers.size > 0 || session.sources.size > 0 || ui.when.active());
   const partial = session.mode === "workbench"
@@ -593,9 +612,13 @@ function applySearch(value, { jump = false } = {}) {
   if (jump && result.target) ui.overview.jump(result.target);
   view?.setSearch(ui.overview.projectMatches(result));
   ui.count.textContent = result.matches ? M.matchCountText(result.count) : "";
-  if (jump && result.target && view) {
+  if (jump && result.target) {
+    showCard(null);
+    ui.navigation.select(result.target);
     ui.listView.focus(result.target);
-    view.focusNode(result.target, { zoom: JUMP_ZOOM });
+    if (session.listOpen) ui.listView.focusNote(result.target);
+    else ui.host.focus({ preventScroll: true });
+    view?.focusNode(result.target, { zoom: JUMP_ZOOM });
   }
 }
 
@@ -642,12 +665,13 @@ function toggleList() {
 }
 
 function syncList() {
+  ui.navigation.render();
   ui.list.toggleAttribute("hidden", !session.listOpen);
   if (session.listOpen) ui.listView.reveal();
   ui.body.toggleAttribute("hidden", session.listOpen && Boolean(view));
   const toggleButton = $("graph-list-toggle");
   if (toggleButton) toggleButton.setAttribute("aria-pressed", String(session.listOpen));
-  if (view) { if (session.listOpen) view.pause(); else view.resume(); }
+  if (view) { if (session.listOpen || !session.active) view.pause(); else view.resume(); }
 }
 
 function setMode(name) {
@@ -655,7 +679,8 @@ function setMode(name) {
   hook("teardown", hookContext());
   session.mode = name;
   const spec = modeSpec();
-  if (spec.rooted && state.selectedId) session.rootId = state.selectedId;
+  if (!spec.rooted) session.explicit = session.returnFocus = false;
+  if (spec.rooted && !session.explicit && state.selectedId) session.rootId = state.selectedId;
   syncModes();
   hook("setup", hookContext());
   load();
@@ -679,6 +704,9 @@ function returnToPrevious() {
 
 /* Cleared on note navigation (GI:2090); a note opened anywhere is visited. */
 function onStore() {
+  if ((session.loading || session.graph) && session.requestAccess !== graphAccess()) {
+    invalidate("Graph access changed. Reload to continue.");
+  }
   if (state.selectedId === session.lastSelected) return;
   session.lastSelected = state.selectedId;
   if (state.selectedId) markVisited(state.selectedId);
@@ -688,6 +716,7 @@ function onStore() {
 /* -------------------------------------------------------------- exports --- */
 export function showGraphTab(previousTab) {
   if (previousTab && previousTab !== "graph") session.previousTab = previousTab;
+  session.active = true;
   if (!ui) build();
   ui.when.show(true);
   session.lastSelected = state.selectedId;
@@ -699,21 +728,28 @@ export function showGraphTab(previousTab) {
       ? pending.mode : "global";
     if (next !== prior) hook("teardown", hookContext());
     session.mode = next;
+    session.explicit = false;
     if (pending.rootId) session.rootId = pending.rootId;
     syncModes();
     /* The same setup setMode runs, so a mode opened from outside (the rail card's
        buttons, ⌘G) is wired exactly as one picked in the toolbar (review L1). */
     if (session.mode !== prior) hook("setup", hookContext());
-  } else if (modeSpec().rooted && state.selectedId && state.selectedId !== session.rootId) {
+  } else if (modeSpec().rooted && !session.explicit && state.selectedId && state.selectedId !== session.rootId) {
     session.rootId = state.selectedId;
   }
   syncList();
-  if (view) view.resume();
-  load();
+  // A merged Local session is never a depth cache. Restore that same
+  // session only when returning directly from a different tab.
+  const expanded = !pending && !session.loading && session.mode === "local"
+    && session.graph?.meta.expanded && session.rootId === session.graph.meta.root
+    && session.fetched.rev === corpusRevision() && session.fetched.access === graphAccess();
+  if (!expanded) load();
   if (pending && pending.focus !== false) ui.host.focus({ preventScroll: true });
 }
 
 export function hideGraphTab() {
+  session.active = false;
+  if (ui) cancelLoad();
   ui?.when.show(false);
   hook("suspend");
   if (view) view.pause();

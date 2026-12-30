@@ -1739,6 +1739,31 @@ If a label is shortened or omitted, point to the node or focus it with
 the arrow keys for its name. List keeps the full group and note titles.
 The legend and status messages sit outside the Overview drawing.
 
+**Focus a note in Local.** In Global, Plain or Local, type part of a visible
+title in Search graph. Press Enter to reveal the best title match, including
+inside a collapsed group, then press `f`. A tag match alone stays in the search
+field. Local opens at depth 1 around the chosen note. Your open note, draft
+and browser history stay where they were.
+
+You can also Shift-click a note, tap it or reach it with the arrow keys and
+choose **Focus**. An ordinary click or Enter on a focused note still opens it
+in Notes. List offers the same graph actions beside the note titles.
+
+**Expand neighbours.** In Local, select a note and press `e` or choose
+**Expand neighbours**. This adds the note’s depth-one Backbone connections
+to the current graph. Existing positions and pins stay put. Use Fit if new
+nodes are outside your view. The graph still measures distance from the
+original Local root. Returning from another tab keeps the expanded view
+when its data is current. **Reset Local**, Reload or a depth change requests
+a fresh view around that root.
+
+The combined graph can hold up to 400 notes and 4,000 links, including
+filtered items. If an addition would exceed a limit, the previous view stays
+in place. Choose **Start here** to make the requested note the new root.
+The original graph and later requests can each reach server limits. Their
+omissions may overlap. The app checks each request separately and asks
+you to reload if the responses disagree about shared notes or links.
+
 **When.** In Global or Plain, choose Any, 30 d, 90 d or 1 y. On a phone,
 open Filters first. Each mode remembers its own choice until reload. The
 filter uses the document date, falling back to the ingestion date. It

@@ -405,9 +405,11 @@ def test_the_list_view_is_the_text_alternative(page_for: Any) -> None:
     H.open_tab(page.pg)
 
     page.pg.click("#graph-list-toggle")
-    rows = page.pg.eval_on_selector_all("#tab-graph .graph-table tbody tr",
-                                        "rs => rs.map(r => r.cells[0].textContent)")
-
+    rows = page.pg.eval_on_selector_all(
+        "#tab-graph .graph-table tbody tr",
+        "rs => rs.map(r => r.cells[0].querySelector('.graph-link').textContent)",
+    )
+    assert page.pg.locator(".graph-table .graph-note-focus").all_inner_texts() == ["Focus"] * 6
     assert rows[0] == "Planning Sync"
     assert len(rows) == 6
     assert page.pg.get_attribute("#graph-list-toggle", "aria-pressed") == "true"
@@ -1071,10 +1073,12 @@ def test_gs01_a_cached_mode_invalidates_a_late_links_response(page_for: Any) -> 
         pg.click("#graph-derived-strong")
     pg.wait_for_selector(".graph-root[aria-busy=true]")
     # A programmatic opening of another mode can reuse the initial graph.
-    pg.evaluate("() => import('/static/js/graph_tab.js').then(m => m.openGraph('plain', null))")
+    # GS-06 cancels the old request on a mode switch, even with a warm cache.
+    with pg.expect_event("requestfailed", predicate=lambda r: "/graph?derived=strong" in r.url,
+                         timeout=5000):
+        pg.evaluate("() => import('/static/js/graph_tab.js').then(m => m.openGraph('plain', null))")
     pg.wait_for_selector(".graph-tags")
-    with pg.expect_response("**/api/graph?derived=strong"):
-        page.api.route(held.pop())
+    page.api.route(held.pop())
     pg.wait_for_function(H.READY)
     pg.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
     assert pg.is_enabled("#graph-derived-backbone")
