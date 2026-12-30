@@ -22,15 +22,8 @@ box". Rebinding it would delete a shipped behaviour to add a new one, so the
 palette takes ⌘P. The same reasoning is recorded at the binding site in
 ``js/palette.js``.
 
-**WHY THE TEST MOUNTS THE PALETTE ITSELF.** ``wirePalette()`` is called from
-``page.evaluate`` rather than reached through ``js/main.js``'s ``boot()``,
-because ``index.html`` and ``js/main.js`` are owned by a dedicated integrator
-for the whole of phase 2 and this task must not edit them. What executes is the
-REAL module off disk, against the REAL booted app; only the *call site* is
-supplied by the harness. ``wirePalette()`` is idempotent for exactly this
-reason — once ``boot()`` also calls it, this mount is a no-op rather than a
-second dialog with a second keydown listener, and these tests keep passing
-unchanged.
+The production boot path wires the palette. Wait for both the tree and its
+dialog before testing the shortcut. Tests never attach a second listener.
 
 **THE ASSERTION IS THE IDENTITY OF THE NOTE THAT OPENS**, never "the dialog is
 visible". A visibility assertion survives every defect this feature can have:
@@ -201,19 +194,10 @@ def page(static_origin: str) -> Iterator[Any]:
             # Short timeout on purpose: a page that did not boot is a blank
             # page, and waiting 30s to learn that wastes a run.
             pg.wait_for_selector('[role="treeitem"]', state="attached", timeout=8000)
+            pg.wait_for_selector("#palette", state="attached")
             yield pg
         finally:
             browser.close()
-
-
-def _mount_palette(page: Any) -> None:
-    """Call the REAL ``wirePalette()``; see the module docstring for why."""
-    page.evaluate(
-        """async () => {
-            const mod = await import("/static/js/palette.js");
-            mod.wirePalette();
-        }"""
-    )
 
 
 def _open_palette(page: Any, query: str) -> list[str]:
@@ -222,9 +206,9 @@ def _open_palette(page: Any, query: str) -> list[str]:
     page.wait_for_selector("#palette[open]")
     page.keyboard.type(query)
     page.wait_for_selector('#palette-list [role="option"]')
-    return page.eval_on_selector_all(
+    return list(page.eval_on_selector_all(
         '#palette-list [role="option"]', "els => els.map(e => e.dataset.noteId)"
-    )
+    ))
 
 
 # --------------------------------------------------------------- the palette --
@@ -236,7 +220,6 @@ def test_the_palette_mounts_and_ranks_the_loaded_tree_titles(page: Any) -> None:
     Also pins the RANKING, because "the third row" is only a meaningful target
     if which note is third is decided by the scorer rather than by luck.
     """
-    _mount_palette(page)
     assert _open_palette(page, QUERY) == EXPECTED_ORDER, (
         "the palette ranked the seeded titles differently than js/palette.js "
         "documents; the arrow-key target below is derived from this order"
@@ -284,7 +267,6 @@ def test_arrow_keys_then_enter_open_the_note_the_user_landed_on(page: Any) -> No
     was false. A "the dialog is visible" test would still pass, which is the
     point of asserting the opened note's identity.
     """
-    _mount_palette(page)
     ranked = _open_palette(page, QUERY)
     assert ranked[0] != TARGET, (
         "the seed no longer discriminates: the arrow-key target is also the "
@@ -316,7 +298,6 @@ def test_the_highlight_is_announced_via_aria_activedescendant(page: Any) -> None
     palette that moves a CSS class and nothing else is silent to assistive
     tech, and the test above passes either way.
     """
-    _mount_palette(page)
     _open_palette(page, QUERY)
     box = page.locator("#palette-input")
     assert box.get_attribute("role") == "combobox"
@@ -345,7 +326,6 @@ def test_a_subsequence_query_narrows_to_the_one_matching_note(page: Any) -> None
     seeded titles, so a substring-only matcher renders an EMPTY list here and a
     matcher that accepts everything renders five rows. Both are caught.
     """
-    _mount_palette(page)
     assert _open_palette(page, "dpn") == ["n-deep"]
 
 
@@ -378,7 +358,6 @@ def test_the_palette_stylesheet_parses_and_marks_the_highlighted_row(
 
     CSS fails SILENTLY, rule by rule, which is why parsing is asserted at all.
     """
-    _mount_palette(page)
     rules = page.evaluate(
         """async () => {
             const link = document.createElement("link");
@@ -422,11 +401,16 @@ def test_escape_closes_the_palette_without_opening_anything(page: Any) -> None:
     "open whatever is highlighted on close" handler would do, silently
     navigating a user who explicitly backed out.
     """
-    _mount_palette(page)
-    _open_palette(page, QUERY)
+    assert _open_palette(page, QUERY) == EXPECTED_ORDER
+    page.evaluate("""() => {
+        window.closedPalette = new Promise(resolve =>
+            document.getElementById('palette').addEventListener('close', () => resolve(true),
+                                                               {once:true}));
+    }""")
     page.keyboard.press("Escape")
     page.wait_for_selector("#palette[open]", state="detached")
-    page.wait_for_timeout(200)
+    assert page.evaluate("window.closedPalette")
+    assert not page.evaluate("async () => (await import('/static/js/store.js')).state.selectedId")
     assert page.locator(".note-title").count() == 0, (
         "Escape opened a note; dismissing the palette navigated the user"
     )

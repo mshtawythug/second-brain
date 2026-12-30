@@ -81,6 +81,9 @@ const UNAVAILABLE = {
 const turns = new Map();
 let config = null;
 let loading = null;
+let sending = false;
+let revision = 0;
+let decision = null;
 /* The follow-up being set up: { id, parents, mode }, or null for a fresh ask. */
 let followUp = null;
 
@@ -138,15 +141,18 @@ function syncEmpty() {
 /* One ask at a time from this tab (plan doc D5): the server has one worker. */
 function syncSubmit() {
   const busy = [...turns.values()].some((entry) => !isSettled(entry.record));
-  $("agent-submit").disabled = busy;
+  $("agent-submit").disabled = busy || sending;
   $("agent-busy").hidden = !busy;
 }
 
-async function loadConfig() {
+async function loadConfig(version) {
   const notice = $("agent-unavailable");
   try {
-    config = await api("/api/ask/config");
+    const next = await api("/api/ask/config", { cache: "no-store" });
+    if (access.generation() !== version) return;
+    config = next;
   } catch (error) {
+    if (access.generation() !== version) return;
     notice.textContent = "Could not load the agent settings. Reload the page to retry.";
     notice.hidden = false;
     return;
@@ -167,7 +173,7 @@ async function loadConfig() {
 
 /* The modes the server offers now, as text options; hidden when hybrid is all. */
 function fillModes(modes) {
-  const offered = Array.isArray(modes) ? modes.filter((m) => typeof m === "string") : [];
+  const offered = modeList(modes);
   const select = $("agent-mode");
   select.replaceChildren(...offered.map((mode) => {
     const option = document.createElement("option");
@@ -367,6 +373,7 @@ async function recheck(entry, restore = false) {
 }
 
 function refresh(active) {
+  changed();
   action++;
   if (followUp) clearFollowUp();
   for (const entry of turns.values()) {
@@ -410,7 +417,12 @@ async function startFollowUp(id, suggestion) {
   const max = config?.max_history_turns;
   if (!Number.isInteger(max) || max < 1) return;
   const parents = [...entry.record.parents, id].slice(-max);
-  if (!(await historyFor(parents))) { unavailable(); return; }
+  changed();
+  const attempt = revision;
+  const history = await historyFor(parents);
+  if (attempt !== revision || !access.visible()) return;
+  if (!history) { unavailable(); return; }
+  changed();
   followUp = { id, parents, mode: entry.record.mode || HYBRID };
   syncFollowUp();
   const field = $("agent-question");
@@ -422,6 +434,7 @@ async function startFollowUp(id, suggestion) {
 }
 
 function clearFollowUp() {
+  changed();
   action++;
   followUp = null;
   syncFollowUp();
@@ -438,45 +451,108 @@ function resumeRemembered() {
 
 /* The check the server repeats, in the same unit: Python's len() counts code
    points, and so does spreading a string. */
-function problem(question) {
-  if (!question) return "Type a question to ask.";
+function problem(question, limit) {
   const length = [...question].length;
-  if (length > config.max_question_chars) {
-    return `The question is ${length} characters; the limit is ${config.max_question_chars}.`;
+  if (length > limit) {
+    return `The question is ${length} characters; the limit is ${limit}.`;
   }
   return "";
 }
 
+function modeList(modes) {
+  return Array.isArray(modes) ? modes.filter(m => typeof m === "string") : [];
+}
+
+function changed() {
+  revision++;
+  decision = null;
+  $("agent-mode-warning").hidden = true;
+}
+
+function refuse(message) {
+  showError(message);
+  $("agent-question").focus();
+}
+
+function offerHybrid(mode, modes = [HYBRID]) {
+  if (mode === HYBRID) return refuse("This search mode is unavailable. Check again later.");
+  decision = { followUp, modes };
+  $("agent-mode-warning").hidden = false;
+  $("agent-mode-message").textContent =
+    "This search mode is unavailable. Switch to Hybrid for notes only, or cancel to keep your choice. "
+    + (followUp ? "We’ll check your follow-up history again. " : "")
+    + "Press Ask separately to send.";
+  $("agent-mode-hybrid").focus();
+}
+
+function decide(useHybrid) {
+  if (!decision || !access.visible() || decision.followUp !== followUp) return;
+  if (useHybrid) {
+    if (followUp) followUp = { ...followUp, mode: HYBRID };
+    const picker = $("agent-mode");
+    fillModes(decision.modes.includes(HYBRID) ? decision.modes : [HYBRID]);
+    picker.value = HYBRID;
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+    announce("Hybrid selected. Press Ask to send your question.");
+  }
+  changed();
+  $("agent-question").focus();
+}
+
+const HISTORY_LOST = "The earlier answer is unavailable. Start a new question.";
+
 async function onSubmit(event) {
   event.preventDefault();
-  if (!config || !config.enabled) return;
-  const question = $("agent-question").value.trim();
-  const message = problem(question);
-  showError(message);
-  if (message) return;
-  const submit = $("agent-submit");
-  submit.disabled = true;
-  /* History only after "Follow up" was pressed: a fresh ask's body is unchanged. */
+  if (!config?.enabled || !access.visible() || sending || $("agent-submit").disabled) return;
+  if (decision) { $("agent-mode-hybrid").focus(); return; }
+  const field = $("agent-question");
+  const question = field.value.trim();
+  showError("");
+  if (!question) return refuse("Type a question to ask.");
+  changed();
   const pending = followUp;
   const version = access.generation();
-  const mode = followUp ? followUp.mode : chosenMode();
-  const body = { question, no_loop: $("agent-no-loop").checked };
-
+  const attempt = revision;
+  const mode = pending ? pending.mode : chosenMode();
+  const quick = $("agent-no-loop");
+  const body = { question, no_loop: quick.checked };
   if (mode !== HYBRID) body.mode = mode;
+  const current = () => access.visible() && access.generation() === version
+    && attempt === revision && pending === followUp && question === field.value.trim()
+    && quick.checked === body.no_loop && (pending || chosenMode() === mode);
+  sending = true;
+  syncSubmit();
+  let posting = false;
   try {
+    const fresh = await api("/api/ask/config", { cache: "no-store" });
+    if (!current()) return;
+    if (fresh?.enabled !== true) return refuse("The Agent is unavailable. Check again later.");
+    if (!Number.isInteger(fresh.max_question_chars) || fresh.max_question_chars < 1) {
+      return refuse("Could not verify Agent settings. Try again.");
+    }
+    const error = problem(question, fresh.max_question_chars);
+    if (error) return refuse(error);
+    const offered = modeList(fresh.modes);
+    if (!(offered.length ? offered : [HYBRID]).includes(mode)) return offerHybrid(mode, offered);
     if (pending) {
+      if (!Number.isInteger(fresh.max_history_turns)
+          || fresh.max_history_turns < pending.parents.length) return refuse(HISTORY_LOST);
       const history = await historyFor(pending.parents);
-      if (!history || followUp !== pending || $("agent-question").value.trim() !== question) {
-        unavailable();
+      if (!history) {
+        if (version === access.generation() && access.visible()) refuse(HISTORY_LOST);
         return;
       }
+      if (!current()) return;
       body.history = history;
       body.history_job_ids = pending.parents;
     }
+    posting = true;
     const snapshot = await submitJob("/api/ask", body, { scope: SCOPE });
     if (snapshot.kind !== ASK_KIND) { unavailable(); return; }
-    $("agent-question").value = "";
-    clearFollowUp();
+    if (current()) {
+      field.value = "";
+      clearFollowUp();
+    }
     const record = newRecord(snapshot, question, pending?.parents || [], mode);
     const stale = version !== access.generation() && record.state === "succeeded";
     if (stale) record.result = null;
@@ -484,9 +560,17 @@ async function onSubmit(event) {
     if (stale) recheck(turns.get(record.id), true);
     announce(announcement(turns.get(snapshot.id).record));
   } catch (error) {
-    if (pending && error.code === "invalid_history") access.invalidate();
-    showError(error.message);
+    if (pending && error.code === "invalid_history") {
+      const notify = current();
+      access.invalidate();
+      if (notify) refuse(HISTORY_LOST);
+    } else if (current()) {
+      if (error.code === "mode_unavailable") offerHybrid(mode);
+      else refuse(posting ? "Could not submit this question. Check it and try again."
+        : "Could not verify Agent settings. Try again.");
+    }
   } finally {
+    sending = false;
     syncSubmit();
   }
 }
@@ -538,7 +622,14 @@ function onTurnsClick(event) {
 }
 
 function onTabShown() {
-  if (!loading) loading = loadConfig().then(resumeRemembered);
+  if (loading || config?.enabled) return;
+  const version = access.generation();
+  loading = loadConfig(version).then(() => {
+    loading = null;
+    if (!access.visible()) return;
+    if (version !== access.generation()) onTabShown();
+    else resumeRemembered();
+  });
 }
 
 export function wireAsk() {
@@ -546,6 +637,11 @@ export function wireAsk() {
   buildModelNotice();
   document.querySelector('.tab[data-tab="agent"]').addEventListener("click", onTabShown);
   $("agent-form").addEventListener("submit", onSubmit);
+  $("agent-question").addEventListener("input", changed);
+  $("agent-no-loop").addEventListener("change", changed);
+  $("agent-mode").addEventListener("change", changed);
+  $("agent-mode-hybrid").addEventListener("click", () => decide(true));
+  $("agent-mode-cancel").addEventListener("click", () => decide(false));
   const examples = $("agent-examples");
   const toggle = $("agent-more-examples");
   const extra = $("agent-extra-questions");

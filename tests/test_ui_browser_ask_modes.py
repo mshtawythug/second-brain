@@ -210,3 +210,219 @@ def test_only_string_modes_become_options(ask_harness: AskHarness) -> None:
     values = page.locator("#agent-mode option").evaluate_all("(os) => os.map((o) => o.value)")
     assert values == ["hybrid", "global"]
     assert page.locator("#agent-mode").input_value() == "hybrid"
+
+
+def _choice(h: AskHarness, *, follow: bool) -> None:
+    _offer_all(h)
+    h.open_tab()
+    h.page.locator("#agent-mode").select_option("fuse", force=True)
+    if follow:
+        _ask_and_settle(h, "start")
+        h.turn().locator(".turn-follow-up").first.click()
+        h.page.wait_for_selector("#agent-follow-up")
+    h.page.fill("#agent-question", "scenario:quick continue")
+    h.page.locator("#agent-question").evaluate("q=>q.setSelectionRange(1, 6, 'backward')")
+
+
+def _wait_for_decision(page: Any) -> None:
+    page.wait_for_function(
+        """() => !!document.querySelector('#agent-mode-warning:not([hidden]),'
+             + '#agent-error:not([hidden]),#agent-turns li')""", timeout=SETTLE_MS,
+    )
+
+
+@pytest.mark.parametrize("follow", [False, True])
+def test_lost_mode_requires_decision_and_another_submit(
+    ask_harness: AskHarness, follow: bool,
+) -> None:
+    h, page = ask_harness, ask_harness.page
+    _choice(h, follow=follow)
+    _set_modes(h, ["hybrid"])
+    for button in ("cancel", "hybrid"):
+        page.click("#agent-submit")
+        page.wait_for_selector("#agent-mode-warning", timeout=SETTLE_MS)
+        assert len(h.fake.asks) == int(follow)
+        assert page.input_value("#agent-mode") == "fuse"
+        page.click("#agent-mode-" + button)
+        field = page.locator("#agent-question")
+        assert field.input_value() == "scenario:quick continue"
+        assert field.evaluate("""q=>q===document.activeElement && q.selectionStart===1
+                                && q.selectionEnd===6 && q.selectionDirection==='backward'""")
+        assert page.is_visible("#agent-follow-up") is follow
+        if button == "cancel":
+            assert page.input_value("#agent-mode") == "fuse"
+    assert len(h.fake.asks) == int(follow)
+    assert page.input_value("#agent-mode") == "hybrid"
+    assert page.is_hidden("#agent-mode-field")
+    page.click("#agent-submit")
+    page.wait_for_function("(n)=>document.querySelectorAll('#agent-turns > li').length>n",
+                           arg=int(follow), timeout=SETTLE_MS)
+    h.settled()
+    body = h.fake.asks[-1]
+    assert "mode" not in body
+    if follow:
+        assert body["history_job_ids"] == [h.turn(1).get_attribute("data-job-id")]
+        assert body["history"][0]["question"] == "scenario:quick start"
+    else:
+        assert set(body) == {"question", "no_loop"}
+
+
+@pytest.mark.parametrize("change", ["mode", "text", "tab", "quick", "none"])
+def test_submission_checks_capability_once_and_ignores_changed_intent(
+    ask_harness: AskHarness, change: str,
+) -> None:
+    h, page = ask_harness, ask_harness.page
+    _choice(h, follow=False)
+    held: list[Any] = []
+    page.route("**/api/ask/config", held.append)
+    page.evaluate("""() => {
+        const form = document.getElementById('agent-form');
+        form.requestSubmit(); form.requestSubmit();
+    }""")
+    h.wait_until(lambda: held or h.fake.asks, "mode verification")
+    assert len(held) == 1 and not h.fake.asks
+    if change == "mode":
+        page.locator("#agent-mode").select_option("auto", force=True)
+    elif change == "text":
+        page.fill("#agent-question", "new question")
+    elif change == "tab":
+        page.click('.tab[data-tab="notes"]')
+        page.click('.tab[data-tab="agent"]')
+    elif change == "quick":
+        page.check("#agent-no-loop")
+    held[0].fulfill(json=h.fake.config)
+    if change == "none":
+        h.wait_until(lambda: h.fake.asks, "authorized request")
+        assert len(h.fake.asks) == 1 and h.fake.asks[0]["mode"] == "fuse"
+    else:
+        page.wait_for_selector("#agent-submit:enabled", timeout=SETTLE_MS)
+        assert not h.fake.asks
+        assert page.input_value("#agent-question") == (
+            "new question" if change == "text" else "scenario:quick continue")
+
+
+@pytest.mark.parametrize("code", ["mode_unavailable", "unknown_field", "internal_error",
+                                  "invalid_history"])
+def test_submit_errors_are_bounded_and_do_not_resend(
+    ask_harness: AskHarness, code: str,
+) -> None:
+    h, page = ask_harness, ask_harness.page
+    _choice(h, follow=True)
+    posts: list[dict[str, Any]] = []
+
+    def deny(route: Any) -> None:
+        posts.append(route.request.post_data_json)
+        route.fulfill(status=400, json={"error": {"code": code,
+                      "message": "<img onerror=alert(1)> SYNTHETIC_KEY" * 250}})
+
+    page.route("**/api/ask", deny)
+    page.click("#agent-submit")
+    page.wait_for_selector("#agent-mode-warning" if code == "mode_unavailable" else "#agent-error",
+                           timeout=SETTLE_MS)
+    assert "SYNTHETIC_KEY" not in page.content()
+    assert len(posts) == 1 and posts[0]["mode"] == "fuse"
+    assert posts[0]["history_job_ids"] == [h.turn().get_attribute("data-job-id")]
+    assert page.input_value("#agent-question") == "scenario:quick continue"
+    if code == "invalid_history":
+        assert "earlier answer" in page.inner_text("#agent-error")
+        assert not page.is_visible("#agent-follow-up")
+
+
+@pytest.mark.parametrize("disabled", [True, False])
+def test_changed_capability_cannot_submit(ask_harness: AskHarness, disabled: bool) -> None:
+    h, page = ask_harness, ask_harness.page
+    _choice(h, follow=False)
+    if disabled:
+        h.fake.config.update(enabled=False, reason="read_only")
+    else:
+        page.route("**/api/ask/config", lambda r: r.fulfill(
+            status=503, json={"error": {"code": "internal_error", "message": "SYNTHETIC_KEY"}}))
+    page.click("#agent-submit")
+    _wait_for_decision(page)
+    assert not h.fake.asks
+    assert "SYNTHETIC_KEY" not in page.content()
+    assert page.input_value("#agent-question") == "scenario:quick continue"
+    assert page.locator("#agent-question").evaluate("q => q === document.activeElement")
+
+
+def test_explicit_hybrid_rechecks_a_withdrawn_parent(ask_harness: AskHarness) -> None:
+    h, page = ask_harness, ask_harness.page
+    _choice(h, follow=True)
+    _set_modes(h, ["hybrid"])
+    page.click("#agent-submit")
+    page.wait_for_selector("#agent-mode-warning")
+    assert "follow-up" in page.inner_text("#agent-mode-message")
+    page.click("#agent-mode-hybrid")
+    job = next(iter(h.fake.jobs.values()))
+    denied = {**h.fake.snapshot(job), "result": {"title_withheld": True, "answer": None,
+              "citations": [], "sub_queries": None}}
+    page.route("**/api/jobs/" + job.id + "*", lambda r: r.fulfill(json=denied))
+    page.click("#agent-submit")
+    page.wait_for_selector("#agent-error", timeout=SETTLE_MS)
+    assert "earlier answer" in page.inner_text("#agent-error")
+    assert not page.is_visible("#agent-follow-up")
+    assert page.input_value("#agent-question") == "scenario:quick continue"
+    assert len(h.fake.asks) == 1
+
+
+def test_fresh_question_limit_applies_before_post(ask_harness: AskHarness) -> None:
+    h, page = ask_harness, ask_harness.page
+    _choice(h, follow=False)
+    h.fake.config.update(max_question_chars=10)
+    page.click("#agent-submit")
+    _wait_for_decision(page)
+    assert not h.fake.asks
+    assert "limit is 10" in page.inner_text("#agent-error")
+
+
+def test_checked_choice_survives_reentry_when_old_config_arrives_last(
+    ask_harness: AskHarness,
+) -> None:
+    h, page = ask_harness, ask_harness.page
+    held: list[Any] = []
+    page.route("**/api/ask/config", held.append, times=1)
+    page.click('.tab[data-tab="agent"]')
+    h.wait_until(lambda: held, "initial config")
+    page.click('.tab[data-tab="notes"]')
+    _set_modes(h, ["hybrid"])
+    page.click('.tab[data-tab="agent"]')
+    held[0].fulfill(json={**h.fake.config, "modes": ALL_MODES})
+    page.wait_for_selector("#agent-fieldset:enabled")
+    assert page.locator("#agent-mode-field").is_hidden()
+    assert page.locator("#agent-mode option").count() == 1
+
+
+def test_late_acceptance_does_not_erase_later_typing(ask_harness: AskHarness) -> None:
+    h, page = ask_harness, ask_harness.page
+    _choice(h, follow=False)
+    held: list[Any] = []
+    page.route("**/api/ask", held.append, times=1)
+    page.click("#agent-submit")
+    h.wait_until(lambda: held, "held submit")
+    page.fill("#agent-question", "new draft")
+    held[0].fallback()
+    h.settled()
+    assert page.input_value("#agent-question") == "new draft"
+    assert h.fake.asks == [{"question": "scenario:quick continue", "mode": "fuse",
+                            "no_loop": False}]
+
+
+def test_late_follow_up_cannot_attach_to_a_new_question(ask_harness: AskHarness) -> None:
+    h, page = ask_harness, ask_harness.page
+    _offer_all(h)
+    h.open_tab()
+    _ask_and_settle(h, "earlier")
+    held: list[Any] = []
+    job = h.turn().get_attribute("data-job-id")
+    page.route("**/api/jobs/" + job + "*", lambda route: held.append(route), times=1)
+    with page.expect_request("**/api/jobs/" + job + "*"):
+        h.turn().locator(".turn-follow-up").first.click()
+    question = page.locator("#agent-question")
+    question.fill("A separate question")
+    with page.expect_response("**/api/jobs/" + job + "*") as check:
+        held[0].fallback()
+    check.value.finished()
+    page.evaluate("() => new Promise(done => requestAnimationFrame(done))")
+    assert question.input_value() == "A separate question"
+    assert page.locator("#agent-follow-up").is_hidden()
+    assert not page.locator("#agent-mode").is_disabled()

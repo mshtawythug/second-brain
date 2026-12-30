@@ -108,7 +108,7 @@ hints, and stays well under 400 lines.
 | Path | Purpose | Est. LOC |
 |---|---|---|
 | `src/brain/ui/__init__.py` | Package docstring; re-exports `create_app`, `UiContext`. | 25 |
-| `src/brain/ui/context.py` | `UiContext` frozen dataclass — **the dependency-injection seam**. Holds `cfg`, `conn_factory`, `embedder`, `search_fn`, `now_fn`, `read_only`, `token`, `allowed_origin`, `logging_enabled`. Built once by `server.py`; tests construct it directly. No module-level mutable globals — this is why no test needs to monkey-patch production code (parent spec §4). | 110 |
+| `src/brain/ui/context.py` | `UiContext` frozen dataclass — **the dependency-injection seam**. Holds `cfg`, `conn_factory`, `embedder`, legacy `search_fn` (ignored by the route), `now_fn`, `read_only`, `token`, `allowed_origin`, `logging_enabled`. Built once by `server.py`; tests construct it directly. No module-level mutable globals — this is why no test needs to monkey-patch production code (parent spec §4). | 110 |
 | `src/brain/ui/errors.py` | `UiError(BrainError)` base plus `UiBadRequest`, `UiNotFound`, `UiConflict`, `UiForbidden`, each carrying an HTTP status and a stable machine `code`; plus the Starlette exception handler rendering them as JSON. Inherits `BrainError` (`src/brain/errors.py:16`) per the style rules. | 120 |
 | `src/brain/ui/security.py` | `OriginGuardMiddleware` (Origin / `Sec-Fetch-*` / Content-Type / token / read-only), `SecurityHeadersMiddleware` (CSP and hardening headers), `is_loopback(host)`. | 210 |
 | `src/brain/ui/schemas.py` | Typed request parsing and response construction: `parse_search_params`, `parse_note_patch`, `note_to_payload`. All validation lives here so routes stay thin. | 260 |
@@ -335,6 +335,11 @@ Config-sourced kwargs, passed exactly as the CLI (`cli.py:4160+`) and MCP (`mcp_
 `vector_sim_floor=cfg.vector_sim_floor`, `recency_halflife_days=cfg.recency_halflife_days`,
 `snippet_context_tokens=cfg.snippet_context_tokens`, plus a `SearchDiagnostics()` holder
 (`search.py:65`).
+
+P2 verifies stored sensitivity across the returned prefix before pagination
+and logging. Missing, unknown or disallowed rows trigger one new search under
+the same scope. Repeated disagreement returns 503 `search_unavailable`.
+Facet counts use the same scope. Timing and concurrent changes can vary.
 
 #### Response — and the honest latency readout
 
@@ -926,6 +931,8 @@ Referrer-Policy: no-referrer
 Cache-Control: no-store          (API responses)
 ```
 
+BL-51 is covered by the outer header layer on bad Host and unhandled errors too.
+
 No inline script and no inline style anywhere, so no nonce is required and the policy stays strict.
 `img-src data:` exists solely for the grain overlay (§5.1). `form-action 'none'` and
 `frame-ancestors 'none'` are extra CSRF and clickjacking hardening.
@@ -949,8 +956,9 @@ No inline script and no inline style anywhere, so no nonce is required and the p
 New directory `tests/ui/`. Real Postgres at
 `postgresql://brain:brain@localhost:5434/second_brain_test`, `FakeEmbedder` (`tests/conftest.py:417`),
 and a `tmp_path` vault. **Zero monkey-patching of production modules** (parent spec §4):
-`create_app(context=UiContext(...))` is the injection seam, and `UiContext` carries `search_fn` and
-`now_fn` so even the search call and the clock are injectable.
+`create_app(context=UiContext(...))` is the injection seam, and `UiContext` accepts a test clock and embedder.
+P2 retains the legacy `search_fn` parameter for constructor compatibility. All
+requests use the canonical ranker so totals also respect the selected scope.
 
 Client: `starlette.testclient.TestClient` with `base_url="http://127.0.0.1:8765"`.
 
@@ -970,7 +978,7 @@ filterwarnings = ["ignore::starlette.testclient.StarletteDeprecationWarning"]
 |---|---|---|
 | 1 | `tests/ui/conftest.py` | Fixtures: `ui_vault` (tmp vault, `init_vault`, `_templates/note.md`), `ui_context`, `ui_client`, `ui_client_readonly`, `seeded_notes`. No test logic. |
 | 2 | `test_ui_security.py` | **Origin:** cross-origin POST/PUT/DELETE → 403; missing `Origin` → 403; correct origin passes. **DNS rebinding:** GET with `Host: evil.example` → 400. **GET-cannot-mutate:** parametrized over the §3.12 table — every read path 405s for POST/PUT/DELETE, every write path 405s for GET. **Content-Type:** `application/x-www-form-urlencoded` POST → 415. **Read-only:** `ui_client_readonly` gets 403 on every non-safe method, 200 on every safe one. **Token:** non-loopback context rejects missing and wrong tokens, accepts the right one, uses `compare_digest`. **Headers:** CSP and the three hardening headers present on every response. **Traversal:** `POST /api/notes` with `folder="../../etc"` → 400 *and* an assertion nothing was written outside `tmp_path`. **Binding:** `build_bind_host` defaults to `127.0.0.1` and refuses `0.0.0.0` without a token. |
-| 3 | `test_ui_search.py` | Delegation: an injected recording `search_fn` asserts exact kwargs (`vector_sim_floor`, `recency_halflife_days`, `snippet_context_tokens` sourced from `cfg`). Each of the three mandated dropdowns filters correctly against seeded data. Date range filters correctly in both the F9 and pre-F9 modes. `limit` bounds → 400; unknown `source` → 400; `q` > 512 chars → 400. `timing` and `count` present; timing collapses to a single phase under `fts_only`. `EmbedError` → 503; `PersonNotFound` → 400. A `search_queries` row lands with `source='ui'` **when `logging_enabled`**, and none when not. |
+| 3 | `test_ui_search_scope.py` and the search suite | Compare authorized ranking and counts against a filtered control. Preserve configuration (`vector_sim_floor`, `recency_halflife_days`, `snippet_context_tokens` sourced from `cfg`). Each of the three mandated dropdowns filters correctly against seeded data. Date range filters correctly in both the F9 and pre-F9 modes. `limit` bounds → 400; unknown `source` → 400; `q` > 512 chars → 400. `timing` and `count` present; timing collapses to a single phase under `fts_only`. `EmbedError` → 503; `PersonNotFound` → 400. A `search_queries` row lands with `source='ui'` **when `logging_enabled`**, and none when not. |
 | 4 | `test_ui_notes_read.py` | Fetch by 6-char prefix and by full UUID. Unknown → 404; 5-char → 400; ambiguous → 400; non-hex → 400. Payload carries `vault_path`, `tier`, `body_hash`, `html`, `backlinks`. Ingested-tier row without `vault_path` reports `editable: false`. An `interactions` row is written when `session_id` is supplied and logging is enabled. |
 | 5 | `test_ui_render.py` (pure, 95%) | `<script>alert(1)</script>` renders escaped, not executed. `<img onerror=…>` escaped. `[x](javascript:alert(1))` stripped. Fenced code blocks preserved verbatim. `[[Target]]` → resolved anchor when the title exists, `--unresolved` class when not. `[[…]]` **inside a code fence is not linkified**. Empty body → empty string, not a crash. |
 | 6 | `test_ui_tree.py` (pure `build_tree` 95% + one route test) | Flat paths nest correctly; files at vault root; deeply nested paths; stable folder-first ordering; empty input → empty root; `_ingested/` renders as a normal branch; draft flag surfaces on the leaf; identically-named folders at different depths do not collide. Route test asserts one query and the JSON shape. |

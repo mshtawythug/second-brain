@@ -644,3 +644,13 @@ def test_late_missing_job_cannot_drop_live_row_after_tab_change(harness: Harness
     row = harness.settled()
     assert row.locator(".job-outcome").inner_text() == "Added"
     assert row.locator(".job-open").is_visible()
+
+
+def test_rejected_paste_cannot_reflect_unknown_fields(harness: Harness) -> None:
+    harness.open_tab()
+    harness.page.route("**/api/ingest/paste", lambda r: _json(r, 400, {"error": {
+        "code": "unknown_field", "message": "SYNTHETIC_KEY <img>" * 500}}))
+    harness.paste("added")
+    harness.page.locator("#ingest-error").wait_for()
+    assert "SYNTHETIC_KEY" not in harness.page.content()
+    assert "scenario:added" in harness.page.input_value("#ingest-body")

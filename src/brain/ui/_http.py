@@ -44,8 +44,8 @@ def parse_json_object(raw: bytes) -> dict[str, Any]:
     if not raw:
         return {}
     try:
-        parsed = json.loads(raw)
-    except (ValueError, UnicodeDecodeError) as exc:
+        parsed = json.loads(raw.decode("utf-8"))
+    except (ValueError, RecursionError) as exc:
         raise UiBadRequest("body must be valid JSON", code="invalid_json") from exc
     if not isinstance(parsed, dict):
         raise UiBadRequest("body must be a JSON object", code="invalid_body")

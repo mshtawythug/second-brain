@@ -2025,6 +2025,12 @@ returns hit and facet counts, with a null `session_id` even for zero hits.
 Opening a result has no search session to log. Requests without the option
 and servers without this capability keep their existing logging rules.
 
+Search applies the visibility filter to ranking and counts. When a returned
+document is missing, has an unknown classification or falls outside that
+scope, the server discards the attempt before logging and retries once
+under the same rules. Another mismatch returns HTTP 503 `search_unavailable`.
+Timing can vary, and concurrent edits can change subsequent results.
+
 **Copy path.** The note pane's **Copy path** button puts the note's path on the
 clipboard, so you can open the file in any editor. On a loopback server it copies
 the absolute path of the note's file; elsewhere it copies the path inside the vault
@@ -2134,7 +2140,12 @@ entity graph. These modes still rank documents. For Agent answers, the server
 omits aggregate graph summaries whose source notes it cannot verify.
 The picker appears only when the server can run the graph modes: the
 database has Apache AGE, and the server serves confidential bodies (the graph is
-built from every note). A follow-up keeps the mode of the answer it follows. On a
+built from every note). A follow-up starts in the mode of the earlier answer.
+Agent checks availability again when you press **Ask**. If the graph mode
+has disappeared, **Cancel** preserves your choice and **Use Hybrid** switches
+to notes only. Both keep your question. Press **Ask** again to send it.
+A linked question keeps its context only after Agent rechecks those
+earlier turns. Use **New question** to drop that context explicitly. On a
 `--read-only` or `--host` / `--lan` server the tab is
 disabled and says why: use `brain ask` from a terminal.
 
@@ -2252,7 +2263,15 @@ database can provide Apache AGE and the server serves confidential bodies,
 otherwise `["hybrid"]`) and `graph_modes_reason`: `null`, or why the graph modes are
 missing, checked in this order: `confidential_withheld`; `ask_unavailable` (this server
 cannot ask at all, for the `reason` given; the database is not queried); `age_unavailable`
-(the database cannot provide Apache AGE, or the check failed). A follow-up sends `history`, a list of
+(the database cannot provide Apache AGE, or the check failed).
+If a graph mode is unavailable at submission, HTTP 400 `mode_unavailable`
+prevents queuing. A later failure in the worker can still produce
+`graph_unavailable`. Unknown fields in Ask and ingest requests return
+`unknown_field` without echoing the field name. Ask, ingest, note and search
+validation rejects text that cannot be stored, including embedded NUL.
+Note lookup and move failures use fixed messages. If note creation reports
+`sync_failed`, check for a file and review its contents before syncing or
+retrying. A follow-up sends `history`, a list of
 earlier `{question, answer}` turns, oldest first. For managed follow-ups the
 browser also sends `history_job_ids`, one to three retained job IDs in the
 same order. The server verifies each pair against the corresponding question

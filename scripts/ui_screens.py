@@ -37,7 +37,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -151,6 +151,7 @@ class _NoRedirect(HTTPRedirectHandler):
 
     def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any,
                          newurl: str) -> None:
+        fp.close()  # The opener never returns this response to the context manager.
         raise ScreensError(f"{req.full_url} redirected ({code}); refusing to follow")
 
 
@@ -165,6 +166,8 @@ def fetch_health(origin: str) -> Any:
         with opener.open(Request(f"{origin}/api/health"), timeout=HEALTH_TIMEOUT_S) as response:
             body = response.read(HEALTH_MAX_BYTES + 1)
     except (URLError, OSError, http.client.HTTPException) as exc:
+        if isinstance(exc, HTTPError):
+            exc.close()
         raise ScreensError(f"could not read {origin}/api/health: {exc}") from exc
     if len(body) > HEALTH_MAX_BYTES:
         raise ScreensError(f"{origin}/api/health answered more than {HEALTH_MAX_BYTES} bytes")

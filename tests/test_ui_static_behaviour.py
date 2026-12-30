@@ -2417,7 +2417,8 @@ GUARDS: list[tuple[str, object, str, str, str, int]] = [
      # the new-folder field); PR-V: + 3 in js/ask.js (the model-down notice) and
      # + 2 in js/ingest.js (the inbox submit hint). Agent adds one
      # more toggle in js/ask.js for the extra examples disclosure.
-     "static/*", ".hidden =", ".hiddenFlag =", 57),
+     # P2 adds two for the explicit lost-mode decision.
+     "static/*", ".hidden =", ".hiddenFlag =", 59),
     # The DISCOVERY clause. `toast()`'s element stops being resolvable, the site
     # count is unchanged so the first assertion stays green, and only
     # "cannot tell what this hides" can fire. A guard that skipped the site

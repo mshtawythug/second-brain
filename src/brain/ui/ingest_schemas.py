@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..errors import SensitivityError
-from ..ingest.text_safety import encodes_utf8
 from ..sensitivity import SensitivityLevel, normalize_level
 from ..tags import normalize_tags
 from .errors import UiBadRequest, UiPayloadTooLarge
@@ -21,7 +20,7 @@ from .ingest_limits import (
     MAX_PASTE_BODY_BYTES,
     PASTE_CONTENT_TYPES,
 )
-from .schemas import MAX_TITLE_CHARS
+from .schemas import MAX_TITLE_CHARS, storable_text
 
 #: The fields a paste request may carry. Anything else is a 400, so a client
 #: that believes it set an option (``force``, ``allow_secrets``) is told it did not.
@@ -42,9 +41,8 @@ class PasteSpec:
 
 def parse_paste(payload: Mapping[str, Any]) -> PasteSpec:
     """Validate a paste request body. Raises 400 or 413 (``body_too_large``)."""
-    unknown = sorted(set(payload) - _PASTE_FIELDS)
-    if unknown:
-        raise UiBadRequest(f"unknown field(s): {', '.join(unknown)}", code="unknown_field")
+    if any(key not in _PASTE_FIELDS for key in payload):
+        raise UiBadRequest("Unsupported request field.", code="unknown_field")
     return PasteSpec(
         title=_title(payload.get("title")),
         body=_body(payload.get("body")),
@@ -77,9 +75,8 @@ def parse_file(payload: Mapping[str, Any]) -> FileSpec:
     The upload id's FORMAT is checked by the staging area, which answers 404
     ``upload_unknown`` for any id it does not hold; here it must only be a string.
     """
-    unknown = sorted(set(payload) - _FILE_FIELDS)
-    if unknown:
-        raise UiBadRequest(f"unknown field(s): {', '.join(unknown)}", code="unknown_field")
+    if any(key not in _FILE_FIELDS for key in payload):
+        raise UiBadRequest("Unsupported request field.", code="unknown_field")
     upload_id = payload.get("upload_id")
     if not isinstance(upload_id, str) or not upload_id:
         raise UiBadRequest("upload_id must be a string", code="invalid_upload_id")
@@ -118,9 +115,8 @@ def parse_inbox(
     ``sensitivity`` defaults to the inbox folder's configured level (RM-40.D5),
     ``confidential`` unless its entry says otherwise, not the paste's ``normal``.
     """
-    unknown = sorted(set(payload) - _INBOX_FIELDS)
-    if unknown:
-        raise UiBadRequest(f"unknown field(s): {', '.join(unknown)}", code="unknown_field")
+    if any(key not in _INBOX_FIELDS for key in payload):
+        raise UiBadRequest("Unsupported request field.", code="unknown_field")
     level = payload.get("sensitivity")
     return InboxSpec(
         name=check_name(payload.get("name"), extensions),
@@ -132,7 +128,7 @@ def parse_inbox(
 
 
 def _title(value: Any) -> str:
-    if not isinstance(value, str) or not value.strip() or not encodes_utf8(value):
+    if not isinstance(value, str) or not value.strip() or not storable_text(value):
         raise UiBadRequest("title must be non-empty UTF-8 text", code="invalid_title")
     title = value.strip()
     if len(title) > MAX_TITLE_CHARS:
@@ -150,7 +146,7 @@ def _optional_title(value: Any) -> str | None:
 
 
 def _body(value: Any) -> str:
-    if not isinstance(value, str) or not value.strip() or not encodes_utf8(value):
+    if not isinstance(value, str) or not value.strip() or not storable_text(value):
         raise UiBadRequest("body must be non-empty UTF-8 text", code="invalid_body")
     if len(value.encode("utf-8")) > MAX_PASTE_BODY_BYTES:
         raise UiPayloadTooLarge(
@@ -161,7 +157,7 @@ def _body(value: Any) -> str:
 
 def _tags(value: Any) -> tuple[str, ...]:
     if not isinstance(value, list) or not all(
-        isinstance(t, str) and encodes_utf8(t) for t in value
+        isinstance(t, str) and storable_text(t) for t in value
     ):
         raise UiBadRequest("tags must be a list of strings", code="invalid_tags")
     return tuple(normalize_tags(value))

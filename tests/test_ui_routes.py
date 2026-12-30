@@ -888,23 +888,25 @@ def test_a_failing_tag_write_leaves_the_body_and_title_unchanged(
     # Fail the SECOND half of the edit. Patching `brain.ingest.apply_tags`
     # reaches the call site because notes_service imports it inside the
     # function body, so the name is resolved at call time.
-    mocker.patch(
+    tag_call = mocker.patch(
         "brain.ingest.apply_tags", side_effect=RuntimeError("tag write exploded")
     )
 
-    with pytest.raises(RuntimeError, match="tag write exploded"):
-        client.put(
-            f"/api/notes/{doc_id[:8]}",
-            json={
-                "body_hash": current["body_hash"],
-                "metadata_hash": current["metadata_hash"],
-                "title": "Rewritten Title",
-                "body": "Rewritten body that must not survive.",
-                "tags": ["added-tag"],
-            },
-            headers=WRITE_HEADERS,
-        )
+    response = client.put(
+        f"/api/notes/{doc_id[:8]}",
+        json={
+            "body_hash": current["body_hash"],
+            "metadata_hash": current["metadata_hash"],
+            "title": "Rewritten Title",
+            "body": "Rewritten body that must not survive.",
+            "tags": ["added-tag"],
+        },
+        headers=WRITE_HEADERS,
+    )
 
+    tag_call.assert_called_once()
+    assert response.status_code == 500 and response.json()["error"]["code"] == "internal_error"
+    assert "tag write exploded" not in response.text
     after_title, after_body, after_tags = _stored(test_db, doc_id)
     assert after_title == before_title, (
         "the title was committed even though the edit failed — body/title and "
@@ -1080,7 +1082,7 @@ def test_a_filesystem_failure_during_a_move_is_still_a_400(
     """
     mocker.patch(
         "brain.ui.notes_service.apply_rename",
-        side_effect=OSError(28, "No space left on device"),
+        side_effect=OSError(28, "No space left on device", "/SyntheticHidden/Note.md"),
     )
 
     response = client.post(
@@ -1090,6 +1092,7 @@ def test_a_filesystem_failure_during_a_move_is_still_a_400(
     )
 
     assert response.status_code == 400
+    assert "SyntheticHidden" not in response.text
     assert response.json()["error"]["code"] == "move_failed"
 
 
@@ -1105,17 +1108,19 @@ def test_a_programming_error_during_a_move_is_NOT_absorbed(
     `test_warm_up_does_not_swallow_a_real_bug`: only shaped failures are
     absorbed.
     """
-    mocker.patch(
+    rename = mocker.patch(
         "brain.ui.notes_service.apply_rename",
         side_effect=TypeError("apply_rename() got an unexpected keyword argument"),
     )
 
-    with pytest.raises(TypeError, match="unexpected keyword argument"):
-        client.post(
-            f"/api/notes/{seeded['Q3 Planning Sync'][:8]}/move",
-            json={"confirm": True, "new_title": "Renamed By A Bug"},
-            headers=WRITE_HEADERS,
-        )
+    response = client.post(
+        f"/api/notes/{seeded['Q3 Planning Sync'][:8]}/move",
+        json={"confirm": True, "new_title": "Renamed By A Bug"},
+        headers=WRITE_HEADERS,
+    )
+    rename.assert_called_once()
+    assert response.status_code == 500 and response.json()["error"]["code"] == "internal_error"
+    assert "unexpected keyword argument" not in response.text
 
 
 def test_a_rename_onto_a_symlinked_destination_is_refused(

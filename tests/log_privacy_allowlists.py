@@ -48,11 +48,6 @@ TRACEBACK_ALLOWLIST: dict[tuple[str, str, str], str] = {
         "_wrap_graph_backend_error",
         "graph backend error",
     ): "the same design; spec D9 keeps Cypher off the wire, not out of the server log",
-    (
-        "ui/app.py",
-        "_unhandled_error_handler",
-        "brain ui: unhandled error serving %s",
-    ): "last-resort handler; the browser gets the class only",
 }
 
 #: ``(module, enclosing function, message) -> reason``. The only places a value

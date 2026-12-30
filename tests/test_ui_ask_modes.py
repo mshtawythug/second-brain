@@ -241,9 +241,12 @@ def test_config_withholds_graph_modes_with_bodies(
     test_db: psycopg.Connection[Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     probed: list[object] = []
-    monkeypatch.setattr(
-        ask_service, "age_extension_available", lambda conn: probed.append(conn) or True
-    )
+
+    def probe(conn: Any) -> bool:
+        probed.append(conn)
+        return True
+
+    monkeypatch.setattr(ask_service, "age_extension_available", probe)
 
     payload = _client(_ctx(test_db, tmp_path, serve_confidential_bodies=False)).get(
         "/api/ask/config"

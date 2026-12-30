@@ -491,8 +491,9 @@ def test_a_long_multibyte_filename_stages_instead_of_a_500(
 def test_a_filesystem_refusal_is_503_and_no_log_names_the_file(
     test_db: psycopg.Connection[Any], tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The unhandled-error handler logs a traceback; a staging OSError must never get
-    there, or its message would print the staged path (sec-77 #2)."""
+    """A staging OSError retains its typed 503 and keeps the path private (sec-77 #2).
+    The generic handler logs only the exception class and would return 500.
+    """
     ctx = _ctx(test_db, tmp_path)
     assert ctx.uploads is not None
     root = ctx.uploads.root

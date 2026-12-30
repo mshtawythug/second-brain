@@ -100,13 +100,19 @@ def resolve_id(conn: psycopg.Connection[Any], prefix: str) -> str:
     try:
         return resolve_document_prefix(conn, prefix)
     except IdPrefixTooShort as exc:
-        raise UiBadRequest(str(exc), code="id_prefix_too_short") from exc
+        raise UiBadRequest(
+            "Enter at least six characters of the note ID.", code="id_prefix_too_short",
+        ) from exc
     except IdPrefixNotHex as exc:
-        raise UiBadRequest(str(exc), code="id_prefix_not_hex") from exc
+        raise UiBadRequest(
+            "Enter a hexadecimal note ID.", code="id_prefix_not_hex",
+        ) from exc
     except IdPrefixAmbiguous as exc:
-        raise UiBadRequest(str(exc), code="id_prefix_ambiguous") from exc
+        raise UiBadRequest(
+            "Multiple notes match. Use a longer note ID.", code="id_prefix_ambiguous",
+        ) from exc
     except IdPrefixNotFound as exc:
-        raise UiNotFound(f"no document matches prefix {prefix!r}", code="note_not_found") from exc
+        raise UiNotFound("Note not found. Check the ID.", code="note_not_found") from exc
 
 
 def _vault_file(ctx: UiContext, vault_path: str | None) -> Path | None:
@@ -413,7 +419,10 @@ def create_note(
             embedder=ctx.embedder,
         )
     except VaultNoteSyncError as exc:
-        raise UiConflict(str(exc), code="sync_failed") from exc
+        raise UiConflict(
+            "Check the template and vault for a new file. Sync before retrying.",
+            code="sync_failed",
+        ) from exc
 
     meta = ui_queries.note_meta(conn, document_id)
     return {
@@ -730,7 +739,10 @@ def move_note(
         # tier); `OSError` is the environmental one — genuinely the user's
         # problem and genuinely not a bug. Everything else now propagates as a
         # 500, which is the point.
-        raise UiBadRequest(str(exc), code="move_failed") from exc
+        raise UiBadRequest(
+            "Check the source, destination, title and permissions before retrying.",
+            code="move_failed",
+        ) from exc
 
     meta = ui_queries.note_meta(conn, document_id)
     return {

@@ -27,18 +27,13 @@ Path                                 Covered by
                                      ``test_search_returns_a_confidential_hit_only_when_both_flags_allow_it``
                                      runs the four flag combinations, and only
                                      titles-on with bodies-on returns the row.
-                                     ``test_snippet_redaction_survives_as_defence_in_depth``
-                                     proves the second layer separately, by
-                                     calling ``_redact`` on a search that
-                                     deliberately skips the exclusion.
+                                     See test_ui_search_scope for comparisons
+                                     against physical exclusion, including
+                                     hidden matches beyond the current page.
                                      ``test_facet_counts_do_not_reveal_excluded_documents``
                                      closes the same oracle through the facet
                                      counts
-``GET /api/search`` → ``summary``    ``test_redaction_drops_a_summary_key_…``
-                                     — a *forward* guard: the projection has no
-                                     ``summary`` key yet, and the companion
-                                     ``…_is_a_no_op_against_todays_projection``
-                                     is what will tell you when that changes
+``GET /api/search`` → ``summary``    ``test_search_does_not_project_summary``
 ``PUT /api/notes``                   ``test_withheld_note_cannot_be_edited``
 titles / tree / metadata             ``test_title_and_tier_stay_visible`` —
                                      deliberately NOT withheld on the note
@@ -331,70 +326,8 @@ def test_facet_counts_do_not_reveal_excluded_documents(
                 )
 
 
-def test_snippet_redaction_survives_as_defence_in_depth(
-    test_db: psycopg.Connection, ui_cfg: Config, fake_embedder: Any,
-    confidential_id: str,
-) -> None:
-    """Belt-and-braces: if the sensitivity filter is bypassed, redaction holds.
-
-    Exercises ``_redact`` directly against a search that deliberately does NOT
-    apply the exclusion, so the second layer is proven rather than assumed —
-    the first layer passing would otherwise hide a broken second one forever.
-    """
-    from brain.ui.routes_search import _redact
-
-    payload = {"id": confidential_id, "snippet": SECRET_PHRASE}
-    redacted = _redact(payload, {confidential_id})
-    assert redacted["snippet"] == ""
-    assert redacted["withheld"] is True
-
-
-def test_redaction_drops_a_summary_key_if_the_projection_ever_adds_one() -> None:
-    """The forward-looking half of the redactor: a body-derived *summary*.
-
-    ``search_result_payload`` does not emit ``summary`` today, so this cannot be
-    driven through the endpoint — which is precisely the point. The payload is
-    injected directly, standing in for the one-line projection change that would
-    otherwise ship an LLM-written condensation of the body under
-    ``withheld: True``. Delete the ``payload.pop("summary", None)`` line and this
-    goes red at the ``"summary" not in`` assertion.
-
-    Its companion below pins the no-op claim: today's real projection has no
-    ``summary`` key, so if that ever changes, one of these two tests speaks up.
-    """
-    from brain.ui.routes_search import _redact
-
-    payload = {
-        "id": "confidential-doc",
-        "snippet": SECRET_PHRASE,
-        "summary": f"A précis mentioning {SECRET_PHRASE}.",
-    }
-
-    redacted = _redact(payload, {"confidential-doc"})
-
-    assert "summary" not in redacted, (
-        "a body-derived summary shipped alongside withheld: True"
-    )
-    assert SECRET_PHRASE not in repr(redacted), redacted
-    assert redacted["withheld"] is True
-
-
-def test_a_non_confidential_hit_keeps_its_summary_untouched() -> None:
-    """The drop is scoped to redacted ids — it must not blank normal results."""
-    from brain.ui.routes_search import _redact
-
-    payload = {"id": "not-confidential", "snippet": "s", "summary": "keep me"}
-
-    assert _redact(payload, {"some-other-id"})["summary"] == "keep me"
-
-
-def test_the_summary_drop_is_a_no_op_against_todays_projection() -> None:
-    """Pins *why* the drop is currently unobservable through the endpoint.
-
-    If ``search_result_payload`` gains a ``summary`` key this goes red, which is
-    the signal to convert the test above from an injected payload into a real
-    end-to-end assertion rather than to relax this one.
-    """
+def test_search_does_not_project_summary() -> None:
+    """No search response may leak the stored summary derived from the body."""
     from brain.ui.schemas import search_result_payload
 
     class _Result:
@@ -550,9 +483,8 @@ def test_search_returns_a_confidential_hit_only_when_both_flags_allow_it(
 def _bypassing_search(conn: psycopg.Connection, **kwargs: Any) -> Any:
     """``hybrid_search`` with the route's sensitivity filter thrown away.
 
-    The injected ``search_fn`` is the seam: it stands for a future caller or
-    refactor that forgets the filter, so the second layer is proven through the
-    route rather than assumed.
+    This counterexample is exercised directly in test_ui_search_scope.
+    The API must never rely on this legacy seam for totals or membership.
     """
     kwargs["sensitivity"] = None
     return hybrid_search(conn, **kwargs)
@@ -591,20 +523,7 @@ def test_a_bypass_with_titles_hidden_reports_no_count_that_names_the_match(
     test_db: psycopg.Connection, ui_cfg: Config, fake_embedder: Any,
     confidential_id: str, caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """PR #146 security audit: under a bypass, the COUNTS were the oracle.
-
-    The bypassed search counted the confidential match (``total_documents=1``,
-    ``fts_count=1``) and ``ranked_documents`` counted the dropped row, while a
-    query matching nothing answers 0. Now the second layer runs over the whole
-    over-fetch, ``ranked_documents`` counts only rows that can ship, and the two
-    search-reported totals are null ("unknown"): no non-null count differs from
-    what a filtered search would report.
-
-    THE RESIDUE, STATED: null is still not 0, so a bypassed titles-off search
-    reveals one bit (a confidential document matched). Closing it needs the
-    counts recomputed outside the bypassed ``search_fn``; deferred in the spec's
-    section 3. A bypass is a bug, so it logs a class-only warning.
-    """
+    """The hidden-only case and an empty corpus must agree, even on ranking status."""
     client = _client(
         test_db, ui_cfg, fake_embedder, serve_confidential=True,
         serve_titles=False, search_fn=_bypassing_search,
@@ -614,25 +533,18 @@ def test_a_bypass_with_titles_hidden_reports_no_count_that_names_the_match(
         payload = client.get("/api/search?q=severance").json()
 
     assert payload["results"] == []
-    assert payload["total_documents"] is None
-    assert payload["fts_count"] is None
-    assert payload["ranking"]["ranked_documents"] == len(payload["results"])
-    # The ranker ran dry with the total unknown, so the page's ending is
-    # "unknown"; an unnulled total here would make it claim a ceiling.
-    assert payload["ranking"]["status"] == "unknown"
-    warnings = [r for r in caplog.records if r.name == "brain.ui.routes_search"]
-    assert len(warnings) == 1
-    logged = warnings[0].getMessage()
-    for leaked in ("severance", "Compensation Review", confidential_id):
-        assert leaked not in logged, logged
+    assert payload["total_documents"] == payload["fts_count"] == 0
+    assert payload["ranking"]["ranked_documents"] == 0
+    assert payload["ranking"]["status"] == "exhausted"
+    assert confidential_id not in str(payload)
+    assert not [r for r in caplog.records if r.name == "brain.ui.routes_search"]
 
 
 def test_a_bypass_that_finds_no_confidential_row_keeps_its_counts(
     test_db: psycopg.Connection, ui_cfg: Config, fake_embedder: Any,
     confidential_id: str, caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The nulling is tied to a DETECTED bypass, not to the lens: a query that
-    reaches no confidential row keeps the search's own counts and logs nothing."""
+    """A query with no hits returns ordinary zero counts."""
     client = _client(
         test_db, ui_cfg, fake_embedder, serve_confidential=True,
         serve_titles=False, search_fn=_bypassing_search,
@@ -646,36 +558,19 @@ def test_a_bypass_that_finds_no_confidential_row_keeps_its_counts(
     assert not [r for r in caplog.records if r.name == "brain.ui.routes_search"]
 
 
-def test_second_layer_redacts_but_keeps_a_hit_when_only_titles_are_served(
-    test_db: psycopg.Connection, ui_cfg: Config, fake_embedder: Any,
-    confidential_id: str, caplog: pytest.LogCaptureFixture,
+def test_withholding_bodies_also_protects_search_membership(
+    test_db: psycopg.Connection, ui_cfg: Config, fake_embedder: Any, confidential_id: str,
 ) -> None:
-    """Titles on, bodies off, filter bypassed: the row may be named, so it stays,
-    but its snippet is body text and is blanked, as before.
-
-    A redacted row is a detected bypass too, so the search's totals (which
-    counted the row before the second layer saw it) are null and the bypass is
-    logged once, class-only, exactly as on the titles-hidden branch.
-    """
     client = _client(
         test_db, ui_cfg, fake_embedder, serve_confidential=False,
         serve_titles=True, search_fn=_bypassing_search,
     )
-
-    with caplog.at_level("WARNING", logger="brain.ui.routes_search"):
-        payload = client.get("/api/search?q=severance").json()
-
-    hits = {r["id"]: r for r in payload["results"]}
-    assert hits[confidential_id]["snippet"] == ""
-    assert hits[confidential_id]["withheld"] is True
+    payload = client.get("/api/search?q=severance").json()
+    assert payload["results"] == []
+    assert confidential_id not in str(payload)
     assert SECRET_PHRASE not in str(payload)
-    assert payload["total_documents"] is None
-    assert payload["fts_count"] is None
-    warnings = [r for r in caplog.records if r.name == "brain.ui.routes_search"]
-    assert len(warnings) == 1
-    logged = warnings[0].getMessage()
-    for leaked in ("severance", "Compensation Review", confidential_id):
-        assert leaked not in logged, logged
+    assert SUMMARY_TEXT not in str(payload)
+    assert payload["total_documents"] == payload["fts_count"] == 0
 
 
 def test_second_layer_is_a_no_op_when_both_flags_are_on(

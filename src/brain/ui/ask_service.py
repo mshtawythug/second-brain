@@ -459,12 +459,9 @@ def offered_modes(ctx: UiContext) -> tuple[list[str], str | None]:
 
 
 def require_mode(ctx: UiContext, spec: AskSpec) -> None:
-    """400 ``mode_unavailable`` for a graph mode while confidential bodies are withheld."""
-    if spec.mode != HYBRID_MODE and not ctx.serve_confidential_bodies:
-        raise UiBadRequest(
-            "the graph modes are not offered while confidential notes are withheld",
-            code="mode_unavailable",
-        )
+    """Recheck graph availability before queueing. Hybrid never probes AGE."""
+    if spec.mode != HYBRID_MODE and spec.mode not in offered_modes(ctx)[0]:
+        raise UiBadRequest("That mode is unavailable.", code="mode_unavailable")
 
 
 def ask_unavailable_reason(ctx: UiContext) -> str | None:

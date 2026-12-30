@@ -375,7 +375,7 @@ async function onSubmit(event) {
     announce(announcement(jobs.get(snapshot.id).record));
     $("ingest-tags").value = "";
   } catch (error) {
-    showError(error.message);
+    showError(error.code === "unknown_field" ? "Check the submitted fields and try again." : error.message);
   } finally {
     submitting = false;
     syncSubmit();
