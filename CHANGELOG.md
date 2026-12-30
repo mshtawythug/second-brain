@@ -123,6 +123,10 @@ top three shared-participant links. All requests every eligible link. The graph
 still has size limits. A message above the graph or list reports cuts. The legend
 counts links hidden by the choice separately from links filtered out.
 
+In Global and Plain, use **When** to filter the current graph by date.
+Undated notes stay eligible. Resting lines around hubs are dimmer, and
+focusing a hub brings its connections forward.
+
 In Global and Plain, turn on **Extra links on focus** under Links to keep
 only written links visible at rest. Point to a node, focus it or select it to
 show its other connections. The switch keeps the current link scope and

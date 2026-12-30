@@ -567,7 +567,7 @@
 }
 /* >=1280 px: two deliberate rows (GS-00b design review of MINOR-A). Row 1 holds
    the controls of fixed width: mode, search, Tags, Show unconnected,
-   Colour by and the tools. Row 2 holds Links, Tier and Source. The latter grow with
+   Colour by and the tools. Row 2 holds When, Links, Tier and Source. The latter grow with
    the corpus (every group on one row needs about 1,650 px with one source, and
    each source adds a chip). A zero-height break (the ::after, order 1, one row
    gap on each side) starts row 2 when Tier or Source is shown. Local's Depth leads row 2 (it pushed the
@@ -586,15 +586,30 @@
   }
 }
 @media (min-width: 1280px) {
+  .graph-toolbar:has(.graph-when:not([hidden])) .graph-filters > :is(.graph-when, .graph-tiers, .graph-sources, .graph-links) .graph-chip {
+    padding-inline: var(--s-1);
+  }
   .graph-toolbar { row-gap: calc(var(--s-1) / 2); }
   .graph-toolbar > .graph-depth,
-  .graph-filters > :is(.graph-tiers, .graph-sources, .graph-links) { order: 2; }
+  .graph-filters > :is(.graph-tiers, .graph-sources, .graph-links, .graph-when) { order: 2; }
   .graph-toolbar:has(.graph-tiers:not([hidden]))::after,
   .graph-toolbar:has(.graph-sources:not([hidden]))::after {
     content: "";
     order: 1;
     flex-basis: 100%;
     height: 0;
+  }
+}
+/* Wide fallback fonts can push When onto a third row at 1280. Keep
+   type size and touch height intact while tightening only the filter row. */
+@media (min-width: 1280px) and (max-width: 1439px) {
+  .graph-toolbar:has(.graph-when:not([hidden])) .graph-filters > :is(.graph-when, .graph-tiers, .graph-sources, .graph-links) {
+    column-gap: calc(var(--s-1) / 2);
+  }
+  .graph-toolbar:has(.graph-when:not([hidden])) .graph-filters > :is(.graph-when, .graph-tiers, .graph-sources, .graph-links) .graph-chip {
+    padding-inline: calc(var(--s-1) / 2);
+    column-gap: calc(var(--s-1) / 2);
+    min-inline-size: 1.5rem;
   }
 }
 @media (max-width: 780px) {

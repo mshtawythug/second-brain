@@ -39,7 +39,7 @@ import { quadtree } from "/static/vendor/d3-quadtree.js";
 import * as M from "/static/graph_model.js";
 import { el } from "/static/js/dom.js";
 import { snapshot } from "/static/js/graph_debug.js";
-import { paintLabels } from "/static/js/graph_paint.js";
+import { paintLabels, strokeState } from "/static/js/graph_paint.js";
 import { describeGroup, overviewUnit } from "/static/js/graph_overview.js";
 import { wireInput } from "/static/js/graph_input.js";
 
@@ -257,6 +257,10 @@ export function createGraphView(host, options = {}) {
     s.drawnIds = new Set(s.drawn.nodes.map((n) => n.id));
     if (s.selectedId && !s.drawnIds.has(s.selectedId)) s.selectedId = null;
     s.degree = M.degree(s.drawn);
+    const cutoff = s.config.linkChoices ? M.hubCutoff(s.drawn, s.degree) : Infinity;
+    s.edgeHubs = new Set(s.drawn.nodes.filter(n => n.tier !== "tag" && s.degree.get(n.id) >= cutoff)
+      .map(n => n.id));
+    s.labelConfig = s.config.name === "global" ? { ...s.config, hubThreshold: cutoff } : s.config;
     s.titles = new Map(s.drawn.nodes.map((n) => [n.id, n.title]));
     s.adj = M.adjacency(s.drawn);
     s.ranks = M.sourceColours(s.drawn.nodes);
@@ -475,26 +479,7 @@ export function createGraphView(host, options = {}) {
     return new Set(nodes.filter((n) => s.lens.node(n.id)).map((n) => n.id));
   }
 
-  function edgeLit(e) {
-    const active = s.hoveredId || (s.focusOnly && activeFocus());
-    if (active) return e.src === active || e.dst === active ? "active" : "dim";
-    if (s.search && s.search.matches) {
-      return s.search.matches.has(e.src) && s.search.matches.has(e.dst) ? "on" : "dim";
-    }
-    const focus = activeFocus();
-    if (focus) return e.src === focus || e.dst === focus ? "active" : "dim";
-    /* A lens that dims nothing (Overview with no selection) lights nothing out of
-       the crowd: its edges are "on", thinned by density like Global's. */
-    /* A capped lens (§2.7) draws the derived links it keeps "strong" and leaves the
-       rest lit at the density alpha ("on"); its written links stay "lens". */
-    if (s.lens && s.lens.dims) {
-      if (!s.lens.edge(e)) return "dim";
-      if (!s.lens.strong || e.kind !== "derived") return "lens";
-      return s.lens.strong(e) ? "strong" : "on";
-    }
-    if (s.lens) return s.lens.edge(e) ? "on" : "dim";
-    return "on";
-  }
+  const edgeLit = e => strokeState(s, e, activeFocus());
 
   function drawEdges() {
     const batches = new Map();
@@ -507,7 +492,8 @@ export function createGraphView(host, options = {}) {
     for (const e of edges) {
       const a = s.simNodes.get(e.src); const b = s.simNodes.get(e.dst);
       if (!a || !b) continue;
-      const style = M.edgeLook(e, s.config, drawnEdges, edgeLit(e), budget);
+      const hub = s.edgeHubs.has(e.src) || s.edgeHubs.has(e.dst);
+      const style = M.edgeLook(e, s.config, drawnEdges, edgeLit(e), budget, hub);
       const { token, alpha } = style;
       s.strokes.set(e, style);
       const key = `${token}|${alpha}|${style.width}|${style.dash ? style.dash.join(",") : ""}`;
@@ -582,7 +568,7 @@ export function createGraphView(host, options = {}) {
     // persistent overlays to measure while panning or zooming.
     const overview = s.projected ? { fitZoom: s.fitZoom, obstacles: [] } : null;
     s.labels = M.labelPlan({ overview, groupIds: s.groupIds, selectedId: s.selectedId,
-      config: s.config, degree: s.degree, k: s.cam.k, hoveredId: s.hoveredId,
+      config: s.labelConfig, degree: s.degree, k: s.cam.k, hoveredId: s.hoveredId,
       focusedId: !overview && s.search?.matches ? null : activeFocus(), width: s.w, height: s.h,
       rootId: s.rootId, neighbours: s.adj, depth1, measure, nodes: onScreen, positions,
       allTitles: s.titles,

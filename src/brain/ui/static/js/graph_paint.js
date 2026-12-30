@@ -42,3 +42,23 @@ export function paintLabels(ctx, host, s, fade) {
     ctx.fillText(label.text, label.x, label.y);
   }
 }
+
+export function strokeState(s, e, focus) {
+  const active = s.hoveredId || (s.config.linkChoices && focus);
+  if (active) return e.src === active || e.dst === active ? "active" : "dim";
+  if (s.search && s.search.matches) {
+    return s.search.matches.has(e.src) && s.search.matches.has(e.dst) ? "on" : "dim";
+  }
+  if (focus) return e.src === focus || e.dst === focus ? "active" : "dim";
+  /* A lens that dims nothing (Overview with no selection) lights nothing out of
+     the crowd: its edges are "on", thinned by density like Global's. */
+  /* A capped lens (§2.7) draws the derived links it keeps "strong" and leaves the
+     rest lit at the density alpha ("on"); its written links stay "lens". */
+  if (s.lens && s.lens.dims) {
+    if (!s.lens.edge(e)) return "dim";
+    if (!s.lens.strong || e.kind !== "derived") return "lens";
+    return s.lens.strong(e) ? "strong" : "on";
+  }
+  if (s.lens) return s.lens.edge(e) ? "on" : "dim";
+  return "on";
+}

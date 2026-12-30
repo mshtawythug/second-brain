@@ -49,6 +49,14 @@ export function edgeStyle(edge, config, drawnEdges = null, budget = null) {
   return style;
 }
 
+// Nearest-rank P95. Use the filtered projection before suppressing strokes.
+// A group crossing contributes one neighbour regardless of multiplicity.
+export function hubCutoff(view, degree) {
+  const values = view.nodes.filter(n => n.tier !== "tag").map(n => degree.get(n.id) || 0);
+  values.sort((a, b) => a - b);
+  return clamp(values[Math.ceil(values.length * 0.95) - 1] || 0, 6, 20);
+}
+
 /* An edge's look in its lit state ("strong": below). "active" (the hovered or focused node's links):
    accent, full strength, 1.5× width. "lens" (a Workbench lens lights it): the
    style's full alpha, never thinned by density, so what the lens is about stands
@@ -59,7 +67,7 @@ export const EDGE_DIM = 0.2;
    is heavier, longer-dashed and near-opaque, and drawn last (`layer`). Never the
    accent: that is the hovered node's. */
 export const STRONG_EDGE = Object.freeze({ width: 1.5, alpha: 0.9, dash: Object.freeze([6, 3]) });
-export function edgeLook(edge, config, drawnEdges, lit, budget = null) {
+export function edgeLook(edge, config, drawnEdges, lit, budget = null, incidentHub = false) {
   if (lit === "strong") {
     return { ...edgeStyle(edge, config, null), ...STRONG_EDGE, dash: [...STRONG_EDGE.dash], layer: 1 };
   }
@@ -68,6 +76,7 @@ export function edgeLook(edge, config, drawnEdges, lit, budget = null) {
     if (budget) style.layer = 1;
     return { ...style, token: "--accent", alpha: 1, width: style.width * 1.5 };
   }
-  if (lit === "dim") return { ...style, alpha: style.alpha * EDGE_DIM };
+  if (lit === "dim") style.alpha *= EDGE_DIM;
+  if (incidentHub && config.linkChoices && lit !== "lens") style.alpha *= 0.5;
   return style;
 }

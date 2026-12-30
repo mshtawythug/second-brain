@@ -1739,6 +1739,19 @@ If a label is shortened or omitted, point to the node or focus it with
 the arrow keys for its name. List keeps the full group and note titles.
 The legend and status messages sit outside the Overview drawing.
 
+**When.** In Global or Plain, choose Any, 30 d, 90 d or 1 y. On a phone,
+open Filters first. Each mode remembers its own choice until reload. The
+filter uses the document date, falling back to the ingestion date. It
+compares calendar days in your browser, includes both ends of the displayed
+range and keeps undated notes. For example, 90 d includes exactly 90 days
+ago through today. A year back from February 29 starts on February 28.
+Future dates appear only with Any. The range updates at local midnight.
+
+The graph filters notes before counting tag memberships and hiding
+unconnected notes. If a note loses its only connection, turn on Show
+unconnected to see it. Lines touching a hub are dimmer at rest. Hover,
+focus or select the hub to highlight its links.
+
 **Extra links on focus.** In Global or Plain, open Links under Filters
 on a phone or in the toolbar on larger screens. Turn on this switch to
 show only written links at rest, including links between groups. A graph
