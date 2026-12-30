@@ -123,6 +123,11 @@ top three shared-participant links. All requests every eligible link. The graph
 still has size limits. A message above the graph or list reports cuts. The legend
 counts links hidden by the choice separately from links filtered out.
 
+In Global and Plain, turn on **Extra links on focus** under Links to keep
+only written links visible at rest. Point to a node, focus it or select it to
+show its other connections. The switch keeps the current link scope and
+counts. Dense drawings use thinner lines to make active connections stand out.
+
 Plain keeps its monochrome look and now supports search, Tier and Source.
 Under Tags, Small shows tags on 2–20 matching notes. All includes singletons
 and folds tags on more than 20 notes into counted hubs. Choose **Focus tag**

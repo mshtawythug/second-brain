@@ -144,9 +144,6 @@ export const BUDGET_REST_RAMP = Object.freeze([0.4, 0.5]);
 export const HOVER_HUB_DIM = 0.25;
 /* GS-00b NIT-2: the hover tooltip lists at most this many relations, then "+N more". */
 export const TOOLTIP_RELATIONS_MAX = 8;
-/* GS-00 edge density: alpha = base × clamp(√(1,500 / drawn edges), 0.08 / base, 1). */
-export const DENSITY_EDGES = 1500;
-export const MIN_EDGE_ALPHA = 0.08;
 /* GS-00 Plain "Tags" chip: Off · Small (tags on 2-20 notes) · All. */
 export const TAG_MODES = Object.freeze(["off", "small", "all"]);
 export const TAG_SMALL_MIN = 2;
@@ -341,47 +338,7 @@ export function nodeColour(node, ctx) {
   return { fill: node.tier === "ingested" ? "--tier-ingested" : "--tier-vault", ring: null };
 }
 
-/* GS-00: the factor a dense drawing scales its edge alpha by, so 3,000 edges read
-   as structure rather than a solid fill. 1 at or below DENSITY_EDGES drawn. */
-export function densityFactor(drawnEdges, base) {
-  if (!Number.isFinite(drawnEdges) || drawnEdges <= 0 || !(base > 0)) return 1;
-  return clamp(Math.sqrt(DENSITY_EDGES / drawnEdges), MIN_EDGE_ALPHA / base, 1);
-}
-
-/* Written links solid at the view's alpha; derived dashed [4,3], 0.5 px, 0.4
-   (GI:1360-1393, 1963-1985). Plain turns the dashes off. With `drawnEdges`, a
-   view's `densityAlpha` scales every edge ("all", Plain) or derived ones only
-   ("derived", Global: written links are the ones the owner wrote). */
-export function edgeStyle(edge, config, drawnEdges = null) {
-  const derived = edge.kind === "derived" && !config.plain;
-  const style = derived
-    ? { token: "--graph-edge-derived", dash: [4, 3], width: 0.5, alpha: 0.4 }
-    : { token: "--graph-edge", dash: null, width: 1, alpha: config.wikiAlpha };
-  const scaled = config.densityAlpha === "all"
-    || (config.densityAlpha === "derived" && edge.kind === "derived");
-  if (scaled && drawnEdges !== null) style.alpha *= densityFactor(drawnEdges, style.alpha);
-  return style;
-}
-
-/* An edge's look in its lit state ("strong": below). "active" (the hovered or focused node's links):
-   accent, full strength, 1.5× width. "lens" (a Workbench lens lights it): the
-   style's full alpha, never thinned by density, so what the lens is about stands
-   out of a dense drawing. "on": density-scaled. "dim": density-scaled × EDGE_DIM. */
-export const EDGE_DIM = 0.2;
-/* "strong": a derived link a capped lens keeps (§2.7). A full-alpha 0.5 px dash
-   did not stand out of the 9,650 fainter ones (PR #199 design review MAJOR), so it
-   is heavier, longer-dashed and near-opaque, and drawn last (`layer`). Never the
-   accent: that is the hovered node's. */
-export const STRONG_EDGE = Object.freeze({ width: 1.5, alpha: 0.9, dash: Object.freeze([6, 3]) });
-export function edgeLook(edge, config, drawnEdges, lit) {
-  if (lit === "strong") {
-    return { ...edgeStyle(edge, config, null), ...STRONG_EDGE, dash: [...STRONG_EDGE.dash], layer: 1 };
-  }
-  const style = edgeStyle(edge, config, lit === "lens" ? null : drawnEdges);
-  if (lit === "active") return { ...style, token: "--accent", alpha: 1, width: style.width * 1.5 };
-  if (lit === "dim") return { ...style, alpha: style.alpha * EDGE_DIM };
-  return style;
-}
+export { DENSITY_EDGES, MIN_EDGE_ALPHA, EDGE_DIM, STRONG_EDGE, densityFactor, edgeStyle, edgeLook, edgeBudget, paintEdges, paintKind } from "/static/graph_edges.js";
 
 /* The legend names every colour in use and says what solid and dashed mean —
    the explanation the owner found missing. */

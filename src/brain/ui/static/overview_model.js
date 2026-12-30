@@ -125,11 +125,16 @@ export function project(graph, shown, expanded = new Set()) {
     const targets = pairs.get(src);
     if (!targets.has(dst)) {
       const edge = tag ? { src, dst, kind: "tag", collapsed: e.collapsed, count: 0 }
-        : { src, dst, kind: "group", count: 0 };
+        : { src, dst, kind: "group", count: 0, writtenCount: 0, derivedCount: 0 };
       targets.set(dst, edge);
       edges.push(edge);
     }
-    targets.get(dst).count++;
+    const crossing = targets.get(dst);
+    crossing.count++;
+    if (!tag) {
+      if (e.kind === "derived") crossing.derivedCount++;
+      else crossing.writtenCount++;
+    }
   }
   for (const g of groups) if (!g.expanded) {
     nodes.push({ id: g.key, tier: "group", community: g.id, title: g.title, size: g.size,
