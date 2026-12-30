@@ -30,7 +30,7 @@ ingested = suite.ingested
 client = suite.client
 managed = suite.managed
 DB = psycopg.Connection[Any]
-Fixture = tuple[str, Path, str]
+Fixture = tuple[str, Path, dict[str, Any]]
 
 
 def interrupt(*args: Any, **kwargs: Any) -> None:

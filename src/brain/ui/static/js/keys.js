@@ -7,6 +7,7 @@ import { closeDrawer, toggleAside, toggleTree } from "/static/js/shell.js";
 
 export function wireKeys() {
   document.addEventListener("keydown", (event) => {
+    if (event.isComposing) return;
     const typing = event.target.closest("input, textarea, [contenteditable]");
 
     if ((event.metaKey || event.ctrlKey) && event.key === "k") {

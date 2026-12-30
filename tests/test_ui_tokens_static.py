@@ -45,6 +45,8 @@ CONTROL_BORDERS = frozenset({
     ("ledger.css", ".filters select"),
     ("ledger.css", ".filters input"),
     ("note.css", ".editor"),
+    ("note.css", ".detail-fields input"),
+    ("note.css", ".detail-fields textarea"),
     ("components.css", ".ghost-btn"),
     ("components.css", ".accent-btn"),
     # PR-V polish: the disabled primary button's dashed edge, a step quieter.
@@ -96,7 +98,7 @@ def _all_decls(sheets: dict[str, str]) -> list[_Decl]:
 
 def missing_scope_tokens(tokens_css: str) -> list[str]:
     """``scope: token`` for every semantic token a theme scope does not define."""
-    missing = []
+    missing: list[str] = []
     for scope, (opening, closing) in _THREE_SCOPES.items():
         block = _block(tokens_css, opening, closing)
         missing.extend(f"{scope}: {t}" for t in SEMANTIC_TOKENS if f"{t}:" not in block)
@@ -203,3 +205,11 @@ def test_a_bare_flag_colour_as_text_fails_and_a_border_colour_passes() -> None:
     assert flag_color_failures(_all_decls(sample)) == [
         "sample.css .a { color: var(--flag-ok) }: use the -ink token"
     ]
+
+
+@pytest.mark.parametrize("selector", [".detail-fields input", ".detail-fields textarea"])
+def test_note_details_cannot_fall_back_to_a_divider_border(selector: str) -> None:
+    sheets = dict(CSS)
+    sheets["note.css"] += f"\n{selector} {{ border: var(--hair); }}\n"
+    assert (f"note.css {selector}: control border still border: var(--hair)"
+            in control_border_failures(_all_decls(sheets)))

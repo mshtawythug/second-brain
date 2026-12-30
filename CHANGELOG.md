@@ -41,23 +41,33 @@ to `compare/v0.4.0...HEAD`. -->
 
 ### Upgrading from 0.3.0
 
-1. Take a backup with `brain backup` while everything is still running.
-2. Stop the writers. `brain-down` stops the vault watcher (`com.brain.watcher`), plus the retired
+This upgrade requires separate operator approval. Keep the writers paused through
+verification. Review [managed mirror recovery](docs/cli-reference.md#managed-mirror-recovery)
+before starting.
+
+1. Stop the writers. `brain-down` stops the vault watcher (`com.brain.watcher`), plus the retired
    `com.brain.build` if a 0.3.0 install still runs it, and nothing else. So also quit any running
    `brain ui` and `brain mcp serve`, and avoid 07:00, when the daily brief (`com.brain.brief`)
    runs. If `com.brain.dropfolders` is installed it runs every 10 minutes, so unload it first with
    `launchctl bootout gui/$UID/com.brain.dropfolders`. Its plist stays, and `brain-up` reloads it.
    `launchctl list | grep com.brain` shows a PID in the first column for a job that is running.
-3. Install 0.4.0: `pip install --upgrade secondbrain-py`, or pull a source checkout and reinstall
+2. After all writers have stopped, take and verify a paired backup of the database
+   and vault. Keep both copies together. Check what `brain backup` includes before
+   relying on an archive.
+3. Install 0.4.0 using `pip install --upgrade secondbrain-py`, or pull a source checkout and reinstall
    it. From a source checkout, also run `bin/brain-skills-sync`: the agent skills changed in this
    release.
-4. Run `brain init` once. It applies migrations 028 to 032 in order. All five are additive: they
-   add tables, columns and an index and change no existing row. 028 and 032 wait at most 3 s for
+4. Confirm the database and embedder configuration before running `brain init`.
+   It applies migrations 028 to 033 in order and may also reconcile the embedding
+   schema. Migration 033 adds the managed mirror journal and baseline tables.
+   Migrations 028 and 032 wait at most 3 s for
    a lock (`lock_timeout`); 032 builds an index on `search_queries.session_id`, which holds back a
    search's log row (not a read) while it builds. **031 sets no `lock_timeout`**. Its new table's
    foreign key takes a `SHARE ROW EXCLUSIVE` lock on `documents`, so it waits behind any open
    writer, and every writer after it waits behind it. That is why the writers stop first.
-5. Start again with `brain-up`. It reinstalls the launchd daemons (reloading `com.brain.dropfolders`
+5. Verify the schema and permissions. Confirm matching versions of the CLI, MCP,
+   UI and watcher before resuming. Never mix legacy and journal-aware writers.
+   Start again with `brain-up`. It reinstalls the launchd daemons (reloading `com.brain.dropfolders`
    if its plist is there), and its first run removes the `com.brain.build` LaunchAgent (see
    *Removed — the Quartz wiki* below).
 6. **The document leg ships off** (`BRAIN_DOC_LEG=false`), and so does the reranker. Turn the leg
@@ -114,6 +124,18 @@ to `compare/v0.4.0...HEAD`. -->
 - **Linked from.** A page that links to the note in two ways (`[[X]]` and `[[folder/X|alias]]`, or
   a link and an embed) is listed once. Two different pages with the same title show their folders.
   A draft shows the tree's draft dot. The rows look like the Related rows.
+
+### Changed — Note details and concurrent edits
+
+Edit a note’s title, tags and content type under **Edit** → **Note details**.
+Vault tags replace the list. Ingested tags are additions. Review concurrent
+changes before saving. A change between code and prose can rebuild chunks
+and embeddings even when the text is unchanged. Warnings about invalid
+sensitivity omit the raw value and file path.
+
+HTTP clients that change these fields must send `metadata_hash` from the
+authorized GET alongside `body_hash`. Text-only updates keep their existing
+precondition. See the [UI and API guide](docs/cli-reference.md#brain-ui).
 
 ### Fixed — Recovery for managed vault mirrors
 

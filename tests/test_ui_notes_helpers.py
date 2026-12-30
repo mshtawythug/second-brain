@@ -97,12 +97,7 @@ def test_wikilink_scanning_shapes(body: str, expected: list[str]) -> None:
 
 
 def test_each_patched_field_lands_under_its_frontmatter_key() -> None:
-    """``content_type`` is the trap: it is stored under ``type``, not its own name.
-
-    Parametrising over the three fields would hide exactly that, since the test
-    would have to name the mapping it is checking. Asserting the three together
-    against one merge keeps the key names literal.
-    """
+    """Sync and export consume content_type. A custom type must survive unchanged."""
     merged = _merge_frontmatter(
         {"id": "kept", "title": "Old", "tags": ["old"], "type": "note"},
         _patch(title="New", tags=["new"], content_type="transcript"),
@@ -110,7 +105,8 @@ def test_each_patched_field_lands_under_its_frontmatter_key() -> None:
 
     assert merged["title"] == "New"
     assert merged["tags"] == ["new"]
-    assert merged["type"] == "transcript"
+    assert merged["type"] == "note"
+    assert merged["content_type"] == "transcript"
 
 
 def test_unpatched_fields_and_unknown_keys_are_left_alone() -> None:

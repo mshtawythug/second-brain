@@ -449,6 +449,7 @@ jobs:
           tests/test_ui_browser_layout.py
           tests/test_ui_browser_lede.py
           tests/test_ui_browser_lens_cap.py
+          tests/test_ui_browser_metadata.py
           tests/test_ui_browser_middle_column.py
           tests/test_ui_browser_mirror.py
           tests/test_ui_browser_nav.py

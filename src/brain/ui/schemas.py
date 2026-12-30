@@ -442,13 +442,11 @@ def parse_search_params(params: Any) -> SearchQuery:
 class NotePatch:
     """A validated ``PUT /api/notes/{id}`` body.
 
-    ``body_hash`` is mandatory, and that is the whole optimistic-concurrency
-    story: the vault watcher and ``brain-mcp`` are both live writers on these
-    files, so a save without a hash is a save that can silently clobber someone
-    else's write.
+    All saves require body_hash. Metadata writes additionally require the
+    metadata_hash from the reviewed note, verified after authorization.
     """
 
-    __slots__ = ("body", "body_hash", "content_type", "tags", "title")
+    __slots__ = ("body", "body_hash", "content_type", "metadata_hash", "tags", "title")
 
     def __init__(
         self,
@@ -458,7 +456,9 @@ class NotePatch:
         title: str | None,
         tags: list[str] | None,
         content_type: str | None,
+        metadata_hash: object = None,
     ) -> None:
+        self.metadata_hash = metadata_hash
         self.body_hash = body_hash
         self.body = body
         self.title = title
@@ -528,6 +528,7 @@ def parse_note_patch(payload: Any) -> NotePatch:
 
     return NotePatch(
         body_hash=body_hash.strip(),
+        metadata_hash=payload.get("metadata_hash"),
         body=_parse_body(payload),
         title=_parse_title(payload, required=False),
         tags=_parse_tags(payload),

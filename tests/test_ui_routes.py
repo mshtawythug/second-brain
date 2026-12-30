@@ -897,6 +897,7 @@ def test_a_failing_tag_write_leaves_the_body_and_title_unchanged(
             f"/api/notes/{doc_id[:8]}",
             json={
                 "body_hash": current["body_hash"],
+                "metadata_hash": current["metadata_hash"],
                 "title": "Rewritten Title",
                 "body": "Rewritten body that must not survive.",
                 "tags": ["added-tag"],
@@ -974,6 +975,7 @@ def test_a_successful_edit_commits_the_body_and_the_tags_together(
         f"/api/notes/{doc_id[:8]}",
         json={
             "body_hash": current["body_hash"],
+            "metadata_hash": current["metadata_hash"],
             "title": "Committed Title",
             "body": "Committed body.",
             "tags": ["added-tag"],
@@ -1038,7 +1040,8 @@ def test_a_tags_only_edit_still_refreshes_the_mirror(
 
     response = client.put(
         f"/api/notes/{doc_id[:8]}",
-        json={"body_hash": current["body_hash"], "tags": ["late-tag"]},
+        json={"body_hash": current["body_hash"], "metadata_hash": current["metadata_hash"],
+              "tags": ["late-tag"]},
         headers=WRITE_HEADERS,
     )
     assert response.status_code == 200

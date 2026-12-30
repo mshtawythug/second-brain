@@ -1,5 +1,8 @@
 """MCP server exposing the second brain's tools over stdio.
 
+E2b keeps provider creation lazy for edits that change the chunking policy.
+See docs/ceiling-table.md for the growth record.
+
 **File-size ceiling (CLAUDE.md): already over, and it grew.**
 
 THE CURRENT COUNT IS DELIBERATELY NOT WRITTEN HERE. Re-derive it::
@@ -1907,6 +1910,8 @@ def brain_edit(
                     embedder=embedder,
                     new_title=title,
                     new_content_type=content_type,
+                    # Defer type-only edits until the locked row proves a rebuild is needed.
+                    embedder_factory=lambda: state.embedder,
                     new_content=content,
                     metadata_patch=metadata,
                     replace_metadata=replace_metadata,

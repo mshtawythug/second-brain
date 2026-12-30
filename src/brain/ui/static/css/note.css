@@ -411,3 +411,49 @@
 }
 .note-refresh p { margin: 0; flex: 1 1 18rem; }
 .note-refresh .refresh-control { min-height: 2.75rem; }
+
+/* Editing uses the same header track as the read-only metadata. */
+.note-details {
+  margin-block: var(--s-2);
+  border-block: 1px solid var(--rule);
+  color: var(--ink);
+  font-size: var(--t-ui);
+}
+.note-details summary {
+  cursor: pointer;
+  min-block-size: 2.75rem;
+  padding: var(--s-3) var(--s-1);
+  font-weight: 600;
+}
+.detail-fields {
+  display: grid;
+  gap: var(--s-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  padding-bottom: var(--s-3);
+}
+.detail-fields label { min-width: 0; font-weight: 600; }
+.detail-fields span { font-size: var(--t-meta); font-weight: 400; }
+.detail-fields input, .detail-fields textarea {
+  display: block;
+  min-block-size: 2.75rem;
+  width: 100%;
+  margin-block: var(--s-1);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  padding: var(--s-2);
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--paper);
+}
+.detail-fields textarea { resize: block; }
+.detail-error:not(:empty) { margin-block: var(--s-2); color: var(--ink); font-weight: 600; }
+#confirm-text { white-space: pre-line; overflow-wrap: anywhere; }
+
+.changed-details {
+  flex: 1 0 100%;
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--t-ui);
+}

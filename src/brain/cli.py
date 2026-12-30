@@ -1,5 +1,8 @@
 """brain — second brain CLI.
 
+E2b keeps provider creation lazy for edits that change the chunking policy.
+See docs/ceiling-table.md for the growth record.
+
 **File-size ceiling (CLAUDE.md): already over, and it grew — on BOTH sides of
 the 2026-09-02 master merge.** This pointer carries no live line count on
 purpose -- re-derive with ``wc -l src/brain/cli.py``. What cannot rot is the
@@ -5802,6 +5805,8 @@ def _edit_via_editor(cfg: Config, doc_id: str) -> int:
                 embedder=embedder,
                 new_title=new_title,
                 new_content_type=new_type,
+                # Defer type-only edits until the locked row proves a rebuild is needed.
+                embedder_factory=lambda: _build_embedder(cfg),
                 new_content=body if body_changed else None,
                 metadata_patch=new_meta,
                 replace_metadata=True,
@@ -6023,6 +6028,8 @@ def edit(
                 embedder=embedder,
                 new_title=title,
                 new_content_type=content_type,
+                # Defer type-only edits until the locked row proves a rebuild is needed.
+                embedder_factory=lambda: _build_embedder(cfg),
                 new_content=new_content,
                 metadata_patch=metadata_patch,
                 replace_metadata=replace_metadata,

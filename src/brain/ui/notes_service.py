@@ -54,8 +54,8 @@ from ..vault import mirror_journal, mirrors
 from ..vault.delete import delete_document
 from ..vault.paths import assert_within_vault
 from ..vault.rename import RenameError, apply_rename, plan_rename
+from . import edit_metadata, vault_edits
 from . import queries as ui_queries
-from . import vault_edits
 from .demo_marker import is_demo_database
 from .errors import UiBadRequest, UiConflict, UiForbidden, UiNotFound
 from .render import extract_headings, render_markdown
@@ -232,6 +232,20 @@ def read_note(
         if token:
             payload.update(mirror_pending=True, mirror_token=token)
 
+    if not ctx.read_only:
+        try:
+            if tier == "vault" and vault_path:
+                payload.update(edit_metadata.from_file(frontmatter))
+        except UiConflict:
+            # Sync requires a title. Preserve authorized reading without reviving
+            # stale row metadata or issuing a version for an invalid snapshot.
+            payload.update(title="Invalid note title", tags=[], content_type="note",
+                           editable=False, movable=False)
+        else:
+            payload["metadata_hash"] = edit_metadata.version(
+                document_id, tier, title=payload["title"], tags=payload["tags"],
+                content_type=payload["content_type"],
+            )
     targets = _wikilink_targets(body)
     resolved = ui_queries.resolve_link_targets(conn, targets) if targets else {}
     # ``body`` is the EDITOR's raw source and nothing else — every read surface
@@ -268,7 +282,7 @@ def read_note(
     # ``heading_open`` sequence and mint the same ids by construction.
     # ``extract_headings`` deliberately strips nothing itself, so the decision
     # exists in exactly one place; do not move it in there.
-    rendered = strip_redundant_title_heading(body, row.title)
+    rendered = strip_redundant_title_heading(body, payload["title"])
     # ``content_type`` is passed for ONE reason: the email-thread <details>
     # rules in render.py fire only for the type the gmail assembler stamps.
     # Without it every document containing a `<details><summary>` block — a
@@ -278,7 +292,7 @@ def read_note(
     payload["html"] = render_markdown(
         rendered,
         resolver=lambda t: resolved.get(t.lower()),
-        content_type=row.content_type,
+        content_type=payload["content_type"],
         # U2-07: card lists for the home note or a vault note that opts in
         # through `cssclasses`; ingested content never does (render_cards).
         cards=cards_enabled(vault_path, tier, frontmatter),
@@ -424,7 +438,7 @@ def _merge_frontmatter(
     if patch.tags is not None:
         merged["tags"] = patch.tags
     if patch.content_type is not None:
-        merged["type"] = patch.content_type
+        merged["content_type"] = patch.content_type
     return merged
 
 
@@ -445,17 +459,19 @@ def update_note(
             "therefore cannot be edited here",
             code="body_withheld",
         )
-    if patch.body_hash != current["body_hash"]:
+    if "metadata_hash" not in current or patch.body_hash != current["body_hash"]:
         raise UiConflict(
             "this note changed on disk since you opened it",
             code="stale_write",
         )
+    edit_metadata.require(patch, current["metadata_hash"])
     if patch.is_empty():
         return {
             "id": document_id,
             "fields_changed": [],
             "rechunked": False,
             "body_hash": current["body_hash"],
+            "metadata_hash": current["metadata_hash"],
             "html": current["html"],
         }
 
@@ -485,12 +501,17 @@ def _update_vault_note(
         if (original.body != current.get("body")
                 or vault_edits.editor_hash(original.body) != patch.body_hash):
             raise vault_edits.stale()
+        edit_metadata.require(patch, edit_metadata.version(
+            document_id, "vault", **edit_metadata.from_file(original.fields),
+        ))
         merged = _merge_frontmatter(original.fields, patch)
         for key in _PROTECTED_FRONTMATTER:
             if key in original.fields:
                 merged[key] = original.fields[key]
         submitted = patch.body if patch.body is not None else original.body
-        text, saved_body = vault_edits.prepare(conn, document_id, merged, submitted)
+        text, saved_body = vault_edits.prepare(
+            conn, document_id, merged, submitted, edit_body=patch.body is not None,
+        )
         installed = vault_edits.replace(
             conn, document_id, root, relative, original, text, ctx.serve_confidential_bodies,
         )
@@ -533,14 +554,15 @@ def _update_vault_note(
             ("tags", patch.tags),
             ("content_type", patch.content_type),
         )
-        if value is not None
+        if value is not None and current[name] != refreshed[name]
     ]
     return {
         **({"body": saved_body} if saved_body != submitted else {}),
         "id": document_id,
         "fields_changed": changed,
-        "rechunked": patch.body is not None,
+        "rechunked": bool(report.rechunked),
         "body_hash": refreshed["body_hash"],
+        "metadata_hash": refreshed["metadata_hash"],
         "html": refreshed["html"],
     }
 
@@ -574,13 +596,17 @@ def _update_ingested_note(
             before = change.before
             if before is None or vault_edits.reading_hash(before.content) != patch.body_hash:
                 raise vault_edits.stale()
+            edit_metadata.require(patch, edit_metadata.version(
+                document_id, "ingested", title=before.title, tags=list(before.tags or []),
+                content_type=before.content_type,
+            ))
             result = update_document(
                 conn, document_id=document_id, embedder=ctx.embedder,
                 new_title=patch.title, new_content=patch.body,
                 new_content_type=patch.content_type, vault_root=None,
             )
             changed = list(result.fields_changed)
-            if patch.tags is not None:
+            if patch.tags is not None and set(patch.tags) - set(before.tags or []):
                 # The established PATCH semantics add tags to the existing set.
                 apply_tags(conn, document_id, add=patch.tags)
                 changed.append("tags")
@@ -594,11 +620,14 @@ def _update_ingested_note(
         ctx.graph_syncer.reconcile(conn, document_id)
 
     refreshed = read_note(ctx, conn, document_id)
+    if "withheld" in refreshed:
+        raise UiForbidden("This note is withheld.", code="body_withheld")
     return {
         "id": document_id,
         "fields_changed": changed,
-        "rechunked": patch.body is not None,
+        "rechunked": result.rechunked,
         "body_hash": refreshed["body_hash"],
+        "metadata_hash": refreshed["metadata_hash"],
         "html": refreshed["html"],
     }
 
