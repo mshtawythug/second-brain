@@ -114,3 +114,13 @@ def test_participant_shape_reaches_the_payload() -> None:
             120, seed=9, n_participants=12, owner_share=share, derived="all",
         )
         assert len(payload["edges"]) == len(corpus.r2) + len(corpus.wiki)
+
+
+def test_server_reports_unrooted_community_sizes(capsys: pytest.CaptureFixture[str]) -> None:
+    payload = harness.clique_graph(120)
+    sizes = [group["size"] for group in payload["communities"]]
+    server._report("clique", [0.02], payload, 100)
+    line = capsys.readouterr().out
+    assert f"{len(sizes)} communities, largest {max(sizes)} of {sum(sizes)}" in line
+    server._report("empty", [0.01], {"nodes": [], "edges": [], "communities": []}, 0)
+    assert "0 communities, largest 0 of 0" in capsys.readouterr().out

@@ -67,7 +67,8 @@ def _build(
     root: str | None = None,
     depth: int | None = None,
     bodies: bool = True,
-    **caps: int,
+    node_cap: int | None = None,
+    edge_cap: int | None = None,
 ) -> dict[str, Any]:
     return build_payload(
         graph,
@@ -77,7 +78,8 @@ def _build(
         corpus_linked=True,
         derived_built=True,
         serve_confidential_bodies=bodies,
-        **caps,
+        node_cap=node_cap,
+        edge_cap=edge_cap,
     )
 
 
@@ -95,13 +97,13 @@ def test_global_payload_has_the_spec_wire_shape() -> None:
     assert set(payload) == {
         "scope", "root", "depth", "nodes", "edges", "total_nodes",
         "truncated_nodes", "truncated_edges", "corpus_linked", "derived_built",
-        "derived_mode", "hidden_derived",
+        "derived_mode", "hidden_derived", "communities",
     }
     assert (payload["scope"], payload["root"], payload["depth"]) == ("all", None, None)
     assert payload["nodes"][0] == {
         "id": A, "title": "Synthetic note", "tier": "vault", "source": None,
         "content_type": "note", "folder": "projects", "tags": ["planning"],
-        "date": "2026-11-02", "distance": None,
+        "date": "2026-11-02", "distance": None, "community": 0,
     }
     lo, hi = sorted((A, B))
     assert payload["edges"] == [

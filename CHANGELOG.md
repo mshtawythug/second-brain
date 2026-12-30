@@ -129,6 +129,10 @@ and folds tags on more than 20 notes into counted hubs. Choose **Focus tag**
 to see those connections and restrict List to the tag’s notes. Escape clears
 focus. Tier and Source wrap below the main controls on tablets and desktops.
 
+The global graph API now groups related notes using links the reader can
+access. Each group lists up to two representative notes and counts links
+to other groups in the requested view. The graph drawing is unchanged.
+
 When the drawing omits notes or links, Workbench checks the full graph you
 can access with the current filters. It shows exact counts and the selected
 note’s five strongest partners. Evidence, Suspicious and Missing without a

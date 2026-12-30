@@ -24,6 +24,7 @@ from starlette.testclient import TestClient
 from brain.config import Config
 from brain.sensitivity import CONFIDENTIAL, DEFAULT_SENSITIVITY
 from brain.ui import (
+    graph_communities,
     graph_payload,
     queries,
     queries_graph,
@@ -470,6 +471,7 @@ def test_a_database_failure_is_a_leak_free_503(tmp_path: Path, fake_embedder: An
 #: reason, so each case first proves the resolver saw a real one.
 _SECTION_6_5_SURFACES = [
     (routes_graph, "brain.vault.graph"),
+    (graph_communities, "networkx"),
     (graph_payload, "brain.vault.graph"),
     (workbench, "brain.vault.graph"),
     (queries_graph, "brain.sensitivity"),
