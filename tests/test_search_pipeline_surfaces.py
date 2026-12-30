@@ -31,6 +31,7 @@ from brain.config import Config
 from brain.ingest import ExtractedDoc, ingest_document
 from brain.recall import recall
 from brain.search import hybrid_search
+from brain.ui import routes_search
 from brain.ui.app import create_app
 from brain.ui.context import UiContext
 from brain.vault import init_vault
@@ -103,7 +104,7 @@ class RecordingSearch:
 
 
 def _ui_client(
-    conn: psycopg.Connection[Any], tmp_path: Path, embedder: Any, search: Any
+    conn: psycopg.Connection[Any], tmp_path: Path, embedder: Any
 ) -> TestClient:
     vault = tmp_path / "vault"
     vault.mkdir()
@@ -122,7 +123,7 @@ def _ui_client(
         cfg=cfg,
         conn_factory=conn_factory,
         embedder=embedder,
-        search_fn=search,
+        search_fn=hybrid_search,
         allowed_origin=ORIGIN,
         logging_enabled=False,
         serve_confidential_bodies=True,
@@ -208,7 +209,7 @@ def test_ui_search_applies_the_configured_stage(
     tmp_path: Path,
 ) -> None:
     # Arrange
-    client = _ui_client(test_db, tmp_path, fake_embedder, RecordingSearch())
+    client = _ui_client(test_db, tmp_path, fake_embedder)
     plain = [r["id"] for r in client.get("/api/search", params={"q": TERM}).json()["results"]]
     stage = ReverseStage()
     _install(monkeypatch, stage)
@@ -362,7 +363,8 @@ def test_ui_route_asks_for_fetch_limit_once_and_returns_one_page(
 ) -> None:
     # Arrange: a stage that wants to see 9 rows.
     search = RecordingSearch()
-    client = _ui_client(test_db, tmp_path, fake_embedder, search)
+    monkeypatch.setattr(routes_search, "hybrid_search", search)
+    client = _ui_client(test_db, tmp_path, fake_embedder)
     _install(monkeypatch, ReverseStage(depth=9))
 
     # Act
@@ -373,15 +375,18 @@ def test_ui_route_asks_for_fetch_limit_once_and_returns_one_page(
     payload = plain_page.json()
     assert len(payload["results"]) == 2
     assert [call["limit"] for call in search.calls] == [9]
+    assert search.calls[0]["sensitivity"] == "normal"
 
 
 @pytest.mark.usefixtures("seeded")
 def test_ui_route_without_stages_asks_for_exactly_the_page_it_serves(
+    monkeypatch: pytest.MonkeyPatch,
     test_db: psycopg.Connection[Any], fake_embedder: Any, tmp_path: Path
 ) -> None:
     # Arrange
     search = RecordingSearch()
-    client = _ui_client(test_db, tmp_path, fake_embedder, search)
+    monkeypatch.setattr(routes_search, "hybrid_search", search)
+    client = _ui_client(test_db, tmp_path, fake_embedder)
 
     # Act
     response = client.get("/api/search", params={"q": TERM, "limit": 2, "offset": 1})
@@ -389,6 +394,7 @@ def test_ui_route_without_stages_asks_for_exactly_the_page_it_serves(
     # Assert
     assert response.status_code == 200, response.text
     assert [call["limit"] for call in search.calls] == [3]
+    assert search.calls[0]["sensitivity"] == "normal"
     assert "stages" not in response.json()
 
 
