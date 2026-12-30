@@ -136,14 +136,30 @@ def _clique_api(docs: int) -> H.Api:
     return api
 
 
-def overview_trial(page: Any) -> tuple[float, float, float]:
+def overview_fit_count(info: dict[str, Any]) -> tuple[int, int]:
+    """Count fully in-bounds group names. All group nodes form the denominator."""
+    groups = {node["id"] for node in info["nodes"] if node["id"].startswith("group:")}
+    shown = set()
+    for label in info["labels"]:
+        if label["id"] not in groups or label["alpha"] < 0.7 or label["size"] < 11:
+            continue
+        halo = label["haloWidth"] / 2
+        if (halo <= label["x0"] < label["x1"] <= info["w"] - halo and
+                halo <= label["y0"] < label["y1"] <= info["h"] - halo):
+            shown.add(label["id"])
+    return len(shown), len(groups)
+
+
+def overview_trial(
+    page: Any, *, counts: list[tuple[int, int]] | None = None,
+) -> tuple[float, float, float]:
     """One fresh page with the canonical connected Backbone.
 
     The responseEnd entry excludes transport. Observe the canvas draw counter,
     then wait until the next frame, giving Chromium a paint opportunity. Use
     keyboard activation of the first (largest) group, with no list toggle.
     """
-    initial, expansion = page.evaluate(
+    initial, expansion, fitted = page.evaluate(
         """async () => {
           const tab = await import('/static/js/graph_tab.js');
           const afterDraw = () => new Promise((resolve, reject) => {
@@ -167,20 +183,25 @@ def overview_trial(page: Any) -> tuple[float, float, float]:
           if (!response?.responseEnd || response.responseEnd > painted) {
             throw Error("missing timing");
           }
+          await new Promise(resolve => requestAnimationFrame(resolve));
+          const view = tab.currentView();
+          const {nodes, labels, w, h} = view.debug();
+          const fitted = {nodes: nodes.map(n => ({id:n.id})), labels, w, h};
           const host = document.querySelector('#tab-graph .graph-host');
           const key = key => host.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true}));
           host.focus();
           key('ArrowRight');
-          const view = tab.currentView();
           if (view.debug().focusedId !== 'group:0') throw Error("largest group not focused");
           const expanded = afterDraw();
           const start = performance.now();
           key('Enter');
           const end = await expanded;
           if (view.debug().nodes.some(n => n.id === 'group:0')) throw Error("no expansion");
-          return [painted - response.responseEnd, end - start];
+          return [painted - response.responseEnd, end - start, fitted];
         }"""
     )
+    if counts is not None:
+        counts.append(overview_fit_count(fitted))
     frames, elapsed = _pan(page)
     return initial, expansion, frames / elapsed
 
@@ -189,6 +210,7 @@ def _overview(browser: Any, origin: str, api: H.Api) -> None:
     groups = api.stubs["/api/graph"].get("communities")
     if not groups:
         return
+    counts: list[tuple[int, int]] = []
     trials = []
     for _ in range(3):
         ctx = browser.new_context(viewport=VIEWPORT)
@@ -197,11 +219,13 @@ def _overview(browser: Any, origin: str, api: H.Api) -> None:
             page.route("**/api/**", api.route)
             page.goto(f"{origin}/static/index.html")
             wait_for_boot(page)
-            trials.append(overview_trial(page))
+            trials.append(overview_trial(page, counts=counts))
         finally:
             ctx.close()
     print(f"Overview {len(groups)} groups, largest {groups[0]['size']}, "
           f"{sum(len(g['edge_counts']) for g in groups) // 2} group links")
+    print("Fit group labels within canvas bounds",
+          ", ".join(f"{shown}/{total}" for shown, total in counts))
     labels = ("paint ms", "expand ms", "pan fps")
     for label, values in zip(labels, zip(*trials, strict=True), strict=True):
         low, middle, high = sorted(values)

@@ -39,6 +39,7 @@ import { quadtree } from "/static/vendor/d3-quadtree.js";
 import * as M from "/static/graph_model.js";
 import { el } from "/static/js/dom.js";
 import { snapshot } from "/static/js/graph_debug.js";
+import { paintLabels } from "/static/js/graph_paint.js";
 import { describeGroup, overviewUnit } from "/static/js/graph_overview.js";
 import { wireInput } from "/static/js/graph_input.js";
 
@@ -52,9 +53,6 @@ const HOVER_FADE = 0.2;
 const TOOLTIP_OFFSET = 12;
 const HIT_SLOP_PX = 4;
 const TWEEN_MS = 220;
-/* The --paper halo behind a label drawn outside its node: wide enough that a lit
-   edge crossing the text does not show through it (design review m6). */
-const HALO_PX = 4;
 const TOKENS = ["--accent", "--tier-vault", "--tier-ingested", "--graph-edge",
   "--graph-edge-derived", "--graph-dim", "--ink", "--ink-muted", "--paper",
   "--source-other", ...Array.from({ length: 8 }, (_, i) => `--source-${i + 1}`)];
@@ -81,7 +79,7 @@ export function createGraphView(host, options = {}) {
     hoveredId: null, focusedId: null, selectedId: null, pointer: null,
     state: "empty", paused: false, frame: 0, draws: 0, tree: null, colours: {},
     labels: [], measured: new Map(), rgb: new Map(), settleToken: 0, tween: 0, camTarget: null,
-    autoFit: true, tooltipId: null,
+    autoFit: true, tooltipId: null, unit: 1, fitZoom: 1,
   };
 
   /* ------------------------------------------------------------ colours --- */
@@ -128,12 +126,18 @@ export function createGraphView(host, options = {}) {
     canvas.height = Math.round(s.h * s.dpr);
   }
   const resizeObserver = new ResizeObserver(() => {
+    const width = s.w;
     resize();
     /* The radial force's radius follows the pane (0.8·min(w,h)/2, GI:1036-1043):
        a parameter change only, nothing re-energises, so nothing moves at rest. */
     const radial = s.sim && s.sim.force("radial");
     if (radial) radial.radius(0.8 * Math.min(s.w, s.h) / 2);
-    if (s.state === "ready") fit({ animate: false });
+    if (s.state === "ready") {
+      // Docking a card or wrapping the legend changes only the height.
+      // Preserve a manual camera and stable points whenever they still fit.
+      if (s.projected && width === s.w) refitIfOutOfView(false);
+      else fit({ animate: false });
+    }
     requestDraw();
   });
   resizeObserver.observe(host);
@@ -255,14 +259,17 @@ export function createGraphView(host, options = {}) {
   }
 
   /* ------------------------------------------------------------- camera --- */
-  const toScreen = (n) => ({ x: n.x * s.cam.k + s.cam.x, y: n.y * s.cam.k + s.cam.y });
-  const toWorld = (sx, sy) => ({ x: (sx - s.cam.x) / s.cam.k, y: (sy - s.cam.y) / s.cam.k });
+  // Never rescale simulation coordinates. Keep forces, picking, dragging
+  // and the model's cached anchors in a single world coordinate space.
+  const scale = () => s.cam.k * s.unit;
+  const toScreen = (n) => ({ x: n.x * scale() + s.cam.x, y: n.y * scale() + s.cam.y });
+  const toWorld = (sx, sy) => ({ x: (sx - s.cam.x) / scale(), y: (sy - s.cam.y) / scale() });
   /* A disc's on-screen radius. `discZoomMax` (the rail card, PR-U) stops the discs
      growing past that zoom while the fit zooms on, so spreading a small graph over
      the card does not swell its discs over their neighbours' names. */
   const screenR = (sn) => {
     const r = sn.r * Math.min(s.cam.k, s.config.discZoomMax || Infinity);
-    return s.projected && sn.node.tier !== "group" ? Math.max(1, r * s.unit) : r;
+    return sn.node.tier === "group" || s.unit === 1 ? r : Math.max(1, r * s.unit);
   };
 
   function setCamera(target, animate) {
@@ -285,21 +292,16 @@ export function createGraphView(host, options = {}) {
 
   function fit({ animate = true } = {}) {
     const pts = s.drawn.nodes.map((n) => s.simNodes.get(n.id)).filter(Boolean);
-    if (s.projected) {
-      const unit = overviewUnit(pts, s.unit, s.w, s.h);
-      for (const p of pts) {
-        p.x *= unit / s.unit;
-        p.y *= unit / s.unit;
-      }
-      s.tree = null;
-      s.unit = unit;
-    }
+    const scaleToFit = s.config.name === "global" || s.config.name === "plain";
+    s.unit = scaleToFit ? overviewUnit(pts, s.w, s.h) : 1;
+    const points = s.unit === 1 ? pts : pts.map(p => ({ x: p.x * s.unit, y: p.y * s.unit }));
     s.autoFit = true;
     /* `fitLabelRoom` (the rail card, PR-U): screen px kept free above and below the
        fitted nodes, so a name drawn under the lowest node or over the highest is not
        cut by the canvas edge. */
     const room = s.config.fitLabelRoom || 0;
-    const cam = M.fitTransform(pts, s.w, s.h - 2 * room, s.config.fitMaxZoom || M.FIT_MAX_ZOOM);
+    const cam = M.fitTransform(points, s.w, s.h - 2 * room, s.config.fitMaxZoom || M.FIT_MAX_ZOOM);
+    s.fitZoom = cam.k;
     setCamera({ ...cam, y: cam.y + room }, animate);
   }
 
@@ -309,15 +311,16 @@ export function createGraphView(host, options = {}) {
      pan or zoom the reader made — and only when something is out of view, so a
      chip that narrows the graph moves nothing (row 43). A camera move, never a
      re-layout. */
-  function refitIfOutOfView() {
+  function refitIfOutOfView(animate = !REDUCED.matches) {
     if (s.state !== "ready" || !s.autoFit) return;
     const out = s.drawn.nodes.some((n) => {
       const sn = s.simNodes.get(n.id);
       if (!sn) return false;
       const p = toScreen(sn);
-      return p.x < 0 || p.y < 0 || p.x > s.w || p.y > s.h;
+      const r = screenR(sn);
+      return p.x < r || p.y < r || p.x + r > s.w || p.y + r > s.h;
     });
-    if (out) fit({ animate: !REDUCED.matches });
+    if (out) fit({ animate });
   }
 
   function zoomAt(factor, sx = s.w / 2, sy = s.h / 2, animate = false) {
@@ -336,7 +339,7 @@ export function createGraphView(host, options = {}) {
     if (!n) return;
     const kk = M.clampZoom(k);
     s.autoFit = false;
-    setCamera({ k: kk, x: s.w / 2 - n.x * kk, y: s.h / 2 - n.y * kk }, animate);
+    setCamera({ k: kk, x: s.w / 2 - n.x * kk * s.unit, y: s.h / 2 - n.y * kk * s.unit }, animate);
   }
 
   /* ------------------------------------------------------------ hit-test --- */
@@ -347,9 +350,9 @@ export function createGraphView(host, options = {}) {
         .addAll(s.drawn.nodes.map((n) => s.simNodes.get(n.id)).filter(Boolean));
     }
     const w = toWorld(sx, sy);
-    const found = s.tree.find(w.x, w.y, 60 / s.cam.k);
+    const found = s.tree.find(w.x, w.y, 60 / scale());
     if (!found) return null;
-    const reach = (screenR(found) + HIT_SLOP_PX) / s.cam.k;
+    const reach = (screenR(found) + HIT_SLOP_PX) / scale();
     return Math.hypot(found.x - w.x, found.y - w.y) <= reach ? found.id : null;
   }
 
@@ -365,7 +368,8 @@ export function createGraphView(host, options = {}) {
   /* The tooltip lists the node's derived relations (GI:1311-1355), strongest
      first. It does not repeat the title: hover and focus already draw the full
      title as the node's label, and a box saying it again only hid that label
-     (design review m3). A node with no derived relation gets no tooltip. */
+     (design review m3). In Overview a compact or suppressed label needs
+     a title in the tooltip, decided only after the label layout below. */
   function showTooltip(id) {
     tooltip.replaceChildren();
     tooltipRoom = null;
@@ -377,6 +381,18 @@ export function createGraphView(host, options = {}) {
     for (const line of lines) tooltip.append(el("span", "graph-tooltip-line", line));
     tooltip.toggleAttribute("hidden", false);
     placeTooltip(id);
+  }
+
+  function syncOverviewTitle() {
+    const node = s.graph.byId.get(s.tooltipId);
+    if (!node) return;
+    const compact = s.labels.find(l => l.id === node.id)?.text !== node.title;
+    const title = tooltip.querySelector(".graph-full-title");
+    if (compact === Boolean(title)) return;
+    if (compact) tooltip.prepend(el("strong", "graph-tooltip-line graph-full-title", node.title));
+    else title.remove();
+    tooltip.toggleAttribute("hidden", !tooltip.childElementCount);
+    tooltipRoom = null;
   }
 
   /* Beside the node, ABOVE its centre line, so it never covers the label drawn
@@ -402,8 +418,11 @@ export function createGraphView(host, options = {}) {
     const height = Math.ceil(tooltip.getBoundingClientRect().height);
     const right = p.x + r + TOOLTIP_OFFSET;
     const x = right + width > s.w ? Math.max(0, p.x - r - TOOLTIP_OFFSET - width) : right;
-    const above = p.y - r - TOOLTIP_OFFSET - height;
-    const below = p.y + r + TOOLTIP_OFFSET;
+    const label = s.projected && s.labels.find(l => l.id === id);
+    const y0 = label ? Math.min(p.y - r, label.y0) : p.y - r;
+    const y1 = label ? Math.max(p.y + r, label.y1) : p.y + r;
+    const above = y0 - TOOLTIP_OFFSET - height;
+    const below = y1 + TOOLTIP_OFFSET;
     const y = Math.max(top, Math.min(bottom - height, above >= top ? above : below));
     tooltip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   }
@@ -551,37 +570,19 @@ export function createGraphView(host, options = {}) {
       const p = positions.get(n.id);
       return p && p.x > -200 && p.x < s.w + 200 && p.y > -50 && p.y < s.h + 50;
     });
-    s.labels = M.labelPlan({ groupIds: s.groupIds, config: s.config, degree: s.degree, k: s.cam.k, hoveredId: s.hoveredId,
-      focusedId: s.search && s.search.matches ? null : activeFocus(), width: s.w, height: s.h,
+    // Overview controls are docked outside the drawing. There are no
+    // persistent overlays to measure while panning or zooming.
+    const overview = s.projected ? { fitZoom: s.fitZoom, obstacles: [] } : null;
+    s.labels = M.labelPlan({ overview, groupIds: s.groupIds, selectedId: s.selectedId,
+      config: s.config, degree: s.degree, k: s.cam.k, hoveredId: s.hoveredId,
+      focusedId: !overview && s.search?.matches ? null : activeFocus(), width: s.w, height: s.h,
       rootId: s.rootId, neighbours: s.adj, depth1, measure, nodes: onScreen, positions,
       allTitles: s.titles,
       lensLit: lensLit(onScreen), lensRing: s.lens ? s.lens.ring : null,
       lensOrder: s.lens ? s.lens.order : null,
       inkFor: (id) => inkForFill(positions.get(id).fill) })
       .map((l) => ({ ...l, fill: positions.get(l.id).fill }));
-    const family = getComputedStyle(host).fontFamily;
-    ctx.lineJoin = "round";
-    for (const label of s.labels) {
-      ctx.globalAlpha = label.alpha * (s.search && s.search.matches && !s.search.matches.has(label.id) ? HOVER_FADE : 1);
-      /* The lens subject: bold, one step larger (labelPlan) and in --accent, the
-         ring's colour, so the ring and its name read as one object. */
-      /* Drawn at the weight labelPlan measured it at (GS-00b). */
-      ctx.font = `${label.weight} ${label.size}px ${family}`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = label.inside ? "middle" : "top";
-      /* Outside: --ink on a --paper halo. Inside a node: no halo (it smeared the
-         text over the fill), in the ink with the best contrast on that fill. */
-      label.halo = !label.inside;
-      label.drawnInk = label.inside ? label.ink : label.subject ? "--accent" : "--ink";
-      label.haloWidth = label.halo ? HALO_PX : 0;
-      if (label.halo) {
-        ctx.lineWidth = HALO_PX;
-        ctx.strokeStyle = s.colours["--paper"];
-        ctx.strokeText(label.text, label.x, label.y);
-      }
-      ctx.fillStyle = s.colours[label.drawnInk];
-      ctx.fillText(label.text, label.x, label.y);
-    }
+    paintLabels(ctx, host, s, HOVER_FADE);
   }
 
   function draw() {
@@ -596,6 +597,7 @@ export function createGraphView(host, options = {}) {
     drawNodes(positions);
     drawLabels(positions);
     ctx.globalAlpha = 1;
+    if (s.projected && s.tooltipId) syncOverviewTitle();
     if (!tooltip.hidden) placeTooltip(s.tooltipId);   /* follows its node through pan and zoom */
   }
 
@@ -605,7 +607,7 @@ export function createGraphView(host, options = {}) {
     if (!n) return;
     const w = toWorld(sx, sy);
     n.fx = w.x; n.fy = w.y;
-    if (s.projected) options.onMove?.(id, { x: w.x / s.unit, y: w.y / s.unit });
+    if (s.projected) options.onMove?.(id, w);
     if (!s.sim || REDUCED.matches || n.node.hub) {
       n.x = w.x; n.y = w.y; s.tree = null; requestDraw(); return;
     }
@@ -696,7 +698,7 @@ export function createGraphView(host, options = {}) {
   return {
     setGraph(graph, { config, rootId = null, keepPositions = false } = {}) {
       const sameConfig = !s.projected && config === s.config;
-      s.projected = false; s.groupIds = null;
+      s.projected = false; s.groupIds = null; s.unit = 1;
       cancelAnimationFrame(s.tween); s.tween = 0;
       s.graph = graph; s.config = config || s.config; s.rootId = rootId;
       s.hoveredId = null; s.selectedId = null; s.focusedId = null; showTooltip(null);
@@ -717,15 +719,13 @@ export function createGraphView(host, options = {}) {
       s.rootId = drawing.representative.get(root) || null;
       s.hubs = drawing.nodes.filter(n => n.hub);
       const ids = drawing.groups.filter(g => !g.expanded).map(g => g.key);
-      s.groupIds = ids.length ? new Set(ids) : null;
+      s.groupIds = new Set(ids);
       applyFilters(drawing);
-      if (reset) s.unit = 1;
       s.simNodes = new Map(drawing.nodes.map(node => {
         const id = node.id;
         const r = node.tier === "group" ? Math.min(28, 10 + Math.sqrt(node.size) * 1.6)
           : M.radius(s.degree.get(id) || 0, config, node.date);
-        const point = positions.get(id);
-        return [id, { node, id, r, x: point.x * s.unit, y: point.y * s.unit }];
+        return [id, { node, id, r, ...positions.get(id) }];
       }));
       s.state = canvas.dataset.state = "ready";
       if (reset) fit({ animate: false });
@@ -759,7 +759,8 @@ export function createGraphView(host, options = {}) {
       // The picker is usable during layout. Hubs get their coordinates at
       // the end of pre-settle, but the first frame must honour this choice.
       if (!s.drawnIds.has(id)) return;
-      s.focusedId = id;
+      if (s.projected) setFocus(id);
+      else s.focusedId = id;
       centreOn(id, zoom === null ? s.cam.k : zoom);
       requestDraw();
     },

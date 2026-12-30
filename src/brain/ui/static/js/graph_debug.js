@@ -22,9 +22,9 @@ export function snapshot(s, toScreen, screenR, alphaOf, edgeLit) {
       lit: lit === "lens" || lit === "strong" ? "on" : lit, strong: lit === "strong",
       alpha: drawnAlpha.has(e) ? drawnAlpha.get(e) : null };
   });
-  return { state: s.state, cam: { ...s.cam }, draws: s.draws, nodes, edges, w: s.w, h: s.h,
+  return { state: s.state, fitZoom: s.fitZoom, unit: s.unit, cam: { ...s.cam }, draws: s.draws, nodes, edges, w: s.w, h: s.h,
     rootId: s.rootId, dpr: s.dpr, searchMatches: s.search ? [...s.search.matches] : null,
-    labels: s.labels.map((l) => ({ id: l.id, text: l.text, alpha: l.alpha, hub: l.hub,
+    labels: s.labels.map((l) => ({ id: l.id, text: l.text, alpha: l.alpha, hub: l.hub, leader: l.leader,
       style: l.subject ? "subject" : l.hub ? "hub" : "plain", size: l.size, weight: l.weight,
       inside: l.inside, ink: l.drawnInk, halo: l.halo, haloWidth: l.haloWidth,
       fill: l.fill || null,

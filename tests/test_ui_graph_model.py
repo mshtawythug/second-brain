@@ -463,22 +463,25 @@ def test_the_graph_model_behaves(tmp_path: Path) -> None:
     assert result.stdout.strip() == "ok"
 
 
-#: Only graph_model.js imports helpers. The two pure helpers are leaves.
+#: Allow only the pure label, geometry and projection helpers.
 _PURE_IMPORT = re.compile(r'^(?:import|export) \{[^}]*\} from "/static/graph_labels\.js";$')
 
 
-@pytest.mark.parametrize("name", ["graph_model.js", "graph_labels.js", "overview_model.js"])
+@pytest.mark.parametrize(
+    "name", ["graph_model.js", "graph_labels.js", "overview_model.js", "graph_detail.js"],
+)
 def test_the_model_is_pure(name: str) -> None:
-    """No DOM, no storage, no network, and only the two pure helpers. The tab
+    """No DOM, no storage, no network, and only the pure helpers. The tab
     owns all of those (§2.4)."""
     source = (GRAPH_MODEL.parent / name).read_text(encoding="utf-8")
     code = "\n".join(
         line for line in source.splitlines()
         if not line.lstrip().startswith(("*", "/*", "//")) and not (
-            name == "graph_model.js" and (
-                _PURE_IMPORT.match(line)
-                or line == 'import { communitiesOf } from "/static/overview_model.js";'
-            )
+            (name in {"graph_model.js", "graph_detail.js"} and _PURE_IMPORT.match(line))
+            or (name == "graph_model.js" and line in {
+                'import { communitiesOf } from "/static/overview_model.js";',
+                'import { overviewLabels } from "/static/graph_detail.js";',
+            })
         )
     )
     for word in ("document", "window", "localStorage", "fetch(", "import ", "innerHTML"):

@@ -70,7 +70,6 @@ let searchTimer = 0;
 /* -------------------------------------------------------------- helpers --- */
 const config = () => M.VIEW_CONFIGS[session.mode];
 const modeSpec = () => MODES.find((m) => m.name === session.mode) || MODES[0];
-/* Calls the current mode's hook, if it has one (the Workbench's; the others have none). */
 const hook = (name, ...args) => { const fn = modeSpec()[name]; return fn ? fn(...args) : undefined; };
 const hookContext = () => ({
   view, ui, openNote, graph: session.graph, filters: filters(),
@@ -531,6 +530,7 @@ function setLoading(on) {
 
 function clearView() {
   ui.announcer.textContent = "";
+  ui.stage.removeAttribute("data-detail");
   ui.overview.sync(session.mode, null);
   showCard(null);
   if (view) view.setGraph({ nodes: [], edges: [], byId: new Map(), meta: {} }, { config: config() });
@@ -613,7 +613,6 @@ function applyFilters({ focus = null, origin, preserve = false } = {}) {
   ui.listView.render(shown.nodes, (id) => degree.get(id) || 0, projection?.drawing.groups, preserve);
   restyle(shown);
   hook("render", hookContext(), shown);
-  /* The search survives a chip change (GI:2090), re-counted over what is shown. */
   if (session.query && config().search) applySearch(session.query);
 }
 
@@ -633,6 +632,7 @@ function restyle(shown) {
   if (view) view.setStyle({ colourBy: session.colourBy, visited: new Set(readVisited()) });
   const root = modeSpec().rooted ? session.graph.meta.root || session.rootId : state.selectedId;
   const groups = ui.overview.current();
+  ui.stage.toggleAttribute("data-detail", Boolean(groups));
   nodeLegend(ui.legend, groups || drawn, config(), session.colourBy, groups?.representative.get(root) || root);
   ui.linkKey.replaceChildren();
   linkLegend(ui.linkKey, session.graph, drawn, ui.links.hidden ? null : linkMode());
