@@ -11,7 +11,7 @@ const compare = (a,b) => a < b ? -1 : a > b ? 1 : 0;
 /* For families of long titles, keep the differing words and a neighbouring
    word for context. The short form changes only painted text. Full titles
    still identify every group for navigation, focus and List. */
-function compactTitles(nodes, limit) {
+function compactTitles(nodes, limit, fits = () => true) {
   const parts = nodes.map(n => {
     const tail = n.title.match(/(?: \+\d+)?(?: · Group \d+)?$/)[0];
     const stem = n.title.slice(0, n.title.length - tail.length);
@@ -22,7 +22,7 @@ function compactTitles(nodes, limit) {
     frequencies.set(word, (frequencies.get(word) || 0) + 1);
   }
   const titles = new Map(), seen = new Set(), next = new Map();
-  for (const { n, tail, stem, words } of parts) {
+  for (let { n, tail, stem, words } of parts) {
     const room = Math.max(7, limit - tail.length);
     let text = stem;
     if (graphemes(text).length > room) {
@@ -33,6 +33,21 @@ function compactTitles(nodes, limit) {
         text = graphemes(pair).length <= room ? pair : word;
       }
       text = truncateMiddle(text, room);
+    }
+    // Crowded phone layouts can run out of room with wider system fonts.
+    // For a numbered title retain its entire identifying number and count.
+    // First close whitespace, then abbreviate the word if still necessary.
+    if (!fits(text + tail)) {
+      const numbered = /^(\p{L}+) (\d+)$/u.exec(text);
+      if (numbered) {
+        const [, word, number] = numbered;
+        tail = tail.trimStart();
+        text = word + number;
+        const prefix = graphemes(word);
+        if (prefix.length > 3 && !fits(text + tail)) {
+          text = prefix.slice(0, 2).join("") + "." + number;
+        }
+      }
     }
     if (seen.has(text + tail)) {
       const base = text;
@@ -114,9 +129,15 @@ export function overviewLabels(input) {
     return p && p.x>=0 && p.x<=width && p.y>=0 && p.y<=height && (rank(n)<2 || ratio>1.15);
   }).sort((a,b) => rank(a)-rank(b) || (b.size||count(b))-(a.size||count(a)) || compare(a.id,b.id));
   const groups = items.filter(n => n.tier === "group");
+  const dense = width < 460 && groups.length > 16;
+  const hubSize = dense && width < 360 ? 11 : width >= 600 ? 14 : 12;
   const s = { width, height, boxes:[...(overview.obstacles || [])], discs:discGrid(nodes,positions),
-    pack: width < 360 && groups.length > 16 };
-  const compact = compactTitles(groups, width < 600 ? 13 : 21);
+    pack: dense };
+  // Aim for four title columns. A shallow viewport has fewer lanes, so
+  // shorten the available span there before sacrificing a whole label.
+  const span = Math.min(width / 4, height / 4 - 2 * HALO);
+  const compact = compactTitles(groups, width < 600 ? 13 : 21,
+    text => !dense || measure(text, hubSize, 600) <= span);
   const titles = compactTitles(items.filter(n => n.tier !== "group"), 24);
   const labels = [];
   let members = 0;
@@ -128,7 +149,7 @@ export function overviewLabels(input) {
     const hub = n.tier === "group";
     const full = active.has(n.id);
     if (!hub && !full && members >= budget) break;
-    const size = s.pack && hub ? 11 : width >= 600 && hub ? 14 : 12;
+    const size = hub ? hubSize : 12;
     const weight = hub || full ? 600 : 400;
     const short = hub ? compact.get(n.id) : titles.get(n.id);
     const options = full || (hub && groups.length <= 8) ? [n.title, short] : [short];

@@ -188,3 +188,20 @@ def test_graph_detail_focus_ring_clears_all_label_halos(page_for: Any) -> None:
             dx = max(0, label["x0"] - node["x"] - halo, node["x"] - label["x1"] - halo)
             dy = max(0, label["y0"] - node["y"] - halo, node["y"] - label["y1"] - halo)
             assert hypot(dx, dy) >= node["r"] + 4.5 - 1e-6, (label, node)
+
+
+def test_graph_detail_wide_metrics_at_smallest_canvas(page_for: Any) -> None:
+    # System UI text can be considerably wider on Linux. Measure the actual
+    # fixed-width family at the minimum height the docked canvas reserves.
+    page = page_for(H.Api(H.clique_graph(2200)), reduced_motion="reduce",
+                    viewport={"width": 320, "height": 700})
+    pg = page.pg
+    pg.add_style_tag(content=".graph-stage[data-detail] .graph-host {"
+                     "font-family: monospace; max-height: 18rem; }")
+    H.open_tab(pg)
+    _fit(pg)
+    pg.click("#graph-list-toggle")
+    pg.locator(".graph-group-disclosure").first.click()
+    pg.click("#graph-list-toggle")
+    _fit(pg)
+    assert not page.errors

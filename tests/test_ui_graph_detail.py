@@ -132,12 +132,21 @@ for(const expanded of [false,true]){
       return point((p.x-mid(xs))*unit+width/2,(p.y-mid(ys))*unit+height/2,n.tier==="group"?5.25:1);
     });
     const s=input(nodes,points,1,{width,height,k:cam.k,overview:{fitZoom:cam.k,obstacles:[]}});
-    const labels=M.labelPlan(s);
-    valid(s,labels);
-    assert.equal(new Set(labels.map(l=>l.text)).size,labels.length);
-    assert(labels.every(l=>l.hub&&l.text.includes("+")));
-    console.log(width,height,groups,labels.length,labels[0]?.text);
-    if(labels.length<Math.ceil(groups*.8)) missed.push([width,height,labels.length]);
+    for(const em of [.55,.64]){
+      s.measure=(text,size)=>graphemes(text).length*size*em;
+      const labels=M.labelPlan(s);
+      valid(s,labels);
+      for(const label of labels){
+        const title=nodes.find(n=>n.id===label.id).title;
+        assert(label.text.includes(title.match(/\d{4}/)[0]));
+        assert(label.text.match(/[a-z]{2}/i));
+        assert(label.text.endsWith(title.match(/\+\d+$/)[0]));
+      }
+      assert.equal(new Set(labels.map(l=>l.text)).size,labels.length);
+      assert(labels.every(l=>l.hub&&l.text.includes("+")));
+      console.log(width,height,groups,labels.length,em,labels[0]?.text);
+      if(labels.length<Math.ceil(groups*.8)) missed.push([width,height,labels.length,em]);
+    }
   }
 }
 assert.deepEqual(missed,[]);
