@@ -2364,6 +2364,20 @@ iterations (a G5 change), and the coordinator decides which.
 - **GS-09 amendment, 2026-12-29.** The following decisions amend the named sections.
   GS-01 ships Links and the scope warning. Other changes below require their own implementation
   and acceptance checks in [the completion design](2026-12-29-ui-completion-design.md#g2-ordered-work-after-the-baseline).
+  - **§2.6, GS-12.** Global and Plain keep an independent, default-off
+    **Extra links on focus** switch inside Links, remembered separately per mode until reload.
+    Keep Links together beside Tier and Source on the second desktop row. Keep eligible
+    scope controls available independently. When enabled, draw written links at rest,
+    including one stroke for each group crossing that includes written links. Show the
+    active node’s incident derived and tag links in both directions, with hover taking
+    precedence over keyboard focus and selection. Large tag hubs still require deliberate
+    focus or selection. Keep counts, caps, filters, positions and List unchanged.
+    In both display states, given canvas area A in CSS pixels and N painted segments,
+    use B = max(1, floor(1500 × A / (1440 × 810))). For N > 0 scale inactive widths by
+    sqrt(B/N) clamped to 0.5–1. Use B for density alpha on Global derived links and
+    all Plain links, with the existing 0.08 floor before dimming. Keep active links at
+    full strength above inactive strokes. Workbench, Local and the note rail retain
+    their previous policies.
   - **§2.3, GS-02.** Only unrooted payloads (`scope=all`) acquire document communities.
     Run seeded Louvain (seed 1, resolution 1) on the authorized Backbone among shipped nodes,
     in stable key order. Use written weight 1 and derived weight scaled for R2 by

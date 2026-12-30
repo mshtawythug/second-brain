@@ -1739,6 +1739,15 @@ If a label is shortened or omitted, point to the node or focus it with
 the arrow keys for its name. List keeps the full group and note titles.
 The legend and status messages sit outside the Overview drawing.
 
+**Extra links on focus.** In Global or Plain, open Links under Filters
+on a phone or in the toolbar on larger screens. Turn on this switch to
+show only written links at rest, including links between groups. A graph
+with only derived links will show dots without lines until you point to,
+focus or select a node. That reveals its connections within the current scope
+and filters. To reveal a large tag’s connections use Focus tag in Plain.
+The switch leaves the layout, List and link counts intact. Global and Plain
+remember the setting separately until you reload the page.
+
 **Plain graph.** Choose Graph → Plain for a monochrome view. Search dims
 notes that don’t match the title or tags. Tier and Source filter both the
 drawing and List. Notes without a source pass the Source filter. At 780 px

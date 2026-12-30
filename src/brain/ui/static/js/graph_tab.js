@@ -29,7 +29,7 @@ import { icon } from "/static/js/icons.js";
 import { corpusRevision, state, subscribe } from "/static/js/store.js";
 import * as M from "/static/graph_model.js";
 import { createGraphView } from "/static/js/graph_canvas.js";
-import { LINK_CHOICES, hasChoice, nodeLegend, linkLegend, scopeText } from "/static/js/graph_links.js";
+import { mountLinks, nodeLegend, linkLegend, scopeText } from "/static/js/graph_links.js";
 import { mountOverview } from "/static/js/graph_overview.js";
 import { mountGraphList } from "/static/js/graph_list.js";
 import { workbenchMode } from "/static/js/workbench.js";
@@ -59,7 +59,7 @@ export function registerMode(name, spec) {
 const session = {
   mode: "global", depth: 1, rootId: null, previousTab: "notes",
   tiers: new Set(), sources: new Set(), unconnected: new Map(), colourBy: "tier",
-  linkModes: new Map(), tags: null,
+  linkModes: new Map(), focusedLinks: new Set(), tags: null,
   query: "", pending: null, fetched: { key: null, rev: -1 }, token: 0,
   graph: null, listOpen: false, lastSelected: null, refocus: null,
 };
@@ -148,17 +148,16 @@ function build() {
   unconnected.id = "graph-unconnected";
   unconnectedLabel.append(unconnected, document.createTextNode("Show unconnected"));
   const links = group("Links", "graph-links");
-  for (const [value, label, help] of LINK_CHOICES) {
-    const button = chip(label, value, () => {
-      if (linkMode() === value && session.graph) return;
-      session.linkModes.set(session.mode, value);
-      load();
-    });
-    button.id = `graph-derived-${value}`;
-    button.title = help;
-    button.setAttribute("aria-description", help);
-    links.append(button);
-  }
+  const linkControls = mountLinks(links, chip, value => {
+    if (linkMode() === value && session.graph) return;
+    session.linkModes.set(session.mode, value);
+    load();
+  }, on => {
+    if (on) session.focusedLinks.add(session.mode);
+    else session.focusedLinks.delete(session.mode);
+    syncChips();
+    restyle();
+  });
   const tags = group("Tags", "graph-tags");
   const colour = group("Colour by", "graph-colour");
   const tools = el("div", "graph-group graph-tools");
@@ -227,7 +226,7 @@ function build() {
   root.append(toolbar, overview.bar, linkKey, scope, body, list, announcer);
 
   ui = { root, overview, toolbar, modes, depth, search, count, tiers, sources, unconnected,
-    unconnectedLabel, links, scope, linkKey, tags, colour, filtersToggle, filtersBadge, host, legend, notice, status, announcer, card, stage, list, body,
+    unconnectedLabel, links, linkControls, scope, linkKey, tags, colour, filtersToggle, filtersBadge, host, legend, notice, status, announcer, card, stage, list, body,
     listView: mountGraphList(list, { onGroup: g => overview.toggle(g, "list"), onOpen: openNote, onTag: (id) => {
       if (id) view?.focusNode(id);
       else view?.clearFocus();
@@ -332,6 +331,7 @@ function buildTags() {
   }
 }
 
+const focusOnly = () => session.focusedLinks.has(session.mode);
 const linkMode = () => config().derivedDefault || session.linkModes.get(session.mode) || "backbone";
 
 const ALL = "\u0000all";
@@ -377,7 +377,7 @@ function syncChips() {
   const noSources = ui.sources.dataset.count === "0";
   ui.sources.toggleAttribute("hidden", !cfg.chips || (noSources && !session.sources.size));
   ui.unconnectedLabel.toggleAttribute("hidden", !cfg.chips && !cfg.plain);
-  ui.links.toggleAttribute("hidden", !cfg.linkChoices || !hasChoice(session.graph, linkMode()));
+  ui.linkControls.sync(session.graph, cfg, linkMode(), focusOnly());
   syncPressed(ui.links, (v) => v === linkMode());
   ui.tags.toggleAttribute("hidden", !cfg.tagNodes);
   syncPressed(ui.tags, (v) => v === M.tagModeOf({ tags: session.tags }, cfg));
@@ -387,7 +387,7 @@ function syncChips() {
   const derivedOn = cfg.linkChoices && linkMode() !== "backbone" ? 1 : 0;
   const tagsMoved = cfg.tagNodes && M.tagModeOf({ tags: session.tags }, cfg) !== cfg.tagsDefault ? 1 : 0;
   const active = (cfg.chips && session.tiers.size ? 1 : 0)
-    + (cfg.chips && session.sources.size ? 1 : 0) + derivedOn + tagsMoved;
+    + (cfg.chips && session.sources.size ? 1 : 0) + derivedOn + tagsMoved + Number(focusOnly());
   ui.filtersBadge.textContent = active ? String(active) : "";
   ui.filtersBadge.toggleAttribute("hidden", !active);
   ui.filtersToggle.setAttribute("aria-label", active ? `Filters, ${active} active` : "Filters");
@@ -554,7 +554,7 @@ function draw({ keepPositions }) {
   const rootId = modeSpec().rooted ? graph.meta.root || session.rootId : state.selectedId;
   if (view) {
     view.setFilters(filters());
-    view.setStyle({ colourBy: session.colourBy, visited: new Set(readVisited()) });
+    view.setStyle({ colourBy: session.colourBy, focusOnly: focusOnly(), visited: new Set(readVisited()) });
     if (!ui.overview.enabled()) view.setGraph(graph, { config: config(), rootId, keepPositions });
   }
   applyFilters();
@@ -629,13 +629,14 @@ function isolatedRoot() {
 function restyle(shown) {
   if (!session.graph) return;
   const drawn = shown || M.visible(session.graph, filters(), config());
-  if (view) view.setStyle({ colourBy: session.colourBy, visited: new Set(readVisited()) });
+  if (view) view.setStyle({ colourBy: session.colourBy, focusOnly: focusOnly(), visited: new Set(readVisited()) });
   const root = modeSpec().rooted ? session.graph.meta.root || session.rootId : state.selectedId;
   const groups = ui.overview.current();
   ui.stage.toggleAttribute("data-detail", Boolean(groups));
   nodeLegend(ui.legend, groups || drawn, config(), session.colourBy, groups?.representative.get(root) || root);
   ui.linkKey.replaceChildren();
-  linkLegend(ui.linkKey, session.graph, drawn, ui.links.hidden ? null : linkMode());
+  ui.linkControls.available(Boolean(view && drawn.edges.some(e => e.kind === "tag" || e.kind === "derived")));
+  linkLegend(ui.linkKey, session.graph, drawn, ui.linkControls.choice() ? linkMode() : null, ui.linkControls.display());
   ui.listView.appendPicker(ui.linkKey);
 }
 

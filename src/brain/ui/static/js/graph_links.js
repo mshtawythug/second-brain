@@ -1,7 +1,7 @@
 /* GS-01 graph density and scope. Hidden counts refer only to delivered
    endpoints. Caps, client filters and the Workbench lens each act separately. */
 import * as M from "/static/graph_model.js";
-import { el } from "/static/js/dom.js";
+import { el, switchInput } from "/static/js/dom.js";
 
 export const LINK_CHOICES = [
   ["strong", "Strong", "Written links, shared email threads and same-day participants."],
@@ -20,7 +20,54 @@ export function hasChoice(graph, mode) {
     || graph.edges.some((edge) => edge.rule === "shared_participant");
 }
 
-export function linkLegend(legend, graph, shown, choice) {
+const HELP = "Written links stay visible. Hover, focus or select a node to reveal its other links.";
+const HINT = "Turn on Extra links on focus to keep only written links visible at rest.";
+
+export function mountLinks(group, chip, choose, display) {
+  const buttons = LINK_CHOICES.map(([value, label, help]) => {
+    const button = chip(label, value, () => choose(value));
+    button.id = `graph-derived-${value}`;
+    button.title = help;
+    button.setAttribute("aria-description", help);
+    group.append(button);
+    return button;
+  });
+  const toggle = switchInput();
+  toggle.id = "graph-focus-links";
+  toggle.setAttribute("aria-description", HELP);
+  const label = el("label", "graph-focus-toggle");
+  label.title = HELP;
+  label.append(toggle, document.createTextNode("Extra links on focus"));
+  group.append(label);
+  toggle.addEventListener("change", () => {
+    display(toggle.checked);
+    // Turning this off after the last extra link disappears hides the switch.
+    if (label.hidden) (group.querySelector('[aria-pressed="true"]:not([hidden])')
+      || document.getElementById("graph-unconnected")).focus();
+  });
+  let enabled = false;
+  let scoped = false;
+  let extras = false;
+  function syncVisibility() {
+    label.toggleAttribute("hidden", !enabled || !(extras || toggle.checked));
+    group.toggleAttribute("hidden", !scoped && label.hidden);
+  }
+  return {
+    sync(graph, config, mode, on) {
+      enabled = Boolean(config.linkChoices);
+      scoped = enabled && hasChoice(graph, mode);
+      if (!graph) extras = false;
+      toggle.checked = on;
+      for (const button of buttons) button.toggleAttribute("hidden", !scoped);
+      syncVisibility();
+    },
+    available(value) { extras = value; syncVisibility(); },
+    choice: () => scoped,
+    display: () => label.hidden ? null : toggle.checked,
+  };
+}
+
+export function linkLegend(legend, graph, shown, choice, focusOnly) {
   if (choice) {
     const caption = {
       strong: "Strong · written, thread and same-day links",
@@ -35,6 +82,16 @@ export function linkLegend(legend, graph, shown, choice) {
         document.createTextNode(`${links(n)} hidden by ${choice === "strong" ? "Strong" : "Backbone"}`));
       legend.append(note);
     }
+  }
+  if (focusOnly != null) {
+    // Keep both messages in one grid cell so switching preserves the canvas height.
+    const help = el("span", "graph-focus-help");
+    for (const message of [HINT, HELP]) {
+      const line = el("span", null, message);
+      if (message !== (focusOnly ? HELP : HINT)) line.setAttribute("aria-hidden", "true");
+      help.append(line);
+    }
+    legend.append(help);
   }
   const memberships = shown.edges.filter((e) => e.kind === "tag").length;
   const removed = graph.edges.length - (shown.edges.length - memberships);
@@ -71,8 +128,13 @@ export function nodeLegend(legend, drawn, config, colourBy, rootId) {
       items.push({ label: "Current note’s group", swatch: "--accent" });
     }
     items.push({ label: "Group", swatch: "--paper", ring: "--ink-muted" });
-    const total = drawn.edges.reduce((sum, e) => sum + (e.kind === "group" ? e.count : 0), 0);
-    if (total) items.push({ label: links(total) + " grouped", line: "solid" });
+    const crossings = drawn.edges.filter(e => e.kind === "group");
+    const total = crossings.reduce((sum, e) => sum + e.count, 0);
+    const written = crossings.reduce((sum, e) => sum + e.writtenCount, 0);
+    if (total) items.push({
+      label: links(total) + " grouped" + (written < total ? ` · ${count(written)} written` : ""),
+      line: written || config.plain ? "solid" : "dashed",
+    });
   }
   for (const item of items) {
     const row = el("span", "graph-legend-item");

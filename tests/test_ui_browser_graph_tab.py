@@ -639,12 +639,15 @@ def test_plain_hides_tags_and_orphans_until_asked(page_for: Any) -> None:
     assert len([n for n in everything if not n["id"].startswith("tag:")]) == total
 
 
-def test_links_hide_when_no_shared_participant_edge_can_change(page_for: Any) -> None:
+def test_scope_chips_hide_when_no_shared_participant_edge_can_change(page_for: Any) -> None:
     graph = H.small_graph()
     graph["edges"] = [e for e in graph["edges"] if e.get("rule") != "shared_participant"]
     page = page_for(H.Api(graph=graph))
     H.open_tab(page.pg)
-    assert page.pg.is_hidden(".graph-links")
+    assert page.pg.is_hidden("#graph-derived-all")
+    assert page.pg.is_hidden("#graph-derived-backbone")
+    assert page.pg.is_hidden("#graph-derived-strong")
+    assert page.pg.is_visible("#graph-focus-links"), "thread and same-day links still respond"
 
 
 def test_the_workbench_diagnoses_every_derived_link(page_for: Any) -> None:
@@ -772,8 +775,8 @@ def test_the_toolbar_keeps_deliberate_rows_from_1280(
 ) -> None:
     """GS-00b design review of MINOR-A (MINOR-6): one row cannot hold every filter
     group for a real corpus, so at >=1280 px the fixed-width controls share row
-    one (mode, search, Show unconnected, Links, Colour by, the tools) and the
-    groups that grow with the corpus (Tier, Source) take row two, even at 1599 with
+    one (mode, search, Show unconnected, Colour by, the tools) and the
+    larger groups (Tier, Source and Links with its switch) take row two at 1599 with
     one source, where Tier alone would fit row one. Plain substitutes Tags for Colour by.
     Nothing folds above 780."""
     # Workbench always uses the full graph, so offer it the same five sources.
@@ -793,12 +796,14 @@ def test_the_toolbar_keeps_deliberate_rows_from_1280(
     assert page.pg.is_hidden("#graph-filters-toggle"), "nothing folds above 780"
     first = {k for k, r in rows.items() if r == 0}
     if mode == "plain":
-        assert {"graph-tags", "graph-switch", "graph-tools", "graph-links"} <= first, rows
+        assert {"graph-tags", "graph-switch", "graph-tools"} <= first, rows
     assert set(rows.values()) == {0, 1}, rows
     colour = "graph-tags" if mode == "plain" else "graph-colour"
     assert {"graph-modes", "graph-search", colour, "graph-tools"} <= first, rows
     if mode == "global":
-        assert {"graph-switch", "graph-links"} <= first, rows
+        assert "graph-switch" in first, rows
+    if mode != "workbench":
+        assert rows["graph-links"] == 1, rows
     assert rows["graph-tiers"] == 1 and rows["graph-sources"] == 1, rows
     gap = page.pg.eval_on_selector("#tab-graph .graph-toolbar", """bar =>
         bar.querySelector('.graph-tiers').getBoundingClientRect().top -
@@ -1152,7 +1157,8 @@ def test_gs01_at_1280_reserves_room_for_wider_font_metrics(
     pg.add_style_tag(content=".graph-toolbar, .graph-toolbar * { letter-spacing: .65px }")
     rows = _rows_of(pg)
     assert set(rows.values()) == {0, 1}, rows
-    assert rows["graph-tools"] == rows["graph-links"] == rows["graph-modes"] == 0
+    assert rows["graph-tools"] == rows["graph-modes"] == 0
+    assert rows["graph-links"] == 1, rows
     assert rows["graph-tiers"] == rows["graph-sources"] == 1
     assert pg.eval_on_selector(".graph-toolbar", "bar => bar.scrollWidth <= innerWidth")
     assert pg.eval_on_selector(".graph-search", "box => box.offsetWidth >= 120")

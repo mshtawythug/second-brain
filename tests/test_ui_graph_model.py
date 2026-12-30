@@ -468,7 +468,8 @@ _PURE_IMPORT = re.compile(r'^(?:import|export) \{[^}]*\} from "/static/graph_lab
 
 
 @pytest.mark.parametrize(
-    "name", ["graph_model.js", "graph_labels.js", "overview_model.js", "graph_detail.js"],
+    "name",
+    ["graph_model.js", "graph_edges.js", "graph_labels.js", "overview_model.js", "graph_detail.js"],
 )
 def test_the_model_is_pure(name: str) -> None:
     """No DOM, no storage, no network, and only the pure helpers. The tab
@@ -478,6 +479,9 @@ def test_the_model_is_pure(name: str) -> None:
         line for line in source.splitlines()
         if not line.lstrip().startswith(("*", "/*", "//")) and not (
             (name in {"graph_model.js", "graph_detail.js"} and _PURE_IMPORT.match(line))
+            or (name == "graph_model.js" and re.fullmatch(
+                r'export \{ [a-zA-Z_, ]+ \} from "/static/graph_edges\.js";', line,
+            ))
             or (name == "graph_model.js" and line in {
                 'import { communitiesOf } from "/static/overview_model.js";',
                 'import { overviewLabels } from "/static/graph_detail.js";',

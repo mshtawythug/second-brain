@@ -5,7 +5,7 @@
  * the rail card) drives:
  *   setGraph(graph, {config, rootId, keepPositions})  a normalised graph (graph_model)
  *   setFilters(filters)       chips + "Show unconnected"; applied IN PLACE (no re-layout)
- *   setStyle({colourBy, visited})
+ *   setStyle({colourBy, visited, focusOnly})
  *   setSearch(result)         graph_model.search() output; null clears
  *   setLens(lens)             the Workbench lens: {node(id), edge(e), ring, strong(e)}
  *                             (or a node predicate); inactive nodes, links and labels fade
@@ -79,7 +79,7 @@ export function createGraphView(host, options = {}) {
     hoveredId: null, focusedId: null, selectedId: null, pointer: null,
     state: "empty", paused: false, frame: 0, draws: 0, tree: null, colours: {},
     labels: [], measured: new Map(), rgb: new Map(), settleToken: 0, tween: 0, camTarget: null,
-    autoFit: true, tooltipId: null, unit: 1, fitZoom: 1,
+    autoFit: true, tooltipId: null, unit: 1, fitZoom: 1, focusOnly: false,
   };
 
   /* ------------------------------------------------------------ colours --- */
@@ -125,8 +125,13 @@ export function createGraphView(host, options = {}) {
     canvas.width = Math.round(s.w * s.dpr);
     canvas.height = Math.round(s.h * s.dpr);
   }
+  const toolbar = pane?.querySelector(".graph-toolbar");
+  let filtersOpen = false;
   const resizeObserver = new ResizeObserver(() => {
     const width = s.w;
+    const opening = toolbar?.dataset.filters === "open";
+    const folded = filtersOpen && !opening;
+    filtersOpen = opening;
     resize();
     /* The radial force's radius follows the pane (0.8·min(w,h)/2, GI:1036-1043):
        a parameter change only, nothing re-energises, so nothing moves at rest. */
@@ -135,7 +140,9 @@ export function createGraphView(host, options = {}) {
     if (s.state === "ready") {
       // Docking a card or wrapping the legend changes only the height.
       // Preserve a manual camera and stable points whenever they still fit.
-      if (s.projected && width === s.w) refitIfOutOfView(false);
+      // Closing Filters restores fit after a small phone pane forced a refit.
+      const preserve = s.projected && !folded || s.config.linkChoices && !s.autoFit;
+      if (width === s.w && preserve) refitIfOutOfView(false);
       else fit({ animate: false });
     }
     requestDraw();
@@ -469,7 +476,8 @@ export function createGraphView(host, options = {}) {
   }
 
   function edgeLit(e) {
-    if (s.hoveredId) return e.src === s.hoveredId || e.dst === s.hoveredId ? "active" : "dim";
+    const active = s.hoveredId || (s.focusOnly && activeFocus());
+    if (active) return e.src === active || e.dst === active ? "active" : "dim";
     if (s.search && s.search.matches) {
       return s.search.matches.has(e.src) && s.search.matches.has(e.dst) ? "on" : "dim";
     }
@@ -490,18 +498,18 @@ export function createGraphView(host, options = {}) {
 
   function drawEdges() {
     const batches = new Map();
-    const drawnAlpha = new Map();
-    s.edgeAlpha = drawnAlpha;
+    s.strokes = new Map();
     const focus = activeFocus();
-    const edges = s.hubs.length
-      ? s.drawn.edges.filter((e) => !e.collapsed || e.dst === focus) : s.drawn.edges;
+    const edges = s.focusOnly || s.hubs.length
+      ? M.paintEdges(s.drawn.edges, s.focusOnly, s.hoveredId || focus, focus) : s.drawn.edges;
+    const budget = M.edgeBudget(s.config, s.w, s.h);
     const drawnEdges = edges.length;
     for (const e of edges) {
       const a = s.simNodes.get(e.src); const b = s.simNodes.get(e.dst);
       if (!a || !b) continue;
-      const style = M.edgeLook(e, s.config, drawnEdges, edgeLit(e));
+      const style = M.edgeLook(e, s.config, drawnEdges, edgeLit(e), budget);
       const { token, alpha } = style;
-      drawnAlpha.set(e, alpha);   /* what was stroked, for debug() (code review M-1) */
+      s.strokes.set(e, style);
       const key = `${token}|${alpha}|${style.width}|${style.dash ? style.dash.join(",") : ""}`;
       if (!batches.has(key)) batches.set(key, { token, alpha, style, lines: [] });
       batches.get(key).lines.push(a, b);
@@ -741,7 +749,8 @@ export function createGraphView(host, options = {}) {
       refitIfOutOfView();
       requestDraw();
     },
-    setStyle({ colourBy = s.colourBy, visited = s.visited } = {}) {
+    setStyle({ colourBy = s.colourBy, visited = s.visited, focusOnly = s.focusOnly } = {}) {
+      s.focusOnly = Boolean(s.config.linkChoices && focusOnly);
       s.colourBy = colourBy; s.visited = visited; requestDraw();
     },
     setSearch(result) { s.search = result && result.matches ? result : null; requestDraw(); },
