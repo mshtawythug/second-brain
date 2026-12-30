@@ -378,7 +378,9 @@ export function legendItems({ config, colourBy, nodes, edges, sourceColours: ran
   /* Only the link styles actually drawn (a "Derived link" row with no dashes on
      screen explained nothing). Without `edges` (older callers) both are listed. */
   const drawn = (pred) => !edges || edges.some(pred);
-  if (rootId && has((n) => n.id === rootId)) items.push({ label: "Current note", swatch: "--accent" });
+  if (rootId && has((n) => n.id === rootId)) items.push({
+    label: config.name === "local" ? "Local root" : "Current note", swatch: "--accent",
+  });
   if (config.plain) {
     items.push({ label: "Visited", swatch: "--ink-muted" }, { label: "Not visited", swatch: "--graph-dim" });
     if (config.tagNodes && has((n) => n.tier === "tag")) items.push({ label: "Tag", swatch: "--paper", ring: "--ink-muted" });

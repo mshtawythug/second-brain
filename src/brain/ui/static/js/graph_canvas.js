@@ -41,6 +41,7 @@ import { el } from "/static/js/dom.js";
 import { snapshot } from "/static/js/graph_debug.js";
 import { paintLabels, strokeState } from "/static/js/graph_paint.js";
 import { describeGroup, overviewUnit } from "/static/js/graph_overview.js";
+import { settleNeighbours } from "/static/js/graph_neighbours.js";
 import { wireInput } from "/static/js/graph_input.js";
 
 /* The pre-settle runs in rAF slices so the page never freezes. Nothing is drawn
@@ -141,7 +142,7 @@ export function createGraphView(host, options = {}) {
       // Docking a card or wrapping the legend changes only the height.
       // Preserve a manual camera and stable points whenever they still fit.
       // Closing Filters restores fit after a small phone pane forced a refit.
-      const preserve = s.projected && !folded || s.config.linkChoices && !s.autoFit;
+      const preserve = s.projected && !folded || (s.config.linkChoices || s.config.name === "local") && !s.autoFit;
       if (width === s.w && preserve) refitIfOutOfView(false);
       else fit({ animate: false });
     }
@@ -303,7 +304,7 @@ export function createGraphView(host, options = {}) {
 
   function fit({ animate = true } = {}) {
     const pts = s.drawn.nodes.map((n) => s.simNodes.get(n.id)).filter(Boolean);
-    const scaleToFit = s.config.name === "global" || s.config.name === "plain";
+    const scaleToFit = ["global", "plain", "local"].includes(s.config.name);
     s.unit = scaleToFit ? overviewUnit(pts, s.w, s.h) : 1;
     const points = s.unit === 1 ? pts : pts.map(p => ({ x: p.x * s.unit, y: p.y * s.unit }));
     s.autoFit = true;
@@ -612,7 +613,7 @@ export function createGraphView(host, options = {}) {
 
   /* -------------------------------------------------------------- input --- */
   const input = wireInput(host, canvas, {
-    hitTest,
+    shiftSelect: options.shiftSelect, hitTest,
     hover: (id) => setHover(id),
     leave: () => setHover(null),
     pan: (dx, dy) => {
@@ -690,6 +691,17 @@ export function createGraphView(host, options = {}) {
 
   /* ---------------------------------------------------------------- API --- */
   return {
+    expand(graph, id, addedIds) {
+      s.settleToken++; cancelAnimationFrame(s.tween); s.tween = 0;
+      s.graph = graph;
+      buildUniverse(true);
+      settleNeighbours(s.simNodes, id, addedIds);
+      makeSimulation(false);
+      s.tree = null;
+      s.state = canvas.dataset.state = "ready";
+      options.onStatus?.("ready");
+      applyFilters(); requestDraw();
+    },
     setGraph(graph, { config, rootId = null, keepPositions = false } = {}) {
       const sameConfig = !s.projected && config === s.config;
       s.projected = false; s.groupIds = null; s.unit = 1;
@@ -754,6 +766,7 @@ export function createGraphView(host, options = {}) {
       // The picker is usable during layout. Hubs get their coordinates at
       // the end of pre-settle, but the first frame must honour this choice.
       if (!s.drawnIds.has(id)) return;
+      if (zoom !== null && host.offsetWidth) resize();
       if (s.projected) setFocus(id);
       else s.focusedId = id;
       centreOn(id, zoom === null ? s.cam.k : zoom);

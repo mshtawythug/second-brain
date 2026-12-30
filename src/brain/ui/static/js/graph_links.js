@@ -103,11 +103,13 @@ export function linkLegend(legend, graph, shown, choice, focusOnly) {
 export function scopeText(graph, workbench) {
   const m = graph.meta;
   const parts = [];
+  if (m.expanded) parts.push(`Expanded Local · ${count(graph.nodes.length)} notes · ${links(graph.edges.length)}.`);
   if (m.truncatedNodes > 0) {
     const order = m.root ? "nearest first" : "most connected first";
-    parts.push(`Showing ${count(graph.nodes.length)} of ${count(m.totalNodes)} notes, ${order}.`);
+    parts.push(`${m.expanded ? "Original view showed" : "Showing"} ${count(m.baseNodes ?? graph.nodes.length)} of ${count(m.totalNodes)} notes, ${order}.`);
   }
-  if (m.truncatedEdges > 0) parts.push(`Graph limit excluded ${links(m.truncatedEdges)}.`);
+  if (m.truncatedEdges > 0) parts.push(`${m.expanded ? "Original graph" : "Graph"} limit excluded ${links(m.truncatedEdges)}.`);
+  if (m.expansionCapped) parts.push("A server limit omitted some neighbours or links during expansion.");
   if (workbench && parts.length) parts.push("The drawing is partial. Full rankings and diagnostics require a separate check.");
   return parts.join(" ");
 }

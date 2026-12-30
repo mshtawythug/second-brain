@@ -86,6 +86,8 @@ export function bumpNoteRevision(id) {
    Global on purpose, unlike the per-note revisions above: any write can change
    a whole-corpus view. */
 let corpusRev = 0;
+const corpusListeners = [];
+export function onCorpusRevision(fn) { corpusListeners.push(fn); }
 
 export function corpusRevision() {
   return corpusRev;
@@ -93,6 +95,7 @@ export function corpusRevision() {
 
 export function bumpCorpusRevision() {
   corpusRev += 1;
+  for (const listen of corpusListeners) listen();
 }
 
 /* THE UI REQUEST CHANNEL (PR-N seam, spec §3, U2-07): one module asks for a
@@ -135,7 +138,7 @@ export function noteKey(id) {
  * `serve_confidential_titles` (may a surface name one unprompted). The graph
  * and the related rail are refused by the server on these gates, so each of
  * those modules mirrors its route's gate EXACTLY rather than asking and
- * collecting a 403 — see `graphRefusedHere` (graph_rail.js) and
+ * collecting a 403 — see `graphRefusedHere` (below) and
  * `relatedRefusedHere` (related.js).
  *
  * FAILS CLOSED. Until `/api/health` has answered, if it never does, or if it
@@ -151,6 +154,13 @@ export function isConfidentialNote(note) {
 
 export function servesConfidential(gate) {
   return Boolean(state.health) && state.health[gate] === true;
+}
+
+/* MIRRORS routes_graph.note_graph's gate EXACTLY, and the two change together:
+   the route refuses the graph of a confidential root unless the session serves
+   confidential TITLES. This is the ONE place the client decides it. */
+export function graphRefusedHere(note) {
+  return isConfidentialNote(note) && !servesConfidential("serve_confidential_titles");
 }
 
 const listeners = [];

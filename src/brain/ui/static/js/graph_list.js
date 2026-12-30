@@ -18,7 +18,7 @@ const PAGE = 50;
 const COLUMNS = [["Title", ""], ["Folder", "graph-col-wide"], ["Tier", ""],
   ["Source", "graph-col-wide"], ["Links", ""], ["Date", "graph-col-date"]];
 
-export function mountGraphList(host, { onOpen, onTag, onGroup }) {
+export function mountGraphList(host, { onOpen, onTag, onGroup, navigation }) {
   const table = el("table", "graph-table");
   table.append(el("caption", "graph-table-caption", "Notes in the graph, most linked first"));
   const head = el("thead");
@@ -100,6 +100,7 @@ export function mountGraphList(host, { onOpen, onTag, onGroup }) {
       el("td", "graph-col-wide", item.node.source || "—"),
       el("td", "graph-mono", String(item.links)),
       el("td", "graph-mono graph-col-date", item.node.date || "—"));
+    navigation.row(titleCell, open, item.node.id);
     return tr;
   }
 
@@ -143,6 +144,13 @@ export function mountGraphList(host, { onOpen, onTag, onGroup }) {
   });
 
   return {
+    focusNote(id) {
+      focus(id);
+      const index = rows.findIndex(item => item.node?.id === id);
+      if (index < 0) return;
+      while (index >= shown) page();
+      body.rows[index]?.querySelector(".graph-link")?.focus();
+    },
     focus, tag: () => select.value, reveal: () => { if (groups) show(select.value); },
     appendPicker(legend) {
       if (select.options.length > 1) legend.append(control);

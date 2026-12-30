@@ -469,7 +469,8 @@ _PURE_IMPORT = re.compile(r'^(?:import|export) \{[^}]*\} from "/static/graph_lab
 
 @pytest.mark.parametrize(
     "name",
-    ["graph_model.js", "graph_edges.js", "graph_labels.js", "overview_model.js", "graph_detail.js"],
+    ["graph_model.js", "graph_edges.js", "graph_labels.js", "overview_model.js",
+     "graph_detail.js", "graph_expand.js"],
 )
 def test_the_model_is_pure(name: str) -> None:
     """No DOM, no storage, no network, and only the pure helpers. The tab

@@ -89,7 +89,7 @@ export function wireInput(host, canvas, h) {
     const quick = performance.now() - done.t < CLICK_MS;
     const still = Math.hypot(p.x - done.x, p.y - done.y) < DRAG_PX;
     if (!quick || !still) return;
-    if (done.pointerType === "touch" || done.pointerType === "pen") {
+    if (done.pointerType === "touch" || done.pointerType === "pen" || (event.shiftKey && h.shiftSelect?.())) {
       h.select(done.id, p.x, p.y);
     } else if (done.id) {
       h.open(done.id);

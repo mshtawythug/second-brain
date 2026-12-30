@@ -117,6 +117,11 @@ to `compare/v0.4.0...HEAD`. -->
 
 ### Changed — Graph link choices and coverage
 
+Search for a visible graph title, press Enter and then `f` to explore its
+Local graph. Use **Expand neighbours** or `e` to bring in another note’s
+links without moving existing notes or changing your Notes selection.
+List also offers both actions. **Reset Local** restores the rooted view.
+
 Global and Plain now offer **Links**. Strong shows written links, shared email
 threads and same-day participant links. Backbone, the default, adds each note’s
 top three shared-participant links. All requests every eligible link. The graph

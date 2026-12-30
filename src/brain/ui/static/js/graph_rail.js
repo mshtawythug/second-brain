@@ -35,7 +35,7 @@ import { el, placeInspectorBlock, railCard, railHost } from "/static/js/dom.js";
 import { icon } from "/static/js/icons.js";
 import { perNoteFetch } from "/static/js/note_fetch.js";
 import {
-  isConfidentialNote, noteKey, servesConfidential, state, subscribe,
+  graphRefusedHere, noteKey, state, subscribe,
 } from "/static/js/store.js";
 import * as M from "/static/graph_model.js";
 
@@ -103,13 +103,6 @@ export function wireGraph() {
   wired = true;
   subscribe(renderGraph);
   renderGraph();
-}
-
-/* MIRRORS routes_graph.note_graph's gate EXACTLY, and the two change together:
-   the route refuses the graph of a confidential root unless the session serves
-   confidential TITLES. This is the ONE place the client decides it. */
-function graphRefusedHere(note) {
-  return isConfidentialNote(note) && !servesConfidential("serve_confidential_titles");
 }
 
 function renderGraph() {
