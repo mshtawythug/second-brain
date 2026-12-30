@@ -73,7 +73,8 @@ ENABLED_CONFIG: dict[str, Any] = {
     "default_sensitivity": "normal",
 }
 
-DOC_ID = "0" * 31 + "7"
+# Document IDs use PostgreSQL UUID spelling. Job IDs are separate compact tokens.
+DOC_ID = "00000000-0000-0000-0000-000000000007"
 
 #: ``GET /api/ingest/inbox`` on an enabled server with two synthetic files (RM-40).
 INBOX_LISTING: dict[str, Any] = {

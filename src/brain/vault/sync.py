@@ -57,8 +57,9 @@ import hashlib
 import json
 import logging
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -182,6 +183,7 @@ class _WalkedFile:
     abs_path: Path
     relative_posix: str  # always POSIX-style (forward slashes)
     classification: str  # 'vault' or 'ingested' — derived from the path
+    guarded_read: Callable[[Path], str] | None = None
 
 
 def sync_vault(
@@ -326,6 +328,7 @@ def sync_one_file(
     owner_participants: frozenset[str] = frozenset(),
     graph_syncer: GraphSyncTarget | None = None,
     secret_guard: str = _GUARD_OFF,
+    guarded_read: Callable[[Path], str] | None = None,
 ) -> SyncReport:
     """Sync exactly one ``.md`` file under ``vault_path``.
 
@@ -362,10 +365,18 @@ def sync_one_file(
     or a non-``.md`` file each surfaces in ``report.errors`` rather than
     raising — the caller is the CLI and a clean error message beats a
     traceback.
+
+    Inspector saves supply a guarded_read callback and disable link rewriting.
+    The callback verifies the identity and bytes of the normalized note. In
+    this mode sync may only update the existing row and cannot write back an
+    assigned ID or normalized tags. Failure logs omit note details.
     """
+    if guarded_read is not None and link_rewrite:
+        raise ValueError("A guarded sync requires a fully normalized file.")
     report = SyncReport()
+    refuse = partial(_refuse, private=guarded_read is not None)
     if not vault_path.is_dir():
-        return _refuse(report, vault_path, _NO_VAULT, vault_path)
+        return refuse(report, vault_path, _NO_VAULT, vault_path)
 
     abs_path = (
         file_path
@@ -375,23 +386,23 @@ def sync_one_file(
     try:
         relative = abs_path.relative_to(vault_path.resolve())
     except ValueError:
-        return _refuse(report, abs_path, "file is not under the vault path", vault_path)
+        return refuse(report, abs_path, "file is not under the vault path", vault_path)
 
     if abs_path.suffix.lower() != ".md":
-        return _refuse(report, abs_path, "not a .md file", vault_path)
+        return refuse(report, abs_path, "not a .md file", vault_path)
     if not abs_path.is_file():
-        return _refuse(report, abs_path, "file does not exist", vault_path)
+        return refuse(report, abs_path, "file does not exist", vault_path)
 
     parts = relative.parts
     if not parts:
-        return _refuse(report, abs_path, "empty relative path", vault_path)
+        return refuse(report, abs_path, "empty relative path", vault_path)
     first = parts[0]
     if first in {_TEMPLATE_DIR_NAME, _ATTACHMENTS_DIR_NAME}:
-        return _refuse(
+        return refuse(
             report, abs_path, f"path is under {first}/ — not a syncable note", vault_path
         )
     if _has_hidden_component(parts):
-        return _refuse(
+        return refuse(
             report,
             abs_path,
             "path contains a hidden directory component (starts with '.')",
@@ -403,6 +414,7 @@ def sync_one_file(
         abs_path=abs_path,
         relative_posix=relative.as_posix(),
         classification=classification,
+        guarded_read=guarded_read,
     )
 
     try:
@@ -490,7 +502,9 @@ class _FileIdent:
     document_id: str | None = None
 
 
-def _refuse(report: SyncReport, path: Path, reason: str, vault_path: Path) -> SyncReport:
+def _refuse(
+    report: SyncReport, path: Path, reason: str, vault_path: Path, *, private: bool = False,
+) -> SyncReport:
     """Record a path the sync will not take, log it at WARNING, return ``report``.
 
     FT-03: every ``report.errors`` entry is logged once, where it is recorded. ``reason``
@@ -498,6 +512,9 @@ def _refuse(report: SyncReport, path: Path, reason: str, vault_path: Path) -> Sy
     named vault-relative, like :func:`_sync_one`'s line; any other is named in full.
     """
     report.errors.append((path, reason))
+    if private:
+        logger.warning("vault sync: could not sync a guarded note")
+        return report
     try:
         shown = path.relative_to(vault_path.resolve()).as_posix()
     except ValueError:
@@ -666,6 +683,9 @@ def _sync_one(
             ident=ident,
         )
     except _SyncError as e:
+        if walked.guarded_read is not None:
+            logger.warning("vault sync: could not sync a guarded note")
+            raise
         logger.warning(
             "vault sync: could not sync %r (id %s, title %r): %s",  # %r: a newline in a name
             walked.relative_posix,
@@ -695,7 +715,11 @@ def _sync_one_file_body(
     title and id are known, for :func:`_sync_one`'s failure log line.
     """
     try:
-        text = walked.abs_path.read_text(encoding="utf-8")
+        text = (
+            walked.guarded_read(walked.abs_path)
+            if walked.guarded_read is not None
+            else walked.abs_path.read_text(encoding="utf-8")
+        )
     except (OSError, UnicodeDecodeError) as e:  # not UTF-8 used to abort the whole walk
         raise _SyncError(
             f"could not read file: {describe_failure(e)}", log_detail="unreadable"
@@ -782,6 +806,8 @@ def _sync_one_file_body(
     if tags != parsed_tags:
         frontmatter["tags"] = tags
         needs_disk_write = True
+    if needs_disk_write and walked.guarded_read is not None:
+        raise _SyncError("The file needs normalization.", log_detail="guarded save")
     aliases = _coerce_alias_list(frontmatter.get("aliases"))
     content_type = (
         frontmatter["content_type"]
@@ -859,6 +885,17 @@ def _sync_one_file_body(
     )
     normalized_body = _normalized_body(body)
     with conn.transaction():
+        if walked.guarded_read is not None:
+            # Never recreate a removed note, move it back, or downgrade its level.
+            conn.execute("SET LOCAL lock_timeout = '1s'")
+            guard = conn.execute(
+                "SELECT kind, vault_path, sensitivity FROM documents WHERE id=%s FOR UPDATE NOWAIT",
+                (document_id,),
+            ).fetchone()
+            if (not guard or guard[:2] != ("vault", walked.relative_posix)
+                    or (guard[2] != DEFAULT_SENSITIVITY
+                        and guard[2] != frontmatter.get("sensitivity"))):
+                raise _SyncError("The note changed during save.", log_detail="guarded save")
         existing = conn.execute(
             "SELECT content_hash, title, tags, content_type, metadata, kind, "
             "vault_path, sensitivity FROM documents WHERE id = %s",

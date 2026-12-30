@@ -42,6 +42,7 @@ import {
   confirmDiscardDraft, confirmIsOpen, openNote, renderInspector, replaceIsInFlight,
   REPLACE_IN_PROGRESS,
 } from "/static/js/inspector.js";
+import { retireNote, wireRefresh } from "/static/js/note_refresh.js";
 import { wireKeys } from "/static/js/keys.js";
 /* palette.js registers its OWN ⌘P listener and builds its own <dialog>, so this
    import plus the wirePalette() call in boot() is the whole integration — there
@@ -230,7 +231,8 @@ async function onPopState() {
      slow request it is a long, convincing one. This dispatch is what makes the
      openNote below skip its own prompt; the draft was asked about above. */
   if (!(stays && dirty)) {
-    dispatch({ note: null });
+    retireNote();
+    dispatch({ note: null, draftBody: "", editing: false });
     if (state.selectedId) openNote(state.selectedId);
   }
   /* UNCONDITIONAL, and the missing `if (state.q)` was a real bug caught in
@@ -269,7 +271,8 @@ async function goHome(event) {
   /* Push the final target before landing replaces the current entry. Pushing
      an empty URL first would add a duplicate when already on the home note. */
   const home = homeNoteId();
-  dispatch({ selectedId: home, note: null });
+  retireNote();
+  dispatch({ selectedId: home, note: null, draftBody: "", editing: false });
   restoreUrl();
   showLanding(home);
   runSearch();
@@ -369,6 +372,7 @@ async function boot() {
      separated from its reason by this comment. */
   subscribe(renderTree); subscribe(renderResults); subscribe(renderInspector); wireMarginalia();
   wireThread();
+  wireRefresh();
   /* wireGraph() and wireRelated() must stay after subscribe(renderInspector),
      which wipes #inspector on every dispatch. Their order relative to
      wireMarginalia() and to each other NO LONGER decides where their blocks

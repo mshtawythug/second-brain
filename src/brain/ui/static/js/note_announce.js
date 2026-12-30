@@ -36,7 +36,7 @@ export function wireNoteAnnounce() {
 }
 
 /* Empties the region and drops any sentence still waiting. */
-function clearNoteAnnounce() {
+export function clearNoteAnnounce() {
   clearTimeout(pending);
   pending = 0;
   if (region) region.textContent = "";

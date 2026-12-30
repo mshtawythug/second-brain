@@ -1717,6 +1717,37 @@ and whether the server serves confidential bodies.
 On a writable loopback server, the Agent tab can draw on confidential
 documents, as `brain ask` does.
 
+**When another editor changes a note.** On returning to the window or
+the Notes tab, the browser checks the open note again. A clean note updates
+in place. If the disk copy changed while you were editing, keep typing,
+choose **Reload file** to discard your changes after confirmation, or
+choose **Replace on disk**. Replace checks the current file and asks for
+confirmation before writing. Both Save and Replace use the text you had
+when you clicked. Later edits stay unsaved.
+
+If the note disappears or becomes inaccessible, the browser removes the
+previously displayed copy. An unsaved draft stays in memory so you can copy
+it out. Use **Check again** after access returns. Copy your work before
+closing or reloading the page. Draft recovery does not survive a browser
+restart. If the watcher missed a move or sync failed, check the vault file
+and run `brain vault sync` before trying again. A running watcher cannot
+guarantee that the index is current.
+
+For API clients, send the latest `body_hash` from the note GET with your PUT.
+The vault editor token now includes leading and trailing whitespace in the
+parsed body and normalizes line endings. Fetch a new token after upgrading
+to avoid `409 stale_write`. If a successful vault PUT returns `body`, use
+that text as the saved base. It reflects any normalized links or line
+endings. A `409 sync_failed` means
+the file was written but the server could not verify the result. Check the
+file before retrying. Cooperating saves serialize by document. An external
+editor can still write in the short interval between the final file
+comparison and atomic replacement.
+
+Read-only and ingested notes keep their existing hashes. When Markdown
+between horizontal rules cannot be parsed as YAML for that calculation,
+the server now returns a stable token instead of a parser error.
+
 **Graph Overview.** When groups are available, Graph → Global opens in
 Overview. Graph → Plain starts with All notes and offers the same Overview.
 A group label uses words from a visible note title and shows how many

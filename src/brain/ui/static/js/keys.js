@@ -29,7 +29,7 @@ export function wireKeys() {
     }
     if ((event.metaKey || event.ctrlKey) && event.key === "e") {
       event.preventDefault();
-      if (state.note && state.note.editable) dispatch({ editing: !state.editing });
+      if (state.note?.editable && !state.note.withheld) dispatch({ editing: !state.editing });
       return;
     }
     /* ⌘B hides and shows the vault tree at every width (U2-12): its column

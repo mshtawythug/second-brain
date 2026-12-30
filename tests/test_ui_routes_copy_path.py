@@ -142,14 +142,16 @@ def test_the_default_context_sends_no_abs_path(
 def test_no_abs_path_when_the_mirror_file_is_missing(
     test_db: psycopg.Connection, ui_cfg: Config, fake_embedder: Any, note_id: str
 ) -> None:
-    """A path no editor could open is not offered; the button falls back to vault_path."""
+    """A deleted managed note exposes neither a stale body nor an absolute path."""
     client = _client(test_db, ui_cfg, fake_embedder, serve_abs_path=True)
     vault_path = _note(client, note_id)["vault_path"]
     (ui_cfg.vault_path / vault_path).unlink()
 
-    payload = _note(client, note_id)
-
-    assert "abs_path" not in payload
+    response = client.get(f"/api/notes/{note_id}")
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "vault_file_missing"
+    assert "abs_path" not in response.json() and "body" not in response.json()
+    assert str(ui_cfg.vault_path) not in response.text
 
 
 # -------------------------------------------------------------------- lens --
