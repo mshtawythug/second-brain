@@ -561,6 +561,8 @@ def test_global_at_fit_labels_a_budget_of_short_non_overlapping_hubs(page_for: A
     graphemes (GS-00b MINOR-5) and distinct; none overlapping."""
     page = page_for(_clique_api())
     H.open_tab(page.pg)
+    page.pg.click("#graph-all-notes")
+    page.pg.wait_for_function(H.READY)
 
     labels = H.debug(page.pg)["labels"]
 
@@ -894,6 +896,8 @@ def test_at_375_a_hovered_hub_label_is_measured_as_drawn_and_stays_on_the_canvas
     as wide as its drawn text, inside the canvas, and overlaps no other."""
     page = page_for(_clique_api(), viewport={"width": 375, "height": 800})
     H.open_tab(page.pg)
+    page.pg.click("#graph-all-notes")
+    page.pg.wait_for_function(H.READY)
     hub = next(lab for lab in H.debug(page.pg)["labels"] if lab["hub"])
     page.pg.mouse.move(*H.node_at(page.pg, hub["id"]))
     page.pg.wait_for_function(

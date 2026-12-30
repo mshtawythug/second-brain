@@ -7,7 +7,9 @@
  * gets instead of the drawing (§2.12). Text only, through textContent.
  */
 
+import { describeGroup } from "/static/js/graph_overview.js";
 import { el } from "/static/js/dom.js";
+import { withIcon } from "/static/js/icons.js";
 import { upgradeSelect } from "/static/js/picker.js";
 
 const PAGE = 50;
@@ -16,7 +18,7 @@ const PAGE = 50;
 const COLUMNS = [["Title", ""], ["Folder", "graph-col-wide"], ["Tier", ""],
   ["Source", "graph-col-wide"], ["Links", ""], ["Date", "graph-col-date"]];
 
-export function mountGraphList(host, { onOpen, onTag }) {
+export function mountGraphList(host, { onOpen, onTag, onGroup }) {
   const table = el("table", "graph-table");
   table.append(el("caption", "graph-table-caption", "Notes in the graph, most linked first"));
   const head = el("thead");
@@ -45,11 +47,47 @@ export function mountGraphList(host, { onOpen, onTag }) {
   select.dataset.filterNoun = "tags";
   control.append(el("span", "", "Focus tag"), select);
   const picker = upgradeSelect(select);
+  let groups;
   let all = [];
   let rows = [];
   let shown = 0;
 
+  function header(group) {
+    const tr = el("tr");
+    const cell = el("th");
+    cell.colSpan = COLUMNS.length;
+    if (group) {
+      const label = group.title + " · " + describeGroup(group);
+      const button = el("button", "graph-group-disclosure");
+      withIcon(button, group.expanded ? "chevron-down" : "chevron-right", label);
+      button.type = "button";
+      button.dataset.id = String(group.id);
+      button.setAttribute("aria-expanded", String(group.expanded));
+      button.addEventListener("click", () => onGroup(group));
+      cell.append(button);
+    } else cell.textContent = "Ungrouped";
+    tr.append(cell);
+    return tr;
+  }
+
+  function grouped() {
+    const byGroup = new Map();
+    for (const item of all) {
+      const key = item.node.community;
+      if (!byGroup.has(key)) byGroup.set(key, []);
+      byGroup.get(key).push(item);
+    }
+    const items = [];
+    for (const group of groups) {
+      items.push({ group });
+      if (group.expanded) items.push(...byGroup.get(group.id));
+    }
+    if (byGroup.has(null)) items.push({ group: null }, ...byGroup.get(null));
+    return items;
+  }
+
   function row(item) {
+    if ("group" in item) return header(item.group);
     const tr = el("tr");
     const titleCell = el("td");
     const open = el("button", "graph-link", item.node.title);
@@ -78,10 +116,18 @@ export function mountGraphList(host, { onOpen, onTag }) {
 
   function show(id) {
     const tag = id ? id.slice(4) : null;
-    rows = tag === null ? all : all.filter(({ node }) => node.tags.includes(tag));
+    const active = body.contains(document.activeElement) ? document.activeElement.dataset.id : null;
+    if (groups && host.hidden) { rows = []; body.replaceChildren(); return; }
+    table.caption.textContent = groups && !tag ? "Groups by size, notes by links" : "Notes in the graph, most linked first";
+    rows = tag === null ? (groups ? grouped() : all) : all.filter(({ node }) => node.tags.includes(tag));
     shown = 0;
     body.replaceChildren();
     page();
+    if (active) {
+      const selector = 'button[data-id="' + active + '"]';
+      while (shown < rows.length && !body.querySelector(selector)) page();
+      body.querySelector(selector)?.focus({ preventScroll: true });
+    }
   }
 
   function focus(id) {
@@ -97,11 +143,13 @@ export function mountGraphList(host, { onOpen, onTag }) {
   });
 
   return {
-    focus,
+    focus, tag: () => select.value, reveal: () => { if (groups) show(select.value); },
     appendPicker(legend) {
       if (select.options.length > 1) legend.append(control);
     },
-    render(nodes, linksOf) {
+    render(nodes, linksOf, nextGroups, preserve) {
+      groups = nextGroups;
+      const before = preserve && select.value;
       const tags = nodes.filter((n) => n.tier === "tag")
         .sort((a, b) => b.hub - a.hub || a.title.localeCompare(b.title));
       picker.close(false);
@@ -109,11 +157,12 @@ export function mountGraphList(host, { onOpen, onTag }) {
       options.append(new Option("All notes", ""));
       for (const n of tags) options.append(new Option(n.title, n.id));
       select.replaceChildren(options);
+      if (before && tags.some(n => n.id === before)) select.value = before;
       picker.refresh();
       all = nodes.filter((n) => n.tier !== "tag")
         .map((node) => ({ node, links: linksOf(node.id) }))
         .sort((a, b) => b.links - a.links || a.node.title.localeCompare(b.node.title));
-      show("");
+      show(select.value);
     },
   };
 }

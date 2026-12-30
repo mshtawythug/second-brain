@@ -38,6 +38,8 @@ import {
 import { quadtree } from "/static/vendor/d3-quadtree.js";
 import * as M from "/static/graph_model.js";
 import { el } from "/static/js/dom.js";
+import { snapshot } from "/static/js/graph_debug.js";
+import { describeGroup, overviewUnit } from "/static/js/graph_overview.js";
 import { wireInput } from "/static/js/graph_input.js";
 
 /* The pre-settle runs in rAF slices so the page never freezes. Nothing is drawn
@@ -218,8 +220,10 @@ export function createGraphView(host, options = {}) {
       canvas.dataset.state = "ready";
       s.tree = null;
       fit({ animate: false });
+      // This is already an animation frame. Publish the new labels with
+      // ready so consumers cannot observe remnants of an older Overview.
+      draw();
       if (options.onStatus) options.onStatus("ready");
-      requestDraw();
     };
     requestAnimationFrame(step);
   }
@@ -236,8 +240,9 @@ export function createGraphView(host, options = {}) {
     }
   }
 
-  function applyFilters() {
-    s.drawn = M.visible(s.graph, s.filters, s.config);
+  function applyFilters(projection = null) {
+    s.labels = [];
+    s.drawn = projection || M.visible(s.graph, s.filters, s.config);
     s.drawnIds = new Set(s.drawn.nodes.map((n) => n.id));
     if (s.selectedId && !s.drawnIds.has(s.selectedId)) s.selectedId = null;
     s.degree = M.degree(s.drawn);
@@ -255,7 +260,10 @@ export function createGraphView(host, options = {}) {
   /* A disc's on-screen radius. `discZoomMax` (the rail card, PR-U) stops the discs
      growing past that zoom while the fit zooms on, so spreading a small graph over
      the card does not swell its discs over their neighbours' names. */
-  const screenR = (sn) => sn.r * Math.min(s.cam.k, s.config.discZoomMax || Infinity);
+  const screenR = (sn) => {
+    const r = sn.r * Math.min(s.cam.k, s.config.discZoomMax || Infinity);
+    return s.projected && sn.node.tier !== "group" ? Math.max(1, r * s.unit) : r;
+  };
 
   function setCamera(target, animate) {
     cancelAnimationFrame(s.tween);
@@ -277,6 +285,15 @@ export function createGraphView(host, options = {}) {
 
   function fit({ animate = true } = {}) {
     const pts = s.drawn.nodes.map((n) => s.simNodes.get(n.id)).filter(Boolean);
+    if (s.projected) {
+      const unit = overviewUnit(pts, s.unit, s.w, s.h);
+      for (const p of pts) {
+        p.x *= unit / s.unit;
+        p.y *= unit / s.unit;
+      }
+      s.tree = null;
+      s.unit = unit;
+    }
     s.autoFit = true;
     /* `fitLabelRoom` (the rail card, PR-U): screen px kept free above and below the
        fitted nodes, so a name drawn under the lowest node or over the highest is not
@@ -353,7 +370,9 @@ export function createGraphView(host, options = {}) {
     tooltip.replaceChildren();
     tooltipRoom = null;
     s.tooltipId = id || null;
-    const lines = id && s.graph ? M.tooltipLines(s.graph, id).slice(1) : [];
+    const node = id && s.graph?.byId.get(id);
+    const lines = node?.tier === "group" ? [describeGroup(node), "Enter to expand"]
+      : node ? M.tooltipLines(s.graph, id).slice(1) : [];
     if (!id || !lines.length) { tooltip.toggleAttribute("hidden", true); return; }
     for (const line of lines) tooltip.append(el("span", "graph-tooltip-line", line));
     tooltip.toggleAttribute("hidden", false);
@@ -532,7 +551,7 @@ export function createGraphView(host, options = {}) {
       const p = positions.get(n.id);
       return p && p.x > -200 && p.x < s.w + 200 && p.y > -50 && p.y < s.h + 50;
     });
-    s.labels = M.labelPlan({ config: s.config, degree: s.degree, k: s.cam.k, hoveredId: s.hoveredId,
+    s.labels = M.labelPlan({ groupIds: s.groupIds, config: s.config, degree: s.degree, k: s.cam.k, hoveredId: s.hoveredId,
       focusedId: s.search && s.search.matches ? null : activeFocus(), width: s.w, height: s.h,
       rootId: s.rootId, neighbours: s.adj, depth1, measure, nodes: onScreen, positions,
       allTitles: s.titles,
@@ -586,7 +605,8 @@ export function createGraphView(host, options = {}) {
     if (!n) return;
     const w = toWorld(sx, sy);
     n.fx = w.x; n.fy = w.y;
-    if (REDUCED.matches || n.node.hub) {
+    if (s.projected) options.onMove?.(id, { x: w.x / s.unit, y: w.y / s.unit });
+    if (!s.sim || REDUCED.matches || n.node.hub) {
       n.x = w.x; n.y = w.y; s.tree = null; requestDraw(); return;
     }
     if (phase === "start") s.sim.alphaTarget(DRAG_ALPHA_TARGET).restart();
@@ -634,7 +654,8 @@ export function createGraphView(host, options = {}) {
     if (p.x < 0 || p.y < 0 || p.x > s.w || p.y > s.h) centreOn(id, s.cam.k, !REDUCED.matches);
     if (!s.hoveredId) showTooltip(id);
     const node = s.graph.byId.get(id) || s.drawn.nodes.find((n) => n.id === id);
-    if (options.onFocus && node) options.onFocus(id, M.announce(node, s.degree.get(id) || 0));
+    if (options.onFocus && node) options.onFocus(id, node.tier === "group"
+      ? `${node.title}. ${describeGroup(node)}. Enter to expand.` : M.announce(node, s.degree.get(id) || 0));
     requestDraw();
   }
 
@@ -661,6 +682,7 @@ export function createGraphView(host, options = {}) {
       if (next) setFocus(next);
       return true;
     }
+    if (action.type === "collapse") return Boolean(options.onCollapse?.(activeFocus()));
     if (action.type === "open") {
       if (s.focusedId && options.onOpen) options.onOpen(s.focusedId);
       return Boolean(s.focusedId);
@@ -673,7 +695,9 @@ export function createGraphView(host, options = {}) {
   /* ---------------------------------------------------------------- API --- */
   return {
     setGraph(graph, { config, rootId = null, keepPositions = false } = {}) {
-      const sameConfig = config === s.config;
+      const sameConfig = !s.projected && config === s.config;
+      s.projected = false; s.groupIds = null;
+      cancelAnimationFrame(s.tween); s.tween = 0;
       s.graph = graph; s.config = config || s.config; s.rootId = rootId;
       s.hoveredId = null; s.selectedId = null; s.focusedId = null; showTooltip(null);
       buildUniverse(keepPositions && sameConfig);
@@ -682,9 +706,37 @@ export function createGraphView(host, options = {}) {
       makeSimulation(fresh);
       presettle();
     },
+    // Overview has its own deterministic positions. Supersede pending
+    // force ticks and camera moves before replacing any selection.
+    setProjection({ drawing, positions, fit: reset }, config, root, focus) {
+      s.settleToken += 1;
+      s.sim?.stop(); s.sim = null;
+      cancelAnimationFrame(s.tween); s.tween = 0;
+      s.projected = true; s.config = config; s.graph = drawing;
+      s.hoveredId = null; s.selectedId = null; s.focusedId = null; showTooltip(null);
+      s.rootId = drawing.representative.get(root) || null;
+      s.hubs = drawing.nodes.filter(n => n.hub);
+      const ids = drawing.groups.filter(g => !g.expanded).map(g => g.key);
+      s.groupIds = ids.length ? new Set(ids) : null;
+      applyFilters(drawing);
+      if (reset) s.unit = 1;
+      s.simNodes = new Map(drawing.nodes.map(node => {
+        const id = node.id;
+        const r = node.tier === "group" ? Math.min(28, 10 + Math.sqrt(node.size) * 1.6)
+          : M.radius(s.degree.get(id) || 0, config, node.date);
+        const point = positions.get(id);
+        return [id, { node, id, r, x: point.x * s.unit, y: point.y * s.unit }];
+      }));
+      s.state = canvas.dataset.state = "ready";
+      if (reset) fit({ animate: false });
+      else refitIfOutOfView();
+      if (focus && s.drawnIds.has(focus)) setFocus(focus);
+      options.onStatus?.("ready");
+      requestDraw();
+    },
     setFilters(filters) {
       s.filters = filters;
-      if (!s.graph) return;
+      if (!s.graph || s.projected) return;
       applyFilters();
       refitIfOutOfView();
       requestDraw();
@@ -730,55 +782,8 @@ export function createGraphView(host, options = {}) {
     },
     /* For the browser suites and the measuring script only: what is on screen. */
     debug() {
-      const nodes = [];
-      for (const n of s.drawn.nodes) {
-        const sn = s.simNodes.get(n.id);
-        if (!sn) continue;
-        const p = toScreen(sn);
-        const fill = M.nodeColour(n, { rootId: s.rootId, colourBy: s.colourBy,
-          sourceColours: s.ranks, visited: s.visited, config: s.config }).fill;
-        nodes.push({ id: n.id, x: p.x, y: p.y, r: screenR(sn), pinned: sn.fx != null, fill,
-          alpha: alphaOf(n.id) });
-      }
-      /* "lens" and "strong" read as "on" (lit; `strong` says which a capped lens
-         keeps); `alpha` is the alpha the last frame stroked
-         (null for an edge it did not draw). */
-      const drawnAlpha = s.edgeAlpha || new Map();
-      const edges = s.drawn.edges.map((e) => {
-        const lit = edgeLit(e);
-        return { src: e.src, dst: e.dst, kind: e.kind,
-          lit: lit === "lens" || lit === "strong" ? "on" : lit, strong: lit === "strong",
-          alpha: drawnAlpha.has(e) ? drawnAlpha.get(e) : null };
-      });
-      return { state: s.state, cam: { ...s.cam }, draws: s.draws, nodes, edges, w: s.w, h: s.h,
-        dpr: s.dpr, searchMatches: s.search ? [...s.search.matches] : null,
-        labels: s.labels.map((l) => ({ id: l.id, text: l.text, alpha: l.alpha, hub: l.hub,
-          style: l.subject ? "subject" : l.hub ? "hub" : "plain", size: l.size, weight: l.weight,
-          inside: l.inside, ink: l.drawnInk, halo: l.halo, haloWidth: l.haloWidth,
-          fill: l.fill || null,
-          x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y1 })),
-        hoveredId: s.hoveredId, focusedId: s.focusedId, selectedId: s.selectedId,
-        colours: { ...s.colours }, forces: forcesAsWired(), autoFit: s.autoFit,
-        lens: s.lens ? { ring: s.lens.ring, dims: s.lens.dims } : null };
+      return snapshot(s, toScreen, screenR, alphaOf, edgeLit);
     },
   };
 
-  /* What the simulation was actually given (2.11a GI:1036-1043), read back from
-     d3's accessors on one node and one link, for the browser suite. */
-  function forcesAsWired() {
-    if (!s.sim) return null;
-    const node = s.simNodes.values().next().value || { r: 2 };
-    const f = (name) => s.sim.force(name);
-    const links = f("link").links();
-    const radial = f("radial");
-    return {
-      charge: f("charge").strength()(node),
-      centre: f("center").strength(),
-      linkCount: links.length,
-      linkDistance: links.length ? f("link").distance()(links[0]) : null,
-      collideIterations: f("collide").iterations(),
-      collideRadius: f("collide").radius()(node) === node.r,
-      radial: radial ? { radius: radial.radius()(node), strength: radial.strength()(node) } : null,
-    };
-  }
 }

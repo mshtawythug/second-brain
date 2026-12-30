@@ -4,8 +4,8 @@
  * configurations ported from v0.3.0, the chip filters and orphan hiding,
  * degree, radius, recency, colour, the label plan with collision culling,
  * search, the G14 derived-relation line, keyboard traversal and the visited
- * list. NO DOM, NO STORAGE, NO NETWORK; its one import is the pure label text
- * and placement geometry (graph_labels.js, GS-00b). It lives directly under
+ * list. NO DOM, NO STORAGE, NO NETWORK. Imports only label geometry
+ * and community projection helpers. It lives directly under
  * static/ (opted out of the js/* guards by location) and is EXECUTED by node in
  * tests/test_ui_graph_model.py, which is better coverage than any source
  * assertion. The tab reads and writes localStorage and passes the visited list
@@ -14,6 +14,7 @@
  * Citations (GI = v0.3.0 quartz/components/scripts/graph.inline.ts) are kept so
  * a later reader can check each value against the graph the owner remembered.
  */
+import { communitiesOf } from "/static/overview_model.js";
 import { boxTouchesDisc, discGrid, fitLabelStart, fitTitle, hubLabels, truncate } from "/static/graph_labels.js";
 
 /* The label text (cuts, the hubs' distinct labels) is graph_labels.js's (GS-00b);
@@ -162,6 +163,7 @@ export function normalise(payload) {
   if (!payload || !Array.isArray(payload.nodes) || !Array.isArray(payload.edges)) {
     throw new MalformedGraphError("not a graph payload");
   }
+  const communities = communitiesOf(payload);
   const byId = new Map();
   const nodes = payload.nodes.map((raw) => {
     if (!raw || !isStr(raw.id) || !isStr(raw.title)) {
@@ -169,6 +171,7 @@ export function normalise(payload) {
     }
     const node = Object.freeze({
       id: raw.id,
+      ...(communities ? { community: raw.community } : {}),
       title: raw.title || "Untitled",
       tier: raw.tier === "ingested" ? "ingested" : "vault",
       source: isStr(raw.source) ? raw.source : null,
@@ -211,7 +214,7 @@ export function normalise(payload) {
       && isStr(payload.revision) && /^[0-9a-f]{64}$/.test(payload.revision)) {
     meta.revision = payload.revision;
   }
-  return { nodes, edges, byId, meta };
+  return { nodes, edges, byId, meta, ...(communities ? { communities } : {}) };
 }
 
 /* The chip rules (GI:188-224, 764-832): an empty set is no filter, a node
@@ -325,6 +328,7 @@ export function sourceColours(nodes) {
 export function nodeColour(node, ctx) {
   if (node.tier === "tag") return { fill: "--paper", ring: "--ink-muted" };
   if (node.id === ctx.rootId) return { fill: "--accent", ring: null };
+  if (node.tier === "group") return { fill: "--paper", ring: "--ink-muted" };
   if (ctx.config.plain) {
     return { fill: ctx.visited && ctx.visited.has(node.id) ? "--ink-muted" : "--graph-dim",
       ring: null };
@@ -530,7 +534,7 @@ function labelScene(input) {
   const subject = lensLit ? input.lensRing || null : rootId;
   /* GS-00: a budgeted view labels only its top-k hubs, truncated at rest, fading
      with zoom to HUB_LABEL_FLOOR; the full title is for hover, focus and root. */
-  const budget = config.hubBudget ? budgetHubs(deg, config, input.width, input.height) : null;
+  const budget = input.groupIds || (config.hubBudget ? budgetHubs(deg, config, input.width, input.height) : null);
   /* GS-00b: the budgeted hubs' distinct labels, from the whole drawn graph's titles
      (`input.allTitles`), so a hub panned off screen still keeps the others apart
      (code review L1). */

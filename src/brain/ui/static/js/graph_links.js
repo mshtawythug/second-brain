@@ -1,5 +1,6 @@
 /* GS-01 graph density and scope. Hidden counts refer only to delivered
    endpoints. Caps, client filters and the Workbench lens each act separately. */
+import * as M from "/static/graph_model.js";
 import { el } from "/static/js/dom.js";
 
 export const LINK_CHOICES = [
@@ -52,4 +53,33 @@ export function scopeText(graph, workbench) {
   if (m.truncatedEdges > 0) parts.push(`Graph limit excluded ${links(m.truncatedEdges)}.`);
   if (workbench && parts.length) parts.push("The drawing is partial. Full rankings and diagnostics require a separate check.");
   return parts.join(" ");
+}
+
+export function nodeLegend(legend, drawn, config, colourBy, rootId) {
+  legend.replaceChildren();
+  const nodes = drawn.nodes.filter(n => n.tier !== "group");
+  const edges = drawn.edges.filter(e => e.kind !== "group");
+  const hasGroups = nodes.length !== drawn.nodes.length;
+  const items = M.legendItems({ config, colourBy, nodes, edges,
+    sourceColours: M.sourceColours(nodes), rootId });
+  if (hasGroups) {
+    if (config.plain && !nodes.some(n => n.tier !== "tag")) {
+      items.length = 0;
+      if (nodes.length) items.push({ label: "Tag", swatch: "--paper", ring: "--ink-muted" });
+    }
+    if (drawn.byId.get(rootId)?.tier === "group") {
+      items.push({ label: "Current note’s group", swatch: "--accent" });
+    }
+    items.push({ label: "Group", swatch: "--paper", ring: "--ink-muted" });
+    const total = drawn.edges.reduce((sum, e) => sum + (e.kind === "group" ? e.count : 0), 0);
+    if (total) items.push({ label: links(total) + " grouped", line: "solid" });
+  }
+  for (const item of items) {
+    const row = el("span", "graph-legend-item");
+    const mark = el("span", item.line ? `graph-legend-line is-${item.line}` : "graph-legend-dot");
+    if (item.swatch) mark.dataset.token = item.swatch.slice(2);
+    if (item.ring) mark.dataset.ring = "true";
+    row.append(mark, document.createTextNode(item.label));
+    legend.append(row);
+  }
 }

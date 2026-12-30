@@ -29,7 +29,8 @@ import { icon } from "/static/js/icons.js";
 import { corpusRevision, state, subscribe } from "/static/js/store.js";
 import * as M from "/static/graph_model.js";
 import { createGraphView } from "/static/js/graph_canvas.js";
-import { LINK_CHOICES, hasChoice, linkLegend, scopeText } from "/static/js/graph_links.js";
+import { LINK_CHOICES, hasChoice, nodeLegend, linkLegend, scopeText } from "/static/js/graph_links.js";
+import { mountOverview } from "/static/js/graph_overview.js";
 import { mountGraphList } from "/static/js/graph_list.js";
 import { workbenchMode } from "/static/js/workbench.js";
 
@@ -37,7 +38,8 @@ const VISITED_KEY = "brain-ui-graph-visited";
 const SEARCH_DEBOUNCE_MS = 100;
 const JUMP_ZOOM = 2;
 const KEY_HELP = "Arrow keys move between notes; ] and [ step through the neighbours; "
-  + "Enter opens a note or lists a tag’s notes. + and - zoom, 0 fits, / searches, Escape goes back.";
+  + "Enter opens a note, group or tag list. Shift+Enter or Backspace collapses a member’s group. "
+  + "+ and - zoom, 0 fits, / searches, Escape goes back.";
 
 /* The segmented control's modes, in order; the Workbench registers itself before
    Plain at the bottom of this module. */
@@ -208,7 +210,7 @@ function build() {
   const announcer = el("p", "graph-sr");
   announcer.setAttribute("aria-live", "polite");
   const card = el("div", "graph-card");
-  stage.append(host, legend, notice, status, card, keys, announcer);
+  stage.append(host, legend, notice, status, card, keys);
   const list = el("div", "graph-list");
   /* The stage sits in a body a mode can add panes beside (the Workbench's lens
      rail and inspector, §2.7); hidden with the stage when the List view is open. */
@@ -219,11 +221,15 @@ function build() {
   const linkKey = el("div", "graph-link-legend");
   linkKey.setAttribute("role", "group");
   linkKey.setAttribute("aria-label", "Link legend");
-  root.append(toolbar, linkKey, scope, body, list);
+  const overview = mountOverview({
+    redraw: () => draw({ keepPositions: false }), update: applyFilters,
+    announce: text => { announcer.textContent = text; }, selected: () => state.selectedId,
+  });
+  root.append(toolbar, overview.bar, linkKey, scope, body, list, announcer);
 
-  ui = { root, toolbar, modes, depth, search, count, tiers, sources, unconnected,
+  ui = { root, overview, toolbar, modes, depth, search, count, tiers, sources, unconnected,
     unconnectedLabel, links, scope, linkKey, tags, colour, filtersToggle, filtersBadge, host, legend, notice, status, announcer, card, stage, list, body,
-    listView: mountGraphList(list, { onOpen: openNote, onTag: (id) => {
+    listView: mountGraphList(list, { onGroup: g => overview.toggle(g, "list"), onOpen: openNote, onTag: (id) => {
       if (id) view?.focusNode(id);
       else view?.clearFocus();
       showCard(null);
@@ -255,6 +261,8 @@ function makeView() {
   view = createGraphView(ui.host, {
     view: session.mode,
     onOpen: openNote,
+    onMove: ui.overview.move,
+    onCollapse: id => ui.overview.fold(id),
     onClear: () => { ui.listView.focus(null); showCard(null); },
     onSelect: (id) => { ui.listView.focus(id); showCard(id); hook("onSelect", id); },
     onHover: (id) => hook("onHover", id),
@@ -506,6 +514,7 @@ async function load({ force = false } = {}) {
 }
 
 function setLoading(on) {
+  ui.overview.bar.inert = ui.list.inert = ui.stage.inert = on;
   ui.root.setAttribute("aria-busy", String(on));
   /* Disabling the pressed control drops keyboard focus to <body>; remember it and
      give it back when the load settles (code review L2). */
@@ -521,6 +530,9 @@ function setLoading(on) {
 }
 
 function clearView() {
+  ui.announcer.textContent = "";
+  ui.overview.sync(session.mode, null);
+  showCard(null);
   if (view) view.setGraph({ nodes: [], edges: [], byId: new Map(), meta: {} }, { config: config() });
   ui.legend.replaceChildren();
   ui.scope.textContent = "";
@@ -533,6 +545,7 @@ function clearView() {
 function draw({ keepPositions }) {
   const graph = session.graph;
   buildChips();
+  ui.overview.sync(session.mode, graph);
   if (!graph.nodes.length) {
     clearView();
     setNotice([sentence(["Nothing to draw yet. Add a note or ingest something."])]);
@@ -542,7 +555,7 @@ function draw({ keepPositions }) {
   if (view) {
     view.setFilters(filters());
     view.setStyle({ colourBy: session.colourBy, visited: new Set(readVisited()) });
-    view.setGraph(graph, { config: config(), rootId, keepPositions });
+    if (!ui.overview.enabled()) view.setGraph(graph, { config: config(), rootId, keepPositions });
   }
   applyFilters();
 }
@@ -552,22 +565,29 @@ function filters() {
     showUnconnected: showUnconnected(), tags: M.tagModeOf({ tags: session.tags }, config()) };
 }
 
-function applyFilters() {
+function applyFilters({ focus = null, origin, preserve = false } = {}) {
   if (!ui) return;
   syncChips();
   if (!session.graph || !session.graph.nodes.length) return;
   const f = filters();
-  if (config().plain) { view?.clearFocus(); showCard(null); }
-  if (view) view.setFilters(f);
+  ui.announcer.textContent = "";
+  if (config().plain && !preserve) view?.clearFocus();
+  showCard(null);
   const shown = M.visible(session.graph, f, config());
+  const projection = ui.overview.render(shown);
+  if (projection) {
+    view?.setProjection(projection, config(), state.selectedId, focus || (preserve && ui.listView.tag()));
+    if (origin === "canvas") {
+      ui.host.focus({ preventScroll: true });
+      if (ui.overview.groupFor(focus)?.expanded) showCard(focus);
+    }
+  } else view?.setFilters(f);
   ui.scope.textContent = scopeText(session.graph, session.mode === "workbench");
   const notes = shown.nodes.filter((n) => n.tier !== "tag");
   const edges = shown.edges.filter((e) => e.kind !== "tag");
   const degree = M.degree({ nodes: notes, edges });
   const lines = payloadNotices(session.graph);
-  /* "No notes match these filters." only when a chip actually filters (§2.12);
-     an unlinked corpus draws its nodes and a rooted view keeps its root
-     (graph_model.visible). Link modes and caps can leave only orphans. */
+  // A link mode can leave only orphans even without a chip filter.
   const filtering = config().chips && (session.tiers.size > 0 || session.sources.size > 0);
   const partial = session.mode === "workbench"
     && (session.graph.meta.truncatedNodes > 0 || session.graph.meta.truncatedEdges > 0);
@@ -590,7 +610,7 @@ function applyFilters() {
   const links = edges.length;
   ui.host.setAttribute("aria-label",
     `Graph of ${notes.length} note${notes.length === 1 ? "" : "s"} and ${links} link${links === 1 ? "" : "s"}`);
-  ui.listView.render(shown.nodes, (id) => degree.get(id) || 0);
+  ui.listView.render(shown.nodes, (id) => degree.get(id) || 0, projection?.drawing.groups, preserve);
   restyle(shown);
   hook("render", hookContext(), shown);
   /* The search survives a chip change (GI:2090), re-counted over what is shown. */
@@ -611,17 +631,9 @@ function restyle(shown) {
   if (!session.graph) return;
   const drawn = shown || M.visible(session.graph, filters(), config());
   if (view) view.setStyle({ colourBy: session.colourBy, visited: new Set(readVisited()) });
-  ui.legend.replaceChildren();
-  const rootId = modeSpec().rooted ? session.graph.meta.root || session.rootId : state.selectedId;
-  for (const item of M.legendItems({ config: config(), colourBy: session.colourBy, nodes: drawn.nodes,
-    edges: drawn.edges, sourceColours: M.sourceColours(drawn.nodes), rootId })) {
-    const row = el("span", "graph-legend-item");
-    const mark = el("span", item.line ? `graph-legend-line is-${item.line}` : "graph-legend-dot");
-    if (item.swatch) mark.dataset.token = item.swatch.slice(2);
-    if (item.ring) mark.dataset.ring = "true";
-    row.append(mark, document.createTextNode(item.label));
-    ui.legend.append(row);
-  }
+  const root = modeSpec().rooted ? session.graph.meta.root || session.rootId : state.selectedId;
+  const groups = ui.overview.current();
+  nodeLegend(ui.legend, groups || drawn, config(), session.colourBy, groups?.representative.get(root) || root);
   ui.linkKey.replaceChildren();
   linkLegend(ui.linkKey, session.graph, drawn, ui.links.hidden ? null : linkMode());
   ui.listView.appendPicker(ui.linkKey);
@@ -633,7 +645,8 @@ function applySearch(value, { jump = false } = {}) {
   if (!session.graph) return;
   const shown = M.visible(session.graph, filters(), config());
   const result = M.search(shown.nodes.filter((n) => n.tier !== "tag"), value);
-  if (view) view.setSearch(result);
+  if (jump && result.target) ui.overview.jump(result.target);
+  view?.setSearch(ui.overview.projectMatches(result));
   ui.count.textContent = result.matches ? M.matchCountText(result.count) : "";
   if (jump && result.target && view) {
     ui.listView.focus(result.target);
@@ -653,6 +666,7 @@ function clearSearch() {
 /* ------------------------------------------------------------ open note --- */
 async function openNote(id) {
   if (!id) return;
+  if (id.startsWith("group:")) return ui.overview.toggle(ui.overview.groupFor(id), "canvas");
   if (id.startsWith("tag:")) {
     ui.listView.focus(id);
     view?.focusNode(id);
@@ -673,10 +687,7 @@ function showCard(id) {
   if (!id || !session.graph) return;
   const node = session.graph.byId.get(id) || view?.visibleNodes().find((n) => n.id === id);
   if (!node) { ui.card.toggleAttribute("hidden", true); return; }
-  const button = el("button", "ghost-btn graph-open", node.tier === "tag" ? "List notes" : "Open note");
-  button.type = "button";
-  button.addEventListener("click", () => openNote(id));
-  ui.card.append(el("strong", "graph-card-title", node.title), button);
+  ui.overview.card(ui.card, node, openNote);
 }
 
 /* ------------------------------------------------------- list and modes --- */
@@ -687,6 +698,7 @@ function toggleList() {
 
 function syncList() {
   ui.list.toggleAttribute("hidden", !session.listOpen);
+  if (session.listOpen) ui.listView.reveal();
   ui.body.toggleAttribute("hidden", session.listOpen && Boolean(view));
   const toggleButton = $("graph-list-toggle");
   if (toggleButton) toggleButton.setAttribute("aria-pressed", String(session.listOpen));
