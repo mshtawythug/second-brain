@@ -26,6 +26,14 @@ export function paintEdges(edges, focusOnly, active, focus) {
   });
 }
 
+// Count the resting projection. Hover, search and focus reveal extra strokes
+// only temporarily, and a mixed group crossing is one line.
+export function listOffer(drawing, focusOnly) {
+  const nodes = drawing.nodes.length;
+  const lines = paintEdges(drawing.edges, focusOnly, null, null).length;
+  return nodes > 1500 || lines > 5000 ? { nodes, lines } : null;
+}
+
 /* GS-00: the factor a dense drawing scales its edge alpha by, so 3,000 edges read
    as structure rather than a solid fill. 1 at or below DENSITY_EDGES drawn. */
 export function densityFactor(drawnEdges, base, budget = null) {

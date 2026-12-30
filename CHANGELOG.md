@@ -117,6 +117,10 @@ to `compare/v0.4.0...HEAD`. -->
 
 ### Changed — Graph link choices and coverage
 
+Large drawings offer **Try List**. The button opens the same filtered
+graph as a table and puts keyboard focus on its caption. The note rail
+tries direct neighbours first when fitting up to 24 names around the root.
+
 Search for a visible graph title, press Enter and then `f` to explore its
 Local graph. Use **Expand neighbours** or `e` to bring in another note’s
 links without moving existing notes or changing your Notes selection.

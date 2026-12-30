@@ -34,7 +34,7 @@ import { createGraphView } from "/static/js/graph_canvas.js";
 import { ALL, buildChips, chip, group, mountWhen, syncPressed } from "/static/js/graph_filters.js";
 import { mountLinks, nodeLegend, linkLegend, scopeText } from "/static/js/graph_links.js";
 import { mountOverview } from "/static/js/graph_overview.js";
-import { mountGraphList } from "/static/js/graph_list.js";
+import { mountGraphList, mountListHint } from "/static/js/graph_list.js";
 import { workbenchMode } from "/static/js/workbench.js";
 
 const VISITED_KEY = "brain-ui-graph-visited";
@@ -197,9 +197,10 @@ function build() {
     focus: focusLocal, reset: () => load({ force: true }), invalidate, merge: mergeLocal,
     focusRow: id => ui.listView.focusNote(id),
   });
-  root.append(toolbar, overview.bar, linkKey, scope, navigation.bar, body, list, announcer);
+  const hint = mountListHint(() => { toggleList(); ui.listView.focusCaption(); });
+  root.append(toolbar, overview.bar, linkKey, scope, hint.bar, navigation.bar, body, list, announcer);
 
-  ui = { root, navigation, overview, when, toolbar, modes, depth, search, count, tiers, sources, unconnected,
+  ui = { root, hint, navigation, overview, when, toolbar, modes, depth, search, count, tiers, sources, unconnected,
     unconnectedLabel, links, linkControls, scope, linkKey, tags, colour, filtersToggle, filtersBadge, host, legend, notice, status, announcer, card, stage, list, body,
     listView: mountGraphList(list, { navigation, onGroup: g => overview.toggle(g, "list"), onOpen: openNote, onTag: (id) => {
       if (id) view?.focusNode(id);
@@ -481,11 +482,14 @@ function setLoading(on) {
     session.refocus = null;
     if (target.isConnected && document.activeElement === document.body) target.focus({ preventScroll: true });
   }
+  syncHint();
   if (on) { ui.status.textContent = "Loading the graph…"; setNotice([]); }
   else if (ui.status.textContent === "Loading the graph…") ui.status.textContent = "";
 }
 
 function clearView() {
+  ui.hint.update(null);
+  syncHint();
   ui.navigation.update([]);
   ui.announcer.textContent = "";
   ui.stage.removeAttribute("data-detail");
@@ -594,6 +598,8 @@ function restyle(shown) {
   if (view) view.setStyle({ colourBy: session.colourBy, focusOnly: focusOnly(), visited: new Set(readVisited()) });
   const root = modeSpec().rooted ? session.graph.meta.root || session.rootId : state.selectedId;
   const groups = ui.overview.current();
+  ui.hint.update(M.listOffer(groups || drawn, focusOnly()));
+  syncHint();
   // Both Local and Overview need an unobstructed drawing after expansion.
   ui.stage.toggleAttribute("data-detail", session.mode === "local" || Boolean(groups));
   nodeLegend(ui.legend, groups || drawn, config(), session.colourBy, groups?.representative.get(root) || root);
@@ -665,7 +671,12 @@ function toggleList() {
   syncList();
 }
 
+function syncHint() {
+  ui.hint.sync(session.active && view && session.graph && !session.loading && !session.listOpen);
+}
+
 function syncList() {
+  syncHint();
   ui.navigation.render();
   ui.list.toggleAttribute("hidden", !session.listOpen);
   if (session.listOpen) ui.listView.reveal();
@@ -693,7 +704,7 @@ function onEscape(event) {
   event.preventDefault();
   if (session.query || ui.search.value) { clearSearch(); return; }
   if (view && view.clearFocus()) { showCard(null); return; }
-  if (session.listOpen && view) { session.listOpen = false; syncList(); return; }
+  if (session.listOpen && view) { toggleList(); $("graph-list-toggle").focus(); return; }
   returnToPrevious();
 }
 
@@ -750,7 +761,7 @@ export function showGraphTab(previousTab) {
 
 export function hideGraphTab() {
   session.active = false;
-  if (ui) cancelLoad();
+  if (ui) { cancelLoad(); syncHint(); }
   ui?.when.show(false);
   hook("suspend");
   if (view) view.pause();

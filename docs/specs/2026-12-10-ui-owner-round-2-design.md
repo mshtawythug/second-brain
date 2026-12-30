@@ -1824,8 +1824,9 @@ values. Its density alpha is on derived edges only. On the clique fixture the wr
 
 **PR-U** marks the rail card's owner-scale ruling (the coordinator's "apply the GS-00 budget rules so the
 rail card stays calm at owner scale"). The hub budget, derived density and 1.3x hub names are the
-Workbench's (a 1.7x hub name spanned half the 272 px card on the demo sandbox). Every
-depth-1 neighbour is still named at rest (§2.8), so the budget only thins names past depth 1 at depth 2-3.
+Workbench's (a 1.7x hub name spanned half the 272 px card on the demo sandbox). Direct
+neighbours take the first available slots at rest (§2.8). The hub budget governs
+which farther hubs compete for the remaining space.
 v0.3.0's 0.6 font is 7.2 px, which cannot be read in the card, so the rail draws at 0.9 (10.8 px). Its
 initial fit may zoom up to **2.0** (`RAIL_FIT_MAX_ZOOM`), not 1.0: at 1.0 a 13-note graph was 120 px across
 in a 250 px canvas. Its discs stop growing at zoom 1.0 (`discZoomMax`), so the fit spreads the notes
@@ -1874,9 +1875,9 @@ Node radius `clamp(2 + degree^exp, 2·mult, ceiling·mult)`, times the recency m
   not unreadable labels. Global and Workbench rest at 0.6 (≥3:1), never below 0.5 while the zoom
   opacity allows it (so the phone's fitted zoom still reads, #179 design review), and collision
   culling still thins them; Plain, the stock view, keeps 0.15. **Ruling (the owner's "only the
-  centre is labelled"):** in the rail card and in Local
-  mode every depth-1 neighbour's label is shown at rest at full opacity, subject only to collision
-  culling — a deliberate departure from v0.3.0's resting dim for these two views.
+  centre is labelled"):** in Local and in the rail,
+  direct names that fit at rest are at full opacity. The rail also follows the 24-name
+  limit in §2.8.
   **GS-00 label budget (Global, Plain and, since WB-scale, the Workbench; owner-directed):** only the top-k hubs by degree are labelled
   at rest, k = clamp(⌊canvas w·h / 90,000⌋, 6, 16), from those at or above the view's hub threshold
   (Plain: degree ≥ 1), ties by id. A resting non-hub label is cut at the view's max length (20
@@ -2063,8 +2064,8 @@ Ported from `GI:334-385,880-1000,924-961`; `GS:332-490`.
 
 - Top of the right rail (U2-12), full rail width (18-20rem), with a **drawing area 16rem tall** (the card
   about 26rem; PR-U's design review: a 22rem card left a 194 px canvas) — **ruling:** taller than the
-  old `.graph-outer`'s 250 px (`GS:246-253`) because every depth-1 neighbour is now labelled at rest;
-  the "bigger" the owner asked for is the full-pane Local mode, one button or ⌘G away. The card,
+  old `.graph-outer`'s 250 px (`GS:246-253`) to leave more space for direct names at rest.
+  The "bigger" the owner asked for is the full-pane Local mode, one button or ⌘G away. The card,
   in the Rail view config (§2.5): local graph of the open note, labels with hub boost and collision
   culling, recency sizing, the legend (compact: two tier dots and solid/dashed), drag, ⌘/Ctrl+wheel or
   pinch zoom (a plain wheel scrolls the rail — a wheel that zooms inside a scrolling column is a trap),
@@ -2224,7 +2225,7 @@ in 2.11b.
 | 11 | Hub labels: full, larger, bright | `GI:1434-1440,1884` | Same | GM `labelPlan` | Ported |
 | 12 | Label truncation per view | `GI:159-163,1572,1612-1634` | Same lengths, grapheme-safe | GM truncation | Ported |
 | 13 | Label placement (below, or inside a hub) | `GI:177,1212-1232` | Same | GM placement | Ported |
-| 14 | Label opacity by zoom, resting non-hub dim 0.15 | `GI:1575-1590,1404-1467,1420-1444` | Same in Plain; Global/Workbench rest at 0.6 (ruling 2026-12-25, §2.6: 0.15 was unreadable); rail and Local label every depth-1 neighbour at rest (ruling, §2.6) | GM opacity | Ported (Global/Workbench/rail/Local superseded by the §2.6 rulings) |
+| 14 | Label opacity by zoom, resting non-hub dim 0.15 | `GI:1575-1590,1404-1467,1420-1444` | Same in Plain; Global/Workbench rest at 0.6 (ruling 2026-12-25, §2.6: 0.15 was unreadable); rail and Local prioritize depth-1 neighbours at rest (ruling, §2.6) | GM opacity | Ported (Global/Workbench/rail/Local superseded by the §2.6 rulings) |
 | 15 | Label collision avoidance | — (a §6.3 gap) | Greedy priority culling | GM no overlaps | New |
 | 16 | Hover focus: neighbours kept, others 0.2 | `GI:1255-1298,1469-1495,1604-1640` | Same, `--accent` active links | BT hover pixels | Ported |
 | 17 | Wiki edge solid, alpha per view | `GI:1360-1393` | Same | GM edge styles | Ported |
@@ -2410,14 +2411,18 @@ iterations (a G5 change), and the coordinator decides which.
     prior scores, label the drawing partial and offer retry. Refresh once on a stale graph.
     Later Overview selections report group size and internal and external counts separately
     from per-note strongest relations.
-  - **§2.8, FT-04.** Reserve the rail's 24 neighbour labels for direct links first, then
-    two-hop hubs. Keep focus, hover and resize behavior without changing layout forces.
+  - **§2.8, FT-04.** At rest, reserve up to 24 successful non-root labels for direct links
+    first, then eligible farther hubs and other eligible names. A skipped label costs
+    no slot. Try above as well as below, keeping halos clear of other names and
+    protecting the root and focus rings. Keep hover, keyboard, resize and layout forces.
   - **§§2.11b and 2.14, GS-10–13.** The historical stock graph omitted R2. Backbone and
     the three modes in §2.3 define the new Global parity reference. Plain retains its stock
     appearance and gains search, Tier and Source. Tags start off. Above 20 uses, disclose
     spokes on deliberate focus or expansion. Offer written links at rest with derived and tag
     links on focus, selection or hover. Scale widths by density and canvas area. Suggest List
-    above 5,000 drawn edges or 1,500 nodes. G15 records the G5 exceptions. GS-07 force
+    above 5,000 resting lines or 1,500 nodes in the filtered projection.
+    Try List opens the table and focuses its caption. Transient highlights leave
+    these counts unchanged. G15 records the G5 exceptions. GS-07 force
     changes stay deferred until measured and explicitly reconsidered.
   - **§2.13, GS-08.** The 2,200-document clique fixture is primary. Keep random controls.
     Report server, ready and pan measurements separately with run counts and ranges.

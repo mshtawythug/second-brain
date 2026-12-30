@@ -1739,6 +1739,21 @@ If a label is shortened or omitted, point to the node or focus it with
 the arrow keys for its name. List keeps the full group and note titles.
 The legend and status messages sit outside the Overview drawing.
 
+**Try List.** A drawing with more than 1,500 visible nodes or more than
+5,000 lines at rest offers a shortcut to List. Each collapsed group counts
+as one node. A line between groups counts once, even if it represents
+many links. The totals follow your filters and display choices. Links
+revealed temporarily by pointing to a note do not change the suggestion.
+
+Choose **Try List** to focus the table caption, then Tab to reach its first
+action. You can open List from the toolbar at any size. The canvas stays
+the default where available.
+
+In the Graph view beside a note, up to 24 names can appear around the root
+at rest. Direct neighbours have first choice of space, followed by more
+distant hubs. When a name will not fit, point to the note or move to it
+with the arrow keys.
+
 **Focus a note in Local.** In Global, Plain or Local, type part of a visible
 title in Search graph. Press Enter to reveal the best title match, including
 inside a collapsed group, then press `f`. A tag match alone stays in the search
