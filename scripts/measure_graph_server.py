@@ -145,10 +145,14 @@ def _seed_clique(conn: Any, corpus: CliqueCorpus) -> str:
 
 
 def _report(label: str, times: list[float], body: dict[str, Any], size: int) -> None:
+    groups = ""
+    if "communities" in body:
+        sizes = [group["size"] for group in body["communities"]]
+        groups = f"{len(sizes)} communities, largest {max(sizes, default=0)} of {sum(sizes)}; "
     print(f"{label}: {len(body['nodes'])} nodes, {len(body['edges'])} edges shipped, {size} bytes, "
           f"hidden_derived {body.get('hidden_derived', 'n/a')}, "
           f"truncated_edges {body.get('truncated_edges', 'n/a')}; "
-          f"median {statistics.median(times) * 1000:.0f} ms (min {min(times) * 1000:.0f}, "
+          f"{groups}median {statistics.median(times) * 1000:.0f} ms (min {min(times) * 1000:.0f}, "
           f"max {max(times) * 1000:.0f})")
 
 

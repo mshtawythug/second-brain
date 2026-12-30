@@ -36,16 +36,20 @@ What it decides, in order:
 6. **G14 evidence.** A derived edge's ``evidence`` is an allowlisted summary,
    ``shared_count`` and ``day_delta``, and is omitted entirely from an edge with a
    confidential endpoint unless confidential bodies are served.
+7. **GS-02 communities.** Only unrooted drawings gain group IDs. Membership
+   uses the gated Backbone among delivered documents. Symmetric group counts
+   reflect only links shipped in the requested mode, after both caps.
 
 ``sensitivity`` is an input only; no key or value of it reaches the payload.
 Every count is taken after the gates, so none can count a withheld document.
 """
 from __future__ import annotations
 
-from collections import deque
+from collections import defaultdict, deque
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from heapq import heappush, heapreplace
 from typing import Any, Literal
 
 from ..sensitivity import is_confidential
@@ -108,8 +112,8 @@ def summarise_evidence(raw: Mapping[str, Any] | None) -> dict[str, int]:
     if not raw:
         return {}
     out: dict[str, int] = {}
-    shared = _as_int(raw.get("shared_count"))
-    if shared is not None and shared >= 0:
+    shared = _shared_count(raw)
+    if shared is not None:
         out["shared_count"] = shared
     delta = _as_int(raw.get("day_delta"))
     if delta is not None and 0 <= delta <= 1:
@@ -122,6 +126,11 @@ def _as_int(value: Any) -> int | None:
     if isinstance(value, int) and not isinstance(value, bool):
         return value
     return None
+
+
+def _shared_count(raw: Mapping[str, Any] | None) -> int | None:
+    value = _as_int(raw.get("shared_count")) if raw else None
+    return value if value is not None and value >= 0 else None
 
 
 def _folder(vault_path: str | None) -> str | None:
@@ -152,10 +161,10 @@ def _dedupe(edges: Iterable[GraphEdge], kept: set[str]) -> list[GraphEdge]:
 
 
 def _adjacency(edges: Iterable[GraphEdge]) -> dict[str, set[str]]:
-    adjacency: dict[str, set[str]] = {}
+    adjacency: dict[str, set[str]] = defaultdict(set)
     for e in edges:
-        adjacency.setdefault(e.src_document_id, set()).add(e.dst_document_id)
-        adjacency.setdefault(e.dst_document_id, set()).add(e.src_document_id)
+        adjacency[e.src_document_id].add(e.dst_document_id)
+        adjacency[e.dst_document_id].add(e.src_document_id)
     return adjacency
 
 
@@ -200,7 +209,9 @@ def _wire_shared_count(
             edge, attributes, serve_confidential_bodies=serve_confidential_bodies
         ):
             return 0
-        return summarise_evidence(edge.evidence).get("shared_count", 0)
+        # Ranking needs only the first field of the G14 summary. Avoid
+        # allocating a dictionary for every candidate in a dense clique.
+        return _shared_count(edge.evidence) or 0
     return count
 
 
@@ -209,7 +220,8 @@ def _is_backbone_rule(edge: GraphEdge) -> bool:
 
 
 def _backbone(
-    edges: list[GraphEdge], *, root: str | None, shared_count: SharedCount
+    edges: list[GraphEdge], *, root: str | None, shared_count: SharedCount,
+    adjacency: dict[str, set[str]] | None = None,
 ) -> list[GraphEdge]:
     """``edges`` with R2 thinned to each node's top :data:`BACKBONE_K` (module step 3).
 
@@ -218,24 +230,32 @@ def _backbone(
     degree asc (degree over every gated edge), edge key. Every edge incident to
     ``root`` is kept. Order of the input (sorted by key) is preserved.
     """
-    incident: dict[str, list[GraphEdge]] = {}
-    for e in edges:
-        if _is_backbone_rule(e):
-            incident.setdefault(e.src_document_id, []).append(e)
-            incident.setdefault(e.dst_document_id, []).append(e)
-    if not incident:
+    if not any(_is_backbone_rule(e) for e in edges):
         return edges
-    degree = {node: len(ns) for node, ns in _adjacency(edges).items()}
-
-    def rank(node: str, e: GraphEdge) -> tuple[int, int, tuple[str, str, str, str]]:
-        other = e.dst_document_id if e.src_document_id == node else e.src_document_id
-        return (-shared_count(e), degree[other], _edge_key(e))
-
-    keep: set[tuple[str, str, str, str]] = set()
-    for node, mine in incident.items():
-        chosen = mine if node == root else sorted(mine, key=lambda e: rank(node, e))[:BACKBONE_K]
-        keep.update(_edge_key(e) for e in chosen)
-    return [e for e in edges if not _is_backbone_rule(e) or _edge_key(e) in keep]
+    if adjacency is None:
+        adjacency = _adjacency(edges)
+    degree = {node: len(ns) for node, ns in adjacency.items()}
+    # Input is already sorted by edge key. The index breaks ties identically
+    # without sorting every incident list, or reading an edge's evidence twice.
+    heaps: dict[str, list[tuple[int, int, int]]] = defaultdict(list)
+    keep: set[int] = set()
+    for i, edge in enumerate(edges):
+        if not _is_backbone_rule(edge):
+            keep.add(i)
+            continue
+        count = shared_count(edge)
+        a, b = edge.src_document_id, edge.dst_document_id
+        if root is not None and (a == root or b == root):
+            keep.add(i)
+        for node, other in ((a, b), (b, a)):
+            heap = heaps[node]
+            rank = (count, -degree[other], -i)
+            if len(heap) < BACKBONE_K:
+                heappush(heap, rank)
+            elif rank > heap[0]:
+                heapreplace(heap, rank)
+    keep.update(-index for heap in heaps.values() for _, _, index in heap)
+    return [edges[i] for i in sorted(keep)]
 
 
 def _edge_priority(shared_count: SharedCount) -> Callable[[GraphEdge], tuple[int, float, int]]:
@@ -350,12 +370,16 @@ def build_payload(
     among = [e for e in edges if e.src_document_id in kept_set and e.dst_document_id in kept_set]
     # Mode exclusions count only between shipped nodes. A node the cap dropped
     # takes its hidden edges with it (code review and audit, GS-00 L1 / gap 2).
-    kept_keys = {_edge_key(e) for e in edges} if derived != "all" else set()
-    hidden_derived = 0 if derived == "all" else sum(
-        1 for e in gated
-        if e.link_kind == "derived" and _edge_key(e) not in kept_keys
-        and e.src_document_id in kept_set and e.dst_document_id in kept_set
-    )
+    hidden_derived = 0
+    if derived != "all":
+        # Both sequences are deduplicated. Among is a subset of gated,
+        # so a count difference avoids constructing a second edge-key set.
+        eligible = sum(
+            1 for e in gated
+            if e.link_kind == "derived"
+            and e.src_document_id in kept_set and e.dst_document_id in kept_set
+        )
+        hidden_derived = eligible - sum(e.link_kind == "derived" for e in among)
 
     def check() -> None:
         if checkpoint is not None:
@@ -387,6 +411,20 @@ def build_payload(
             return scope.analyze(workbench_query, revision)
         extra["revision"] = revision
     shipped = sorted(sorted(among, key=_edge_priority(shared_count))[:edge_cap], key=_edge_key)
+    if not rooted:
+        # Import only for global drawings. The score route returns above and
+        # keeps its original revision, independent of the presentation fields.
+        from .graph_communities import communities
+
+        check()
+        backbone = edges if derived == "backbone" else _backbone(
+            gated, root=None, shared_count=shared_count,
+            adjacency=adjacency if derived == "all" else None,
+        )
+        membership, extra["communities"] = communities(kept, backbone, shipped, shared_count)
+        for row in rows[:len(kept)]:
+            row["community"] = membership.get(row["id"])
+        check()
     return {
         **extra,
         "scope": "note" if rooted else "all",

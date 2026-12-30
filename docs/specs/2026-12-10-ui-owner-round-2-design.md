@@ -1707,6 +1707,15 @@ GET /api/notes/{id}/graph?depth=1..3 ─┴ graph_payload.build_payload ─▶  
   `derived_mode` identifies the mode. `hidden_derived` counts mode omissions between shipped
   nodes only. `truncated_nodes` counts omitted nodes in scope. `truncated_edges` counts all
   missing post-mode edges in scope, including those lost to the node cap.
+  **GS-02.** In unrooted graphs only, partition the delivered documents using
+  the authorized Backbone restricted to these IDs, before the edge cap.
+  Identical document sets on the same snapshot share membership across modes.
+  Group IDs start at zero. A structural neighbor with zero affinity still counts
+  toward hub degree. A document with only zero-weight neighbors gets its own group.
+  Documents without neighbors have null membership. Count each shipped crossing
+  once at each end. Distinct written directions, link kinds and derived rules
+  count separately. Suppress empty counts. The client must recalculate visible
+  totals and hubs after filtering. See the [grouping plan](../plans/2026-12-29-document-communities.md).
   Local uses Backbone. **Workbench requests `?derived=all`** and ranks only the delivered view
   under its current filters. A limit warning qualifies both diagnostics and rankings (§2.7).
   At ≥1280 px,
@@ -1739,7 +1748,9 @@ GET /api/notes/{id}/graph?depth=1..3 ─┴ graph_payload.build_payload ─▶  
 {"scope": "all", "root": null, "depth": null,
  "nodes": [{"id": "…", "title": "Synthetic note", "tier": "vault", "source": null,
             "content_type": "note", "folder": "projects", "tags": ["planning"],
-            "date": "2026-11-02", "distance": null}],
+            "date": "2026-11-02", "distance": null, "community": 0}],
+ "communities": [{"id": 0, "size": 18, "hub_ids": ["…", "…"],
+                  "edge_counts": [{"to": 1, "n": 2}]}],
  "edges": [{"src": "…", "dst": "…", "kind": "wiki"},
            {"src": "…", "dst": "…", "kind": "derived", "rule": "shared_participant", "weight": 0.4,
             "evidence": {"shared_count": 3}}],

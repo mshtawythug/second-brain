@@ -372,3 +372,47 @@ def test_workbench_read_boundary(
     assert capped.get(SCORE, params=query).status_code == 200
     assert checks == [("5s",)]
     assert test_db.execute("SHOW statement_timeout").fetchone() == before
+
+
+def test_only_unrooted_drawings_need_communities(
+    capped: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from brain.ui import graph_communities
+
+    payload = _get(capped, ALL)
+    assert payload["communities"]
+
+    def forbidden(*args: Any, **kwargs: Any) -> None:
+        pytest.fail("a rooted request or a Workbench score ran community detection")
+
+    monkeypatch.setattr(graph_communities, "communities", forbidden)
+    assert "communities" not in _get(capped, f"/api/notes/{_k(1)}/graph?depth=1&derived=all")
+    response = capped.get(SCORE, params=_query(payload))
+    assert response.status_code == 200 and "communities" not in response.json()
+
+
+@pytest.mark.parametrize("mode", ["backbone", "all", "strong"])
+def test_communities_disregard_drafts_and_withheld_evidence(
+    capped: TestClient, test_db: psycopg.Connection[Any], tmp_path: Path,
+    fake_embedder: Any, mode: str,
+) -> None:
+    _seal(test_db, _k(1))
+    test_db.execute("UPDATE documents SET draft = TRUE WHERE id = %s", (_k(6),))
+    titles = _client(test_db, tmp_path, fake_embedder, serve_confidential_titles=True,
+                     serve_confidential_bodies=False)
+    bodies = _client(test_db, tmp_path, fake_embedder, serve_confidential_titles=True)
+    path = f"/api/graph?derived={mode}"
+    strict = _get(capped, path)
+    partial = _get(titles, path)
+    complete = _get(bodies, path)
+    assert _k(1) not in str(strict)
+    assert _k(6) not in str((strict, partial, complete))
+    assert any(g["hub_ids"] == [_k(1)] for g in partial["communities"])
+    assert all(g["hub_ids"] != [_k(1)] for g in complete["communities"])
+    test_db.execute(
+        """UPDATE derived_links SET evidence = '{"shared_count":0}'
+           WHERE src_document_id = %s""", (_k(1),),
+    )
+    assert _get(capped, path) == strict
+    assert _get(titles, path) == partial
+    assert _get(bodies, path)["communities"] != complete["communities"]
