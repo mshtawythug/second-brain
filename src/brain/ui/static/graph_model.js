@@ -16,7 +16,7 @@
  */
 import { overviewLabels } from "/static/graph_detail.js";
 import { communitiesOf } from "/static/overview_model.js";
-import { boxTouchesDisc, discGrid, fitLabelStart, fitTitle, hubLabels, truncate } from "/static/graph_labels.js";
+import { boxTouchesDisc, discGrid, fitLabelStart, fitTitle, hubLabels, railSlot, truncate } from "/static/graph_labels.js";
 
 /* The label text (cuts, the hubs' distinct labels) is graph_labels.js's (GS-00b);
    these names stay importable from here. */
@@ -47,8 +47,8 @@ export const VIEW_CONFIGS = Object.freeze({
     radiusMult: 1, radiusExp: 0.5, radiusCeil: 10, hubThreshold: 6, hubLabelMult: 1.3,
     labelMax: 30, fontSize: RAIL_FONT_SIZE, opacityScale: 1, wikiAlpha: 1,
     labelNeighbours: true, restingAlpha: 1, restingFloor: 0, plain: false, tagNodes: false,
-    /* PR-U (owner scale, coordinator ruling): every depth-1 neighbour is still
-       named at rest (§2.6), but at depth 2-3 only the top-k hubs past depth 1 are,
+    /* PR-U (owner scale, coordinator ruling): direct names get first choice
+       of available slots at rest (§2.6), then the budgeted hubs,
        and derived edges thin by count, so a hub's card stays calm. */
     hubBudget: true, densityAlpha: "derived",
     /* PR-U (§2.5): hub names at 1.3x (1.7x spans half the card); font 0.9, as 0.6 is
@@ -368,7 +368,7 @@ export function nodeColour(node, ctx) {
   return { fill: node.tier === "ingested" ? "--tier-ingested" : "--tier-vault", ring: null };
 }
 
-export { DENSITY_EDGES, MIN_EDGE_ALPHA, EDGE_DIM, STRONG_EDGE, densityFactor, edgeStyle, edgeLook, edgeBudget, paintEdges, paintKind, hubCutoff } from "/static/graph_edges.js";
+export { DENSITY_EDGES, MIN_EDGE_ALPHA, EDGE_DIM, STRONG_EDGE, densityFactor, edgeStyle, edgeLook, edgeBudget, listOffer, paintEdges, paintKind, hubCutoff } from "/static/graph_edges.js";
 
 /* The legend names every colour in use and says what solid and dashed mean —
    the explanation the owner found missing. */
@@ -486,8 +486,11 @@ export function labelPlan(input) {
   if (input.overview) return overviewLabels(input);
   const scene = labelScene(input);
   const placed = [];
+  const railRest = scene.config.name === "rail" && !scene.activeId;
+  let remaining = 24;
   let litNamed = 0;
   for (const { n, r: rk, d } of labelRanked(input, scene)) {
+    if (railRest && !remaining) break;
     if (scene.budget && rk === 6) continue;
     if (rk === 2 && litNamed >= scene.litCap) continue;
     const hub = scene.hubOf(n.id, d);
@@ -498,6 +501,7 @@ export function labelPlan(input) {
     if (!slot) continue;
     placed.push({ id: n.id, text: look.text, alpha, hub, ink: look.ink, subject: look.isSubject,
       size: look.size, weight: look.weight, inside: look.inside, ...slot });
+    if (railRest && rk > 1) remaining--;
     if (rk === 2) litNamed += 1;
   }
   return placed;
@@ -549,7 +553,7 @@ function labelScene(input) {
      all, so a pan or zoom does not change which names it shows. */
   const litShown = lensLit ? lensLit.size
     : activeId ? input.nodes.filter((n) => lit.has(n.id)).length : 0;
-  const keepOut = [lensLit ? subject : null, hoveredId, focusedId]
+  const keepOut = [lensLit || config.name === "rail" ? subject : null, hoveredId, focusedId]
     .filter((id, i, all) => id && all.indexOf(id) === i && positions.has(id))
     .map((id) => ({ id, ...positions.get(id) }));
   return {
@@ -560,7 +564,7 @@ function labelScene(input) {
     /* Air only when more is lit than can be named: a small lens (or a small
        neighbourhood) still names every lit note (PR-T design review M1). */
     crowded: (lensLit !== null || hoverCapped) && litShown > hubK,
-    discs: discGrid(input.nodes, positions),
+    discs: discGrid(input.nodes, positions, config.name === "rail" ? 16 : undefined),
   };
 }
 
@@ -657,6 +661,10 @@ function labelSlot(n, rk, hub, look, input, scene, placed) {
   });
   const keptOut = (b) => scene.keepOut.some((c) => c.id !== n.id && boxTouchesDisc(b, c, KEEP_OUT_PAD));
   const below = at(inside ? p.y : p.y + p.r + LABEL_GAP);
+  if (scene.config.name === "rail") {
+    const above = at(p.y - p.r - LABEL_GAP - size);
+    return railSlot(n.id, p, inside ? [below] : [below, above], input, scene, placed, rk);
+  }
   /* A label that would overlap one already placed is skipped (§2.6). */
   if (!clearOfLabels(below)) return null;
   const blocked = keptOut(below);
@@ -665,7 +673,7 @@ function labelSlot(n, rk, hub, look, input, scene, placed) {
      review m6), so it moves above its node when that slot is clear (design n3).
      If it is not, the label is culled, except for the labels the owner asked to
      always see: the hovered/focused node, the root, the active node's
-     neighbours, the depth-1 neighbours the rail and Local label (§2.6 ruling)
+     neighbours, the depth-1 neighbours Local labels (§2.6 ruling)
      and hubs, which keep the below slot. The keep-out discs (the lens subject's
      ring, the hovered/focused node) exempt no one: a label crossing one moves
      above, and is culled when that slot crosses one too. */

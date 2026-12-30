@@ -8,7 +8,7 @@
  * WHAT IT DRAWS. The local graph of the open note in the Rail view config
  * (graph_model.VIEW_CONFIGS.rail, §2.5), on the same canvas renderer as the Graph
  * tab (graph_canvas.js): labels with hub boost and collision culling, every
- * depth-1 neighbour named at rest (§2.6 ruling), recency sizing, hover highlight
+ * depth-1 neighbour considered first at rest (§2.6 ruling), recency sizing, hover highlight
  * and tooltip, drag, ⌘/Ctrl+wheel or pinch zoom (a plain wheel scrolls the rail:
  * a wheel that zooms inside a scrolling column is a trap), click to open. Above
  * the canvas: "Search graph…" and the four buttons, which open Graph tab modes

@@ -204,7 +204,8 @@ Update this register with stable PR numbers, tested SHAs, review evidence, measu
 - [x] S2b.6 — Verify [GS-04 graph detail](../plans/2026-12-29-graph-detail.md). #240 passed isolated verification on f642d38a. The 80% floor at fit held across width and font checks on Python 3.11 and 3.12 after adding a compact label variant. Keep shared deployment and live verification open for final acceptance.
 - [x] S2b.7 — Verify [GS-12 edge density](../plans/2026-12-29-graph-edge-density.md). #241 passed isolated verification on bc73218a. The focus-only display preserves camera, scope and tag limits. Dense background lines remain deliberately faint.
 - [x] S2b.8 — Verify [GS-05 graph recency](../plans/2026-12-29-graph-recency-and-local-expansion.md). #242 passed isolated verification on c6d785f9. Date and hub checks passed, including two-row controls at 1280 px on the revised head.
-- [ ] S2b.9 — Verify [GS-06 Local navigation](../plans/2026-12-29-graph-recency-and-local-expansion.md). Check title jump, exact Focus target, union budgets, stable pinned positions, stale data and denied roots before GS-13.
+- [x] S2b.9 — Verify [GS-06 Local navigation](../plans/2026-12-29-graph-recency-and-local-expansion.md). #243 passed isolated package checks at 0e1b0a10. Title jump, Focus target, union budgets, camera and pin stability, stale data and refusal checks passed.
+- [ ] S2b.10 — Verify [GS-13 List guidance and FT-04 rail labels](../plans/2026-12-30-graph-list-and-rail.md) on the merged package. Keep GS-07 deferred. Carry the documented server and dense drawing performance exceptions to release acceptance.
 - [ ] S2b — Graph owners complete G2 and G3 in dependency order. Record FT-02, FT-04 and any deferred thresholds. Resume at P1.
 - [ ] S3 — Watcher and GWS close P1, E1, E2 and P2 or record reviewed decisions. Resume at R1.
 - [ ] S4 — Reader owners resolve R1–R4, including each waiver and its rationale. Resume at F1.

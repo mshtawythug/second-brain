@@ -18,9 +18,30 @@ const PAGE = 50;
 const COLUMNS = [["Title", ""], ["Folder", "graph-col-wide"], ["Tier", ""],
   ["Source", "graph-col-wide"], ["Links", ""], ["Date", "graph-col-date"]];
 
+// Keep one action throughout filter updates so it can retain keyboard focus.
+export function mountListHint(onOpen) {
+  const bar = el("div", "graph-list-hint");
+  const text = el("span");
+  const button = el("button", "ghost-btn graph-try-list");
+  button.type = "button";
+  withIcon(button, "list", "Try List");
+  button.addEventListener("click", () => { if (!bar.hidden) onOpen(); });
+  bar.append(text, button);
+  return {
+    bar,
+    update(counts) {
+      const format = (n, noun) => n.toLocaleString("en-US") + " " + noun + (n === 1 ? "" : "s");
+      text.textContent = counts
+        ? `Large graph · ${format(counts.nodes, "node")} · ${format(counts.lines, "line")} at rest` : "";
+    },
+    sync(available) { bar.toggleAttribute("hidden", !available || !text.textContent); },
+  };
+}
+
 export function mountGraphList(host, { onOpen, onTag, onGroup, navigation }) {
   const table = el("table", "graph-table");
   table.append(el("caption", "graph-table-caption", "Notes in the graph, most linked first"));
+  table.caption.tabIndex = -1;
   const head = el("thead");
   const headRow = el("tr");
   for (const [name, className] of COLUMNS) {
@@ -144,6 +165,10 @@ export function mountGraphList(host, { onOpen, onTag, onGroup, navigation }) {
   });
 
   return {
+    focusCaption() {
+      table.caption.focus();
+      table.caption.scrollIntoView({ block: "nearest" });
+    },
     focusNote(id) {
       focus(id);
       const index = rows.findIndex(item => item.node?.id === id);

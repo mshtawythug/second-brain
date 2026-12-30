@@ -140,29 +140,78 @@ export function fitLabelStart(label, size, measure, room) {
 /* A uniform grid over the node discs, so the label-on-disc test stays O(labels)
    rather than O(labels × nodes) at 3,000 nodes. */
 const DISC_CELL = 64;
-export function discGrid(nodes, positions) {
+export function discGrid(nodes, positions, cell = DISC_CELL) {
   const cells = new Map();
   const key = (cx, cy) => `${cx},${cy}`;
   for (const n of nodes) {
     const p = positions.get(n.id);
     if (!p) continue;
-    for (let cx = Math.floor((p.x - p.r) / DISC_CELL); cx <= Math.floor((p.x + p.r) / DISC_CELL); cx++) {
-      for (let cy = Math.floor((p.y - p.r) / DISC_CELL); cy <= Math.floor((p.y + p.r) / DISC_CELL); cy++) {
+    for (let cx = Math.floor((p.x - p.r) / cell); cx <= Math.floor((p.x + p.r) / cell); cx++) {
+      for (let cy = Math.floor((p.y - p.r) / cell); cy <= Math.floor((p.y + p.r) / cell); cy++) {
         const k = key(cx, cy);
         if (!cells.has(k)) cells.set(k, []);
         cells.get(k).push({ id: n.id, ...p });
       }
     }
   }
-  const touches = (b, c) => boxTouchesDisc(b, c, 0);
-  return {
-    hits(box, ownId) {
-      for (let cx = Math.floor(box.x0 / DISC_CELL); cx <= Math.floor(box.x1 / DISC_CELL); cx++) {
-        for (let cy = Math.floor(box.y0 / DISC_CELL); cy <= Math.floor(box.y1 / DISC_CELL); cy++) {
-          for (const c of cells.get(key(cx, cy)) || []) if (c.id !== ownId && touches(box, c)) return true;
+  // Search only intersecting cells. A disc spanning two cells contributes
+  // once. Ordinary graph labels stop on the first contact.
+  function cost(box, ownId, text, limit, direct) {
+    let total = 0;
+    const scored = text && new Set();
+    for (let cx = Math.floor(box.x0 / cell); cx <= Math.floor(box.x1 / cell); cx++) {
+      for (let cy = Math.floor(box.y0 / cell); cy <= Math.floor(box.y1 / cell); cy++) {
+        for (const c of cells.get(key(cx, cy)) || []) {
+          if (c.id === ownId || !boxTouchesDisc(box, c, 0)) continue;
+          if (!text) return 1;
+          if (scored.has(c.id)) continue;
+          scored.add(c.id);
+          // Avoid covering a centre first, then text across a disc, then halo contact.
+          const centre = c.x >= text.x0 && c.x <= text.x1 && c.y >= text.y0 && c.y <= text.y1;
+          if (centre && direct?.has(c.id)) return limit;
+          total += centre ? 5 : boxTouchesDisc(text, c, 0) ? 3 : 1;
+          if (total >= limit) return total;
         }
       }
-      return false;
-    },
-  };
+    }
+    return total;
+  }
+  return { cost, hits: (box, id) => cost(box, id, null, 1) > 0 };
+}
+
+// A rail name can sit above or below its own disc, sliding only while the
+// disc's centre still points into the text. Reserve both 2px half-halos.
+export function railSlot(id, point, slots, input, scene, placed, rank) {
+  const { x, y, r } = point;
+  const { width = Infinity, height = Infinity } = input;
+  if (x + r <= 0 || y + r <= 0 || x - r >= width || y - r >= height) return null;
+  // A direct label may graze a peer but must leave its centre visible.
+  // Stop before covering three discs with letters (3 × 3) or two centres
+  // (2 × 5). A farther name needs a completely clear slot.
+  let fallback = null, cost = rank > 3 ? 1 : rank === 3 ? 9 : Infinity;
+  // Start at the usual gap on both sides. Try up to one line farther
+  // from the disc only if no closer option has cleared every obstacle.
+  const candidates = slots.length === 1 ? slots : [0, 4, 8, 12].flatMap(gap => slots.map(b => {
+    const dy = b.y > y ? gap : -gap;
+    return { ...b, y: b.y + dy, y0: b.y0 + dy, y1: b.y1 + dy };
+  }));
+  for (const box of candidates) {
+    if (box.y0 < 2 || box.y1 > height - 2) continue;
+    const half = (box.x1 - box.x0) / 2;
+    const shift = Math.min(40, Math.max(0, half - 2));
+    const offsets = slots.length === 1 ? [0] : [0, -shift / 3, shift / 3, -shift * 2 / 3, shift * 2 / 3, -shift, shift];
+    for (const dx of offsets) {
+      const b = { ...box, x: box.x + dx, x0: box.x0 + dx, x1: box.x1 + dx };
+      if (dx && (b.x0 > x || b.x1 < x)) continue;
+      if (b.x0 < 2 || b.x1 > width - 2) continue;
+      if (placed.some(a => b.x1 + 4 > a.x0 && a.x1 + 4 > b.x0
+          && b.y1 + 4 > a.y0 && a.y1 + 4 > b.y0)) continue;
+      if (scene.keepOut.some(c => c.id !== id && boxTouchesDisc(b, c, 8))) continue;
+      const halo = { x0: b.x0 - 2, x1: b.x1 + 2, y0: b.y0 - 2, y1: b.y1 + 2 };
+      const score = scene.discs.cost(halo, id, b, cost, rank === 3 ? input.depth1 : null);
+      if (!score) return b;
+      if (score < cost) { fallback = b; cost = score; }
+    }
+  }
+  return fallback;
 }
