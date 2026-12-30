@@ -16,7 +16,7 @@ import yaml
 from .derived_links.fence import replace_fence, strip_fence
 from .export import _EXPORT_OWNED_FRONTMATTER_KEYS, _build_frontmatter, _DocumentForExport
 from .frontmatter import dump_frontmatter, parse_frontmatter
-from .mirror_journal import Baseline, MirrorError, digest, path_key
+from .mirror_journal import Baseline, MirrorError, MirrorScannerError, digest, path_key
 
 _OWNED = _EXPORT_OWNED_FRONTMATTER_KEYS | {"summary"}
 
@@ -136,11 +136,9 @@ def observe(root: Path, relative: str) -> File | None:
         return File(raw, info, fields, body)
     except FileNotFoundError:
         return None
-    except yaml.YAMLError as exc:
-        error = MirrorError()
-        error.parse_error = type(exc).__name__
-        raise error from None
-    except (OSError, ValueError, RuntimeError):
+    except yaml.scanner.ScannerError:
+        raise MirrorScannerError() from None
+    except (yaml.YAMLError, OSError, ValueError, RuntimeError):
         raise MirrorError() from None
 
 

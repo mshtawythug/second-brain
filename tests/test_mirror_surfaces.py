@@ -248,3 +248,97 @@ def test_connect_rechecks_target_after_acquiring_source_guard(
     assert test_db.execute(
         "SELECT status FROM link_suggestions WHERE id=%s", (sid,),
     ).fetchone() == ("pending",)
+
+
+@pytest.mark.parametrize("command", ["api", "cli", "alias", "nested", "casefold"])
+def test_configured_missing_root_is_not_a_fresh_snapshot(
+    test_db: psycopg.Connection[Any], mirror: tuple[str, Path], tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, command: str,
+) -> None:
+    from brain.vault.export import export_vault
+
+    _, path = mirror
+    old = path.read_bytes()
+    root = tmp_path / "missing"
+    alias = tmp_path / "alias"
+    alias.symlink_to(root, target_is_directory=True)
+    monkeypatch.setenv("BRAIN_VAULT_PATH", str(root))
+    if command == "api":
+        result = export_vault(test_db, vault_path=root, force=True)
+        assert not result.written and "mirror_conflict" in str(result.errors)
+    else:
+        args = ["vault", "export", "--force"]
+        targets = {"alias": alias, "nested": root / "child", "casefold": tmp_path / "MISSING"}
+        if command in targets:
+            args.extend(["--to", str(targets[command])])
+        cli_result = CliRunner().invoke(app, args)
+        assert cli_result.exit_code == 1 and "mirror_conflict" in cli_result.output
+    assert not root.exists() and path.read_bytes() == old
+    fresh = tmp_path / "verified-snapshot"
+    exported = CliRunner().invoke(app, ["vault", "export", "--force", "--to", str(fresh)])
+    assert exported.exit_code == 0, exported.output
+    assert (fresh / path.relative_to(tmp_path)).is_file()
+    assert not root.exists() and path.read_bytes() == old
+
+
+def test_mirror_diagnostics_ignore_exception_payloads(
+    test_db: psycopg.Connection[Any], mirror: tuple[str, Path], tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    from brain.vault.derived_links.fence import rewrite_derived_fences
+    from brain.vault.export import export_vault
+
+    poisoned = Pending()
+    for key in ("parse_error", "message", "code"):
+        monkeypatch.setattr(poisoned, key, PRIVATE, raising=False)
+
+    def fail(*args: Any, **kwargs: Any) -> None:
+        raise poisoned
+
+    monkeypatch.setattr(mirrors, "bulk", fail)
+    monkeypatch.setattr(mirrors, "secondary", fail)
+    result = export_vault(test_db, vault_path=tmp_path, force=True)
+    assert not rewrite_derived_fences(test_db, {mirror[0]}, vault_path=tmp_path)
+    assert PRIVATE not in caplog.text and "Pending" in caplog.text
+    assert result.errors == [f"{Pending.code}: {Pending.message}"]
+
+
+@pytest.mark.parametrize("apply", [False, True])
+@pytest.mark.parametrize("change", ["none", "edited", "moved", "foreign", "stale"])
+def test_interrupted_publication_is_never_offered_for_pruning(
+    test_db: psycopg.Connection[Any], mirror: tuple[str, Path], tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, apply: bool, change: str,
+) -> None:
+    from brain.ingest import apply_tags
+    from brain.vault import mirror_files, mirror_journal
+    from brain.vault.delete import delete_document
+
+    doc_id, path = mirror
+
+    def interrupt(*args: Any, **kwargs: Any) -> None:
+        raise OSError("simulated interruption")
+
+    with monkeypatch.context() as patch, pytest.raises(Pending):
+        patch.setattr(mirror_files, "install", interrupt)
+        if change == "stale":
+            apply_tags(test_db, doc_id, add=["pending"], vault_root=tmp_path)
+        else:
+            delete_document(test_db, document_id=doc_id, vault_root=tmp_path, graph_syncer=None)
+    if change == "foreign":
+        path.write_text(path.read_text().replace(doc_id, "a12abcde-1010-4321-abcd-123456abcdef"))
+    if change == "edited":
+        path.write_bytes(path.read_bytes() + b"manual edit")
+    if change in {"moved", "stale"}:
+        path = path.rename(path.with_name("moved.md"))
+    before = path.read_bytes()
+    args = ["vault", "prune-orphans"]
+    if change == "stale":
+        args.append("--include-stale")
+        from brain.vault.export import export_vault
+        fresh = tmp_path / "fresh"
+        snapshot = export_vault(test_db, vault_path=fresh, force=True)
+        assert snapshot.errors and not snapshot.written
+    result = CliRunner().invoke(app, args + (["--apply"] if apply else []))
+    assert result.exit_code == 1 and "mirror_conflict" in result.output
+    assert path.name not in result.output and "would delete" not in result.output
+    assert path.read_bytes() == before and mirror_journal.pending(test_db, doc_id)

@@ -84,7 +84,7 @@ from .derived_links.fence import rewrite_derived_fences, strip_fence
 from .frontmatter import body_hash, dump_frontmatter, parse_frontmatter
 from .link_rewrite import rewrite_vault_links
 from .links import ParsedLink, parse_wiki_links
-from .mirror_journal import MirrorError
+from .mirror_journal import MirrorError, mirror_report
 from .resolver import resolve_link, title_collisions
 
 if TYPE_CHECKING:
@@ -257,7 +257,7 @@ def sync_vault(
                 secret_guard=secret_guard,
             )
         except MirrorError as exc:
-            report.errors.append((Path("withheld"), f"{exc.code}: {exc.message}"))
+            report.errors.append((Path("withheld"), mirror_report(type(exc).__name__)))
             continue
         except _SyncError as e:
             report.errors.append((walked_file.abs_path, str(e)))
@@ -437,7 +437,7 @@ def sync_one_file(
             secret_guard=secret_guard,
         )
     except MirrorError as exc:
-        report.errors.append((Path("withheld"), f"{exc.code}: {exc.message}"))
+        report.errors.append((Path("withheld"), mirror_report(type(exc).__name__)))
         return report
     except _SyncError as e:
         report.errors.append((walked.abs_path, str(e)))

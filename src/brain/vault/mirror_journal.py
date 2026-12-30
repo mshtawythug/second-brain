@@ -16,13 +16,16 @@ from ..errors import BrainError
 
 
 class MirrorError(BrainError):
-    parse_error: str | None = None
     code = "mirror_conflict"
     status = 409
     message = "The mirror changed or is unavailable. Review both copies before editing."
 
     def __init__(self) -> None:
         super().__init__(self.message)
+
+
+class MirrorScannerError(MirrorError):
+    """The YAML scanner rejected a file. Never retain the parser diagnostics."""
 
 
 class Pending(MirrorError):
@@ -46,6 +49,13 @@ class Withheld(MirrorError):
     code = "body_withheld"
     status = 403
     message = "This document is withheld."
+
+
+def mirror_report(class_name: str) -> str:
+    """Map a class name to fixed public copy without consulting instance fields."""
+    known = (Pending, ProtectionPending, Unavailable, Withheld)
+    kind = next((cls for cls in known if cls.__name__ == class_name), MirrorError)
+    return f"{kind.code}: {kind.message}"
 
 
 @dataclass(frozen=True)

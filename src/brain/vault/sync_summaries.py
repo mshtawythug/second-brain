@@ -204,6 +204,7 @@ def sync_summaries(
     the loop continues so a single bad file doesn't halt the run.
     """
     from . import mirrors
+    from .mirror_journal import mirror_report
 
     report = SyncSummariesReport()
 
@@ -213,10 +214,7 @@ def sync_summaries(
         if not target.is_file():
             report.missing_file += 1
             _logger.warning(
-                "sync-summaries: vault_path missing for %s at %s; "
-                "run `brain vault export --force` to recreate",
-                row.id,
-                target,
+                "A managed copy is missing. Check for moves and compare the paired backup."
             )
             continue
 
@@ -254,7 +252,7 @@ def sync_summaries(
                 wrote = _rewrite_with_summary(target, row.summary)
         except mirrors.MirrorError as failure:
             report.errored += 1
-            report.errors.append(f"{failure.code}: {failure.message}")
+            report.errors.append(mirror_report(type(failure).__name__))
             continue
         except (OSError, yaml.YAMLError, ValueError) as exc:
             report.errored += 1

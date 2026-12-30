@@ -126,7 +126,9 @@ Stop publishing until the file and links have been reconciled.
 This change needs migration 033 and coordinated versions of all writers.
 Review the [upgrade and recovery steps](docs/cli-reference.md#managed-mirror-recovery)
 before installing. The legacy tag flag `--regenerate-file` cannot recover a
-missing mirror that may have moved.
+missing mirror that may have moved. Orphan cleanup now checks pending
+operations and revalidates the file under a lock before removal. A stale
+copy needs a distinct matching current mirror.
 
 ### Fixed — Changes to an open note
 

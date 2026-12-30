@@ -2193,25 +2193,12 @@ def _report_mirror_drift(
     lines = [_DoctorLine(f"vault drift     drift detected ({counters})", fg="yellow")]
     remedies: list[str] = []
     if summary.rows_with_null_vault_path:
-        # BOTH commands are required and the parenthetical is load-bearing:
-        # `export --force` alone is a NO-OP for the common orphan shape, because
-        # export skips a file whose on-disk hash already matches the row — and it
-        # never writes `vault_path` back at all. Only `vault sync` (file → DB)
-        # sets the column. Without the reason, a user who sees "wrote 0 file(s)"
-        # reasonably stops at the first command.
-        lines.append(
-            _DoctorLine(
-                "                — `brain vault export --force` then "
-                "`brain vault sync` to repair NULL vault_path (BOTH: export "
-                "writes the file, sync writes the path back)",
-                fg="yellow",
-            )
+        remedy = (
+            "Back up both stores. Export only to a vacant location, then review "
+            "before running `brain vault sync` to record the path."
         )
-        remedies.append(
-            "`brain vault export --force` then `brain vault sync` to repair "
-            "NULL vault_path (both commands: export writes the file, sync "
-            "writes the path back)"
-        )
+        lines.append(_DoctorLine(f"                — {remedy}", fg="yellow"))
+        remedies.append(remedy)
     if summary.orphan_files:
         lines.append(
             _DoctorLine(
@@ -2222,34 +2209,18 @@ def _report_mirror_drift(
         )
         remedies.append("`brain vault prune-orphans` to inspect orphan files (dry-run)")
     if summary.ghost_rows:
-        lines.append(
-            _DoctorLine(
-                "                — `brain vault export --force` to recreate "
-                "missing files (or `brain rm <id>` per ghost)",
-                fg="yellow",
-            )
+        remedy = (
+            "Check for moved files. Compare the paired backup before restoring a missing copy."
         )
-        remedies.append(
-            "`brain vault export --force` to recreate missing files "
-            "(or `brain rm <id>` per ghost)"
-        )
+        lines.append(_DoctorLine(f"                — {remedy}", fg="yellow"))
+        remedies.append(remedy)
     if summary.clobbered_mirrors:
-        # Deliberately NOT prune-orphans: the file sits at a live row's
-        # vault_path, so deleting it destroys that row's mirror. Rewriting the
-        # file from its owning row is the only non-destructive repair.
-        lines.append(
-            _DoctorLine(
-                "                — `brain vault export --force` to rewrite "
-                "clobbered mirrors from their owning row (do NOT "
-                "`prune-orphans` — the file belongs to a live row)",
-                fg="yellow",
-            )
+        remedy = (
+            "Pause sync and publication. Preserve both copies and verify the owner "
+            "against the paired backup. Do not prune or overwrite disputed files."
         )
-        remedies.append(
-            "`brain vault export --force` to rewrite clobbered mirrors from "
-            "their owning row (do NOT prune-orphans — the file belongs to a "
-            "live row)"
-        )
+        lines.append(_DoctorLine(f"                — {remedy}", fg="yellow"))
+        remedies.append(remedy)
     report.record(
         _DoctorCheck(
             check="vault drift",
@@ -6415,8 +6386,9 @@ def vault_prune_orphans(
     Default behavior (no ``--apply``) is a dry-run: each candidate is
     printed as ``would delete: <path>`` and a final summary reports the
     count plus the hint to re-run with ``--apply``. With ``--apply`` each
-    file is :py:meth:`Path.unlink`'d and the line becomes
-    ``deleted: <path>``.
+    file is checked again before removal. A disputed file or pending
+    operation stops the command. Earlier deletions can already have
+    completed. Stale files require a distinct matching current copy.
 
     The command refuses to run if ``<vault>/_ingested`` is missing
     (exit code 2) — that's a fresh / mis-configured vault, and walking it
@@ -6438,39 +6410,36 @@ def vault_prune_orphans(
         )
         raise typer.Exit(code=2)
 
+    from .vault.mirror_prune import inspect_candidate, remove_orphan
+
     with connect(cfg.database_url) as conn:
-        # Materialize the candidate list before opening write/unlink calls so
-        # we don't iterate the tree while mutating it.
-        orphans = list(iter_orphan_mirror_files(conn, vault_path=target))
+        conn.autocommit = True
+        # Validate the whole batch before showing names or removing any file.
+        # Bind each candidate to its discovered bytes and recheck under lock.
+        candidates = [
+            (path, inspect_candidate(conn, target, path, stale=False))
+            for path in iter_orphan_mirror_files(conn, vault_path=target)
+        ]
         if include_stale:
-            orphans.extend(iter_stale_mirror_files(conn, vault_path=target))
+            candidates.extend(
+                (path, inspect_candidate(conn, target, path, stale=True))
+                for path in iter_stale_mirror_files(conn, vault_path=target)
+            )
+        if not candidates:
+            typer.echo("0 orphan files")
+            return
 
-    if not orphans:
-        typer.echo("0 orphan files")
-        return
-
-    deleted = 0
-    for path in orphans:
-        if apply:
-            try:
-                # missing_ok swallows the benign race where a watcher (or a
-                # concurrent prune) removes the file between enumeration
-                # and unlink. Real I/O failures still raise OSError.
-                path.unlink(missing_ok=True)
-            except OSError as e:
-                typer.secho(f"  failed: {path} — {e}", fg="red", err=True)
-                continue
-            typer.echo(f"deleted: {path}")
-            deleted += 1
-        else:
-            typer.echo(f"would delete: {path}")
+        for path, candidate in candidates:
+            if apply:
+                remove_orphan(conn, candidate)
+                typer.echo(f"deleted: {path}")
+            else:
+                typer.echo(f"would delete: {path}")
 
     if apply:
-        typer.echo(f"deleted: {deleted}")
+        typer.echo(f"deleted: {len(candidates)}")
     else:
-        typer.echo(
-            f"{len(orphans)} orphan file(s) (dry-run; pass --apply to remove)"
-        )
+        typer.echo(f"{len(candidates)} orphan file(s) (dry-run; pass --apply to remove)")
 
 
 # ---------------------------------------------------------------------------

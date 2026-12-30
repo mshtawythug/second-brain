@@ -16,8 +16,8 @@ The classifier keyed on the id alone, so:
   ``vault_path`` still resolves), so nothing else flagged it either -- while the
   vault, and any wiki published from it, served the wrong document's content.
 
-Such a file is a *clobbered mirror*, not an orphan. It is repaired by rewriting
-from the DB, never by deleting.
+Such a file is a *clobbered mirror*, not an orphan. Preserve both copies for
+manual reconciliation against a paired backup.
 
 All fixtures are synthetic; the real corpus is never touched.
 """
@@ -31,7 +31,7 @@ import psycopg
 import pytest
 from typer.testing import CliRunner
 
-from brain.cli import app
+from brain.cli import _DoctorReport, _report_mirror_drift, app
 from brain.ingest import ExtractedDoc, ingest_document
 from brain.queries import (
     iter_clobbered_mirror_files,
@@ -249,31 +249,13 @@ def test_prune_orphans_apply_does_not_delete_a_clobbered_mirror(
     assert still_owned[0] == "_ingested/manual/clobbered-note.md"
 
 
-def test_export_force_actually_repairs_a_clobbered_mirror(
+def test_export_force_preserves_a_clobbered_mirror(
     test_db: psycopg.Connection,
     fake_embedder: Any,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The advertised remedy must really repair the file, not no-op.
-
-    ``brain doctor`` should point clobbered mirrors at
-    ``brain vault export --force``. A remedy that silently does nothing is
-    worse than none -- a previous release shipped exactly that -- so this
-    executes the real command and checks the bytes on disk afterwards.
-
-    The mechanism is worth pinning down, because ``--force`` does NOT do what
-    its name suggests: ``export_vault`` forwards ``force`` only to the
-    unmanaged-directory guard and never to ``_write_doc_file``'s body-hash
-    skip. The rewrite happens because a clobbered file's body hash differs
-    from its owning row's ``content_hash``, so the skip does not engage. This
-    test is what would catch that reasoning being wrong.
-
-    Setup: a clobbered mirror carrying a foreign id and foreign body.
-    Exercise: ``brain vault export --force``.
-    Verify: the file now carries the OWNING row's id and body, and the drift
-    counter clears.
-    """
+    """An unrelated UUID at an owned path needs operator review."""
     monkeypatch.setenv("DATABASE_URL", TEST_DATABASE_URL)
     vault = tmp_path / "vault"
     monkeypatch.setenv("BRAIN_VAULT_PATH", str(vault))
@@ -283,18 +265,17 @@ def test_export_force_actually_repairs_a_clobbered_mirror(
     assert _FOREIGN_ID in before, "fixture did not actually clobber the mirror"
 
     result = CliRunner().invoke(app, ["vault", "export", "--force"])
-    assert result.exit_code == 0, result.output
-
-    after = clobbered_path.read_text(encoding="utf-8")
-    assert owner_id in after, (
-        "the advertised remedy did not rewrite the clobbered mirror -- doctor "
-        "would be printing a no-op fix"
-    )
-    assert _FOREIGN_ID not in after
-    assert "the real body of the owning document" in after
+    assert result.exit_code == 1 and "mirror_conflict" in result.output
+    assert clobbered_path.read_bytes() == before.encode()
+    row = test_db.execute("SELECT content FROM documents WHERE id=%s", (owner_id,)).fetchone()
+    assert row and row[0] == "the real body of the owning document"
+    report = _DoctorReport(json_output=True)
+    _report_mirror_drift(test_db, vault_path=vault, report=report)
+    advice = report.checks[0].remedy or ""
+    assert "both copies" in advice and "export --force" not in advice
 
     summary = mirror_drift_summary(test_db, vault_path=vault)
-    assert summary.clobbered_mirrors == 0
+    assert summary.clobbered_mirrors == 1
     assert summary.ghost_rows == 0
 
 

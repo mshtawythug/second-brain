@@ -445,6 +445,7 @@ def rewrite_derived_fences(
     # time keeps both modules' top-level imports cycle-free.
     from .. import mirrors
     from ..frontmatter import dump_frontmatter, parse_frontmatter
+    from ..mirror_journal import MirrorScannerError
 
     # Single batch lookup: kind + vault_path for every affected doc id. At
     # production scale (~500 ingested docs) the IN-list fits comfortably in
@@ -492,7 +493,7 @@ def rewrite_derived_fences(
             incomplete = True
             _logger.warning(
                 "Unable to verify a derived fence (%s). Review mirrors before publishing.",
-                getattr(error, "parse_error", None) or type(error).__name__,
+                "ScannerError" if isinstance(error, MirrorScannerError) else type(error).__name__,
             )
     if strict and incomplete:
         raise mirrors.MirrorError()

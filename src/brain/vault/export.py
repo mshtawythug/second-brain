@@ -15,6 +15,7 @@ The ``_ingested/`` path rule itself lives in :mod:`brain.vault.mirror_path`
 from __future__ import annotations
 
 import hashlib
+import unicodedata
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -528,9 +529,31 @@ def export_vault(
             f"{vault_path} — pass --force to write into it"
         )
 
+    from ..config import _default_vault_path
     from . import mirrors
+    from .mirror_journal import mirror_report
 
+    # A deliberately separate export is allowed even when the live vault
+    # moved. Never turn an alias or child of a missing root into a snapshot.
     new_vault = not vault_path.exists()
+    if new_vault:
+        def key(path: Path) -> Path:
+            return Path(unicodedata.normalize("NFC", str(path.resolve())).casefold())
+
+        try:
+            configured = _default_vault_path()
+            overlaps = not configured.exists() and key(vault_path).is_relative_to(key(configured))
+        except (OSError, RuntimeError):
+            return ExportSummary(errors=[mirror_report("MirrorError")])
+        if vault_path.is_symlink():
+            return ExportSummary(errors=[mirror_report("MirrorError")])
+        if overlaps:
+            managed = conn.execute(
+                "SELECT 1 FROM documents WHERE kind='ingested' AND vault_path IS NOT NULL LIMIT 1"
+            ).fetchone()
+            if managed:
+                return ExportSummary(errors=[mirror_report("MirrorError")])
+            new_vault = False
     init_vault(vault_path)
 
     summary = ExportSummary()
@@ -547,7 +570,7 @@ def export_vault(
             else:
                 _, written = _write_doc_file(doc, vault_path=vault_path, relative=relative)
         except mirrors.MirrorError as error:
-            summary.errors.append(f"{error.code}: {error.message}")
+            summary.errors.append(mirror_report(type(error).__name__))
             continue
         except OSError as e:
             if doc.kind == "ingested":

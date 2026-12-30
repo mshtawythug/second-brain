@@ -1310,14 +1310,10 @@ class MirrorDriftSummary:
     All five counters are independent; a healthy vault has zeros across the
     board. Used by ``brain doctor`` to surface drift the user can act on:
 
-    - ``rows_with_null_vault_path`` → ``brain vault export --force`` to
-      re-materialize mirror files for ingest rows missing one.
-    - ``orphan_files`` → ``brain vault prune-orphans`` to delete mirror files
-      whose document row was removed.
-    - ``ghost_rows`` → manual ``brain rm <id>`` for each, or
-      ``brain vault export --force`` to re-create the missing files.
-    - ``clobbered_mirrors`` → ``brain vault export --force`` to rewrite the
-      file from its owning row. NEVER prune these: see
+    - Missing path → review the destination, export and sync a verified copy.
+    - Orphan files → inspect with a dry run of ``brain vault prune-orphans``.
+    - Ghost rows → check for moves before restoring from a paired backup.
+    - Clobbered mirrors → preserve both copies and confirm ownership. See
       :func:`iter_clobbered_mirror_files`.
     """
 
@@ -1432,8 +1428,7 @@ def iter_clobbered_mirror_files(
     file exists, so the row's ``vault_path`` still resolves — while the vault,
     read in Obsidian or any editor, quietly serves the wrong document's content.
 
-    The repair is ``brain vault export --force``, which rewrites the file from
-    its owning row. Deleting is never correct here, which is exactly why these
+    Preserve both versions and reconcile against the paired backup. These
     are excluded from :func:`iter_orphan_mirror_files`.
     """
     ingested_dir = vault_path / _INGESTED_DIR_NAME
@@ -1505,7 +1500,7 @@ def iter_stale_mirror_files(
             continue
         if relative in owned_paths:
             # Another live row owns this path — clobbered, not stale. Never
-            # unlink it; `brain vault export --force` rewrites it instead.
+            # unlink it. Preserve both versions for operator review.
             continue
         yield path
 

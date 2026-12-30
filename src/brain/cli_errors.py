@@ -26,7 +26,7 @@ import typer
 from typer.core import TyperGroup
 
 from .config import ConfigError
-from .vault.mirror_journal import MirrorError
+from .vault.mirror_journal import MirrorError, mirror_report
 
 
 class BrainGroup(TyperGroup):
@@ -48,7 +48,7 @@ class BrainGroup(TyperGroup):
         try:
             return super().invoke(ctx)
         except MirrorError as exc:
-            typer.secho(f"{exc.code}: {exc.message}", fg="red", err=True)
+            typer.secho(mirror_report(type(exc).__name__), fg="red", err=True)
             raise typer.Exit(code=1) from None
         except ConfigError as exc:
             # Deliberately only capture the message here and fail *below*,

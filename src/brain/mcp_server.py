@@ -389,7 +389,7 @@ from .vault.frontmatter import (
     rewrite_tags,
 )
 from .vault.graph import backlinks_for, orphans, outgoing_links_for
-from .vault.mirror_journal import MirrorError
+from .vault.mirror_journal import MirrorError, mirror_report
 from .vault.note_builder import create_vault_note
 from .vault.rename import RenameError, RenameOp, apply_rename, plan_rename
 from .vault.slug import slugify
@@ -563,7 +563,7 @@ def _mcp_conn(state: _State) -> Iterator[psycopg.Connection[Any]]:
             with connect(state.cfg.database_url) as conn:
                 yield conn
     except MirrorError as exc:
-        raise _mcp_error(INTERNAL_ERROR, f"{exc.code}: {exc.message}") from None
+        raise _mcp_error(INTERNAL_ERROR, mirror_report(type(exc).__name__)) from None
 
 
 def _resolve_id(conn: psycopg.Connection[Any], prefix: str) -> str:

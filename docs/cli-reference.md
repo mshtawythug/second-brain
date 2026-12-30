@@ -721,6 +721,22 @@ earlier deletion. Keep writers paused until the coordinated upgrade passes
 verification. A new export may create a new destination. A missing vault
 root cannot justify recreating a previously managed file.
 
+For a separate snapshot, choose a new directory outside the configured
+vault with `brain vault export --to <directory>`. The Python export helper
+also accepts an explicit destination. Use a matching vault configuration
+in both cases. Check the per-file results. A pending document can block
+its own export, so an incomplete snapshot cannot replace a paired backup.
+The `--force` option permits a non-empty unmanaged destination. It cannot
+resolve an uncertain document ID or a moved managed root.
+
+Before pruning, inspect `brain vault prune-orphans` without `--apply`.
+Both preview and removal check the journal and file ownership. The optional
+`--include-stale` flag requires a distinct current copy with matching content
+and metadata. A disputed candidate stops the batch. If a later check fails
+during removal, earlier deletions can already have completed. Check the
+reported results before trying again. A later invocation checks current
+files afresh. A dry run does not reserve them.
+
 The journal records pending publications. Separate fingerprints record
 verified copies. Existing files acquire these fingerprints individually
 after successful publication or an intentional sync. Without a recorded
