@@ -20,6 +20,7 @@
  * Rows are labelled by kind and submit time for the same reason.
  */
 
+import { jobAction, validDocument } from "/static/js/job_access.js";
 import { el } from "/static/js/dom.js";
 import { CANCELLING, isActive, isTerminal, timeLabel } from "/static/js/jobs.js";
 
@@ -178,6 +179,8 @@ function detailNodes(record) {
   const nodes = [];
   const text = headline(record);
   if (text) nodes.push(el("p", "job-outcome", text));
+  if (record.pendingRead) nodes.push(el("p", "job-note", "Checking saved details…"));
+  if (record.unavailable) nodes.push(jobAction("ghost-btn job-retry", "Check saved details again", "retry"));
   if (record.gone) nodes.push(el("p", "job-message", GONE));
   if (record.state === "failed" && record.error) {
     const message = el("p", "job-message", record.error.message);
@@ -199,16 +202,13 @@ function resultNodes(record) {
   const result = record.result;
   const nodes = [];
   if (result.title_withheld) {
-    nodes.push(el("p", "job-withheld",
-      "Saved. Its title is withheld on this server (confidential titles are hidden)."));
+    if (result.outcome !== "empty") {
+      nodes.push(el("p", "job-withheld", "The title is withheld on this server."));
+    }
   } else if (result.document_id) {
     const doc = el("p", "job-doc");
     doc.append(el("span", "job-title", result.title || "(untitled)"), " ");
-    const open = el("a", "job-open", "Open document");
-    open.href = `/?id=${encodeURIComponent(result.document_id)}`;
-    open.dataset.action = "open";
-    open.dataset.id = result.document_id;
-    doc.append(open);
+    if (validDocument(result.document_id)) doc.append(jobAction("job-open", "Open document"));
     nodes.push(doc);
   }
   if (!result.title_withheld && result.original_filename) {
@@ -216,7 +216,7 @@ function resultNodes(record) {
   }
   if (!result.title_withheld && result.vault_path) nodes.push(el("code", "job-path", result.vault_path));
   if (result.outcome !== "empty") nodes.push(factsList(result));
-  nodes.push(...findingNodes(result));
+  if (!result.title_withheld) nodes.push(...findingNodes(result));
   if (result.egress_notice) {
     nodes.push(el("p", "job-note", "Not embedded: findable by full-text search only. "
       + "Confidential text is never sent to a hosted embedder."));

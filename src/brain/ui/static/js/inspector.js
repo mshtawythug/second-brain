@@ -143,7 +143,7 @@ function focusNoteTitle(id, start) {
   if (title) title.focus({ preventScroll: true });
 }
 
-export async function openNote(id, { origin, landing = false } = {}) {
+export async function openNote(id, { origin, landing = false, resolveJob } = {}) {
   /* Before any await: the rebuild detaches the opener. Only the tree COLUMN
      keeps focus; a drawer pick goes to the title (a phone hides #inspector). */
   const opener = document.activeElement;
@@ -159,11 +159,19 @@ export async function openNote(id, { origin, landing = false } = {}) {
      note it is replacing must stay the open one. */
   if (refuseWhileReplacing()) return;
   if (!(await confirmDiscardDraft())) return;
+  if (resolveJob) {
+    // A receipt can be revoked while the user is deciding about a draft.
+    const { selectedId, draftBody, editing } = state;
+    id = await resolveJob();
+    if (!id || selectedId !== state.selectedId || draftBody !== state.draftBody
+        || editing !== state.editing || refuseWhileReplacing()) return;
+    document.querySelector('.tab[data-tab="notes"]').click();
+  }
   dispatch({ selectedId: id, editing: false, saveStatus: "saved", noteOrigin: backLabel(from) });
   syncUrl({ replace: landing });
   if (!landing) document.body.dataset.view = "note";
   try {
-    const query = state.sessionId ? `?session_id=${encodeURIComponent(state.sessionId)}` : "";
+    const query = !resolveJob && state.sessionId ? `?session_id=${encodeURIComponent(state.sessionId)}` : "";
     const note = await api(`/api/notes/${encodeURIComponent(id)}${query}`);
     /* Stale: the user moved on while this was out (another note, or the brand
        link home, U2-01). Showing it now would put a note under a URL that does

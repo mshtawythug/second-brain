@@ -1,7 +1,7 @@
 """`/api/jobs` — list, poll and cancel jobs (Ingest spec §4.3, §4.4, §6).
 
-Thin: every read is an in-memory registry read with no database call, which is
-why polling every second costs microseconds. Cancel is the one mutation, and like
+Pending jobs stay in memory. Completed disclosures require a current read.
+Cancel is the one mutation, and like
 every ingest mutation it is refused off loopback (D8).
 """
 from __future__ import annotations
@@ -10,16 +10,17 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from ..ingest.outcome import IngestOutcome
-from ..sensitivity import CONFIDENTIAL
 from ._http import context_of, json_body, ok
 from .ask_service import ASK_KIND
 from .errors import UiBadRequest, UiConflict, UiNotFound
 from .ingest_service import FILE_KIND, INBOX_KIND, PASTE_KIND, require_ingest, require_jobs
-from .jobs import JobSnapshot, JobUnknown, NotCancellable
+from .job_policy import Receipt, current, duplicates, observations, receipt_ids, replay
+from .jobs import JobRegistry, JobSnapshot, JobUnknown, NotCancellable
 
 if TYPE_CHECKING:  # pragma: no cover — typing only
     from .context import UiContext
@@ -284,15 +285,31 @@ async def list_jobs(request: Request) -> JSONResponse:
     """
     ctx = context_of(request)
     jobs = require_jobs(ctx)
-    titles = ctx.serve_confidential_titles
-    return ok(
-        {
-            "jobs": [
-                snapshot_payload(s, serve_confidential_titles=titles, listing=True)
-                for s in jobs.list_recent()
-            ]
-        }
-    )
+    entries = await run_in_threadpool(_list, ctx, jobs)
+    return ok({"jobs": entries})
+
+
+def _list(ctx: UiContext, jobs: JobRegistry) -> list[dict[str, Any]]:
+    recent = jobs.list_recent()
+    requested = {
+        snap.id: receipt_ids(snap, listing=True) for snap in recent if snap.kind != ASK_KIND
+    }
+    documents = {key for ids in requested.values() for key in ids}
+    levels = current(ctx, documents)
+    observed = jobs.observe_many(observations(documents, levels))
+    entries = []
+    for snap in recent:
+        if snap.id not in observed:
+            continue
+        row = snapshot_payload(
+            snap, serve_confidential_titles=ctx.serve_confidential_titles, listing=True,
+        )
+        if snap.kind != ASK_KIND and snap.result:
+            policy = Receipt(levels or {}, observed[snap.id], ctx.serve_confidential_titles)
+            if not policy.allowed(snap.result):
+                row.update(title=None, document_id=None, title_withheld=True)
+        entries.append(row)
+    return entries
 
 
 async def get_job(request: Request) -> JSONResponse:
@@ -304,25 +321,8 @@ async def get_job(request: Request) -> JSONResponse:
         snap = jobs.get(request.path_params["job_id"], after=after)
     except JobUnknown as exc:
         raise _unknown() from exc
-    payload = job_payload(ctx, snap)
-    # Only the explicit local detail request gets a link. Restore the opaque ID
-    # after redacting every naming field, including those of possible duplicates.
-    # Never mutate the retained snapshot or use an unknown level as permission.
-    if (
-        ctx.private_search_available
-        and request.query_params.getlist("include_confidential") == ["1"]
-        and snap.kind in (FILE_KIND, INBOX_KIND, PASTE_KIND)
-        and snap.state == "succeeded"
-        and snap.result is not None
-        and snap.result.get("sensitivity") == CONFIDENTIAL
-        and snap.result.get("outcome") in (
-            IngestOutcome.INGESTED, IngestOutcome.UPDATED,
-            IngestOutcome.SKIPPED, IngestOutcome.MIRROR_REPAIRED,
-        )
-        and payload["result"]["title_withheld"]
-    ):
-        payload["result"]["document_id"] = snap.result.get("document_id")
-    return ok(payload)
+    scoped = request.query_params.getlist("include_confidential") == ["1"]
+    return ok(await job_payload(ctx, snap, scoped=scoped))
 
 
 async def cancel_job(request: Request) -> JSONResponse:
@@ -342,13 +342,61 @@ async def cancel_job(request: Request) -> JSONResponse:
         raise UiConflict(
             "writing has started; the job will finish", code="not_cancellable"
         ) from exc
-    return ok(job_payload(ctx, snap), status=202 if snap.state == "running" else 200)
+    return ok(await job_payload(ctx, snap), status=202 if snap.state == "running" else 200)
 
 
-def job_payload(ctx: UiContext, snap: JobSnapshot) -> dict[str, Any]:
-    """:func:`snapshot_payload` with both of this server's confidential lenses."""
-    return snapshot_payload(
-        snap,
-        serve_confidential_titles=ctx.serve_confidential_titles,
+async def job_payload(
+    ctx: UiContext, snap: JobSnapshot, *, scoped: bool = False,
+) -> dict[str, Any]:
+    """All submit, cancellation and detail responses pass this boundary."""
+    payload = snapshot_payload(
+        snap, serve_confidential_titles=ctx.serve_confidential_titles,
         serve_confidential_bodies=ctx.serve_confidential_bodies,
     )
+    if snap.result is not None:
+        try:
+            await run_in_threadpool(_authorize, ctx, snap, payload, scoped)
+        except JobUnknown as exc:
+            raise _unknown() from exc
+    return payload
+
+
+def _authorize(ctx: UiContext, snap: JobSnapshot, payload: dict[str, Any], scoped: bool) -> None:
+    jobs = require_jobs(ctx)
+    if snap.kind == ASK_KIND:
+        if not replay(ctx, jobs, snap):
+            payload["result"] = dict(
+                answer=None, sub_queries=None, citations=[], title_withheld=True,
+            )
+        return
+
+    assert snap.result is not None
+    requested = receipt_ids(snap, listing=False)
+    levels = current(ctx, requested)
+    seen = jobs.observe(snap.id, observations(requested, levels))
+    policy = Receipt(levels or {}, seen, ctx.serve_confidential_titles)
+    result = payload["result"]
+    hidden = not policy.allowed(snap.result)
+    if hidden:
+        result.update({k: None for k in _NAMING_KEYS if k in result})
+        result["title_withheld"] = True
+        if "secret_findings" in result:
+            result["secret_findings"] = []
+    if "possible_duplicates" in result:
+        entries = result["possible_duplicates"][:len(duplicates(snap.result))]
+        for entry in entries:
+            if hidden or not policy.allowed(entry):
+                entry.update(dict.fromkeys(_DUPLICATE_NAMING_KEYS))
+                entry["withheld"] = True
+        result["possible_duplicates"] = entries
+    if (
+        hidden and scoped and ctx.private_search_available
+        and snap.kind in (FILE_KIND, INBOX_KIND, PASTE_KIND)
+        and snap.state == "succeeded" and policy.opaque(snap.result)
+        and snap.result.get("outcome") in (
+            IngestOutcome.INGESTED, IngestOutcome.UPDATED,
+            IngestOutcome.SKIPPED, IngestOutcome.MIRROR_REPAIRED,
+        )
+    ):
+        result["document_id"] = snap.result.get("document_id")
+        result["sensitivity"] = "confidential"

@@ -1906,7 +1906,10 @@ server still keeps (finished ingest jobs for an hour, at most 50; questions for
 state, when it finished, the title and *Open in Notes*. A question from the
 Agent tab appears as *Agent question*, with no title and no link. The list is
 read when you open the tab and when one of your jobs finishes; it does not poll.
-With confidential titles hidden, Recent jobs withholds the title and link.
+When you return to Ingest, the browser checks saved receipts again. A document
+action checks your access after any draft prompt and before opening the note.
+If the check fails, return to the tab or retry the receipt. Recent jobs keeps
+confidential titles and actions hidden under the default listing policy.
 On an eligible local server, the successful ingest receipt can still offer
 **Open document**. It uses the document ID to open the note without putting
 its title, file name or path on the receipt. Select **Hide confidential
@@ -1955,12 +1958,16 @@ time it was asked. **Follow up** on an answer asks the next question in context:
 a search plan can use earlier questions and answers (at most the last three),
 so a question such as *and when?* is planned as a search for the thing you were
 asking about, while the answer itself is written only from what the searches find
-now. Those turns come from the cards on the page and are never stored, so a reload
-ends the conversation and a card restored after one offers no **Follow up**. A
+now. Each citation and follow-up checks the retained answer again. An expired
+answer or unavailable source can prevent reuse. You can start a new question.
+The browser stores only job IDs for these cards, so a reload ends the
+conversation and a card restored after one offers no **Follow up**. A
 follow-up has *Quick answer* turned off. **New question** drops the context.
 **Search mode** picks `brain ask`'s retrieval mode: *Hybrid* (your
 notes only, the default), *Auto*, *Fuse* or *Local*, the three that also read the
-entity graph. The picker appears only when the server can run the graph modes: the
+entity graph. These modes still rank documents. For Agent answers, the server
+omits aggregate graph summaries whose source notes it cannot verify.
+The picker appears only when the server can run the graph modes: the
 database has Apache AGE, and the server serves confidential bodies (the graph is
 built from every note). A follow-up keeps the mode of the answer it follows. On a
 `--read-only` or `--host` / `--lan` server the tab is
@@ -1982,6 +1989,13 @@ can add `include_confidential=1` to the individual job request to get the
 `document_id` of a successful confidential ingest. The title remains
 withheld. This exception does not apply to unknown sensitivity, suggested
 duplicates, Agent answers or the jobs list.
+
+Job responses check both original and current access to each saved source.
+Missing, draft or unclassified rows and failed checks withhold details. The
+same checks cover duplicate candidates and sources that informed an answer
+without receiving a citation. An observed loss of access can prevent later
+reuse for the life of the job. Changes reversed between checks can go
+unnoticed. These checks cannot retract information already delivered.
 
 A job's `state` is `queued`, `running`, `cancelling`, `succeeded`,
 `failed` or `cancelled`. Cancelling a queued job answers 200 `cancelled`;
@@ -2040,7 +2054,7 @@ If the result cannot be read back after the commit, the job still succeeds, with
 
 The Agent tab's backend asks a question as a job
 on the same worker, one at a time with ingest. `POST /api/ask` with JSON
-`{question, no_loop?, history?, mode?}` (a question of at most 2,000 characters;
+`{question, no_loop?, history?, history_job_ids?, mode?}` (a question of at most 2,000 characters;
 `no_loop` defaults to false) answers 202 with a job of kind `ask`, which uses
 `brain ask`. A direct call lookup adds `result.call_status` with the value
 `verified`, `ambiguous` or `unverified`. Other answers omit the field. `mode` is one of
@@ -2074,7 +2088,12 @@ otherwise `["hybrid"]`) and `graph_modes_reason`: `null`, or why the graph modes
 missing, checked in this order: `confidential_withheld`; `ask_unavailable` (this server
 cannot ask at all, for the `reason` given; the database is not queried); `age_unavailable`
 (the database cannot provide Apache AGE, or the check failed). A follow-up sends `history`, a list of
-earlier `{question, answer}` turns, oldest first. Each must be non-empty, the
+earlier `{question, answer}` turns, oldest first. For managed follow-ups the
+browser also sends `history_job_ids`, one to three retained job IDs in the
+same order. The server verifies each pair against the corresponding question
+and answer, checks the sources again, and rejects expired or mismatched turns
+with `invalid_history`. Independently supplied history without IDs is treated
+as user input. Each question and answer must be non-empty, the
 question at most 2,000 characters and the answer at most 8,000 (otherwise 400
 `invalid_history` or `history_turn_too_long`), and history with `no_loop: true` is
 400 `history_requires_loop`. The server keeps the newest three turns, then the

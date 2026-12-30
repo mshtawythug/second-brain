@@ -5,7 +5,7 @@
  * kind it names, ASK_KIND, is shared by the modules that read the listing.
  *
  * POLLING, NOT A STREAM (D2, §4.3). Each poll is `GET /api/jobs/{id}?after=<seq>`,
- * an in-memory read on the server; the client keeps the last seq it saw, so the
+ * the client keeps the last seq it saw, so the
  * server keeps no per-client state. Once a second while a job runs; every three
  * seconds once it is older than thirty, and whenever the page is hidden. It
  * stops at a terminal state.
@@ -168,7 +168,9 @@ export function cancelJob(id) {
  * than the last seq seen. `onGone(error)` is a 404: the server no longer has the
  * job (evicted, or it restarted), and polling stops. `onUnreachable(error)` is
  * any other failure; polling carries on at the slow rate. */
-export function pollJob(id, { onUpdate, onGone, onUnreachable, immediate = false }) {
+export function pollJob(id, {
+  onUpdate, onGone, onUnreachable, immediate = false, generation = () => 0, accepts = () => true,
+}) {
   const started = Date.now();
   let after = 0;
   let timer = null;
@@ -179,11 +181,13 @@ export function pollJob(id, { onUpdate, onGone, onUnreachable, immediate = false
   };
 
   async function tick() {
+    const startedAt = generation();
     let snapshot;
     try {
-      snapshot = await api(`/api/jobs/${encodeURIComponent(id)}?after=${after}`);
+      snapshot = await api(`/api/jobs/${encodeURIComponent(id)}?after=${after}`, { cache: "no-store" });
     } catch (error) {
       if (stopped) return;
+      if (generation() !== startedAt) { schedule(POLL_FAST_MS); return; }
       if (error.status === 404) {
         stopped = true;
         onGone(error);
@@ -194,12 +198,21 @@ export function pollJob(id, { onUpdate, onGone, onUnreachable, immediate = false
       return;
     }
     if (stopped) return;
+    if (generation() !== startedAt) {
+      schedule(POLL_FAST_MS);
+      return;
+    }
+    if (snapshot?.id !== id || !accepts(snapshot)) {
+      onUnreachable();
+      schedule(POLL_SLOW_MS);
+      return;
+    }
     for (const event of snapshot.events || []) after = Math.max(after, event.seq);
     onUpdate(snapshot);
     if (isTerminal(snapshot.state)) {
       stopped = true;
       /* A settled job may have changed the corpus (PR-N seam). */
-      bumpCorpusRevision();
+      if (snapshot.kind !== ASK_KIND) bumpCorpusRevision(id);
       return;
     }
     schedule(pollDelay(Date.now() - started, document.visibilityState === "hidden"));

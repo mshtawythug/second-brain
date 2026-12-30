@@ -26,7 +26,7 @@ from .ingest_limits import MAX_FILE_SUBMIT_WIRE_BYTES
 from .ingest_schemas import parse_file
 from .ingest_service import require_ingest, require_uploads, submit_file
 from .routes_ingest import queue_errors
-from .routes_jobs import snapshot_payload
+from .routes_jobs import job_payload
 from .upload_checks import sanitize_filename
 
 #: The request header that carries the original filename.
@@ -66,6 +66,6 @@ async def submit_upload(request: Request) -> JSONResponse:
     with queue_errors():
         snap = submit_file(ctx, jobs, runtime, staging, spec)
     return ok(
-        snapshot_payload(snap, serve_confidential_titles=ctx.serve_confidential_titles),
+        await job_payload(ctx, snap),
         status=202,
     )

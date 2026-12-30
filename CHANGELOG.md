@@ -115,6 +115,13 @@ to `compare/v0.4.0...HEAD`. -->
   a link and an embed) is listed once. Two different pages with the same title show their folders.
   A draft shows the tree's draft dot. The rows look like the Related rows.
 
+### Fixed — Access to saved job results
+
+Ingest receipts, Recent jobs and Agent answers recheck source access
+before showing saved details or opening a document. Follow-up questions
+verify their earlier answers before reuse. If a source becomes unavailable,
+the browser removes the affected details and leaves unrelated results usable.
+
 ### Changed — Graph link choices and coverage
 
 Large drawings offer **Try List**. The button opens the same filtered

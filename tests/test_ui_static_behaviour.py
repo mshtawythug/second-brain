@@ -277,8 +277,7 @@ def check_single_innerhtml(js: str) -> None:
 #: a document. Navigation: assigning ``location`` or ``location.href``, and the
 #: ``.assign(`` / ``.replace(`` calls (no code here uses either name, so the
 #: pattern can be that broad). Attribute-borne URLs and styles: ``.src =``, a
-#: ``.style`` write or ``setProperty``, and ``.href =`` everywhere except the one
-#: UUID-checked site in :data:`ASK_HREF_SITE`.
+#: ``.style`` write or ``setProperty``, and ``.href =`` everywhere, including UUID-bearing links.
 #:
 #: Round 2 adds: any ``setAttribute`` / ``setAttributeNS`` whose name is not a
 #: quoted ``aria-`` literal (an allowlist), bracket-notation writes of the URL and
@@ -374,17 +373,9 @@ ASK_ACTION_LOOKALIKES = (
     "const dataset = form; dataset.action = x;",
 )
 
-#: The ONE ``.href`` assignment the tab may make: ``noteLink`` in ``ask_view.js``,
-#: whose ``id`` has passed ``linkableId`` (the anchored UUID check). Allowed by its
-#: exact text, removed once before the scan, so ANY change to it (dropping
-#: ``encodeURIComponent``, a second site, a different prefix) is a ``.href =`` again.
-ASK_HREF_SITE = "link.href = `/?id=${encodeURIComponent(id)}`;"
-
-
 def ask_sinks_found(js: str) -> list[str]:
-    """The names of every forbidden pattern ``js`` contains, after the one allowed site."""
-    scanned = js.replace(ASK_HREF_SITE, "", 1)
-    return [name for name, pattern, _ in ASK_FORBIDDEN_SINKS if re.search(pattern, scanned)]
+    """Every forbidden pattern, including direct document URLs in retained answers."""
+    return [name for name, pattern, _ in ASK_FORBIDDEN_SINKS if re.search(pattern, js)]
 
 
 def check_ask_has_no_html_sinks(js: str) -> None:
@@ -403,7 +394,7 @@ def check_ask_has_no_html_sinks(js: str) -> None:
     assert not found, (
         f"an Agent-tab module contains {found}: model text must reach the page only "
         "through textContent / createTextNode, and no string may become a URL or a "
-        "style except the UUID-checked note link (RM-18b hardening rules 1 and 3). "
+        "style (RM-18b hardening rules 1 and 3). "
         "If answers need markup, render them server-side through render.py's "
         "hardened path (RM-18b.D1), never in the browser."
     )
@@ -2078,10 +2069,9 @@ GUARDS: list[tuple[str, object, str, str, str, int]] = [
     ("ask-view-sink-setattribute-on-handler", check_ask_has_no_html_sinks, "js/ask_view.js",
      "answer.append(...answerNodes(result.answer, result.citations));",
      ASK_ON_HANDLER_EXAMPLE, 1),
-    # The ONE allowed .href site is allowed by its exact text: change it at all
-    # (here, drop the encoding) and it is a forbidden `.href =` again.
+    # Direct note URLs bypass revalidation, even after encoding.
     ("ask-view-href-site-changed", check_ask_has_no_html_sinks, "js/ask_view.js",
-     "link.href = `/?id=${encodeURIComponent(id)}`;", "link.href = `/?id=${id}`;", 1),
+     "references.set(button, ref);", "button.href = `/?id=${encodeURIComponent(id)}`;", 1),
     # The tab's own module is guarded too, not only the view: a sink in the
     # announcer would put server text through the parser just the same.
     ("ask-js-sink-innerhtml", check_ask_has_no_html_sinks, "js/ask.js",
@@ -3276,10 +3266,10 @@ def test_the_attribute_allowlist_still_allows_aria_and_data_action(call: str) ->
     assert ask_sinks_found(call) == []
 
 
-def test_the_allowed_href_site_is_the_one_in_ask_view_and_only_there() -> None:
-    """The exemption names real code, once, and nowhere else in the tab."""
-    assert JS["ask_view.js"].count(ASK_HREF_SITE) == 1
-    assert ASK_HREF_SITE not in JS["ask.js"]
+def test_retained_job_actions_cannot_emit_direct_document_links() -> None:
+    assert ask_sinks_found("link.href = `/?id=${encodeURIComponent(id)}`;")
+    for module in ("ask_view.js", "ask.js", "ingest_view.js", "ingest_history.js", "job_access.js"):
+        assert ".href =" not in JS[module]
 
 
 def test_every_check_function_is_in_the_guards_table() -> None:

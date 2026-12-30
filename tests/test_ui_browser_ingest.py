@@ -64,8 +64,8 @@ def test_a_paste_shows_progress_then_added_and_opens_the_note(harness: Harness) 
     assert row.locator(".job-outcome").inner_text() == "Added"
     assert "Quarkle digest" in row.inner_text()
     assert "_ingested/manual/2026-03-01-quarkle-digest.md" in row.inner_text()
-    link = row.locator("a.job-open")
-    assert link.get_attribute("href") == f"/?id={DOC_ID}"
+    link = row.locator("button.job-open")
+    assert link.get_attribute("href") is None
     assert harness.jobs.pastes == [{
         "title": "Synthetic paste", "body": "scenario:added quarkle zibbit flonk",
         "tags": ["alpha", "Beta Two"],
@@ -88,7 +88,7 @@ def test_a_repeat_paste_says_already_in_your_brain(harness: Harness) -> None:
     row = harness.settled()
 
     assert row.locator(".job-outcome").inner_text() == "Already in your brain"
-    assert row.locator("a.job-open").get_attribute("href") == f"/?id={DOC_ID}"
+    assert row.locator("button.job-open").get_attribute("href") is None
 
 
 def test_mirror_repaired_and_empty_outcomes(harness: Harness) -> None:
@@ -103,7 +103,8 @@ def test_mirror_repaired_and_empty_outcomes(harness: Harness) -> None:
         "Already in your brain. Its vault file was missing and has been rewritten.")
     assert empty.locator(".job-outcome").inner_text() == (
         "Nothing to index: no text could be extracted.")
-    assert empty.locator("a.job-open").count() == 0
+    assert empty.locator("button.job-open, .job-withheld").count() == 0
+    assert "Saved" not in empty.inner_text()
 
 
 def test_the_notices_render_and_server_strings_stay_text(harness: Harness) -> None:
@@ -134,7 +135,8 @@ def test_a_withheld_result_has_no_link_and_never_the_typed_title(harness: Harnes
 
     assert harness.jobs.pastes[0]["title"] == TYPED_TITLE  # control: it was typed and sent
     assert "title is withheld" in row.inner_text()
-    assert row.locator("a").count() == 0
+    assert "confidential" not in row.locator(".job-withheld").inner_text().lower()
+    assert row.locator("a, [data-action=open]").count() == 0
     assert row.locator(".job-title").count() == 0
     assert TYPED_TITLE not in page.locator("#ingest-jobs").inner_text()
     assert all(TYPED_TITLE not in text for text in harness.announced(raw=True))
@@ -422,18 +424,18 @@ def test_recent_jobs_lists_the_servers_history_as_text(harness: Harness) -> None
     assert added.locator(".history-state").text_content() == "succeeded"
     assert added.locator(".history-title").inner_text() == "Quarkle digest"
     assert added.locator("time").get_attribute("datetime") == _FINISHED
-    assert added.locator("a").get_attribute("href") == f"/?id={DOC_ID}"
+    assert added.locator("button.history-open").get_attribute("href") is None
     assert withheld.locator(".history-title").inner_text() == "title withheld"
-    assert withheld.locator("a").count() == 0
+    assert withheld.locator("a, [data-action=open]").count() == 0
     assert ask.locator(".history-kind").inner_text() == "Agent question"
-    assert ask.locator("a").count() == 0
+    assert ask.locator("a, [data-action=open]").count() == 0
     assert ask.locator(".history-title").count() == 0
     assert hostile.locator(".history-title").inner_text() == _HOSTILE_TITLE
     assert hostile.locator("img, b").count() == 0
     assert failed.locator(".history-state").text_content() == "failed"
-    assert failed.locator("a").count() == 0
+    assert failed.locator("a, [data-action=open]").count() == 0
 
-    added.locator("a").click()
+    added.locator("button.history-open").click()
     page.wait_for_selector("#tab-notes:not([hidden])")
     page.wait_for_function(
         "() => document.querySelector('.note-title')?.textContent === 'Quarkle digest'",
@@ -509,10 +511,10 @@ def test_recent_jobs_keeps_focus_on_its_link_across_a_refresh(harness: Harness) 
     page = harness.page
     harness.jobs.listed = [_entry(title="Quarkle digest", document_id=DOC_ID)]
     harness.open_tab()
-    page.wait_for_selector("#ingest-history a.history-open", timeout=SETTLE_MS)
+    page.wait_for_selector("#ingest-history button.history-open", timeout=SETTLE_MS)
     harness.paste("hold")
     harness.row().locator("button.job-cancel").wait_for(timeout=SETTLE_MS)
-    page.focus("#ingest-history a.history-open")
+    page.focus("#ingest-history button.history-open")
     page.evaluate("() => { window.__oldLink = document.activeElement; }")
     listings = harness.requests.count("GET /api/jobs")
     harness.jobs.finish(next(iter(harness.jobs.jobs.values())))
@@ -524,7 +526,7 @@ def test_recent_jobs_keeps_focus_on_its_link_across_a_refresh(harness: Harness) 
 
     focused = page.evaluate(
         "() => [document.activeElement.className, document.activeElement.dataset.id]")
-    assert focused == ["history-open", DOC_ID]
+    assert focused == ["history-open", None]
 
 
 @pytest.mark.parametrize(("status", "code"), [(404, "not_found"), (503, "jobs_unavailable")])
@@ -592,3 +594,53 @@ def test_recent_jobs_coalesces_refreshes_while_one_is_in_flight(harness: Harness
 
     assert len(sent) == 2
     assert _history(harness).count() == 1
+
+
+@pytest.mark.parametrize("target", [".job-open", ".history-open"])
+def test_reclassified_receipt_rechecks_before_navigation(harness: Harness, target: str) -> None:
+    page = harness.page
+    harness.open_tab()
+    harness.paste("added")
+    harness.settled()
+    page.locator(target).wait_for()
+    job = next(iter(harness.jobs.jobs.values()))
+    assert job.frame.result
+    denied = {"title_withheld": True, "title": None, "document_id": None, "vault_path": None,
+              "sensitivity": "confidential"}
+    detail = {**harness.jobs.snapshot(job), "result": {**job.frame.result, **denied}}
+    listing = {**harness.jobs.listed_entry(job), **denied}
+    page.route("**/api/jobs/*", lambda route: route.fulfill(json=detail))
+    page.route("**/api/jobs", lambda route: route.fulfill(json={"jobs": [listing]}))
+    page.locator(target).click()
+    page.wait_for_timeout(250)
+    assert page.is_visible("#tab-ingest") and DOC_ID not in page.url
+    for value in (DOC_ID, "Quarkle digest", "quarkle-digest.md"):
+        assert value not in page.inner_html("#tab-ingest")
+
+
+def test_no_stale_document_while_refreshing_receipt(harness: Harness) -> None:
+    page = harness.page
+    harness.open_tab()
+    harness.paste("added")
+    harness.settled()
+    page.wait_for_selector(".history-open")
+    page.click('.tab[data-tab=notes]')
+    assert "Quarkle digest" not in page.inner_html("#tab-ingest")
+    assert DOC_ID not in page.inner_html("#tab-ingest")
+    page.click('.tab[data-tab=ingest]')
+    page.wait_for_selector(".job-open")
+    assert "Quarkle digest" in page.inner_text("#ingest-jobs")
+
+
+def test_late_missing_job_cannot_drop_live_row_after_tab_change(harness: Harness) -> None:
+    page = harness.page
+    harness.open_tab()
+    held: list[Any] = []
+    page.route("**/api/jobs/*?after=*", lambda route: held.append(route), times=1)
+    harness.paste("added")
+    harness.wait_until(lambda: held, "hold the first poll")
+    _reshow(harness)
+    _json(held[0], 404, {"error": {"code": "job_unknown", "message": "outcome is unknown"}})
+    row = harness.settled()
+    assert row.locator(".job-outcome").inner_text() == "Added"
+    assert row.locator(".job-open").is_visible()

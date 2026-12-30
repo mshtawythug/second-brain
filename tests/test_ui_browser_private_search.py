@@ -181,12 +181,20 @@ def test_hiding_rejects_late_search_and_receipt(app: tuple[Any, LocalApi]) -> No
     assert p.locator(BADGE).count() == 0
     _submit(p)
     assert api.details == 0
-    p.click('.tab[data-tab="notes"]')
+    # Keep Ingest active while another tab changes the preference.
+    other = p.context.new_page()
+    other.goto(p.url)
+    other.wait_for_selector(HIDE + ":checked")
+    with p.expect_request("**/api/jobs/*?include_confidential=1"):
+        other.uncheck(HIDE)
+    p.wait_for_selector(".private-open")
     api.hold = f"/api/jobs/{JOB}"
     with p.expect_request("**/api/jobs/*?include_confidential=1"):
-        p.uncheck(HIDE)
-    p.check(HIDE)
+        p.click(".private-open")
+    other.check(HIDE)
+    p.wait_for_selector(".private-open", state="detached")
     api.release()
+    assert OTHER_ID not in p.url and p.is_visible("#tab-ingest")
     p.wait_for_timeout(120)
     assert p.locator("#ingest-jobs .job-open").count() == 0
     assert OTHER_ID not in p.locator("#ingest-jobs").inner_html()
@@ -202,7 +210,7 @@ def test_withheld_receipt_opens_only_on_request_and_respects_drafts(
     button = p.get_by_text("Open document", exact=True)
     button.wait_for()
     assert api.details == 1
-    assert not p.locator("#ingest-history a").count()
+    assert not p.locator("#ingest-history a, #ingest-history .history-open").count()
     assert SECRET not in p.locator("#ingest-jobs").text_content()
     assert OTHER_ID not in p.evaluate("JSON.stringify(sessionStorage)")
     button.click()
@@ -303,3 +311,69 @@ def test_health_failure_replays_only_a_protected_search(app: tuple[Any, LocalApi
     assert api.search_modes == ["0"]
     assert not p.locator(BADGE).count()
     assert not p.is_visible(HIDE)
+
+
+def test_no_receipt_navigation_after_hiding_during_draft_prompt(
+    app: tuple[Any, LocalApi],
+) -> None:
+    p, api = app
+    other = p.context.new_page()
+    other.goto(p.url)
+    other.wait_for_selector(HIDE)
+    p.click('.note-bar button:has-text("Edit")')
+    p.fill(".editor", "unsaved text")
+    _submit(p)
+    p.click(".private-open")
+    p.wait_for_selector("#confirm-dialog[open]")
+    other.check(HIDE)
+    p.wait_for_selector(".private-open", state="detached")
+    p.click("#confirm-ok")
+    p.wait_for_selector("#confirm-dialog[open]", state="hidden")
+    assert p.is_visible("#tab-ingest") and OTHER_ID not in p.url
+    assert api.details == 1
+    p.click('.tab[data-tab="notes"]')
+    assert p.input_value(".editor") == "unsaved text"
+
+
+def test_scoped_receipt_rechecks_after_draft_confirmation(
+    app: tuple[Any, LocalApi],
+) -> None:
+    p, api = app
+    p.click('.note-bar button:has-text("Edit")')
+    p.fill(".editor", "retained draft")
+    _submit(p)
+    p.click(".private-open")
+    p.wait_for_selector("#confirm-dialog[open]")
+    p.route("**/api/jobs/*?include_confidential=1",
+            lambda route: route.fulfill(status=404, json={}))
+    with p.expect_request("**/api/jobs/*?include_confidential=1"):
+        p.click("#confirm-ok")
+    p.wait_for_selector(".private-open", state="detached")
+    assert OTHER_ID not in p.url
+    assert api.details == 1
+    p.click('.tab[data-tab="notes"]')
+    assert p.input_value(".editor") == "retained draft"
+
+
+@pytest.mark.parametrize("allow", [True, False])
+def test_modified_receipt_checks_before_navigation(
+    app: tuple[Any, LocalApi], allow: bool,
+) -> None:
+    p, api = app
+    _submit(p)
+    p.wait_for_selector(".private-open")
+    api.hold = f"/api/jobs/{JOB}"
+    with p.expect_popup() as popup, p.expect_request("**/api/jobs/*?include_confidential=1"):
+        p.click(".private-open", button="middle")
+    other = popup.value
+    assert other.url == "about:blank" and other.evaluate("window.opener === null")
+    if allow:
+        api.release()
+        other.wait_for_url(f"**/?id={OTHER_ID}", timeout=4500)
+        assert JOB not in other.url and "include_confidential" not in other.url
+    else:
+        api.hold = ""
+        route, _ = api.pending.pop()
+        with other.expect_event("close", timeout=4500):
+            route.fulfill(status=404, json={})
+    assert OTHER_ID not in p.url

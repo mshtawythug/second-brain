@@ -9,9 +9,11 @@ lists an ask only anonymously, without its id (A10, UI-03).
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import Any
 
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -29,6 +31,7 @@ from .ask_service import (
     submit_ask,
 )
 from .errors import UiBadRequest
+from .job_policy import invalid_history, managed_inputs
 from .routes_ingest import queue_errors
 from .routes_jobs import job_payload
 
@@ -45,7 +48,7 @@ MAX_ASK_WIRE_BYTES = (
 #: The fields an ask request may carry. Anything else is a 400 ``unknown_field``,
 #: so a client that believes it set an option is told it did not. ``mode`` is
 #: optional (``hybrid``) and checked against :data:`ASK_MODES` (UI-05).
-_ASK_FIELDS = frozenset({"question", "no_loop", "history", "mode"})
+_ASK_FIELDS = frozenset({"question", "no_loop", "history", "mode", "history_job_ids"})
 _TURN_FIELDS = frozenset({"question", "answer"})
 
 
@@ -77,9 +80,11 @@ async def submit(request: Request) -> JSONResponse:
     raw = await read_body_capped(request, MAX_ASK_WIRE_BYTES)
     spec = parse_ask(parse_json_object(raw))
     require_mode(ctx, spec)
+    if spec.history_job_ids:
+        await run_in_threadpool(managed_inputs, ctx, jobs, spec.history_job_ids, spec.history)
     with queue_errors():
         snap = submit_ask(ctx, jobs, spec)
-    return ok(job_payload(ctx, snap), status=202)
+    return ok(await job_payload(ctx, snap), status=202)
 
 
 def parse_ask(payload: Mapping[str, Any]) -> AskSpec:
@@ -111,7 +116,20 @@ def parse_ask(payload: Mapping[str, Any]) -> AskSpec:
             "a follow-up needs the planning loop; send no_loop false",
             code="history_requires_loop",
         )
-    return AskSpec(question=question, no_loop=no_loop, history=history, mode=mode)
+    ids: tuple[str, ...] = ()
+    if "history_job_ids" in payload:
+        raw = payload["history_job_ids"]
+        if (
+            not isinstance(raw, list) or not raw or len(raw) != len(history)
+            or len(raw) != len(payload["history"])
+            or not all(isinstance(k, str) and re.fullmatch("[0-9a-f]{32}", k) for k in raw)
+            or len(set(raw)) != len(raw)
+        ):
+            raise invalid_history()
+        ids = tuple(raw)
+    return AskSpec(
+        question=question, no_loop=no_loop, history=history, mode=mode, history_job_ids=ids,
+    )
 
 
 def parse_history(raw: Any) -> tuple[AskTurn, ...]:
