@@ -50,6 +50,7 @@ from ..errors import (
 )
 from ..queries import fetch_document, resolve_document_prefix
 from ..sensitivity import CONFIDENTIAL, DEFAULT_SENSITIVITY, is_confidential
+from ..vault import mirror_journal, mirrors
 from ..vault.delete import delete_document
 from ..vault.paths import assert_within_vault
 from ..vault.rename import RenameError, apply_rename, plan_rename
@@ -225,6 +226,11 @@ def read_note(
         payload["html"] = ""
         payload["withheld"] = _WITHHELD_NOTICE
         return payload
+
+    if tier == "ingested" and not ctx.read_only:
+        token = mirror_journal.token(conn, document_id)
+        if token:
+            payload.update(mirror_pending=True, mirror_token=token)
 
     targets = _wikilink_targets(body)
     resolved = ui_queries.resolve_link_targets(conn, targets) if targets else {}
@@ -556,65 +562,36 @@ def _update_ingested_note(
     as a SAVEPOINT, so there is a single commit at the end and a tag failure
     rolls the body and title back with it.
     """
-    from ..ingest import (
-        apply_tags,
-        mirror_is_stale,
-        update_document,
-        write_vault_mirror,
-    )
+    from functools import partial
+
+    from ..ingest import apply_tags, mirror_is_stale, update_document
 
     try:
-        with conn.transaction():
+        with mirrors.editing(
+            conn, ctx.cfg.vault_path, document_id, allow_private=ctx.serve_confidential_bodies,
+        ) as change, conn.transaction():
+            change.lock()
+            before = change.before
+            if before is None or vault_edits.reading_hash(before.content) != patch.body_hash:
+                raise vault_edits.stale()
             result = update_document(
-                conn,
-                document_id=document_id,
-                embedder=ctx.embedder,
-                new_title=patch.title,
-                new_content=patch.body,
-                new_content_type=patch.content_type,
-                # DELIBERATELY None: the mirror is a FILE, so no rollback can
-                # unwrite it. `update_document` writes it after its own
-                # transaction — correct only while it owns the outermost one.
-                # Under the transaction opened above, its block is a SAVEPOINT
-                # that commits nothing, so a mirror written there would survive
-                # a rollback as an orphan the database never recorded. We take
-                # the write ourselves, below, after this transaction commits.
-                vault_root=None,
-                graph_syncer=ctx.graph_syncer,
+                conn, document_id=document_id, embedder=ctx.embedder,
+                new_title=patch.title, new_content=patch.body,
+                new_content_type=patch.content_type, vault_root=None,
             )
             changed = list(result.fields_changed)
             if patch.tags is not None:
-                # NOT folded into ``update_document(new_tags=...)``, which looks
-                # like the obvious way to get atomicity for free. It is not
-                # equivalent: ``apply_tags(add=...)`` UNIONS with the existing
-                # tags, while ``new_tags`` REPLACES the column outright. Swapping
-                # them would silently turn PATCH from "add these tags" into
-                # "replace all tags with these" and drop tags on every edit that
-                # sent a partial list — a behaviour change wearing a bug fix's
-                # clothes.
+                # The established PATCH semantics add tags to the existing set.
                 apply_tags(conn, document_id, add=patch.tags)
                 changed.append("tags")
+            if mirror_is_stale(fields_changed=changed, rechunked=result.rechunked):
+                change.stage(document_id)
+                if ctx.graph_syncer is not None and result.fields_changed:
+                    change.on_pending.append(partial(ctx.graph_syncer.reconcile, conn, document_id))
     except ValueError as exc:
-        raise UiBadRequest(str(exc), code="invalid_edit") from exc
-
-    # COMMITTED. Only now is it safe to write a file, because only now can the
-    # edit no longer be rolled back.
-    #
-    # `changed` rather than `result.fields_changed`, and the difference is
-    # load-bearing in exactly one case: a TAGS-ONLY edit. `update_document`
-    # returns before `apply_tags` runs, so its list is empty for that edit and
-    # `mirror_is_stale` would answer False — skipping the write and leaving the
-    # old tags on disk forever. (For any other edit the two agree, and since
-    # the mirror is regenerated FROM the committed row it picks up the new tags
-    # either way. Only the skip is dangerous.)
-    # No `vault_path is not None` guard: `Config.vault_path` is a `Path` with a
-    # `default_factory` of `_default_vault_path`, never optional, so such a
-    # check would always be True — and would falsely advertise that the vault
-    # is optional here. `update_document`'s own `vault_root is not None` test
-    # is a different question: that parameter IS `Path | None`, and passing
-    # None is how this function suppresses the mirror write above.
-    if mirror_is_stale(fields_changed=changed, rechunked=result.rechunked):
-        write_vault_mirror(conn, document_id, vault_root=ctx.cfg.vault_path)
+        raise UiBadRequest("Invalid document edit.", code="invalid_edit") from exc
+    if ctx.graph_syncer is not None and result.fields_changed:
+        ctx.graph_syncer.reconcile(conn, document_id)
 
     refreshed = read_note(ctx, conn, document_id)
     return {
@@ -642,6 +619,7 @@ def set_draft(
         conn,
         document_id=document_id,
         new_draft=draft,
+        allow_private=ctx.serve_confidential_bodies,
         vault_root=ctx.cfg.vault_path,
         graph_syncer=ctx.graph_syncer,
     )
@@ -765,6 +743,7 @@ def delete_note(
 
     report = delete_document(
         conn,
+        allow_private=ctx.serve_confidential_bodies,
         document_id=document_id,
         vault_root=ctx.cfg.vault_path,
         graph_syncer=ctx.graph_syncer,

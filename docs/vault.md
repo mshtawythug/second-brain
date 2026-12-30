@@ -78,6 +78,14 @@ Runs as a daemon (Ctrl-C to stop). Filesystem events trigger debounced (500ms) p
 
 ### Vault maintenance
 
+Before cleanup, back up the database and vault together and review
+[managed mirror recovery](cli-reference.md#managed-mirror-recovery).
+A missing file can mean a move. A different ID can mean another document
+owns the contents. Preserve both versions and resolve these cases before
+publication. Forced export cannot decide ownership. Pending files are
+protected from orphan cleanup, including maintenance runs. A stale mirror
+can be removed only when a distinct current copy matches.
+
 ```bash
 # Preview or prune vault-tier DB rows whose source files vanished.
 brain vault sync --dry-run

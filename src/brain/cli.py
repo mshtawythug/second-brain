@@ -328,7 +328,7 @@ from .search import hybrid_search as hybrid_search
 from .setup import ProfileName  # lightweight StrEnum for `brain setup --profile` (no networkx)
 from .source_kinds import VALID_SOURCE_KINDS
 from .tag_mapping import TagChange, TagMappingError, load_tag_mapping, run_mapping
-from .vault import init_vault
+from .vault import init_vault, mirrors
 from .vault.daily_index import regenerate_daily_index
 from .vault.derived_links import (
     DirectoryStore,
@@ -341,7 +341,7 @@ from .vault.derived_links import (
     rescan_gmail_directory,
 )
 from .vault.derived_links.fence import rewrite_derived_fences
-from .vault.export import export_vault, regenerate_vault_file
+from .vault.export import export_vault
 from .vault.frontmatter import rewrite_tags
 from .vault.graph import (
     backlinks_for,
@@ -350,6 +350,7 @@ from .vault.graph import (
 )
 from .vault.graph import orphans as _orphans_query
 from .vault.graph_format import to_dot, to_json, to_mermaid
+from .vault.mirror_journal import MirrorError
 from .vault.note_builder import (
     _build_embedder,
     _build_note_text,
@@ -2192,25 +2193,12 @@ def _report_mirror_drift(
     lines = [_DoctorLine(f"vault drift     drift detected ({counters})", fg="yellow")]
     remedies: list[str] = []
     if summary.rows_with_null_vault_path:
-        # BOTH commands are required and the parenthetical is load-bearing:
-        # `export --force` alone is a NO-OP for the common orphan shape, because
-        # export skips a file whose on-disk hash already matches the row — and it
-        # never writes `vault_path` back at all. Only `vault sync` (file → DB)
-        # sets the column. Without the reason, a user who sees "wrote 0 file(s)"
-        # reasonably stops at the first command.
-        lines.append(
-            _DoctorLine(
-                "                — `brain vault export --force` then "
-                "`brain vault sync` to repair NULL vault_path (BOTH: export "
-                "writes the file, sync writes the path back)",
-                fg="yellow",
-            )
+        remedy = (
+            "Back up both stores. Export only to a vacant location, then review "
+            "before running `brain vault sync` to record the path."
         )
-        remedies.append(
-            "`brain vault export --force` then `brain vault sync` to repair "
-            "NULL vault_path (both commands: export writes the file, sync "
-            "writes the path back)"
-        )
+        lines.append(_DoctorLine(f"                — {remedy}", fg="yellow"))
+        remedies.append(remedy)
     if summary.orphan_files:
         lines.append(
             _DoctorLine(
@@ -2221,34 +2209,18 @@ def _report_mirror_drift(
         )
         remedies.append("`brain vault prune-orphans` to inspect orphan files (dry-run)")
     if summary.ghost_rows:
-        lines.append(
-            _DoctorLine(
-                "                — `brain vault export --force` to recreate "
-                "missing files (or `brain rm <id>` per ghost)",
-                fg="yellow",
-            )
+        remedy = (
+            "Check for moved files. Compare the paired backup before restoring a missing copy."
         )
-        remedies.append(
-            "`brain vault export --force` to recreate missing files "
-            "(or `brain rm <id>` per ghost)"
-        )
+        lines.append(_DoctorLine(f"                — {remedy}", fg="yellow"))
+        remedies.append(remedy)
     if summary.clobbered_mirrors:
-        # Deliberately NOT prune-orphans: the file sits at a live row's
-        # vault_path, so deleting it destroys that row's mirror. Rewriting the
-        # file from its owning row is the only non-destructive repair.
-        lines.append(
-            _DoctorLine(
-                "                — `brain vault export --force` to rewrite "
-                "clobbered mirrors from their owning row (do NOT "
-                "`prune-orphans` — the file belongs to a live row)",
-                fg="yellow",
-            )
+        remedy = (
+            "Pause sync and publication. Preserve both copies and verify the owner "
+            "against the paired backup. Do not prune or overwrite disputed files."
         )
-        remedies.append(
-            "`brain vault export --force` to rewrite clobbered mirrors from "
-            "their owning row (do NOT prune-orphans — the file belongs to a "
-            "live row)"
-        )
+        lines.append(_DoctorLine(f"                — {remedy}", fg="yellow"))
+        remedies.append(remedy)
     report.record(
         _DoctorCheck(
             check="vault drift",
@@ -3745,11 +3717,16 @@ def _enrich_backfill(
                     continue
                 finally:
                     first_row = False
-                conn.execute(
-                    "UPDATE documents SET summary=%s, summary_model=%s, "
-                    "summary_at=NOW() WHERE id=%s",
-                    (result.summary, result.model, row.id),
-                )
+                with mirrors.transaction(
+                    conn, row.id, cfg.vault_path, managed_only=True,
+                ) as publication:
+                    conn.execute(
+                        "UPDATE documents SET summary=%s, summary_model=%s, "
+                        "summary_at=NOW() WHERE id=%s",
+                        (result.summary, result.model, row.id),
+                    )
+                    if publication:
+                        publication.stage(row.id)
                 updated += 1
                 typer.echo(f"  enriched {row.id[:8]} {row.title[:60]}")
     if failed:
@@ -5492,8 +5469,8 @@ def tag(
         False,
         "--regenerate-file",
         help=(
-            "If the doc's vault mirror is missing, recreate it from the DB "
-            "before applying tags. Errors out for vault-tier authored notes."
+            "Legacy repair request. Missing mirrors require reconciliation "
+            "to rule out a move. Authored notes cannot be regenerated."
         ),
     ),
     auto: bool = typer.Option(
@@ -5517,11 +5494,8 @@ def tag(
         brain tag <id> --auto               # interactive LLM proposal
         brain tag <id> --auto --accept-all  # non-interactive accept-everything
 
-    When the document has a ``vault_path``, every accepted change is also
-    written to the file's frontmatter so the next ``brain vault sync`` does
-    not re-read stale ``tags: []`` from disk and overwrite the DB. Pass
-    ``--regenerate-file`` to recreate a missing ``_ingested/`` mirror from
-    the DB row (vault-tier authored notes are refused).
+    Managed mirrors require a verified file. If the file is missing,
+    restore or reconcile it first, even with ``--regenerate-file``.
     """
     mods_list = mods or []
     if accept_all and not auto:
@@ -5547,24 +5521,8 @@ def tag(
     with connect(cfg.database_url) as conn:
         conn.autocommit = True
         doc_id = _resolve_id(conn, id)
-        # Capture vault_path / kind BEFORE the DB write so the suffix matches
-        # the row state we read; the DB write below cannot change either field.
-        row = conn.execute(
-            "SELECT vault_path, kind FROM documents WHERE id = %s",
-            (doc_id,),
-        ).fetchone()
-        assert row is not None  # _resolve_id confirmed the doc exists
-        vault_path_rel: str | None = row[0]
-        kind: str = row[1]
-        new_tags = apply_tags(conn, doc_id, add=add, remove=remove)
-        suffix = _tag_file_writeback(
-            conn,
-            cfg=cfg,
-            vault_path_rel=vault_path_rel,
-            kind=kind,
-            new_tags=new_tags,
-            doc_id=doc_id,
-            regenerate_file=regenerate_file,
+        suffix = _apply_tag_change(
+            conn, cfg, doc_id, add, remove, regenerate_file=regenerate_file,
         )
     typer.echo(f"updated tags on {doc_id[:8]}{suffix}")
 
@@ -5587,12 +5545,12 @@ def _run_auto_tag(
         conn.autocommit = True
         doc_id = _resolve_id(conn, id_prefix)
         row = conn.execute(
-            "SELECT title, summary, tags, vault_path, kind "
+            "SELECT title, summary, tags "
             "FROM documents WHERE id=%s",
             (doc_id,),
         ).fetchone()
         assert row is not None  # _resolve_id confirmed
-        title, summary, current_tags, vault_path_rel, kind = row
+        title, summary, current_tags = row
         current_tags = list(current_tags or [])
         if summary is None:
             typer.secho(
@@ -5660,19 +5618,38 @@ def _run_auto_tag(
         if not accepted:
             typer.echo("nothing accepted; no changes")
             return
-        new_tag_list = apply_tags(conn, doc_id, add=accepted)
-        suffix = _tag_file_writeback(
-            conn,
-            cfg=cfg,
-            vault_path_rel=vault_path_rel,
-            kind=kind,
-            new_tags=new_tag_list,
-            doc_id=doc_id,
-            regenerate_file=regenerate_file,
+        suffix = _apply_tag_change(
+            conn, cfg, doc_id, accepted, [], regenerate_file=regenerate_file,
         )
         typer.echo(
             f"updated tags on {doc_id[:8]}{suffix}: +{' +'.join(accepted)}"
         )
+
+
+def _apply_tag_change(
+    conn: psycopg.Connection[Any],
+    cfg: Config,
+    doc_id: str,
+    add: list[str],
+    remove: list[str],
+    *,
+    regenerate_file: bool,
+) -> str:
+    """Check the current destination after any proposal or user prompt."""
+    row = conn.execute(
+        "SELECT vault_path, kind FROM documents WHERE id = %s", (doc_id,),
+    ).fetchone()
+    if row is None:
+        raise typer.BadParameter("document no longer available")
+    relative, kind = row
+    if relative is not None and kind == "ingested":
+        apply_tags(conn, doc_id, add=add, remove=remove, vault_root=cfg.vault_path)
+        return " (file)"
+    new_tags = apply_tags(conn, doc_id, add=add, remove=remove)
+    return _tag_file_writeback(
+        conn, cfg=cfg, vault_path_rel=relative, kind=kind, new_tags=new_tags,
+        doc_id=doc_id, regenerate_file=regenerate_file,
+    )
 
 
 def _tag_file_writeback(
@@ -5685,45 +5662,15 @@ def _tag_file_writeback(
     doc_id: str,
     regenerate_file: bool,
 ) -> str:
-    """Apply the post-``apply_tags`` file-system side effects for ``brain tag``.
-
-    Returns the suffix to append to the CLI's "updated tags on <id>" line —
-    the suffix shape is part of the user-facing contract and is matched by
-    downstream tests, so keep the strings stable across changes.
-
-    Behavior matches the matrix in
-    ``docs/plans/2026-04-30-brain-tag-frontmatter-write.md``:
-
-    - ``vault_path`` NULL → DB-only, no warning.
-    - File exists → :func:`rewrite_tags` (idempotent — no-op when tags already
-      match disk).
-    - File missing + ``kind='ingested'`` + ``--regenerate-file`` →
-      :func:`regenerate_vault_file` then :func:`rewrite_tags`.
-    - File missing + ``kind='ingested'`` (no flag) → DB-only + yellow warn.
-    - File missing + ``kind='vault'`` + ``--regenerate-file`` → ``BadParameter``
-      (regenerating an authored note from DB risks data loss).
-    - File missing + ``kind='vault'`` (no flag) → DB-only + yellow warn.
-    """
+    """Write only authored notes. Managed tags publish inside apply_tags."""
     if vault_path_rel is None:
         return " (db only)"
+    if kind != "vault":
+        raise MirrorError()
     abs_path = cfg.vault_path / vault_path_rel
     if abs_path.exists():
         rewrite_tags(abs_path, new_tags)
         return " (file)"
-    if kind == "ingested" and regenerate_file:
-        written_path = regenerate_vault_file(
-            conn, doc_id, vault_path=cfg.vault_path
-        )
-        rewrite_tags(written_path, new_tags)
-        return " (file regenerated)"
-    if kind == "ingested":
-        typer.secho(
-            "file missing on disk; tagged DB only. "
-            "Pass --regenerate-file to recreate the vault mirror from the DB.",
-            fg=typer.colors.YELLOW,
-            err=True,
-        )
-        return " (db only, file missing)"
     if kind == "vault" and regenerate_file:
         raise typer.BadParameter(
             "cannot --regenerate-file a vault-tier authored note; "
@@ -6439,8 +6386,9 @@ def vault_prune_orphans(
     Default behavior (no ``--apply``) is a dry-run: each candidate is
     printed as ``would delete: <path>`` and a final summary reports the
     count plus the hint to re-run with ``--apply``. With ``--apply`` each
-    file is :py:meth:`Path.unlink`'d and the line becomes
-    ``deleted: <path>``.
+    file is checked again before removal. A disputed file or pending
+    operation stops the command. Earlier deletions can already have
+    completed. Stale files require a distinct matching current copy.
 
     The command refuses to run if ``<vault>/_ingested`` is missing
     (exit code 2) — that's a fresh / mis-configured vault, and walking it
@@ -6462,39 +6410,36 @@ def vault_prune_orphans(
         )
         raise typer.Exit(code=2)
 
+    from .vault.mirror_prune import inspect_candidate, remove_orphan
+
     with connect(cfg.database_url) as conn:
-        # Materialize the candidate list before opening write/unlink calls so
-        # we don't iterate the tree while mutating it.
-        orphans = list(iter_orphan_mirror_files(conn, vault_path=target))
+        conn.autocommit = True
+        # Validate the whole batch before showing names or removing any file.
+        # Bind each candidate to its discovered bytes and recheck under lock.
+        candidates = [
+            (path, inspect_candidate(conn, target, path, stale=False))
+            for path in iter_orphan_mirror_files(conn, vault_path=target)
+        ]
         if include_stale:
-            orphans.extend(iter_stale_mirror_files(conn, vault_path=target))
+            candidates.extend(
+                (path, inspect_candidate(conn, target, path, stale=True))
+                for path in iter_stale_mirror_files(conn, vault_path=target)
+            )
+        if not candidates:
+            typer.echo("0 orphan files")
+            return
 
-    if not orphans:
-        typer.echo("0 orphan files")
-        return
-
-    deleted = 0
-    for path in orphans:
-        if apply:
-            try:
-                # missing_ok swallows the benign race where a watcher (or a
-                # concurrent prune) removes the file between enumeration
-                # and unlink. Real I/O failures still raise OSError.
-                path.unlink(missing_ok=True)
-            except OSError as e:
-                typer.secho(f"  failed: {path} — {e}", fg="red", err=True)
-                continue
-            typer.echo(f"deleted: {path}")
-            deleted += 1
-        else:
-            typer.echo(f"would delete: {path}")
+        for path, candidate in candidates:
+            if apply:
+                remove_orphan(conn, candidate)
+                typer.echo(f"deleted: {path}")
+            else:
+                typer.echo(f"would delete: {path}")
 
     if apply:
-        typer.echo(f"deleted: {deleted}")
+        typer.echo(f"deleted: {len(candidates)}")
     else:
-        typer.echo(
-            f"{len(orphans)} orphan file(s) (dry-run; pass --apply to remove)"
-        )
+        typer.echo(f"{len(candidates)} orphan file(s) (dry-run; pass --apply to remove)")
 
 
 # ---------------------------------------------------------------------------
@@ -7540,7 +7485,7 @@ def backfill_source_rows_cmd(
         # outer implicit txn opened by the pre-write SELECT would roll
         # back on close and silently undo the backfill.
         conn.autocommit = True
-        report = backfill_source_rows(conn, commit=not dry_run)
+        report = backfill_source_rows(conn, commit=not dry_run, vault_root=cfg.vault_path)
 
     if report.candidates == 0:
         typer.echo("nothing to backfill (no markdown docs with NULL source_id)")

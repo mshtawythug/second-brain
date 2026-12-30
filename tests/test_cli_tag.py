@@ -1,8 +1,8 @@
 """Integration tests for ``brain tag`` writing to vault frontmatter.
 
 These cover Phase 2 of the brain-tag-frontmatter-write plan: the DB write +
-file frontmatter rewrite + ``--regenerate-file`` flag for missing-mirror
-recovery. The companion ``test_cli_tag_rm.py`` covers the legacy DB-only
+file frontmatter rewrite + safe refusal for lost managed mirrors.
+The companion ``test_cli_tag_rm.py`` covers the legacy DB-only
 behavior on docs without a ``vault_path``.
 """
 from __future__ import annotations
@@ -171,14 +171,14 @@ def test_tag_doc_with_null_vault_path_is_db_only(
     assert pre_state == post_state
 
 
-def test_tag_missing_ingested_file_warns_db_only(
+def test_tag_missing_ingested_file_refuses_db_only(
     test_db: psycopg.Connection[Any],
     fake_embedder: Any,
     tmp_path: Path,
     patch_embedder: Callable[[object], None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """(d) Ingested doc whose mirror is gone → DB-only + yellow warning."""
+    """(d) A missing managed file blocks tags before the row is modified."""
     patch_embedder(fake_embedder)
     vault = tmp_path / "vault"
     vault.mkdir()
@@ -194,17 +194,10 @@ def test_tag_missing_ingested_file_warns_db_only(
     )
 
     result = CliRunner().invoke(app, ["tag", doc_id, "+foo"])
-    assert result.exit_code == 0, result.output
-    combined = result.output + (result.stderr or "")
-    # Suffix path is hit (printed on stdout next to the tag summary).
-    assert "(db only, file missing)" in result.output
-    # Warning text is emitted on stderr — assert on a phrase UNIQUE to the
-    # warning so a regression that silently drops the warning still fails
-    # this test (the substring "file missing" appears in both the suffix
-    # AND the warning, so it is not discriminating).
-    assert "Pass --regenerate-file" in combined
-    assert _tags_for(doc_id) == ["foo"]
-    # No file should have been written by the warning path.
+    assert result.exit_code == 1, result.output
+    assert "mirror_conflict" in result.stderr
+    assert doc_id[:8] not in result.output and "gone.md" not in result.output
+    assert _tags_for(doc_id) == []
     assert not (vault / "_ingested/krisp/2026-04-30-x-gone.md").exists()
 
 
@@ -217,7 +210,7 @@ def test_tag_missing_vault_file_warns_db_only(
 ) -> None:
     """(d2) Vault-tier doc whose file is gone (no flag) → DB-only + warning.
 
-    Mirrors the ingested-tier ``(db only, file missing)`` branch, but for
+    This DB-only warning remains specific to
     ``kind='vault'``: a missing authored note must NOT be regenerated from
     the DB without an explicit flag (regenerating risks data loss vs. the
     canonical on-disk source). Without ``--regenerate-file`` the CLI should
@@ -266,7 +259,7 @@ def test_tag_missing_ingested_with_regenerate_file(
     patch_embedder: Callable[[object], None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """(e) ``--regenerate-file`` recreates the mirror and lands the new tag."""
+    """(e) Explicit intent cannot prove the file was not moved."""
     patch_embedder(fake_embedder)
     vault = tmp_path / "vault"
     vault.mkdir()
@@ -282,17 +275,17 @@ def test_tag_missing_ingested_with_regenerate_file(
         (doc_id, rel_path),
     )
 
+    moved = vault / "other" / "moved.md"
+    _write_note(moved, {"id": doc_id, "kind": "ingested"}, "hand-edited copy")
+    before = moved.read_bytes()
     result = CliRunner().invoke(
         app, ["tag", doc_id, "+foo", "--regenerate-file"]
     )
-    assert result.exit_code == 0, result.output
-    assert "(file regenerated)" in result.output
-
-    target = vault / rel_path
-    assert target.is_file(), "regenerate_vault_file should have re-created the mirror"
-    assert _tags_for(doc_id) == ["foo"]
-    assert _frontmatter_tags(target) == ["foo"]
-    assert "recovered body" in target.read_text()
+    assert result.exit_code == 1, result.output
+    assert "mirror_conflict" in result.stderr
+    assert not (vault / rel_path).exists()
+    assert moved.read_bytes() == before
+    assert _tags_for(doc_id) == []
 
 
 def test_tag_missing_vault_with_regenerate_file_errors(

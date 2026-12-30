@@ -223,8 +223,9 @@ def test_an_unchanged_stored_normal_thread_and_its_mirror_are_escalated(
     assert "sensitivity: confidential" in mirror.read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("changed", [False, True])
 def test_a_skipped_unchanged_thread_lowered_by_hand_is_escalated_again(
-    vault: Path, monkeypatch: pytest.MonkeyPatch, test_db: psycopg.Connection
+    vault: Path, monkeypatch: pytest.MonkeyPatch, test_db: psycopg.Connection, changed: bool
 ) -> None:
     """rev-117 #2 (D4): the fingerprint skip escalates too, not only ``after_ingest``.
 
@@ -237,15 +238,25 @@ def test_a_skipped_unchanged_thread_lowered_by_hand_is_escalated_again(
     gws = _serve(monkeypatch, _thread_gws([_pdf()], **{AID: receipt_pdf()}))
     assert _receipts().exit_code == 0
     document_id = _row(test_db)["id"]
-    assert set_document_sensitivity(test_db, document_id=document_id, level="normal")
+    assert set_document_sensitivity(
+        test_db, document_id=document_id, level="normal", vault_root=vault
+    )
     list(propagate_sensitivity_to_vault(test_db, document_id, level="normal", vault_root=vault))
     test_db.commit()
     (mirror,) = vault.rglob("*.md")
     assert "sensitivity: confidential" not in mirror.read_text(encoding="utf-8")
     calls = len(gws.attachment_calls())
 
+    changed_file = mirror.read_bytes() + b"unreviewed edit"
+    if changed:
+        mirror.write_bytes(changed_file)
     result = _receipts()
-
+    if changed:
+        assert result.exit_code == 1 and "mirror_pending" in result.output
+        assert _row(test_db)["sensitivity"] == "confidential"
+        assert mirror.read_bytes() == changed_file
+        assert len(gws.attachment_calls()) == calls
+        return
     assert result.exit_code == 0, result.output
     assert f"skipped thread {TID} (unchanged)" in result.output
     assert f"marked confidential thread {TID}" in result.output

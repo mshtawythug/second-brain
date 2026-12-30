@@ -8,7 +8,6 @@ output and the plain :mod:`brain.errors` exceptions to ``typer.Exit``.
 """
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 import psycopg
@@ -203,7 +202,7 @@ def connect_accept(
             raise typer.Exit(code=1) from exc
         # Write the wikilink FIRST so a write failure (missing file / IO error)
         # leaves the suggestion pending rather than frozen accepted-without-link.
-        written = _write_wikilink(cfg, ctx) if write else False
+        written = _write_wikilink(conn, cfg, ctx) if write else False
         try:
             connect_mod.set_suggestion_status(conn, resolved, "accepted")
         except ConnectError as exc:
@@ -215,48 +214,20 @@ def connect_accept(
     typer.echo(f"✓ accepted {resolved[:8]}{suffix}")
 
 
-def _write_wikilink(cfg: Config, action: connect_mod.ActionResult) -> bool:
+def _write_wikilink(
+    conn: psycopg.Connection[Any], cfg: Config, action: connect_mod.ActionResult,
+) -> bool:
     """Insert the accepted suggestion's wikilink into the source vault file.
 
     Returns ``True`` when a new link was written, ``False`` when it was already
     present. Exits non-zero when the source/target vault paths are missing
     (the link can't be located) so the user gets clear feedback.
     """
-    # F6 — checked BEFORE the path checks so a blocked write reports the reason
-    # that actually blocked it. The two failures are independent and a
-    # confidential document with no mirror would otherwise be reported as a
-    # missing file, which is true and useless.
     try:
-        connect_mod.assert_see_also_publishable(action)
+        return connect_mod.write_suggestion_link(conn, cfg.vault_path, action)
     except ConnectError as exc:
         typer.secho(str(exc), fg="red", err=True)
         raise typer.Exit(code=1) from exc
-    if action.source_vault_path is None:
-        typer.secho(
-            "cannot write wikilink: source doc has no vault file",
-            fg="red",
-            err=True,
-        )
-        raise typer.Exit(code=1)
-    if action.target_vault_path is None:
-        typer.secho(
-            "cannot write wikilink: target doc has no vault path",
-            fg="red",
-            err=True,
-        )
-        raise typer.Exit(code=1)
-    source_file = Path(cfg.vault_path) / action.source_vault_path
-    if not source_file.is_file():
-        typer.secho(
-            f"cannot write wikilink: source vault file not found at {source_file}",
-            fg="red",
-            err=True,
-        )
-        raise typer.Exit(code=1)
-    wikilink = connect_mod.build_see_also_wikilink(
-        action.target_vault_path, action.target_title
-    )
-    return connect_mod.append_see_also_link(source_file, wikilink)
 
 
 @connect_app.command("reject")

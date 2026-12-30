@@ -33,6 +33,8 @@ unknown; the reason is inline there. (This pointer was owed since then.)
 :func:`fetch_document`, so the note header can show the same date every listing
 row shows instead of the sync-reset ``ingested_at``. Reasoned inline at the field.
 
+E2a keeps guarded sensitivity upgrades with their one shared writer. See set_document_sensitivity.
+
 These reasons are recorded here and inline at their points of growth, as the
 ceiling rule requires.
 """
@@ -660,7 +662,7 @@ def list_documents(
 
 
 def set_document_sensitivity(
-    conn: psycopg.Connection[Any], *, document_id: str, level: str
+    conn: psycopg.Connection[Any], *, document_id: str, level: str, vault_root: Path | None = None,
 ) -> bool:
     """Set ``documents.sensitivity``; return ``True`` iff the row actually changed.
 
@@ -680,19 +682,47 @@ def set_document_sensitivity(
     A direct ``UPDATE`` rather than a 15th ``update_document`` parameter (spec
     Q5): sensitivity never triggers re-chunking or re-embedding, so routing it
     through that 300-line function would add branch surface for no behavioural
-    gain. Callers are responsible for regenerating the vault mirror afterwards
-    so the on-disk frontmatter reflects the new tier.
+    gain. Managed files publish through the journal. Callers still propagate
+    changes to authored notes and to fences on linked documents.
 
     Raises :class:`~brain.errors.SensitivityError` on an invalid level, before
     any SQL runs.
     """
+    # E2a ceiling exception. This shared writer must enforce the same
+    # transaction and escalation policy for single and bulk operations.
     validated = normalize_level(level)
-    cur = conn.execute(
+    from .vault import mirror_journal as journal
+    from .vault import mirrors
+
+    statement = (
         "UPDATE documents SET sensitivity=%s, updated_at=NOW() "
-        "WHERE id=%s AND sensitivity <> %s",
-        (validated, document_id, validated),
+        "WHERE id=%s AND sensitivity <> %s"
     )
-    return cur.rowcount > 0
+    parameters = (validated, document_id, validated)
+    try:
+        with mirrors.transaction(conn, document_id, vault_root, managed_only=True) as publication:
+            changed = conn.execute(statement, parameters).rowcount > 0
+            if publication and changed:
+                publication.stage(document_id)
+            return changed
+    except journal.Unavailable:
+        raise
+    except journal.MirrorError:
+        if validated != "confidential":
+            raise
+        # A conflicting mirror must not prevent protection. Never force it onto
+        # disk, retire an old claim or automatically clear a disclosure warning.
+        with journal.guard(conn, document_id, protecting=True):
+            conn.execute(statement, parameters)
+        if vault_root is not None:
+            from contextlib import suppress
+
+            from .vault.derived_links.fence import refresh_fences_naming
+
+            # The caller must stop publishing even if every partner was scrubbed.
+            with suppress(journal.MirrorError, OSError, psycopg.Error):
+                refresh_fences_naming(conn, document_id, vault_path=vault_root)
+        raise journal.ProtectionPending() from None
 
 
 @dataclass
@@ -1280,14 +1310,10 @@ class MirrorDriftSummary:
     All five counters are independent; a healthy vault has zeros across the
     board. Used by ``brain doctor`` to surface drift the user can act on:
 
-    - ``rows_with_null_vault_path`` → ``brain vault export --force`` to
-      re-materialize mirror files for ingest rows missing one.
-    - ``orphan_files`` → ``brain vault prune-orphans`` to delete mirror files
-      whose document row was removed.
-    - ``ghost_rows`` → manual ``brain rm <id>`` for each, or
-      ``brain vault export --force`` to re-create the missing files.
-    - ``clobbered_mirrors`` → ``brain vault export --force`` to rewrite the
-      file from its owning row. NEVER prune these: see
+    - Missing path → review the destination, export and sync a verified copy.
+    - Orphan files → inspect with a dry run of ``brain vault prune-orphans``.
+    - Ghost rows → check for moves before restoring from a paired backup.
+    - Clobbered mirrors → preserve both copies and confirm ownership. See
       :func:`iter_clobbered_mirror_files`.
     """
 
@@ -1402,8 +1428,7 @@ def iter_clobbered_mirror_files(
     file exists, so the row's ``vault_path`` still resolves — while the vault,
     read in Obsidian or any editor, quietly serves the wrong document's content.
 
-    The repair is ``brain vault export --force``, which rewrites the file from
-    its owning row. Deleting is never correct here, which is exactly why these
+    Preserve both versions and reconcile against the paired backup. These
     are excluded from :func:`iter_orphan_mirror_files`.
     """
     ingested_dir = vault_path / _INGESTED_DIR_NAME
@@ -1475,7 +1500,7 @@ def iter_stale_mirror_files(
             continue
         if relative in owned_paths:
             # Another live row owns this path — clobbered, not stale. Never
-            # unlink it; `brain vault export --force` rewrites it instead.
+            # unlink it. Preserve both versions for operator review.
             continue
         yield path
 

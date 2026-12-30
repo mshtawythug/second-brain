@@ -150,6 +150,10 @@ class IngestRuntime:
 
 def ingest_failure(exc: Exception) -> JobError:
     """Map a runner's exception to its fixed envelope (Ingest spec §4.5)."""
+    from ..vault.mirror_journal import MirrorError
+
+    if isinstance(exc, MirrorError):
+        return JobError(exc.code, exc.message)
     if isinstance(exc, UnreadableFile):
         # The extension is from the allow-list, never the user's filename.
         return JobError(
@@ -366,7 +370,7 @@ def inbox_runner(
             if step.error is None and step.ingested is not None:
                 return _inbox_payload(conn, handle, ctx, step.ingested)
         if step.error is not None:
-            raise step.error  # run_one moved it back, unless its name was retaken (D4)
+            raise step.error  # Committed mirror errors stay in imported/.
         if outcome.status == "vanished":
             raise InboxRefusedError(
                 "inbox_file_gone", "The file is no longer in the inbox. Nothing was written."
@@ -407,7 +411,7 @@ class _InboxStep:
             # Kept only to re-raise after run_one, where on_error maps it class-only; never
             # logged (tests/log_privacy_allowlists.py's STORE_ALLOWLIST says why).
             self.error = exc
-            raise  # run_one moves the file back
+            raise  # run_one keeps an imported copy on a committed mirror failure
         self.ingested = ingested
         return _DROP_STATUS[classify(ingested.result)[0]]
 

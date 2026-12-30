@@ -14,6 +14,7 @@ import {
 import { loadTree, treeItemKey } from "/static/js/tree.js";
 import { withIcon } from "/static/js/icons.js";
 import { isDrawer } from "/static/js/shell.js";
+import * as mirror from "/static/js/mirror_status.js";
 import * as refresh from "/static/js/note_refresh.js";
 import { conflict, recovery } from "/static/js/draft_status.js";
 import { announceOpened } from "/static/js/note_announce.js";
@@ -335,7 +336,7 @@ export function renderInspector() {
     edit.addEventListener("click", () => dispatch({ editing: !state.editing }));
     bar.appendChild(edit);
 
-    if (state.editing) {
+    if (state.editing && !mirror.blocked(note)) {
       const save = el("button", "accent-btn", "Save");
       save.type = "button";
       save.addEventListener("click", saveNote);
@@ -345,7 +346,7 @@ export function renderInspector() {
 
   /* U2-26: the save state belongs to the editor; in read mode "Saved" says
      nothing. setSaveStatus finds no node then, which is what it expects. */
-  if (state.editing) {
+  if (state.editing && (!mirror.blocked(note) || hasUnsavedDraft())) {
     const status = el("span", "save-state");
     drawSaveState(status, state.saveStatus);
     status.dataset.state = state.saveStatus;
@@ -356,7 +357,7 @@ export function renderInspector() {
   const copy = copyPathControl(note);
   if (copy) bar.appendChild(copy);
 
-  if (!readOnly && !note.withheld) {
+  if (!readOnly && !note.withheld && !mirror.blocked(note)) {
     /* U2-11: a switch, not a button whose label was either a state or an action. */
     bar.appendChild(draftSwitch(note, toggleDraft));
 
@@ -381,7 +382,8 @@ export function renderInspector() {
   fm.appendChild(metaLine(note));
   const chips = tagChips(note.tags, applyTag);
   if (chips) fm.appendChild(chips);
-  if (state.saveStatus === "conflict") conflict(head, confirmDiscardDraft, overwriteOnDisk);
+  if (mirror.blocked(note)) mirror.render(head, note, askConfirm);
+  else if (state.saveStatus === "conflict") conflict(head, confirmDiscardDraft, overwriteOnDisk);
   if (keep) {
     head.appendChild(fm);
     host.firstElementChild.replaceWith(head);
@@ -454,7 +456,7 @@ export function renderInspector() {
 
 export async function saveNote() {
   const note = state.note;
-  if (!state.editing || !note?.editable || note.withheld || refresh.busy() || confirmIsOpen()) return;
+  if (mirror.blocked(note) || !state.editing || !note?.editable || note.withheld || refresh.busy() || confirmIsOpen()) return;
   const ticket = refresh.start(note.id);
   const body = state.draftBody;
   setSaveStatus("saving");
@@ -489,6 +491,7 @@ async function writeNote(ticket, note, body, hash, replacing) {
     }
   } catch (error) {
     if (!refresh.current(ticket) || state.note !== note) return;
+    if (mirror.report(error, note, { submitted: body })) return;
     if ([403, 404].includes(error.status) || error.code === "sync_failed") {
       refresh.unavailable(error.code === "sync_failed" ? error.code : error.status);
       return;
@@ -503,7 +506,7 @@ async function writeNote(ticket, note, body, hash, replacing) {
 
 async function toggleDraft(next) {
   const note = state.note;
-  if (!note || note.withheld || refresh.busy() || confirmIsOpen()) {
+  if (!note || mirror.blocked(note) || note.withheld || refresh.busy() || confirmIsOpen()) {
     dispatch({});
     return;
   }
@@ -520,6 +523,7 @@ async function toggleDraft(next) {
     toast(next ? "Marked as draft" : "Published");
   } catch (error) {
     if (!refresh.current(ticket) || state.note !== note) return;
+    if (mirror.report(error, note)) return;
     if ([403, 404].includes(error.status)) refresh.unavailable(error.status);
     else dispatch({});
     toast(error.message, "error");
@@ -713,7 +717,7 @@ function refuseWhileReplacing() {
 async function overwriteOnDisk(button) {
   if (refresh.busy() || confirmIsOpen() || !button.isConnected) return;
   const note = state.note;
-  if (!note?.editable || note.withheld) return;
+  if (!note?.editable || note.withheld || mirror.blocked(note)) return;
   const ticket = refresh.start(note.id);
   const body = state.draftBody;
   replaceInFlight = true;
@@ -725,6 +729,7 @@ async function overwriteOnDisk(button) {
       refresh.unavailable(403);
       return;
     }
+    if (mirror.blocked(fresh)) { refresh.apply(fresh); return; }
     const where = fresh.vault_path || "the stored copy";
     const ok = await askConfirm({
       title: "Replace the version on disk?",
@@ -751,6 +756,7 @@ async function overwriteOnDisk(button) {
 function deleteNote() {
   if (refuseWhileReplacing() || refresh.busy()) return;
   const note = state.note;
+  if (mirror.blocked(note)) return;
   const opened = openConfirm({
     title: "Delete note",
     text: `This permanently deletes "${note.title}", its chunks, and its vault file.`,
@@ -771,7 +777,9 @@ function deleteNote() {
       loadTree();
       toast("Deleted");
     } catch (error) {
-      if (refresh.current(ticket)) toast(error.message, "error");
+      if (refresh.current(ticket) && !mirror.report(error, note, { deleting: true })) {
+        toast(error.message, "error");
+      }
     } finally {
       refresh.finish(ticket);
     }

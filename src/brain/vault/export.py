@@ -15,6 +15,7 @@ The ``_ingested/`` path rule itself lives in :mod:`brain.vault.mirror_path`
 from __future__ import annotations
 
 import hashlib
+import unicodedata
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -528,6 +529,31 @@ def export_vault(
             f"{vault_path} — pass --force to write into it"
         )
 
+    from ..config import _default_vault_path
+    from . import mirrors
+    from .mirror_journal import mirror_report
+
+    # A deliberately separate export is allowed even when the live vault
+    # moved. Never turn an alias or child of a missing root into a snapshot.
+    new_vault = not vault_path.exists()
+    if new_vault:
+        def key(path: Path) -> Path:
+            return Path(unicodedata.normalize("NFC", str(path.resolve())).casefold())
+
+        try:
+            configured = _default_vault_path()
+            overlaps = not configured.exists() and key(vault_path).is_relative_to(key(configured))
+        except (OSError, RuntimeError):
+            return ExportSummary(errors=[mirror_report("MirrorError")])
+        if vault_path.is_symlink():
+            return ExportSummary(errors=[mirror_report("MirrorError")])
+        if overlaps:
+            managed = conn.execute(
+                "SELECT 1 FROM documents WHERE kind='ingested' AND vault_path IS NOT NULL LIMIT 1"
+            ).fetchone()
+            if managed:
+                return ExportSummary(errors=[mirror_report("MirrorError")])
+            new_vault = False
     init_vault(vault_path)
 
     summary = ExportSummary()
@@ -539,11 +565,18 @@ def export_vault(
         )
         used_paths.add(relative)
         try:
-            _, written = _write_doc_file(
-                doc, vault_path=vault_path, relative=relative
-            )
+            if doc.kind == "ingested":
+                written = mirrors.bulk(conn, vault_path, relative, doc, new_vault=new_vault)
+            else:
+                _, written = _write_doc_file(doc, vault_path=vault_path, relative=relative)
+        except mirrors.MirrorError as error:
+            summary.errors.append(mirror_report(type(error).__name__))
+            continue
         except OSError as e:
-            summary.errors.append(f"{relative}: {describe_failure(e)}")
+            if doc.kind == "ingested":
+                summary.errors.append(f"mirror_conflict: {describe_failure(e)}")
+            else:
+                summary.errors.append(f"{relative}: {describe_failure(e)}")
             continue
         if written:
             summary.written += 1
@@ -611,16 +644,6 @@ def regenerate_vault_file(
             "restore from backup or git instead"
         )
 
-    relative = doc.vault_path or _resolve_relative_path(
-        doc, _paths_taken_by_others(conn, document_id), vault_root=vault_path
-    )
+    from .mirrors import regenerate
 
-    target, _ = _write_doc_file(
-        doc, vault_path=vault_path, relative=relative, force=force
-    )
-    conn.execute(
-        "UPDATE documents SET vault_path = %s "
-        "WHERE id = %s AND vault_path IS DISTINCT FROM %s",
-        (relative, document_id, relative),
-    )
-    return target.resolve()
+    return regenerate(conn, vault_path, document_id, force=force)

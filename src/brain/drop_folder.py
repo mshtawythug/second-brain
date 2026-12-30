@@ -83,6 +83,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from .errors import BrainError, describe_failure
 from .ingest.text_safety import one_line
+from .vault.mirror_journal import MirrorError, Pending
 
 if TYPE_CHECKING:
     import psycopg
@@ -634,6 +635,13 @@ def _one(
             status = step.ingest_moved(moved)
         except RejectedFileError as exc:
             return FileOutcome(name, "rejected", _cause(exc))
+        except Pending:
+            # The document committed. Keep the imported copy for review instead of
+            # re-queuing a new ingest or deleting the only remaining source file.
+            return FileOutcome(name, "failed", Pending.code)
+        except MirrorError as exc:
+            _move_back(dst_name, name, mover, exc.code, digest)
+            return FileOutcome(name, "failed", exc.code)
         except Exception as exc:  # noqa: BLE001 - any other failure moves the file back
             detail = describe_failure(exc)
             return FileOutcome(name, "failed", _move_back(dst_name, name, mover, detail, digest))
@@ -736,6 +744,11 @@ def _duplicate(
         status = step.ingest_moved(_identity(dst_st))
     except RejectedFileError as exc:
         return FileOutcome(name, "rejected", _cause(exc) + _drop_copy_kept(step, identity))
+    except Pending:
+        _drop_copy_kept(step, identity)
+        return FileOutcome(name, "failed", Pending.code)
+    except MirrorError as exc:
+        return FileOutcome(name, "failed", exc.code)
     except Exception as exc:  # noqa: BLE001 - transient: keep the drop copy for the next run
         return FileOutcome(name, "failed", describe_failure(exc))
     status = _reported(status)

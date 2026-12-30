@@ -153,8 +153,7 @@ def rm(
     ``cfg.vault_path / vault_path`` is also unlinked. Without that step the
     next ``brain vault sync`` would re-ingest the file by ``content_hash``
     (or, after a slug rename, create a fresh row), silently undoing the rm.
-    A missing mirror is tolerated (debug log only) — the DB delete still
-    proceeds.
+    Reconcile a missing or modified managed mirror before deleting.
     """
     cfg = Config.load()
     graph_syncer = _build_graph_syncer(cfg)
@@ -315,7 +314,7 @@ def _set_sensitivity(id_prefix: str, *, level: str) -> None:
         doc_id = _resolve_id(conn, id_prefix)
         label = doc_id[:8]
         changed = set_document_sensitivity(
-            conn, document_id=doc_id, level=level
+            conn, document_id=doc_id, level=level, vault_root=cfg.vault_path
         )
         if not changed:
             typer.echo(f"{label} is already {level}")

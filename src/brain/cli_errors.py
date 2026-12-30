@@ -22,18 +22,18 @@ from __future__ import annotations
 
 from typing import Any
 
+import typer
 from typer.core import TyperGroup
 
 from .config import ConfigError
+from .vault.mirror_journal import MirrorError, mirror_report
 
 
 class BrainGroup(TyperGroup):
     """Root command group that renders :class:`ConfigError` like a usage error.
 
-    Attached via ``typer.Typer(cls=BrainGroup)``. Only ``ConfigError`` is
-    intercepted — every other exception keeps its existing behaviour, because
-    a traceback is the right output for a genuine bug and suppressing those
-    would trade one bad experience for a worse one.
+    Mirror coordination failures report a fixed message and runtime exit 1.
+    Other errors retain their command-specific behavior.
     """
 
     # `ctx` is deliberately `Any` rather than `click.Context`. Typer changed
@@ -47,6 +47,9 @@ class BrainGroup(TyperGroup):
     def invoke(self, ctx: Any) -> Any:
         try:
             return super().invoke(ctx)
+        except MirrorError as exc:
+            typer.secho(mirror_report(type(exc).__name__), fg="red", err=True)
+            raise typer.Exit(code=1) from None
         except ConfigError as exc:
             # Deliberately only capture the message here and fail *below*,
             # outside the `except` block: that leaves `__context__` unset, so

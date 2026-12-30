@@ -6,6 +6,7 @@ import { bumpNoteRevision, dispatch, hasUnsavedDraft, state } from "/static/js/s
 import { clearNoteAnnounce } from "/static/js/note_announce.js";
 
 let generation = 0;
+let view = 0;
 let operation = null;
 let dialog = false;
 let scheduled = false;
@@ -78,7 +79,10 @@ export function holdDialog(value) {
   if (!value) queue();
 }
 
-function visible() {
+// Detect a trip away and back even if a confirmation or retry spans both.
+export function viewVersion() { return view; }
+
+export function visible() {
   return !document.hidden && document.body.dataset.tab === "notes";
 }
 
@@ -90,6 +94,7 @@ function queue() {
 
 export function requestRefresh() {
   if (!visible()) {
+    view++;
     cancelRead();
     return;
   }
@@ -101,7 +106,7 @@ export function requestRefresh() {
 export function wireRefresh() {
   window.addEventListener("focus", requestRefresh);
   window.addEventListener("pageshow", requestRefresh);
-  window.addEventListener("pagehide", cancelRead);
+  window.addEventListener("pagehide", () => { view++; cancelRead(); });
   document.addEventListener("visibilitychange", requestRefresh);
   let tab = document.body.dataset.tab;
   for (const button of document.querySelectorAll(".tab")) {
@@ -127,6 +132,9 @@ function rememberPosition() {
 }
 
 function reasonFor(status) {
+  if (status === "delete_pending") {
+    return "Deleted from the database. Ask the operator to check the remaining vault copy.";
+  }
   if (status === "sync_failed") {
     return "The file was written but sync could not be verified. Check the file and run brain vault sync.";
   }
@@ -147,7 +155,10 @@ export function unavailable(status) {
   clearNoteAnnounce();
   bumpNoteRevision(id, { external: true });
   dispatch({
-    note: { id, blocked: reason, withheld: true, recovery, editable: false },
+    note: {
+      id, blocked: reason, withheld: true, recovery, editable: false,
+      deletionPending: status === "delete_pending",
+    },
     editing: recovery, draftBody: recovery ? state.draftBody : "", saveStatus: "error",
   });
 }
@@ -163,17 +174,22 @@ export function matches(fresh, id) {
     && (!fresh.editable || typeof fresh.body === "string");
 }
 
-function apply(fresh, discard) {
+export function apply(fresh, discard = false, review = false) {
   const old = state.note;
-  const dirty = hasUnsavedDraft() && !discard;
+  const committed = typeof old?.mirrorSubmitted === "string"
+    && old.mirrorSubmitted === fresh?.body;
+  const dirty = !discard && (committed ? fresh.body !== state.draftBody : hasUnsavedDraft());
   if (!matches(fresh, state.selectedId) || (dirty && !fresh.editable)) {
     unavailable(403);
     return;
   }
+  if (!review && old?.mirrorIssue && !(old.mirrorIssue === "mirror_pending" && fresh.mirror_pending)) {
+    fresh.mirrorIssue = old.mirrorIssue;
+  }
   if (!discard && JSON.stringify(old) === JSON.stringify(fresh)) return;
   const restore = rememberPosition();
   const base = old?.blocked ? savedBase : old?.body_hash;
-  const conflict = dirty && (base !== fresh.body_hash || state.saveStatus === "conflict");
+  const conflict = dirty && !committed && (base !== fresh.body_hash || state.saveStatus === "conflict");
   if (conflict) {
     // Retain the user's edit token, never the refreshed one, until explicit Replace.
     fresh.body_hash = base;
@@ -191,10 +207,12 @@ function apply(fresh, discard) {
   restore();
 }
 
-async function check(discard = false) {
+async function check(discard = false, review = false) {
   const id = state.selectedId;
   if (!id || !visible() || operation || dialog || reading) return;
   scheduled = false;
+  // A committed deletion has no row to refresh. Preserve its recovery instructions.
+  if (state.note?.deletionPending) return;
   const ticket = { id, version: generation };
   const owner = reading = new AbortController();
   const valid = () => reading === owner && current(ticket) && visible();
@@ -203,7 +221,7 @@ async function check(discard = false) {
     const note = await api("/api/notes/" + encodeURIComponent(id), {
       signal: owner.signal, cache: "no-store",
     });
-    if (valid()) apply(note, discard && draft === state.draftBody);
+    if (valid()) apply(note, discard && draft === state.draftBody, review);
   } catch (error) {
     if (valid()) unavailable(error.status);
   } finally {
@@ -219,4 +237,10 @@ export async function reloadNote(askDiscard) {
   if (!await askDiscard() || !current(ticket) || draft !== state.draftBody) return;
   cancelRead();
   return check(true);
+}
+
+export function reviewMirror() {
+  if (operation || dialog) return;
+  cancelRead();
+  return check(false, true);
 }

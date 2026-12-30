@@ -800,24 +800,14 @@ def test_brain_tag_mcp_writes_file_after_ingest(
     )
 
 
-def test_brain_tag_mcp_missing_mirror_logs_warning(
+def test_brain_tag_mcp_missing_mirror_refuses_db_only(
     monkeypatch: pytest.MonkeyPatch,
-    test_db: psycopg.Connection,  # noqa: ARG001 — fixture keeps schema fresh
+    test_db: psycopg.Connection,
     fake_embedder: object,
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A populated ``vault_path`` whose mirror is gone → warn + DB-only success.
-
-    The MCP ``brain_tag`` tool intentionally does NOT expose a
-    ``--regenerate-file`` equivalent (recovery is the CLI's job). When the
-    on-disk mirror is missing for a doc that *should* have one, the tool
-    emits a WARNING via the standard logger so the MCP caller (Claude) can
-    surface it, and lets the DB update stand — exit code 0, payload still
-    reflects the new tag list. This test pins both the DB-update success
-    contract and the warning emission so a regression that silently drops
-    the warning fails here.
-    """
+    """A stale managed path must not expose details or mutate the row."""
     # Setup — sandbox the vault to ``tmp_path`` so the ingest writes its
     # mirror into the test directory and populates ``documents.vault_path``.
     state = mcp_server._State(
@@ -847,24 +837,16 @@ def test_brain_tag_mcp_missing_mirror_logs_warning(
     )
     assert not (tmp_path / missing_rel).exists()  # precondition
 
-    # Exercise — invoke brain_tag and capture WARNING-level log records.
-    with caplog.at_level(logging.WARNING, logger="brain.mcp"):
-        payload = mcp_server.brain_tag(
-            id_prefix=str(doc_id)[:8], add=["still-applied"]
-        )
+    with caplog.at_level(logging.DEBUG, logger="brain.mcp"), pytest.raises(MCPError) as error:
+        mcp_server.brain_tag(id_prefix=str(doc_id)[:8], add=["unapplied"])
 
-    # Verify — payload reflects the new tag, AND the missing-mirror warning
-    # was emitted with a phrase unique to that branch (so a regression that
-    # drops the warning fails this test even if the success-suffix wording
-    # drifts elsewhere).
-    assert "still-applied" in payload["tags"]
-    assert any(
-        "mirror missing" in r.message for r in caplog.records
-    ), (
-        "MCP brain_tag must log a WARNING when vault_path is set but the "
-        "on-disk mirror is gone; got: "
-        f"{[r.message for r in caplog.records]}"
-    )
+    assert "mirror_conflict" in error.value.error.message
+    for secret in (str(doc_id)[:8], missing_rel, "unapplied"):
+        assert secret not in error.value.error.message
+        assert secret not in caplog.text
+    row = test_db.execute("SELECT tags FROM documents WHERE id=%s", (doc_id,)).fetchone()
+    assert row is not None and "unapplied" not in (row[0] or [])
+    assert not (tmp_path / missing_rel).exists()
 
 
 # ---------------------------------------------------------------------------

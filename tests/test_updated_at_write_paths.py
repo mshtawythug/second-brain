@@ -275,6 +275,8 @@ def test_vault_sync_update_bumps_updated_at(
     # Arrange
     vault = tmp_path / "vault"
     doc_id = _seed(test_db, fake_embedder, title="Vault note")
+    # This is an authored note. Sync must never repurpose an ingested UUID.
+    test_db.execute("UPDATE documents SET kind='vault' WHERE id=%s", (doc_id,))
     note = _write_vault_note(
         vault, relative="notes/vault-note.md", doc_id=doc_id,
         title="Vault note", body="original body text",
@@ -488,6 +490,8 @@ def test_content_hash_format_migration_does_not_bump_updated_at(
     # different hash form" state this branch exists to repair.
     vault = tmp_path / "vault"
     doc_id = _seed(test_db, fake_embedder, title="Legacy hashed note")
+    # This is an authored note. Sync must never repurpose an ingested UUID.
+    test_db.execute("UPDATE documents SET kind='vault' WHERE id=%s", (doc_id,))
     note = _write_vault_note(
         vault, relative="notes/legacy.md", doc_id=doc_id,
         title="Legacy hashed note", body="original body text",

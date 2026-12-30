@@ -24,6 +24,7 @@ from brain import vault as vault_module
 from brain.cli import app
 from brain.vault.frontmatter import dump_frontmatter
 from brain.vault.sync import sync_vault
+from tests.mirror_fixture import write_snapshot
 
 TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL",
@@ -126,9 +127,7 @@ def test_rm_ingested_doc_with_vault_mirror_unlinks_file(
         "'ingested', %s)",
         (doc_id, rel_path),
     )
-    abs_path = vault / rel_path
-    abs_path.parent.mkdir(parents=True, exist_ok=True)
-    abs_path.write_text("---\nid: 11111111\n---\nbody\n")
+    abs_path = write_snapshot(test_db, doc_id, vault)
     assert abs_path.is_file()  # precondition
 
     result = CliRunner().invoke(app, ["rm", doc_id, "--yes"])
@@ -174,14 +173,14 @@ def test_rm_doc_with_null_vault_path_is_db_only(
     assert pre_state == post_state
 
 
-def test_rm_doc_with_missing_mirror_is_db_only_file_already_gone(
+def test_rm_doc_with_missing_mirror_needs_reconciliation(
     test_db: psycopg.Connection[Any],
     fake_embedder: Any,
     tmp_path: Path,
     patch_embedder: Callable[[object], None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """(d) Doc with ``vault_path`` set but mirror absent: DB delete proceeds, no error."""
+    """(d) A missing managed mirror could have moved and must be reviewed first."""
     patch_embedder(fake_embedder)
     vault = tmp_path / "vault"
     vault.mkdir()
@@ -200,9 +199,11 @@ def test_rm_doc_with_missing_mirror_is_db_only_file_already_gone(
     assert not (vault / rel_path).exists()
 
     result = CliRunner().invoke(app, ["rm", doc_id, "--yes"])
-    assert result.exit_code == 0, result.output
-    assert "(db only, file already gone)" in result.output
-    assert _doc_count(doc_id) == 0
+    assert result.exit_code == 1, result.output
+    assert "mirror_conflict" in result.stderr
+    assert rel_path not in result.output
+    assert _doc_count(doc_id) == 1
+    assert not (vault / rel_path).exists()
 
 
 def test_rm_vault_doc_does_not_resurrect_on_next_sync(

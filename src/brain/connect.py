@@ -64,6 +64,9 @@ AND opposite default from the MCP layer's ``include_confidential``, because the
 permissive direction only ever adds rows and a one-directional test cannot see
 an inverted bridge.
 
+E2a shares the guarded link operation across CLI and MCP. Replay must use
+the exact Markdown transformation that produced the first write.
+
 Splitting is not indicated: this is one scoring algorithm plus the writeback
 primitives its two callers share. Extract before growing it again.
 """
@@ -71,6 +74,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -83,7 +87,9 @@ from .errors import ConnectError
 from .hnsw_scan import STRICT_SCAN_SETTINGS, scoped_settings
 from .related import _avg_embedding, _eligible_source_docs
 from .sensitivity import CONFIDENTIAL, DEFAULT_SENSITIVITY, not_confidential_sql
+from .vault import mirrors
 from .vault._atomic import atomic_write_text
+from .vault.mirror_journal import MirrorError
 from .vault.paths import safe_wikilink_alias, strip_md_extension
 
 _logger = logging.getLogger(__name__)
@@ -1041,7 +1047,42 @@ def build_see_also_wikilink(target_vault_path: str, target_title: str) -> str:
     return f"[[{link_path}|{safe_title}]]"
 
 
-def append_see_also_link(vault_file: Path, wikilink: str) -> bool:
+def write_suggestion_link(
+    conn: psycopg.Connection[Any], root: Path, action: ActionResult,
+) -> bool:
+    """Check access before path errors and recheck the decision after lock waits."""
+    assert_see_also_publishable(action)
+    source = action.source_vault_path
+    if source is None:
+        raise ConnectError("cannot write wikilink: source doc has no vault file")
+    if action.target_vault_path is None:
+        raise ConnectError("cannot write wikilink: target doc has no vault path")
+    path = root / source
+    if not path.is_file():
+        raise ConnectError("cannot write wikilink: source vault file not found")
+    link = build_see_also_wikilink(action.target_vault_path, action.target_title)
+
+    def expected(text: str) -> str:
+        return _with_link(text, link)
+
+    # E2a keeps publication and duplicate detection together. A user may
+    # repeat a successful action before the watcher imports the link.
+    with mirrors.secondary(
+        conn, root, source, expected_id=action.source_doc_id,
+        expected_append=expected if action.status == "accepted" else None,
+    ) as write:
+        try:
+            current = load_action_context(conn, action.suggestion_id)
+        except ConnectError:
+            raise MirrorError() from None
+        if current != action:
+            raise MirrorError()
+        return append_see_also_link(path, link, write=write)
+
+
+def append_see_also_link(
+    vault_file: Path, wikilink: str, *, write: Callable[[Path, str], None] = atomic_write_text,
+) -> bool:
     """Insert ``- <wikilink>`` into the file's ``## See Also`` section.
 
     Idempotent: returns ``False`` (no write) when ``wikilink`` is already in the
@@ -1053,12 +1094,21 @@ def append_see_also_link(vault_file: Path, wikilink: str) -> bool:
       an unrelated later section.
     - Otherwise a new ``## See Also`` section is appended at the end of the file.
 
-    Writes via :func:`atomic_write_text` and returns ``True``. Never logs the
+    Writes via the supplied atomic writer and returns ``True``. Never logs the
     file body (privacy rule: ids / paths only).
     """
     text = vault_file.read_text(encoding="utf-8") if vault_file.exists() else ""
-    if wikilink in text:
+    result = _with_link(text, wikilink)
+    if result == text:
         return False
+    write(vault_file, result)
+    return True
+
+
+def _with_link(text: str, wikilink: str) -> str:
+    """Use the same insertion rule for publication and repeat verification."""
+    if wikilink in text:
+        return text
     bullet = f"- {wikilink}"
     lines = text.splitlines()
     heading_idx = next(
@@ -1067,13 +1117,11 @@ def append_see_also_link(vault_file: Path, wikilink: str) -> bool:
     )
     if heading_idx is None:
         body = text.rstrip("\n")
-        new_text = (
+        return (
             f"{body}\n\n{_SEE_ALSO_HEADING}\n\n{bullet}\n"
             if body
             else f"{_SEE_ALSO_HEADING}\n\n{bullet}\n"
         )
-        atomic_write_text(vault_file, new_text)
-        return True
     # Find the end of the See Also section: the next markdown heading after it,
     # or EOF. Insert the bullet just after the section's last non-blank line.
     section_end = len(lines)
@@ -1085,5 +1133,4 @@ def append_see_also_link(vault_file: Path, wikilink: str) -> bool:
     while insert_at - 1 > heading_idx and lines[insert_at - 1].strip() == "":
         insert_at -= 1
     lines.insert(insert_at, bullet)
-    atomic_write_text(vault_file, "\n".join(lines) + "\n")
-    return True
+    return "\n".join(lines) + "\n"

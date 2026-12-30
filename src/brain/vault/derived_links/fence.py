@@ -35,9 +35,7 @@ from typing import Any
 import psycopg
 import yaml
 
-from ...errors import describe_failure
 from ...sensitivity import CONFIDENTIAL, not_confidential_sql
-from .._atomic import atomic_write_text
 from ..paths import safe_wikilink_alias
 
 # Stable HTML-comment markers. Universal CommonMark — Obsidian, Quartz, GFM,
@@ -369,7 +367,7 @@ def refresh_fences_naming(
         (doc_id, doc_id, doc_id, list(FENCE_RULES)),
     ).fetchall()
     affected = {doc_id} | {str(r[0]) for r in rows}
-    return rewrite_derived_fences(conn, affected, vault_path=vault_path)
+    return rewrite_derived_fences(conn, affected, vault_path=vault_path, strict=True)
 
 
 def rewrite_derived_fences(
@@ -377,6 +375,7 @@ def rewrite_derived_fences(
     doc_ids: set[str],
     *,
     vault_path: Path,
+    strict: bool = False,
 ) -> int:
     """Regenerate the derived-edges fence for every affected ``_ingested/`` file.
 
@@ -444,7 +443,9 @@ def rewrite_derived_fences(
     # fence content; we in turn need its parse/dump helpers to round-trip
     # the YAML frontmatter while editing the body. Lazy-loading at call
     # time keeps both modules' top-level imports cycle-free.
+    from .. import mirrors
     from ..frontmatter import dump_frontmatter, parse_frontmatter
+    from ..mirror_journal import MirrorScannerError
 
     # Single batch lookup: kind + vault_path for every affected doc id. At
     # production scale (~500 ingested docs) the IN-list fits comfortably in
@@ -456,6 +457,7 @@ def rewrite_derived_fences(
     ).fetchall()
 
     written = 0
+    incomplete = False
     for doc_id, kind, vp, sensitivity in rows:
         # Q3=a: vault-tier files stay untouched in v1.
         if kind != "ingested":
@@ -466,57 +468,33 @@ def rewrite_derived_fences(
         if not vp:
             continue
         target = vault_path / str(vp)
-        if not target.is_file():
-            _logger.debug(
-                "fence: skipping %s — vault_path %r has no file on disk",
-                doc_id, vp,
-            )
-            continue
         try:
-            text = target.read_text(encoding="utf-8")
-        except OSError as e:
+            with mirrors.secondary(
+                conn, vault_path, str(vp), expected_id=doc_id,
+                stripping=sensitivity == CONFIDENTIAL,
+            ) as write:
+                current = conn.execute(
+                    "SELECT sensitivity FROM documents WHERE id=%s AND vault_path=%s",
+                    (doc_id, vp),
+                ).fetchone()
+                if not current or current[0] != sensitivity:
+                    raise mirrors.MirrorError()
+                text = target.read_text(encoding="utf-8")
+                frontmatter, body = parse_frontmatter(text)
+                section = (
+                    None if sensitivity == CONFIDENTIAL else render_fenced_section(conn, doc_id)
+                )
+                updated = strip_fence(body) if section is None else replace_fence(body, section)
+                new_text = dump_frontmatter(frontmatter, updated)
+                if new_text != text:
+                    write(target, new_text)
+                    written += 1
+        except (mirrors.MirrorError, OSError, ValueError, yaml.YAMLError) as error:
+            incomplete = True
             _logger.warning(
-                "fence: could not read %s: %s — skipping", target, describe_failure(e)
+                "Unable to verify a derived fence (%s). Review mirrors before publishing.",
+                "ScannerError" if isinstance(error, MirrorScannerError) else type(error).__name__,
             )
-            continue
-        try:
-            frontmatter, body = parse_frontmatter(text)
-        except (ValueError, yaml.YAMLError) as e:
-            _logger.warning(
-                "fence: malformed frontmatter in %s: %s — skipping",
-                target, describe_failure(e),
-            )
-            continue
-
-        # F6 host leg — see the docstring. ``None`` routes to ``strip_fence``
-        # below, which is the same path an edge-less document takes, so a
-        # confidential mirror converges on "no fence" instead of freezing
-        # whatever was rendered before it was marked.
-        new_fence = (
-            None
-            if sensitivity == CONFIDENTIAL
-            else render_fenced_section(conn, doc_id)
-        )
-        new_body = (
-            strip_fence(body) if new_fence is None
-            else replace_fence(body, new_fence)
-        )
-        new_text = dump_frontmatter(frontmatter, new_body)
-
-        # Idempotency: skip the write entirely when the rendered text is
-        # byte-identical to what's already on disk. This is the contract
-        # that lets ``relink-derived → sync`` round-trip without bumping
-        # mtimes — counters reflect real disk effect, not "we ran the
-        # renderer."  See ``docs/plans/2026-05-08-vault-sync-fence-strip-bug.md``.
-        if new_text == text:
-            continue
-
-        try:
-            atomic_write_text(target, new_text)
-        except OSError as e:
-            _logger.warning(
-                "fence: could not rewrite %s: %s — skipping", target, describe_failure(e)
-            )
-            continue
-        written += 1
+    if strict and incomplete:
+        raise mirrors.MirrorError()
     return written

@@ -488,3 +488,22 @@ def test_the_copy_fallback_within_the_cap_still_moves(tmp_path: Path) -> None:
 
     assert outcome.status == "ingested"
     assert _tree(tmp_path) == {f"{IMPORTED_DIR}/fits-{_sha8(b'fits')}.md": b"fits"}
+
+
+def test_committed_pending_mirror_must_not_requeue_the_drop(tmp_path: Path) -> None:
+    from brain.vault.mirror_journal import Pending
+
+    body = b"synthetic capture"
+    (tmp_path / "capture.md").write_bytes(body)
+    outcome = _run_one(_folder(tmp_path), "capture.md", _Ingest(Pending()))
+    assert outcome.status == "failed" and outcome.detail == "mirror_pending"
+    assert _tree(tmp_path) == {f"imported/capture-{_sha8(body)}.md": body}
+
+
+def test_refused_mirror_returns_the_original_drop_without_diagnostics(tmp_path: Path) -> None:
+    from brain.vault.mirror_journal import Unavailable
+
+    (tmp_path / "capture.md").write_bytes(b"synthetic capture")
+    outcome = _run_one(_folder(tmp_path), "capture.md", _Ingest(Unavailable()))
+    assert outcome.status == "failed" and outcome.detail == "mirror_unavailable"
+    assert _tree(tmp_path) == {"capture.md": b"synthetic capture"}

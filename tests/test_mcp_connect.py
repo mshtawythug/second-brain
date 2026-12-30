@@ -67,7 +67,7 @@ def _make_doc(
     )
     assert result.document_id is not None
     conn.execute(
-        "UPDATE documents SET vault_path = %s WHERE id = %s",
+        "UPDATE documents SET vault_path = %s, kind = 'vault' WHERE id = %s",
         (vault_path, result.document_id),
     )
     return result.document_id

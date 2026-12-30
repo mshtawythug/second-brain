@@ -180,7 +180,12 @@ export function hasUnsavedDraft() {
      is never dirty. A read-only payload omits `body` entirely (T8), so
      comparing a seeded `""` against `undefined` would report every such note as
      dirty and prompt on every navigation. */
-  return Boolean(state.note && (state.note.recovery || state.note.conflict || state.draftBody !== (state.note.body ?? "")));
+  // Once a save has committed, typing the pre-save text again is a new
+  // edit even while we wait for the authorized database readback.
+  const submitted = state.note?.mirrorSubmitted;
+  return Boolean(state.note && (state.note.recovery || state.note.conflict
+    || (typeof submitted === "string" && submitted !== state.draftBody)
+    || state.draftBody !== (state.note.body ?? "")));
 }
 
 export function subscribe(fn) { listeners.push(fn); }

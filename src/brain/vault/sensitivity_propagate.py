@@ -90,6 +90,9 @@ def propagate_sensitivity_to_vault(
     skipped and stage 2 still runs, because *other* documents' pages may still
     name it.
     """
+    from .mirror_journal import MirrorError, ProtectionPending
+
+    incomplete = False
     failures: list[PropagationFailure] = []
     label = document_id[:8]
 
@@ -125,6 +128,8 @@ def propagate_sensitivity_to_vault(
             regenerate_vault_file(
                 conn, document_id, vault_path=Path(vault_root), force=True
             )
+        except MirrorError:
+            incomplete = True
         except OSError as exc:
             failures.append(
                 PropagationFailure(
@@ -137,6 +142,8 @@ def propagate_sensitivity_to_vault(
 
     try:
         refresh_fences_naming(conn, document_id, vault_path=Path(vault_root))
+    except MirrorError:
+        incomplete = True
     except (OSError, psycopg.Error) as exc:
         failures.append(
             PropagationFailure(
@@ -146,4 +153,6 @@ def propagate_sensitivity_to_vault(
                 f"still name it — run `brain vault relink-derived`.",
             )
         )
+    if incomplete:
+        raise ProtectionPending()
     return failures

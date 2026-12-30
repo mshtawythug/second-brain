@@ -28,7 +28,9 @@ comment. Its growth on feat/rm-38-voice-memos is a sixth, tests/voice_isolation_
 feat/rm-20-document-embeddings is a seventh, tests/docleg_isolation_plugin.py (the document-leg
 stage forced off for every test), with its one-line comment. Its growth on
 feat/rm-22b-engagement-stage is an eighth, tests/engagement_isolation_plugin.py (the
-engagement stage forced off for every test), with its one-line comment. No line count is
+engagement stage forced off for every test), with its one-line comment. E2a pairs the
+existing database reset with an independent disposable vault so a previous test's
+mirror cannot be mistaken for an unreviewed file. No line count is
 given here: it would be stale as soon as written (``wc -l tests/conftest.py``).
 """
 
@@ -36,6 +38,7 @@ import hashlib
 import os
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
+from tempfile import mkdtemp
 from typing import Any
 from urllib.parse import urlparse
 
@@ -224,7 +227,7 @@ def isolate_config_dotenv(
 
 
 @pytest.fixture(autouse=True, scope="session")
-def _force_test_vault_path(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+def _force_test_vault_path(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
     """Prevent the test suite from writing fixtures into ~/brain-vault.
 
     Without this, any test that invokes a CLI ingest command without an
@@ -261,7 +264,7 @@ def _force_test_vault_path(tmp_path_factory: pytest.TempPathFactory) -> Iterator
     original = os.environ.get("BRAIN_VAULT_PATH")
     os.environ["BRAIN_VAULT_PATH"] = str(session_vault)
     try:
-        yield
+        yield session_vault
     finally:
         if original is None:
             os.environ.pop("BRAIN_VAULT_PATH", None)
@@ -980,7 +983,10 @@ def _truncate_reset(conn: psycopg.Connection) -> None:
 
 @pytest.fixture
 def test_db(
-    request: pytest.FixtureRequest, _exclusive_test_database: bool
+    request: pytest.FixtureRequest,
+    _exclusive_test_database: bool,
+    _force_test_vault_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[psycopg.Connection]:
     """Per-test test-DB connection with a clean starting state.
 
@@ -997,6 +1003,11 @@ def test_db(
     took the lock. See :func:`_require_suite_lock`.
     """
     _require_suite_lock(_exclusive_test_database, "The test_db fixture")
+    # The DB forgets old documents on reset. Their files must not survive into
+    # this test's default vault. Leave deliberate per-test overrides intact.
+    if os.environ.get("BRAIN_VAULT_PATH") == str(_force_test_vault_path):
+        root = mkdtemp(prefix="db-vault-", dir=_force_test_vault_path.parent)
+        monkeypatch.setenv("BRAIN_VAULT_PATH", root)
     with connect(TEST_DATABASE_URL) as conn:
         conn.autocommit = True
         if request.node.get_closest_marker("fresh_schema"):

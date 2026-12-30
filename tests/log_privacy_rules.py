@@ -135,7 +135,7 @@ EXCEPTION_CLASS_NAMES = frozenset(
         "DocumentStillExists", "DraftSkipped", "EntityAmbiguous", "EntityGraphUnavailable",
         "EntityNotFound", "GraphModeUnavailable", "HostRefused", "IdPrefixAmbiguous",
         "IdPrefixNotFound", "IdPrefixNotHex", "IdPrefixTooShort", "ImportSyncRefused",
-        "IngestAmbiguousSource",
+        "IngestAmbiguousSource", "Pending", "ProtectionPending", "Unavailable", "Withheld",
         "InvalidOwedEntry", "InvalidSourceKind", "JobCancelled", "JobUnknown",
         "MigrationLockTimeout", "NotCancellable", "OllamaContextOverflow",
         "OllamaEmbedContextOverflow", "OllamaUnavailable", "PayloadCeilingExceeded",

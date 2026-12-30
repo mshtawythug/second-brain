@@ -827,16 +827,11 @@ env var still applies to them — see the warning above.
 Four decisions that look arbitrary from the outside, are load-bearing, and
 have each already cost someone an afternoon to rediscover.
 
-**`regenerate_vault_file` refuses vault-tier rows, by design.** Ingested-tier
-mirrors under `_ingested/` are generated *from* the database, so regenerating
-one is safe. A vault-tier note is the opposite — the file is the source of
-truth, and regenerating it from the DB could discard authored edits that have
-not been re-synced. Any future "update a field, then re-mirror" command hits
-this immediately. The pattern to copy is `cli_docs._set_sensitivity`: pre-check
-`kind` from the database and branch — rewrite one frontmatter field in place
-for vault tier, regenerate for ingested tier. Pre-check the tier rather than
-catching the `ValueError` and matching its message; the message can be
-rephrased, the tier cannot.
+**Vault-tier files are authored.** Rebuilding one from the database could
+discard edits. For a managed `_ingested/` file, publication also requires a
+verified destination and a matching baseline. A database change can commit
+before the file is verified. Follow [managed mirror recovery](cli-reference.md#managed-mirror-recovery)
+for upgrades, conflicts and pending copies.
 
 **`brain ui`'s assets live in a flat `static/`, superseding spec §2.1.** The
 design document describes a nested tree; the shipped layout is flat
@@ -1039,7 +1034,7 @@ For the Voyage backend, swap the embedder-specific keys: `"BRAIN_EMBEDDER": "voy
 | `brain_status` | Counts, last-ingest timestamp, and by-source breakdown. |
 | `brain_resurface` | Spaced-repetition review queue: older, unrevisited docs scored by age, access staleness, and importance. Params: `limit`, `min_age_days`, `source_kind`. |
 | `brain_ingest_stdin` | Save text from a chat or another MCP result; auto-tags `source-mcp`. |
-| `brain_tag` | Add/remove tags on an existing document and rewrite mirror frontmatter when present. |
+| `brain_tag` | Add/remove tags on an existing document. A managed mirror must pass the [publication checks](cli-reference.md#managed-mirror-recovery). |
 | `brain_edit` | Update title, content type, body, or metadata; body edits re-embed. |
 | `brain_backlinks` | List documents that link to a document. |
 | `brain_links` | List outgoing links, optionally including unresolved refs. |

@@ -389,6 +389,7 @@ from .vault.frontmatter import (
     rewrite_tags,
 )
 from .vault.graph import backlinks_for, orphans, outgoing_links_for
+from .vault.mirror_journal import MirrorError, mirror_report
 from .vault.note_builder import create_vault_note
 from .vault.rename import RenameError, RenameOp, apply_rename, plan_rename
 from .vault.slug import slugify
@@ -555,11 +556,14 @@ def _mcp_conn(state: _State) -> Iterator[psycopg.Connection[Any]]:
     (``monkeypatch.setattr(mcp_server, "connect", ...)``) stay functional and
     the entire pre-T6 test suite continues to pass unchanged.
     """
-    if state.db_conn is not None:
-        yield state.db_conn.get()
-    else:
-        with connect(state.cfg.database_url) as conn:
-            yield conn
+    try:
+        if state.db_conn is not None:
+            yield state.db_conn.get()
+        else:
+            with connect(state.cfg.database_url) as conn:
+                yield conn
+    except MirrorError as exc:
+        raise _mcp_error(INTERNAL_ERROR, mirror_report(type(exc).__name__)) from None
 
 
 def _resolve_id(conn: psycopg.Connection[Any], prefix: str) -> str:
@@ -1805,53 +1809,43 @@ def brain_tag(
     document's full tag list after the mutation. Re-adding an existing tag is
     a no-op.
 
-    File-writeback parity with ``brain tag`` on the CLI: when the document
-    has a populated ``vault_path`` and the on-disk mirror exists, the file's
-    frontmatter ``tags:`` field is rewritten via :func:`rewrite_tags` so the
-    next ``brain vault sync`` does not re-read stale ``tags: []`` from disk
-    and overwrite the DB. A populated ``vault_path`` whose mirror is missing
-    on disk emits a WARNING (the MCP caller — Claude — can decide whether
-    to re-ingest or invoke a future regenerate tool). A NULL ``vault_path``
-    is silently DB-only. The MCP tool does not expose a
-    ``--regenerate-file`` equivalent — recovery there is reserved for the
-    CLI command.
+    Managed mirrors require a verified file. A conflict leaves the
+    requested change unapplied. A pending result means the database
+    committed and the file still needs verification. Pathless documents
+    remain database-only.
     """
     add = add or []
     remove = remove or []
     if not add and not remove:
         raise _mcp_error(INVALID_PARAMS, "expected add or remove tags")
     state = _get_state()
-    logger.debug(
-        "brain_tag: id_prefix=%s add=%s remove=%s", id_prefix, add, remove
-    )
+    logger.debug("brain_tag called")
     try:
         with _mcp_conn(state) as conn:
             conn.autocommit = True
             doc_id = _resolve_id(conn, id_prefix)
             row = conn.execute(
-                "SELECT vault_path FROM documents WHERE id = %s", (doc_id,)
+                "SELECT vault_path, kind FROM documents WHERE id = %s", (doc_id,)
             ).fetchone()
             if row is None:
                 # _resolve_id just confirmed the row exists; a None here means
                 # someone deleted it between the two queries. Surface explicitly
                 # so the failure mode survives `python -O`.
-                raise BrainError(f"document vanished mid-transaction: {doc_id}")
+                raise BrainError("document vanished mid-transaction")
             vault_path_rel: str | None = row[0]
-            tags = apply_tags(conn, doc_id, add=add, remove=remove)
+            managed = vault_path_rel is not None and row[1] == "ingested"
+            tags = apply_tags(
+                conn, doc_id, add=add, remove=remove,
+                vault_root=state.cfg.vault_path if managed else None,
+            )
     except psycopg.Error as e:
         raise _wrap_db_error(e) from e
-    if vault_path_rel is not None:
+    if vault_path_rel is not None and not managed:
         abs_path = state.cfg.vault_path / vault_path_rel
         if abs_path.exists():
             rewrite_tags(abs_path, tags)
-            logger.debug("brain_tag: rewrote tags in %s", abs_path)
         else:
-            logger.warning(
-                "brain_tag: mirror missing for %s "
-                "(expected %s); db updated only",
-                doc_id,
-                abs_path,
-            )
+            logger.warning("brain_tag: authored note missing, db updated only")
     return {"document_id": doc_id, "tags": tags}
 
 
@@ -4968,7 +4962,7 @@ def brain_connect_accept(id: str, write: bool = False) -> dict[str, Any]:
             # error) leaves the suggestion pending, not frozen accepted-without
             # -link (Codex R1 #1).
             wikilink_written = (
-                _connect_write_wikilink(state.cfg, ctx) if write else False
+                _connect_write_wikilink(conn, state.cfg, ctx) if write else False
             )
             try:
                 connect_mod.set_suggestion_status(conn, resolved, "accepted")
@@ -4979,39 +4973,19 @@ def brain_connect_accept(id: str, write: bool = False) -> dict[str, Any]:
     return {"status": "accepted", "wikilink_written": wikilink_written}
 
 
-def _connect_write_wikilink(cfg: Config, action: connect_mod.ActionResult) -> bool:
+def _connect_write_wikilink(
+    conn: psycopg.Connection[Any], cfg: Config, action: connect_mod.ActionResult,
+) -> bool:
     """Append the accepted suggestion's wikilink to the source vault file.
 
     Returns ``True`` when newly written, ``False`` when already present. Raises
     ``INVALID_PARAMS`` when the source/target vault path (or the on-disk file)
     is missing, so the link cannot be located.
     """
-    # F6 — see ``connect.assert_see_also_publishable``. Checked BEFORE the path
-    # checks so a blocked write reports what actually blocked it rather than a
-    # true-but-useless "no vault path". Mapped to INVALID_PARAMS like the other
-    # refusals here: the call named a document this tool will not publish.
     try:
-        connect_mod.assert_see_also_publishable(action)
-    except ConnectError as e:
-        raise _mcp_error(INVALID_PARAMS, str(e)) from e
-    if action.source_vault_path is None:
-        raise _mcp_error(
-            INVALID_PARAMS, "cannot write wikilink: source doc has no vault file"
-        )
-    if action.target_vault_path is None:
-        raise _mcp_error(
-            INVALID_PARAMS, "cannot write wikilink: target doc has no vault path"
-        )
-    source_file = Path(cfg.vault_path) / action.source_vault_path
-    if not source_file.is_file():
-        raise _mcp_error(
-            INVALID_PARAMS,
-            "cannot write wikilink: source vault file not found",
-        )
-    wikilink = connect_mod.build_see_also_wikilink(
-        action.target_vault_path, action.target_title
-    )
-    return connect_mod.append_see_also_link(source_file, wikilink)
+        return connect_mod.write_suggestion_link(conn, cfg.vault_path, action)
+    except ConnectError as exc:
+        raise _mcp_error(INVALID_PARAMS, str(exc)) from exc
 
 
 @mcp_app.tool()
