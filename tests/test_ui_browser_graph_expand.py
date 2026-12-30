@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from itertools import combinations, islice
 from typing import Any
 
 import pytest
@@ -494,3 +495,62 @@ def test_shift_selection_retires_on_keyboard_jump(page_for: Any) -> None:
     _jump(pg, "library")
     assert pg.inner_text(".graph-nav-title") == "Library"
     assert not pg.is_visible(".graph-card")
+
+
+@pytest.mark.parametrize("width", [320, 375, 1440])
+def test_local_docks_persistent_notices_away_from_nodes(page_for: Any, width: int) -> None:
+    api = _api()
+    api.local = _star(derived_built=False)
+    page = page_for(api, viewport={"width": width, "height": 812}, reduced_motion="reduce")
+    _focus(page)
+    pg = page.pg
+    for expanded in (False, True):
+        if expanded:
+            _jump(pg, "index")
+            page.api.local = _star(NEXT, NEW, derived_built=False)
+            pg.keyboard.press("e")
+            pg.wait_for_selector(".graph-reset-expansion")
+        pg.get_by_role("button", name="Fit the graph").click()
+        _after_paint(pg)
+        assert pg.eval_on_selector("#tab-graph .graph-canvas", """canvas => {
+          const c = canvas.getBoundingClientRect();
+          return ['.graph-legend','.graph-notice'].every(selector => {
+            const r = document.querySelector('#tab-graph '+selector).getBoundingClientRect();
+            return r.height > 0 && (r.bottom <= c.top + 1 || r.top >= c.bottom - 1);
+          });
+        }""")
+
+
+def test_expand_singular_counts_and_root_label(page_for: Any) -> None:
+    page = page_for(_api())
+    pg = page.pg
+    _focus(page)
+    _jump(pg, "index")
+    page.api.local = _star(NEXT, NEW)
+    pg.keyboard.press("e")
+    pg.wait_for_selector(".graph-reset-expansion")
+    assert pg.inner_text(".graph-nav-status") == "1 new note · 1 new link."
+    assert "Local root" in pg.inner_text("#tab-graph .graph-legend")
+
+
+def test_expanded_local_fit_at_node_cap_on_phone(page_for: Any) -> None:
+    page = page_for(_api(), viewport={"width": 320, "height": 920}, reduced_motion="reduce")
+    pg = page.pg
+    _focus(page)
+    _jump(pg, "index")
+    nodes = [_star(NEXT, NEW)["nodes"][0]]
+    nodes.extend(H.node(H.nid(i), f"Extra {i}", distance=1) for i in range(100, 498))
+    edges = [{"src": NEXT, "dst": n["id"], "kind": "wiki"} for n in nodes[1:]]
+    for a, b in islice(combinations(nodes[1:], 2), 3999 - len(edges)):
+        edges.append({"src": a["id"], "dst": b["id"], "kind": "wiki"})
+    page.api.local = H.payload(nodes, edges, scope="note", root=NEXT, depth=1,
+                               hidden_derived=0, derived_mode="backbone")
+    pg.keyboard.press("e")
+    pg.wait_for_selector(".graph-reset-expansion")
+    pg.get_by_role("button", name="Fit the graph").click()
+    _after_paint(pg)
+    info = H.debug(pg)
+    assert len(info["nodes"]) == 400
+    for node in info["nodes"]:
+        assert node["r"] <= node["x"] <= info["w"] - node["r"]
+        assert node["r"] <= node["y"] <= info["h"] - node["r"]

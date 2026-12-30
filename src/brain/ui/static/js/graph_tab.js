@@ -594,7 +594,8 @@ function restyle(shown) {
   if (view) view.setStyle({ colourBy: session.colourBy, focusOnly: focusOnly(), visited: new Set(readVisited()) });
   const root = modeSpec().rooted ? session.graph.meta.root || session.rootId : state.selectedId;
   const groups = ui.overview.current();
-  ui.stage.toggleAttribute("data-detail", Boolean(groups));
+  // Both Local and Overview need an unobstructed drawing after expansion.
+  ui.stage.toggleAttribute("data-detail", session.mode === "local" || Boolean(groups));
   nodeLegend(ui.legend, groups || drawn, config(), session.colourBy, groups?.representative.get(root) || root);
   ui.linkKey.replaceChildren();
   ui.linkControls.available(Boolean(view && drawn.edges.some(e => e.kind === "tag" || e.kind === "derived")));

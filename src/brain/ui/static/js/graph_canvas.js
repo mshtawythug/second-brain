@@ -304,7 +304,7 @@ export function createGraphView(host, options = {}) {
 
   function fit({ animate = true } = {}) {
     const pts = s.drawn.nodes.map((n) => s.simNodes.get(n.id)).filter(Boolean);
-    const scaleToFit = s.config.name === "global" || s.config.name === "plain";
+    const scaleToFit = ["global", "plain", "local"].includes(s.config.name);
     s.unit = scaleToFit ? overviewUnit(pts, s.w, s.h) : 1;
     const points = s.unit === 1 ? pts : pts.map(p => ({ x: p.x * s.unit, y: p.y * s.unit }));
     s.autoFit = true;

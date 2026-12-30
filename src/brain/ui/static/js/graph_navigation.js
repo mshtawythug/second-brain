@@ -116,7 +116,8 @@ export function mountNavigation(root, session, { focus, reset, invalidate, merge
       const onBar = bar.contains(document.activeElement);
       merge(result, id);
       target = eligible(id) ? id : null;
-      render(`${result.addedIds.length} new notes · ${result.addedEdges} new links.`);
+      const added = (n, noun) => `${n} new ${noun}${n === 1 ? "" : "s"}`;
+      render(`${added(result.addedIds.length, "note")} · ${added(result.addedEdges, "link")}.`);
       if (inList) focusRow(id);
       if (onBar) bar.querySelector(".graph-note-expand")?.focus({ preventScroll: true });
     } else render("Could not verify the neighbourhood. Try expanding again.");

@@ -1753,7 +1753,8 @@ in Notes. List offers the same graph actions beside the note titles.
 **Expand neighbours**. This adds the note’s depth-one Backbone connections
 to the current graph. Existing positions and pins stay put. Use Fit if new
 nodes are outside your view. The graph still measures distance from the
-original Local root. Returning from another tab keeps the expanded view
+original Local root. Its legend and notices sit outside the drawing.
+Returning from another tab keeps the expanded view
 when its data is current. **Reset Local**, Reload or a depth change requests
 a fresh view around that root.
 
