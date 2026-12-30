@@ -22,9 +22,10 @@ import psycopg
 
 from brain.ingest import ExtractedDoc, ingest_document
 from brain.vault import init_vault
-from brain.vault.export import regenerate_vault_file
 from brain.vault.frontmatter import read_frontmatter_id
 from brain.vault.slug import slugify
+
+from .mirror_fixture import write_snapshot
 
 DATE = "2026-01-15"
 
@@ -118,7 +119,7 @@ def _pin_legacy(
 ) -> LegacyDoc:
     path = legacy_path(source_kind, external_id, title)
     conn.execute("UPDATE documents SET vault_path = %s WHERE id = %s", (path, doc_id))
-    regenerate_vault_file(conn, doc_id, vault_path=vault, force=True)
+    write_snapshot(conn, doc_id, vault)
     assert (vault / path).is_file()
     return LegacyDoc(doc_id, path, source_kind, external_id)
 

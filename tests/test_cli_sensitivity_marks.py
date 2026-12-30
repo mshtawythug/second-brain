@@ -28,6 +28,7 @@ from brain import vault as vault_module
 from brain.cli import app
 from brain.vault.frontmatter import dump_frontmatter, parse_frontmatter
 from brain.vault.sync import sync_vault
+from tests.mirror_fixture import write_snapshot
 
 
 def _write(path: Path, fields: dict, body: str) -> None:
@@ -149,7 +150,6 @@ def test_ingested_tier_mirror_is_regenerated(
     mirror_rel = "_ingested/manual/synthetic-import.md"
     path = vault / mirror_rel
     path.parent.mkdir(parents=True, exist_ok=True)
-    _write(path, {"title": "Synthetic Import"}, "imported body\n")
     row = test_db.execute(
         "INSERT INTO documents "
         "(title, content, content_type, kind, content_hash, vault_path) "
@@ -159,6 +159,7 @@ def test_ingested_tier_mirror_is_regenerated(
     ).fetchone()
     assert row is not None
     doc_id = str(row[0])
+    assert write_snapshot(test_db, doc_id, vault) == path
 
     result = CliRunner().invoke(app, ["mark-confidential", doc_id])
 

@@ -82,7 +82,7 @@ def test_export_summary_never_quotes_the_exception_message(
 ) -> None:
     """AC1 + AC3: the summary drops the message, and keeps the errno class."""
     _seed(test_db, title="Synthetic export one", content="plain body one")
-    monkeypatch.setattr("brain.vault.export._write_doc_file", _sentinel_oserror)
+    monkeypatch.setattr("brain.vault.mirror_files.install", _sentinel_oserror)
 
     summary = export_vault(test_db, vault_path=tmp_path / "vault")
 
@@ -97,7 +97,7 @@ def test_cli_vault_export_report_never_quotes_the_exception_message(
 ) -> None:
     """AC1 + AC3 through the terminal: the line the user reads, and the exit."""
     _seed(test_db, title="Synthetic export two", content="plain body two")
-    monkeypatch.setattr("brain.vault.export._write_doc_file", _sentinel_oserror)
+    monkeypatch.setattr("brain.vault.mirror_files.install", _sentinel_oserror)
 
     result = CliRunner().invoke(
         app, ["vault", "export", "--to", str(tmp_path / "vault")]
@@ -250,6 +250,9 @@ def test_mark_confidential_report_never_quotes_the_exception_message(
         "UPDATE documents SET vault_path = %s, kind = 'vault' WHERE id = %s",
         ("notes/synthetic-mark-vault.md", vault_note),
     )
+    from .mirror_fixture import write_snapshot
+
+    write_snapshot(test_db, ingested, tmp_path / "vault")
     target = "brain.vault.sensitivity_propagate"
     monkeypatch.setattr(f"{target}.regenerate_vault_file", _sentinel_oserror)
     monkeypatch.setattr(f"{target}.rewrite_sensitivity", _sentinel_oserror)

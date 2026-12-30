@@ -253,6 +253,8 @@ def test_a_skip_over_a_missing_mirror_reports_mirror_repaired(
     test_db.execute(
         "UPDATE documents SET vault_path = NULL WHERE id = %s", (first["document_id"],)
     )
+    # Simulate a pre-journal orphan, without evidence of a prior managed file.
+    test_db.execute("DELETE FROM mirror_baselines WHERE document_id=%s", (first["document_id"],))
     (vault / first["vault_path"]).unlink()
 
     again = dict(_run(ctx, _spec()).result or {})
@@ -265,7 +267,7 @@ def test_a_skip_over_a_missing_mirror_reports_mirror_repaired(
 def test_a_crash_in_the_summary_leaves_a_committed_row_and_a_safe_resubmit(
     test_db: psycopg.Connection[Any], vault: Path
 ) -> None:
-    """RuntimeError is NOT caught by the summary hook, so it escapes before the mirror."""
+    """Summary runs after the initial publication. Its failure leaves a complete base mirror."""
     long_body = "Long synthetic paragraph about vendor scoring. " * 40
     crashing = make_context(
         test_db, vault, embedder=FakeEmbedder(), enricher=_Enricher(raise_exc=RuntimeError("x"))
@@ -278,17 +280,17 @@ def test_a_crash_in_the_summary_leaves_a_committed_row_and_a_safe_resubmit(
     assert "Nothing was written" not in failed.error.message
     assert "may already have been saved" in failed.error.message
     row = test_db.execute("SELECT summary, vault_path FROM documents").fetchone()
-    assert row == (None, None)
+    assert row and row[0] is None and (vault / row[1]).is_file()
 
     healthy = make_context(test_db, vault, embedder=FakeEmbedder(), enricher=_Enricher())
     again = dict(_run(healthy, _spec(body=long_body, enrich=True)).result or {})
 
-    assert again["outcome"] == "mirror_repaired"
+    assert again["outcome"] == "skipped"
     assert again["summary_status"] == "pending"
     assert test_db.execute("SELECT summary FROM documents").fetchone() == (None,)
 
 
-def test_a_failed_mirror_still_succeeds_and_a_resubmit_repairs_it(
+def test_a_failed_mirror_requires_review_even_after_resubmit(
     test_db: psycopg.Connection[Any], vault: Path
 ) -> None:
     ctx = make_context(test_db, vault, embedder=FakeEmbedder())
@@ -300,10 +302,13 @@ def test_a_failed_mirror_still_succeeds_and_a_resubmit_repairs_it(
     finally:
         ingested.chmod(stat.S_IRWXU)
 
-    assert first.state == "succeeded"
-    assert dict(first.result or {})["vault_path"] is None
-    again = dict(_run(ctx, _spec()).result or {})
-    assert again["outcome"] == "mirror_repaired"
+    assert first.state == "failed" and first.error and first.error.code == "mirror_pending"
+    pending = test_db.execute("SELECT operation_id FROM mirror_publications").fetchall()
+    assert len(pending) == 1 and _counts(test_db)[0] == 1
+    again = _run(ctx, _spec())
+    assert again.state == "failed" and again.error and again.error.code == "mirror_pending"
+    assert test_db.execute("SELECT operation_id FROM mirror_publications").fetchall() == pending
+    assert _counts(test_db)[0] == 1 and not list(ingested.glob("*.md"))
 
 
 def test_an_empty_document_ends_empty_without_an_embed(

@@ -93,11 +93,10 @@ def test_a_malformed_frontmatter_is_logged_by_class_only_in_the_fence_rewrite(
     vault = tmp_path / "vault"
     vault.mkdir()
     doc_id = str(uuid.uuid4())
-    note = vault / "note.md"
-    note.write_text(dump_frontmatter({"id": doc_id, "title": "Note"}, "body\n"))
-    sync_vault(test_db, embedder=fake_embedder, vault_path=vault)
-    # The fence rewrite only visits ingested mirrors; mark the synced row as one.
-    test_db.execute("UPDATE documents SET kind = 'ingested' WHERE id = %s", (doc_id,))
+    note = vault / "_ingested" / "note.md"
+    note.parent.mkdir()
+    note.write_text(dump_frontmatter({"id": doc_id, "title": "Note", "kind": "ingested"}, "body\n"))
+    assert not sync_vault(test_db, embedder=fake_embedder, vault_path=vault).errors
     note.write_text(_MALFORMED)
 
     with caplog.at_level(logging.WARNING, logger="brain.vault.derived_links.fence"):

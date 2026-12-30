@@ -555,6 +555,7 @@ def test_form_content_type_cannot_reach_a_write_handler(tmp_path: Path) -> None:
         ("POST", "/api/notes"),
         ("PUT", "/api/notes/abcdef"),
         ("DELETE", "/api/notes/abcdef"),
+        ("POST", "/api/notes/abcdef/mirror/retry"),
         ("POST", "/api/notes/abcdef/draft"),
         ("POST", "/api/notes/abcdef/move"),
         ("POST", "/api/ask"),
@@ -646,7 +647,8 @@ def test_read_endpoints_reject_mutating_methods(
 
 
 @pytest.mark.parametrize(
-    "path", ["/api/notes", "/api/notes/abcdef/draft", "/api/notes/abcdef/move", "/api/ask"]
+    "path", ["/api/notes", "/api/notes/abcdef/draft", "/api/notes/abcdef/move", "/api/ask",
+             "/api/notes/abcdef/mirror/retry"]
 )
 def test_write_endpoints_reject_get(tmp_path: Path, path: str) -> None:
     with _client(_context(tmp_path)) as client:

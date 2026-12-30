@@ -140,6 +140,7 @@ def delete_document(
     document_id: str,
     vault_root: Path,
     graph_syncer: DocumentGraphSyncer | None,
+    allow_private: bool = True,
 ) -> DeleteReport:
     """Delete a document row, its graph presence, and its vault mirror.
 
@@ -159,7 +160,20 @@ def delete_document(
     if target is None:
         raise ValueError(f"document not found: {document_id}")
 
-    conn.execute("DELETE FROM documents WHERE id=%s", (document_id,))
+    from functools import partial
+
+    from . import mirrors
+
+    with mirrors.transaction(
+        conn, document_id, vault_root, managed_only=True, allow_private=allow_private,
+    ) as publication:
+        if publication and publication.relative != target.vault_path:
+            raise mirrors.MirrorError()
+        conn.execute("DELETE FROM documents WHERE id=%s", (document_id,))
+        if publication:
+            publication.stage(document_id, deleting=True)
+            if graph_syncer is not None:
+                publication.on_pending.append(partial(graph_syncer.remove, conn, document_id))
     # Post-DELETE on the same (autocommit) connection: the cascade has
     # already removed the relational graph source rows, and ``remove`` is
     # robust whether they are gone or not — it then GCs orphaned person
@@ -167,9 +181,12 @@ def delete_document(
     if graph_syncer is not None:
         graph_syncer.remove(conn, document_id)
 
-    mirror_action, suffix = unlink_vault_mirror(
-        vault_root=vault_root, vault_path_rel=target.vault_path
-    )
+    if publication:
+        mirror_action, suffix = MIRROR_UNLINKED, f" (file: {target.vault_path})"
+    else:
+        mirror_action, suffix = unlink_vault_mirror(
+            vault_root=vault_root, vault_path_rel=target.vault_path
+        )
     return DeleteReport(
         document_id=document_id,
         title=target.title,

@@ -276,7 +276,7 @@ def run_mapping(
     module docstring says why). ``only_mapped`` restricts the walk to documents that carry a
     tag the mapping names, so a rename touches nothing else; without it every document is
     normalized too (``brain backfill normalize-tags``). ``on_change`` is called for each
-    changed document, before its writes, and ``on_missing_file`` for each one whose
+    changed document after publication, and ``on_missing_file`` for each one whose
     ``vault_path`` is not on disk (only when applying). ``on_file_error`` is called with the
     exception for each document whose file could not be rewritten (:data:`FILE_ERRORS`); the
     row stays updated and the loop goes on. A document skipped by ``only_mapped`` is not
@@ -293,11 +293,23 @@ def run_mapping(
             continue
         change = TagChange(doc_id, title, current, new_tags, vault_path)
         changed += 1
+        if not apply:
+            if on_change is not None:
+                on_change(change)
+            continue
+        from .vault import mirrors
+
+        with mirrors.transaction(conn, doc_id, vault_root, managed_only=True) as publication:
+            if publication and (not publication.before or publication.before.tags != current):
+                raise mirrors.MirrorError()
+            _write_row(conn, change)
+            if publication:
+                publication.stage(doc_id)
         if on_change is not None:
             on_change(change)
-        if not apply:
+        if publication:
+            files_rewritten += 1
             continue
-        _write_row(conn, change)
         try:
             outcome = _write_file(change, vault_root)
         except FILE_ERRORS as exc:

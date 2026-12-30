@@ -23,6 +23,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from ..errors import VaultPathEscape
+from ..vault.mirror_journal import MirrorError
 from . import (
     routes_ask,
     routes_discovery,
@@ -66,6 +67,14 @@ async def _ui_error_handler(request: Request, exc: Exception) -> JSONResponse:
     """Render a :class:`UiError` as the one JSON envelope every route uses."""
     assert isinstance(exc, UiError)
     return JSONResponse(exc.to_payload(), status_code=exc.status)
+
+
+async def _mirror_error(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, MirrorError)
+    return JSONResponse(
+        {"error": {"code": exc.code, "message": exc.message}}, status_code=exc.status,
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 
 async def _http_error_handler(request: Request, exc: Exception) -> Response:
@@ -262,6 +271,7 @@ def create_app(context: UiContext) -> Starlette:
         Route("/api/tags", routes_discovery.tags, methods=["GET"]),
         Route("/api/tags/{tag}", routes_discovery.tag_documents, methods=["GET"]),
         Route("/api/notes", routes_notes.create_note, methods=["POST"]),
+        Route("/api/notes/{id_prefix}/mirror/retry", routes_notes.retry_mirror, methods=["POST"]),
         Route(
             "/api/notes/{id_prefix}/draft", routes_notes.set_draft, methods=["POST"]
         ),
@@ -323,6 +333,7 @@ def create_app(context: UiContext) -> Starlette:
         middleware=build_middleware(context),
         exception_handlers={
             UiError: _ui_error_handler,
+            MirrorError: _mirror_error,
             VaultPathEscape: _traversal_handler,
             HTTPException: _http_error_handler,
             Exception: _unhandled_error_handler,

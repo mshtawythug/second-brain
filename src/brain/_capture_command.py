@@ -250,22 +250,12 @@ def _discard_item(
         (row.id,),
     ).fetchone()
     had_graph_state: bool = bool(_gis_row[0]) if _gis_row is not None else False
-    # vault_path is not in the list projection — fetch it for the unlink.
-    vrow = conn.execute(
-        "SELECT vault_path FROM documents WHERE id = %s", (row.id,)
-    ).fetchone()
-    vault_path_rel: str | None = vrow[0] if vrow else None
-    # DELETE cascades to chunks and relational graph source-of-truth tables via FK.
-    conn.execute("DELETE FROM documents WHERE id = %s", (row.id,))
-    # For docs that were graph-indexed, clean up derived aggregate/AGE state.
-    # Fresh captures (no graph_index_state row) skip this — zero AGE cost.
-    if had_graph_state:
-        graph_syncer.remove(conn, row.id)
-    # Reuse the shared rm helper for the file-side contract (suffix strings +
-    # missing-file tolerance) rather than re-implementing the unlink.
-    from brain import cli as _cli
+    from .vault.delete import delete_document
 
-    suffix = _cli._rm_unlink_vault_mirror(cfg=cfg, vault_path_rel=vault_path_rel)
+    suffix = delete_document(
+        conn, document_id=row.id, vault_root=cfg.vault_path,
+        graph_syncer=graph_syncer if had_graph_state else None,
+    ).suffix
     typer.echo(f"  discarded {row.id[:8]}{suffix}")
 
 
@@ -290,6 +280,8 @@ def _writeback_routed_tags(
         "SELECT vault_path, kind FROM documents WHERE id = %s", (doc_id,)
     ).fetchone()
     if row is None:  # pragma: no cover - apply_tags above proved the row exists
+        return
+    if row[1] == "ingested":
         return
     vault_path_rel: str | None = row[0]
     kind: str = row[1]
@@ -331,14 +323,16 @@ def _review_interactive(
         if command == "q":
             break
         if command == "p":
-            new_tags = apply_tags(conn, row.id, remove=[_INBOX_TAG])
+            new_tags = apply_tags(conn, row.id, vault_root=cfg.vault_path, remove=[_INBOX_TAG])
             _writeback_routed_tags(conn, cfg=cfg, doc_id=row.id, new_tags=new_tags)
             typer.echo(f"  promoted {row.id[:8]}")
         elif command == "t":
             if not args:
                 typer.echo("  no tags given; left in inbox")
                 continue
-            new_tags = apply_tags(conn, row.id, add=args, remove=[_INBOX_TAG])
+            new_tags = apply_tags(
+                conn, row.id, vault_root=cfg.vault_path, add=args, remove=[_INBOX_TAG]
+            )
             _writeback_routed_tags(conn, cfg=cfg, doc_id=row.id, new_tags=new_tags)
             applied = " +".join(normalize_tags(args))
             typer.echo(f"  tagged {row.id[:8]}: +{applied}")
@@ -393,7 +387,9 @@ def _review_auto(
         if not accepted:
             typer.echo(f"{row.id[:8]}  no tags proposed; left in inbox")
             continue
-        new_tags = apply_tags(conn, row.id, add=accepted, remove=[_INBOX_TAG])
+        new_tags = apply_tags(
+            conn, row.id, vault_root=cfg.vault_path, add=accepted, remove=[_INBOX_TAG]
+        )
         _writeback_routed_tags(conn, cfg=cfg, doc_id=row.id, new_tags=new_tags)
         typer.echo(f"{row.id[:8]}  routed: +{' +'.join(accepted)} (inbox removed)")
 

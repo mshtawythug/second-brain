@@ -718,23 +718,18 @@ def test_ingest_document_mirror_failure_does_not_roll_back_db(
     mocker: MockerFixture,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A vault mirror OSError is logged and swallowed — DB state survives.
+    """Signal a committed but unpublished ingest without logging the document."""
+    from brain.vault.mirror_journal import Pending
 
-    The mirror write runs OUTSIDE the DB transaction precisely so a transient
-    filesystem error (read-only disk, permission denied, full disk) cannot
-    abort an otherwise-successful ingest. Recovery is via
-    ``brain vault export --force``, not by re-running every failed ingest.
-    """
-    # Setup — replace the imported regenerate_vault_file with one that fails.
     mocker.patch(
-        "brain.ingest.regenerate_vault_file",
+        "brain.vault.mirror_files.install",
         side_effect=OSError(errno.ENOSPC, "simulated disk failure"),
     )
     vault = tmp_path / "vault"
 
     # Exercise
-    with caplog.at_level(logging.WARNING, logger="brain.ingest"):
-        result = _ingest_manual_with_mirror(
+    with pytest.raises(Pending) as failure:
+        _ingest_manual_with_mirror(
             test_db,
             fake_embedder,
             vault_root=vault,
@@ -742,21 +737,13 @@ def test_ingest_document_mirror_failure_does_not_roll_back_db(
             content="DB write must persist",
         )
 
-    # Verify — DB succeeded, function returned normally, warning was logged.
-    assert result.created is True
-    assert result.document_id is not None
-    db_row = test_db.execute(
-        "SELECT id, content FROM documents WHERE id=%s", (result.document_id,)
+    row = test_db.execute(
+        "SELECT d.content FROM documents d JOIN mirror_publications p ON p.document_id=d.id "
+        "WHERE d.title=%s", ("Survives FS Failure",),
     ).fetchone()
-    assert db_row is not None
-    assert db_row[1] == "DB write must persist"
-    # Class + errno only (PR #58): the operator sees ENOSPC; the message is not logged.
-    assert any(
-        "vault mirror write failed" in r.message
-        and "OSError[ENOSPC]" in r.message
-        and "simulated disk failure" not in r.message
-        for r in caplog.records
-    ), "expected a WARNING-level mirror failure record, by class and errno only"
+    assert row == ("DB write must persist",)
+    assert "simulated disk failure" not in str(failure.value) + caplog.text
+    assert "Survives FS Failure" not in caplog.text
 
 
 def test_update_document_mirror_failure_does_not_roll_back_db(
@@ -766,14 +753,9 @@ def test_update_document_mirror_failure_does_not_roll_back_db(
     mocker: MockerFixture,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """An ``OSError`` from the update-side mirror write is logged + swallowed.
+    """Signal a committed but unpublished edit without logging the document."""
+    from brain.vault.mirror_journal import Pending
 
-    Symmetric counterpart to
-    :func:`test_ingest_document_mirror_failure_does_not_roll_back_db`: the
-    mirror write happens OUTSIDE the DB transaction so a transient filesystem
-    failure on a body or frontmatter edit cannot abort an otherwise-successful
-    DB update. Recovery is via ``brain vault export --force``.
-    """
     # Setup — initial ingest succeeds with a real mirror; capture the doc id
     # and pre-update content_hash to compare against post-update state.
     vault = tmp_path / "vault"
@@ -791,17 +773,14 @@ def test_update_document_mirror_failure_does_not_roll_back_db(
     assert pre_hash_row is not None
     pre_hash = pre_hash_row[0]
 
-    # Now patch regenerate_vault_file so the next call (from update_document)
-    # raises. The earlier ingest has already returned, so the patch only
-    # affects the update path.
     mocker.patch(
-        "brain.ingest.regenerate_vault_file",
+        "brain.vault.mirror_files.install",
         side_effect=OSError(errno.ENOSPC, "simulated disk failure"),
     )
 
     # Exercise — body change so we know the mirror write would be triggered.
-    with caplog.at_level(logging.WARNING, logger="brain.ingest"):
-        result = update_document(
+    with pytest.raises(Pending) as failure:
+        update_document(
             test_db,
             document_id=initial.document_id,
             embedder=fake_embedder,
@@ -809,10 +788,6 @@ def test_update_document_mirror_failure_does_not_roll_back_db(
             vault_root=vault,
         )
 
-    # Verify — update_document returned normally with the body change applied,
-    # the DB row reflects the new content, and exactly one WARNING was logged.
-    assert result.rechunked is True
-    assert "content" in result.fields_changed
     db_row = test_db.execute(
         "SELECT content, content_hash FROM documents WHERE id=%s",
         (initial.document_id,),
@@ -822,18 +797,11 @@ def test_update_document_mirror_failure_does_not_roll_back_db(
     assert db_row[1] != pre_hash, "content_hash must reflect the new body"
     expected_hash = hashlib.sha256(b"updated body").hexdigest()
     assert db_row[1] == expected_hash
-    mirror_failures = [
-        r for r in caplog.records
-        if r.levelno >= logging.WARNING
-        and "vault mirror write failed" in r.message
-        and str(initial.document_id) in r.message
-        and "OSError[ENOSPC]" in r.message  # class + errno only (PR #58)
-        and "simulated disk failure" not in r.message
-    ]
-    assert len(mirror_failures) == 1, (
-        f"expected exactly one mirror-failure WARNING; got "
-        f"{[r.message for r in mirror_failures]}"
-    )
+    assert "simulated disk failure" not in str(failure.value) + caplog.text
+    assert initial.document_id not in caplog.text
+    assert test_db.execute(
+        "SELECT 1 FROM mirror_publications WHERE document_id=%s", (initial.document_id,),
+    ).fetchone()
 
 
 def test_update_document_body_change_rewrites_mirror(

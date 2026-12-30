@@ -56,7 +56,9 @@ def escalate_stored_sensitivity(
                 f"(lower it with: brain mark-normal {document_id[:8]})"
             )
         return False
-    if not set_document_sensitivity(conn, document_id=document_id, level=level):
+    if not set_document_sensitivity(
+        conn, document_id=document_id, level=level, vault_root=vault_root,
+    ):
         return False
     for failure in propagate(conn, document_id, level=level, vault_root=vault_root):
         typer.secho(f"  mirror not updated {label}: {failure.message}", fg="yellow", err=True)

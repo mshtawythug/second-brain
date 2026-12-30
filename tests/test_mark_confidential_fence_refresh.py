@@ -51,6 +51,8 @@ from typer.testing import CliRunner
 from brain import cli
 from brain.sensitivity import CONFIDENTIAL
 from brain.vault.derived_links.fence import rewrite_derived_fences
+from brain.vault.frontmatter import parse_frontmatter
+from tests.mirror_fixture import write_snapshot
 
 runner = CliRunner()
 
@@ -117,8 +119,8 @@ def published(test_db: psycopg.Connection, tmp_path: Path) -> dict[str, str]:
         "evidence, weight) VALUES (%s, %s, 'shared_thread', '{}'::jsonb, 1.0)",
         (src, dst),
     )
-    _mirror(tmp_path, _HOST_REL, HOST_TITLE, "normal")
-    _mirror(tmp_path, _CONF_REL, CONF_TITLE, "normal")
+    write_snapshot(test_db, host, tmp_path)
+    write_snapshot(test_db, partner, tmp_path)
     rewrite_derived_fences(test_db, {host, partner}, vault_path=tmp_path)
 
     page = (tmp_path / _HOST_REL).read_text(encoding="utf-8")
@@ -276,12 +278,8 @@ def test_the_refresh_finds_partners_in_either_edge_column(
         "evidence, weight) VALUES (%s, %s, 'shared_thread', '{}'::jsonb, 1.0)",
         (marked, as_src),
     )
-    for rel, title in (
-        (_CONF_REL, CONF_TITLE),
-        (_HOST_REL, "Host via DST (synthetic)"),
-        (other_rel, "Host via SRC (synthetic)"),
-    ):
-        _mirror(tmp_path, rel, title, "normal")
+    for doc_id in (marked, as_dst, as_src):
+        write_snapshot(test_db, doc_id, tmp_path)
     rewrite_derived_fences(
         test_db, {marked, as_dst, as_src}, vault_path=tmp_path
     )
@@ -325,6 +323,9 @@ def test_the_sensitivity_sweep_also_scrubs_partner_pages(
         "UPDATE documents SET content = %s WHERE id = %s::uuid",
         ("token AKIAIOSFODNN7EXAMPLE end\n", published["partner"]),
     )
+    (tmp_path / _CONF_REL).unlink()
+    write_snapshot(test_db, published["partner"], tmp_path)
+    rewrite_derived_fences(test_db, set(published.values()), vault_path=tmp_path)
 
     result = runner.invoke(
         cli.app,
@@ -380,11 +381,13 @@ def test_the_sweep_writes_the_tier_into_the_mirror_frontmatter(
         "UPDATE documents SET content = %s WHERE id = %s::uuid",
         ("token AKIAIOSFODNN7EXAMPLE end\n", published["partner"]),
     )
+    (tmp_path / _CONF_REL).unlink()
+    write_snapshot(test_db, published["partner"], tmp_path)
+    rewrite_derived_fences(test_db, set(published.values()), vault_path=tmp_path)
     # Control: the file starts at ``normal``, so the assertion below is about
     # the sweep and not about a fixture that was already correct.
-    assert "sensitivity: normal" in (tmp_path / _CONF_REL).read_text(
-        encoding="utf-8"
-    )
+    fields, _ = parse_frontmatter((tmp_path / _CONF_REL).read_text(encoding="utf-8"))
+    assert fields.get("sensitivity", "normal") == "normal"
 
     result = runner.invoke(
         cli.app,

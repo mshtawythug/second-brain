@@ -1,9 +1,12 @@
 """Backfill ``documents.source_id`` for legacy file-ingested rows."""
+from contextlib import ExitStack
 from dataclasses import dataclass
+from pathlib import Path
 
 import psycopg
 
 from ..ingest import _upsert_source
+from ..vault import mirrors
 
 
 @dataclass
@@ -35,7 +38,7 @@ _BACKFILL_SQL = (
 
 
 def backfill_source_rows(
-    conn: psycopg.Connection, *, commit: bool = True
+    conn: psycopg.Connection, *, commit: bool = True, vault_root: Path | None = None
 ) -> BackfillReport:
     """Set ``source_id`` to a "manual" sources row for legacy markdown docs.
 
@@ -72,8 +75,24 @@ def backfill_source_rows(
     before = int(sources_before[0])
 
     documents_updated = 0
-    with conn.transaction():
+    with ExitStack() as guards:
+        changes = {}
+        for doc_id, _ in rows:
+            managed = conn.execute(
+                "SELECT 1 FROM documents WHERE id=%s AND kind='ingested' "
+                "AND vault_path IS NOT NULL",
+                (doc_id,),
+            ).fetchone()
+            if managed:
+                if vault_root is None:
+                    raise mirrors.MirrorError()
+                changes[doc_id] = guards.enter_context(
+                    mirrors.editing(conn, vault_root, str(doc_id))
+                )
+        guards.enter_context(conn.transaction())
         for doc_id, source_path in rows:
+            if doc_id in changes:
+                changes[doc_id].lock()
             source_id = _upsert_source(
                 conn, kind="manual", external_id=source_path, metadata={}
             )
@@ -85,6 +104,8 @@ def backfill_source_rows(
                 "UPDATE documents SET source_id = %s WHERE id = %s",
                 (source_id, doc_id),
             )
+            if doc_id in changes:
+                changes[doc_id].stage(str(doc_id))
             documents_updated += 1
 
     sources_after = conn.execute(

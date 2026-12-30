@@ -63,6 +63,7 @@ from .ingest import code_repo as cr
 from .ingest.guard import scan_secrets
 from .ingest.text_safety import one_line
 from .tags import normalize_tags
+from .vault.mirror_journal import MirrorError
 
 if TYPE_CHECKING:
     from .enrichment import OllamaEnricher
@@ -227,6 +228,8 @@ def _guarded(conn: psycopg.Connection[Any], doc: ExtractedDoc, run: _Run) -> str
         )
     except SecretGuardError:
         return _refused(doc)
+    except MirrorError:
+        raise
     except (psycopg.Error, OSError, ValueError, BrainError) as exc:
         typer.secho(f"  failed {path}: {describe_failure(exc)}", fg="red", err=True)
         return "failed"

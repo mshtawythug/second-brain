@@ -115,6 +115,7 @@ from .settings.drop_folders import (
     VOICE_EXTENSIONS,
     load_drop_folders,
 )
+from .vault.mirror_journal import MirrorError, Pending, Unavailable, Withheld
 
 if TYPE_CHECKING:
     from .enrichment import OllamaEnricher
@@ -486,7 +487,15 @@ def _ingest(
 
 
 def _print_report(report: DropReport) -> None:
+    errors = {e.code: e.message for e in (MirrorError, Pending, Unavailable, Withheld)}
+    withheld = False
     for outcome in report.outcomes:
+        if outcome.status == "failed" and outcome.detail in errors:
+            withheld = True
+            typer.secho(
+                f"  failed    {outcome.detail}: {errors[outcome.detail]}", fg="red", err=True,
+            )
+            continue
         line = f"  {outcome.status:<9} {one_line(outcome.name)}"
         if outcome.detail:
             line += f" ({one_line(outcome.detail)})"
@@ -495,7 +504,8 @@ def _print_report(report: DropReport) -> None:
     summary = ", ".join(f"{n} {status}" for status, n in sorted(counts.items())) or "nothing new"
     if report.deferred:
         summary += f"; {report.deferred} left for the next run"
-    typer.echo(f"{one_line(str(report.folder))}: {summary}")
+    folder = "Drop folder" if withheld else one_line(str(report.folder))
+    typer.echo(f"{folder}: {summary}")
 
 
 def register(app: typer.Typer) -> None:

@@ -4,26 +4,18 @@
 carries no live line count on purpose -- re-derive with
 ``wc -l src/brain/ingest/__init__.py``. What cannot rot is the trail: 2,298
 (``f8c76c0``, branch base) -> 2,352 (``3b16527``) -> 2,366 (``0473b5f``).
-The growth is the extraction of
-:func:`mirror_is_stale` and :func:`write_vault_mirror` out of the tail of
-:func:`update_document`, so a caller that owns the OUTER transaction can defer
-the vault-mirror write until after its own commit
-(:func:`brain.ui.notes_service._update_ingested_note` is the worked example).
-The mirror is a file, so no rollback can unwrite it; that ordering contract is
-documented on :func:`write_vault_mirror` itself, and the reason for the split is
-inline at the call site it replaced.
-
-Net-new logic is near zero -- most of the delta is the moved block plus the
-contract that makes it safe to call from outside.
+Ingest and UI saves reserve an ingested mirror in the row transaction
+and publish it only after commit. File failures leave a recoverable claim.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -643,17 +635,9 @@ def ingest_document(
     passing ``None`` skips the calendar / contacts refresh with a logged warning
     so callers without a runner wired (early CLI paths, tests) still succeed.
 
-    Vault mirror: when ``vault_root`` is supplied AND the call actually wrote
-    a row (``result.created`` or ``force``), the corresponding mirror file
-    under ``vault_root / _ingested/<source>/...md`` is regenerated via
-    :func:`brain.vault.export.regenerate_vault_file`. The call runs OUTSIDE
-    the DB transaction — a filesystem failure is logged at WARNING and
-    swallowed so a transient mirror error never rolls back a successful
-    ingest. Recovery is via ``brain vault export --force``. Library callers
-    (tests, internal pipelines) that don't care about the mirror omit
-    ``vault_root`` and get the legacy DB-only behavior unchanged. Named
-    ``vault_root`` to distinguish from the per-document
-    ``documents.vault_path`` relative path.
+    Vault mirror: managed writes require a root and a verified prior file.
+    Publication failures raise Pending after commit. A duplicate can repair a
+    pre-journal NULL path but cannot bypass an existing claim.
 
     Wave Q1-D enrichment: when ``enrich=True`` (default) AND ``enricher`` is
     not None, a post-ingest hook generates a 2-3 sentence summary via local
@@ -770,75 +754,14 @@ def ingest_document(
         enrich=enrich,
         enrich_min_tokens=enrich_min_tokens,
         sensitivity=level,
+        graph_syncer=graph_syncer,
+        vault_root=vault_root,
     )
-
-    # Mirror writes happen OUTSIDE the transaction so a filesystem error
-    # cannot roll back the DB ingest (CLAUDE.md: prefer recoverable drift
-    # over an aborted ingest — drift is exactly what `brain vault export`
-    # exists to reconcile). ``body_changed`` covers the gmail-thread
-    # in-place upsert case where ``created`` stays ``False`` but the body
-    # was rewritten — without it the on-disk mirror would lag the DB.
-    # ORPHAN REPAIR (#23). A mirror write that fails AFTER the row commits
-    # leaves ``vault_path IS NULL``: the document is searchable and scanned by
-    # `backfill scan-secrets`, but invisible in the vault, the wiki and the UI
-    # tree, all of which key on ``vault_path IS NOT NULL``.
-    #
-    # Re-running `brain ingest` used to report `skipped (already ingested)` at
-    # exit 0, because content-hash dedup short-circuits before this block — so
-    # the user was told everything was fine and never learned the document was
-    # missing. Repair WAS possible (`brain vault export --force` then
-    # `brain vault sync`), but nothing pointed there.
-    #
-    # Treating a NULL vault_path as "mirror still owed" makes the retry the
-    # obvious, working remedy. Deliberately keyed off the OUTCOME (no mirror
-    # recorded) rather than any particular cause, so it also covers a future
-    # post-commit failure of a different kind — a full disk, a permissions
-    # change, an interrupted process.
-    needs_mirror_repair = (
-        vault_root is not None
-        and result.document_id is not None
-        and _vault_path_missing(conn, result.document_id)
-    )
-    if (
-        vault_root is not None
-        and result.document_id is not None
-        and (result.created or result.body_changed or force or needs_mirror_repair)
-    ):
-        try:
-            # ``force=True`` because we just inserted/replaced the DB row —
-            # we know a change happened. Without it, the body-hash skip in
-            # ``_write_doc_file`` would mask any frontmatter-only delta
-            # (relevant when ``--force`` rewrites a doc with the same body
-            # but different metadata).
-            regenerate_vault_file(
-                conn, result.document_id, vault_path=vault_root, force=True
-            )
-            if needs_mirror_repair:
-                result = replace(result, mirror_repaired=True)
-        except (OSError, psycopg.errors.UniqueViolation) as exc:
-            # OSError: the filesystem write failed (permissions, disk full).
-            #
-            # UniqueViolation: belt-and-braces for ``documents_vault_path_idx``.
-            # The DB-backed collision oracle in ``export._paths_taken_by_others``
-            # should make this unreachable, but before that fix it escaped as a
-            # raw psycopg traceback with SQL and stack frames — never an
-            # acceptable user-facing failure. Degrading to the same warning as a
-            # filesystem error keeps the ingest (the row is committed and
-            # correct) and leaves the mirror owed, which the orphan-repair check
-            # above now retries on the next run.
-            #
-            # ``regenerate_vault_file``'s ValueError paths (no document with id,
-            # kind='vault') stay UNCAUGHT: both are impossible for a row just
-            # inserted with default ``kind='ingested'``, so catching them would
-            # mask unrelated bugs.
-            _logger.warning(
-                "vault mirror write failed for document %s: %s; "
-                "DB ingest succeeded — re-run this ingest to retry the mirror, "
-                "or recover the whole vault via `brain vault export --force` "
-                "followed by `brain vault sync`",
-                result.document_id,
-                describe_failure(exc),
-            )
+    # Only pre-journal orphans have no intended path. Never repeat a pending write.
+    if (vault_root is not None and result.document_id is not None
+            and _vault_path_missing(conn, result.document_id)):
+        regenerate_vault_file(conn, result.document_id, vault_path=vault_root, force=True)
+        result = replace(result, mirror_repaired=True)
 
     # Wave G1-c — people-aspect graph sync. Runs OUTSIDE the DB transaction
     # (post-commit, reusing ``conn``) on the same gate as the vault mirror:
@@ -1103,6 +1026,8 @@ def _ingest_within_transaction(
     force: bool,
     gws_runner: GwsRunner | None,
     content_hash: str,
+    graph_syncer: GraphSyncer | None = None,
+    vault_root: Path | None = None,
     draft: bool = False,
     enricher: OllamaEnricher | None = None,
     enrich: bool = True,
@@ -1150,6 +1075,12 @@ def _ingest_within_transaction(
         is_thread=is_thread,
     )
     if action.kind == "skip":
+        if action.existing_id and vault_root is not None:
+            from ..vault import mirror_journal
+
+            mirror_journal.available(conn)
+            if mirror_journal.pending(conn, action.existing_id):
+                raise mirror_journal.Pending()
         return IngestResult(
             document_id=action.existing_id, created=False, body_changed=False
         )
@@ -1174,7 +1105,14 @@ def _ingest_within_transaction(
 
     replaced_id: str | None = None
     did_write = True
-    with conn.transaction():
+    from ..vault import mirrors
+
+    with mirrors.transaction(conn, action.existing_id, vault_root) as publication:
+        if publication and _resolve_ingest_action(
+            conn, doc=doc, source_kind=source_kind, source_external_id=source_external_id,
+            content_hash=h, force=force, draft=draft, is_thread=is_thread,
+        ) != action:
+            raise mirrors.MirrorError()
         if action.kind == "update":
             assert action.existing_id is not None
             did_write = _update_doc_in_place(
@@ -1223,6 +1161,15 @@ def _ingest_within_transaction(
             created = True
             body_changed = True
 
+        on_pending: list[Callable[[], None]] = []
+        if publication and did_write:
+            publication.stage(document_id)
+            if graph_syncer and (created or body_changed or force):
+                on_pending.append(partial(graph_syncer.reconcile, conn, document_id))
+                if replaced_id:
+                    on_pending.append(partial(graph_syncer.remove, conn, replaced_id))
+            publication.on_pending.extend(on_pending)
+
     # --- Post-commit Krisp source hook (Task 2.11). ---
     # The Krisp calendar+contacts refresh runs AFTER the document transaction
     # commits, on the same ``did_write`` gate the enrich step uses. Previously it
@@ -1263,6 +1210,8 @@ def _ingest_within_transaction(
             content_hash=h,
             body_changed=body_changed,
             is_new_doc=created,
+            on_pending=on_pending,
+            vault_root=vault_root,
         )
 
     return IngestResult(
@@ -1527,6 +1476,8 @@ def _enrich_post_ingest_hook(
     content_hash: str,
     body_changed: bool = False,
     is_new_doc: bool = False,
+    on_pending: Sequence[Callable[[], None]] = (),
+    vault_root: Path | None = None,
 ) -> None:
     """Generate + persist a 2-3 sentence summary on ``documents.summary``.
 
@@ -1625,11 +1576,17 @@ def _enrich_post_ingest_hook(
     # metadata, not a change to the user's knowledge. `brain enrich
     # --backfill` sweeps the whole corpus, and bumping here would restamp
     # every row and make `--updated-after` permanently useless.
-    conn.execute(
-        "UPDATE documents SET summary=%s, summary_model=%s, summary_at=NOW() "
-        "WHERE id=%s",
-        (result.summary, result.model, document_id),
-    )
+    from ..vault import mirrors
+
+    with mirrors.transaction(conn, document_id, vault_root, managed_only=True) as publication:
+        updated = conn.execute(
+            "UPDATE documents SET summary=%s, summary_model=%s, summary_at=NOW() "
+            "WHERE id=%s AND content_hash=%s",
+            (result.summary, result.model, document_id, content_hash),
+        )
+        if publication and updated.rowcount:
+            publication.stage(document_id)
+            publication.on_pending.extend(on_pending)
 
 
 def _apply_pre_insert_metadata(doc: ExtractedDoc, *, source_kind: str) -> None:
@@ -1796,6 +1753,7 @@ def apply_tags(
     *,
     add: list[str] | None = None,
     remove: list[str] | None = None,
+    vault_root: Path | None = None,
 ) -> list[str]:
     """Add and/or remove tags on a document; return the resulting tag list.
 
@@ -1822,7 +1780,11 @@ def apply_tags(
     # classification, not derived metadata. The BULK normalizer
     # (``brain backfill normalize-tags``) deliberately does NOT bump — it
     # canonicalizes existing tags rather than expressing a new judgement.
-    with conn.transaction():
+    from ..vault import mirrors
+
+    with mirrors.transaction(
+        conn, document_id, vault_root, managed_only=True,
+    ) as publication:
         if add:
             conn.execute(
                 "UPDATE documents SET tags = ARRAY(SELECT DISTINCT unnest(tags || %s::text[])), "
@@ -1843,6 +1805,8 @@ def apply_tags(
         # remove produced no net change.
         if add or remove:
             sync_chunk_search_metadata(conn, document_id)
+            if publication:
+                publication.stage(document_id)
         row = conn.execute(
             "SELECT tags FROM documents WHERE id=%s", (document_id,)
         ).fetchone()
@@ -1860,7 +1824,7 @@ def mirror_is_stale(*, fields_changed: Sequence[str], rechunked: bool) -> bool:
     """True when an edit requires the vault mirror to be rewritten.
 
     Shared by :func:`update_document` and by callers that defer the mirror
-    write themselves (see :func:`write_vault_mirror`), so the two paths cannot
+    write themselves (see :func:`brain.vault.mirrors.editing`), so the two paths cannot
     drift on WHICH edits need a rewrite.
 
     A body change obviously needs one; so does any change to a field the
@@ -1873,40 +1837,12 @@ def mirror_is_stale(*, fields_changed: Sequence[str], rechunked: bool) -> bool:
 def write_vault_mirror(
     conn: psycopg.Connection, document_id: str, *, vault_root: Path
 ) -> None:
-    """Regenerate one ingested document's vault mirror. Never raises ``OSError``.
+    """Legacy standalone regeneration for an already committed, clean document.
 
-    **Ordering contract — read this before calling.** The mirror is a FILE, so
-    it is not covered by any database transaction: a rollback cannot unwrite
-    it. This must therefore run only when the document's row is already
-    committed.
-
-    :func:`update_document` calls it after its own transaction closes, which is
-    correct **only while it owns the outermost transaction**. A caller that
-    wraps ``update_document`` in a transaction of its own inverts that: the
-    inner block becomes a SAVEPOINT, nothing is committed on exit, and a mirror
-    written there survives a rollback as an orphan file that the database never
-    recorded and nothing will ever clean up. Such a caller must pass
-    ``vault_root=None`` to :func:`update_document` and call this itself after
-    its outer transaction commits —
-    :func:`brain.ui.notes_service._update_ingested_note` is the worked example.
-
-    A filesystem failure is logged and swallowed on purpose: the DB write has
-    already committed by this point, and the mirror is recoverable with
-    ``brain vault export``.
+    Transaction owners must use mirrors.editing and stage the journal entry
+    before commit. No file is written inside their transaction.
     """
-    try:
-        # ``force=True``: a frontmatter-only edit leaves the body unchanged, so
-        # the writer's body-hash skip would otherwise silently drop the rewrite
-        # and leave stale frontmatter on disk. The full-corpus ``export_vault``
-        # keeps ``force=False`` so re-runs of that path stay cheap.
-        regenerate_vault_file(conn, document_id, vault_path=vault_root, force=True)
-    except OSError as exc:
-        _logger.warning(
-            "vault mirror write failed for document %s: %s; "
-            "DB update succeeded — recover via `brain vault export`",
-            document_id,
-            describe_failure(exc),
-        )
+    regenerate_vault_file(conn, document_id, vault_path=vault_root, force=True)
 
 
 def update_document(
@@ -1921,6 +1857,7 @@ def update_document(
     replace_metadata: bool = False,
     new_tags: list[str] | None = None,
     new_draft: bool | None = None,
+    allow_private: bool = True,
     vault_root: Path | None = None,
     enricher: OllamaEnricher | None = None,
     enrich: bool = True,
@@ -1950,17 +1887,9 @@ def update_document(
     when ``new_content`` is provided. Empty/no-op edits are not an error and
     return an :class:`UpdateResult` with ``fields_changed=[]``.
 
-    Vault mirror: when ``vault_root`` is supplied AND the edit actually
-    changed the body or any frontmatter-bearing field
-    (``title`` / ``tags`` / ``metadata`` / ``content_type`` / ``draft``),
-    the mirror file under ``vault_root`` is regenerated via
-    :func:`brain.vault.export.regenerate_vault_file`. Vault-tier rows
-    (``kind='vault'``) are skipped via a DB pre-check — those files are
-    file-source-of-truth and ``vault sync`` reconciles back to the DB.
-    A filesystem error (``OSError``) on the mirror write logs a WARNING
-    and does NOT roll back the DB update — drift is recoverable via
-    ``brain vault export --force``. Named ``vault_root`` to distinguish
-    from the per-document ``documents.vault_path`` relative path.
+    Vault mirror: verify the old ingested file under the document guard.
+    A managed change commits with a publication claim and signals Pending
+    on interrupted publication. Authored notes keep their file-first path.
 
     Wave G1-c graph sync: when ``graph_syncer`` is supplied AND any field
     changed, the document's people-aspect graph is reconciled post-commit via
@@ -1989,7 +1918,11 @@ def update_document(
     :class:`~brain.errors.SecretGuardError` before the transaction writes
     anything.
     """
-    with conn.transaction():
+    from ..vault import mirrors
+
+    with mirrors.transaction(
+        conn, document_id, vault_root, allow_private=allow_private,
+    ) as publication:
         row = conn.execute(
             "SELECT title, content, content_type, metadata, tags, kind, draft, "
             "sensitivity FROM documents WHERE id=%s",
@@ -2242,27 +2175,12 @@ def update_document(
                 body_changed=True,
             )
 
-    # Mirror writes happen OUTSIDE the transaction so a filesystem error
-    # cannot roll back the DB update. Triggered when the body was rechunked
-    # OR any frontmatter-derived field changed (the mirror's frontmatter is
-    # built from documents.title/tags/metadata/content_type — a metadata-only
-    # edit must still propagate). Vault-tier rows are skipped via the DB
-    # ``cur_kind`` pre-check rather than by catching ``regenerate_vault_file``'s
-    # ValueError — pre-checking ``kind`` from the DB is more robust than
-    # catching a ``ValueError`` and string-matching its message, since the
-    # upstream message can be rephrased without notice.
-    #
-    # A caller that opens its OWN transaction around this function must pass
-    # ``vault_root=None`` and call :func:`write_vault_mirror` itself after that
-    # transaction commits — otherwise the write below lands while the DB work
-    # is still uncommitted and a rollback leaves an orphan file behind. See
-    # :func:`write_vault_mirror` for the full ordering contract.
-    if (
-        vault_root is not None
-        and cur_kind != "vault"
-        and mirror_is_stale(fields_changed=fields_changed, rechunked=rechunked)
-    ):
-        write_vault_mirror(conn, document_id, vault_root=vault_root)
+        if publication and mirror_is_stale(
+            fields_changed=fields_changed, rechunked=rechunked,
+        ):
+            if graph_syncer and fields_changed:
+                publication.on_pending.append(partial(graph_syncer.reconcile, conn, document_id))
+            publication.stage(document_id)
 
     # Wave G1-c — people-aspect graph sync after an in-place edit. Runs
     # post-commit (reusing ``conn``) whenever any field actually changed; a

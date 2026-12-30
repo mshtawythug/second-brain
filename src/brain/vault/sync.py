@@ -5,6 +5,8 @@ Walks a vault folder, reconciles every ``.md`` file against the
 into the ``links`` / ``unresolved_links`` tables, and (optionally) prunes
 vault-tier rows whose files vanished.
 
+E2a guards the shared full and watcher import boundary in _sync_one.
+
 **Tier-aware metadata contract:**
 
 - For ``kind='vault'`` rows the file is authoritative — sync overwrites
@@ -58,6 +60,7 @@ import json
 import logging
 import uuid
 from collections.abc import Callable, Iterator
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -75,11 +78,13 @@ from ..queries import sync_chunk_search_metadata
 from ..sensitivity import DEFAULT_SENSITIVITY, normalize_level
 from ..source_kinds import VALID_SOURCE_KINDS, source_kinds_hint
 from ..tags import normalize_tags
+from . import mirror_files, mirrors
 from .derived_links import DirectoryStore, rebuild_derived_for
 from .derived_links.fence import rewrite_derived_fences, strip_fence
 from .frontmatter import body_hash, dump_frontmatter, parse_frontmatter
 from .link_rewrite import rewrite_vault_links
 from .links import ParsedLink, parse_wiki_links
+from .mirror_journal import MirrorError
 from .resolver import resolve_link, title_collisions
 
 if TYPE_CHECKING:
@@ -184,6 +189,7 @@ class _WalkedFile:
     relative_posix: str  # always POSIX-style (forward slashes)
     classification: str  # 'vault' or 'ingested' — derived from the path
     guarded_read: Callable[[Path], str] | None = None
+    pinned: mirror_files.File | None = None
 
 
 def sync_vault(
@@ -250,6 +256,9 @@ def sync_vault(
                 dry_run=dry_run,
                 secret_guard=secret_guard,
             )
+        except MirrorError as exc:
+            report.errors.append((Path("withheld"), f"{exc.code}: {exc.message}"))
+            continue
         except _SyncError as e:
             report.errors.append((walked_file.abs_path, str(e)))
             if _is_guard_refusal(e):
@@ -427,6 +436,9 @@ def sync_one_file(
             dry_run=False,
             secret_guard=secret_guard,
         )
+    except MirrorError as exc:
+        report.errors.append((Path("withheld"), f"{exc.code}: {exc.message}"))
+        return report
     except _SyncError as e:
         report.errors.append((walked.abs_path, str(e)))
         if _is_guard_refusal(e):
@@ -671,17 +683,23 @@ def _sync_one(
     """
     # FT-03 growth (over-ceiling file, see the module docstring): the wrapper and the ident.
     ident = _FileIdent()
+    # E2a ceiling exception. Hold the mirror identity through import and
+    # writeback in both sync modes to avoid undoing committed pending edits.
+    managed = walked.classification == "ingested" and walked.relative_posix != "_ingested/README.md"
     try:
-        return _sync_one_file_body(
-            conn,
-            embedder=embedder,
-            vault_path=vault_path,
-            walked=walked,
-            report=report,
-            dry_run=dry_run,
-            secret_guard=secret_guard,
-            ident=ident,
-        )
+        with (mirrors.importing(conn, vault_path, walked.relative_posix)
+              if managed and not dry_run else nullcontext()) as pinned:
+            walked.pinned = pinned
+            document_id = _sync_one_file_body(
+                conn, embedder=embedder, vault_path=vault_path, walked=walked, report=report,
+                dry_run=dry_run, secret_guard=secret_guard, ident=ident,
+            )
+            if managed and not dry_run and document_id:
+                mirrors.imported(
+                    conn, vault_path, walked.relative_posix, document_id,
+                    expected=report.body_baseline,
+                )
+            return document_id
     except _SyncError as e:
         if walked.guarded_read is not None:
             logger.warning("vault sync: could not sync a guarded note")
@@ -716,6 +734,8 @@ def _sync_one_file_body(
     """
     try:
         text = (
+            walked.pinned.raw.decode().replace("\r\n", "\n").replace("\r", "\n")
+            if walked.pinned else
             walked.guarded_read(walked.abs_path)
             if walked.guarded_read is not None
             else walked.abs_path.read_text(encoding="utf-8")
@@ -742,6 +762,9 @@ def _sync_one_file_body(
             walked.relative_posix,
         )
         return None
+
+    if walked.relative_posix == "_ingested/README.md":
+        raise MirrorError()
 
     # Validate / coerce the frontmatter mapping into a strongly typed view.
     title = frontmatter.get("title")
@@ -885,6 +908,8 @@ def _sync_one_file_body(
     )
     normalized_body = _normalized_body(body)
     with conn.transaction():
+        if classification == "vault" and raw_id:
+            mirrors.authored_identity(conn, document_id)
         if walked.guarded_read is not None:
             # Never recreate a removed note, move it back, or downgrade its level.
             conn.execute("SET LOCAL lock_timeout = '1s'")
@@ -1056,7 +1081,12 @@ def _sync_one_file_body(
     # normalized tags) back onto disk — if this fails, the DB row is intact
     # and a follow-up sync will detect the orphaned-id-on-disk via the
     # vault_path recovery branch above.
-    if needs_disk_write:
+    if needs_disk_write and walked.pinned:
+        mirror_files.install(
+            vault_path, walked.relative_posix, walked.pinned,
+            dump_frontmatter(frontmatter, body).encode(),
+        )
+    elif needs_disk_write:
         _write_frontmatter_back(
             walked.abs_path,
             frontmatter=frontmatter,

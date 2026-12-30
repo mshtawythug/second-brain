@@ -328,7 +328,7 @@ from .search import hybrid_search as hybrid_search
 from .setup import ProfileName  # lightweight StrEnum for `brain setup --profile` (no networkx)
 from .source_kinds import VALID_SOURCE_KINDS
 from .tag_mapping import TagChange, TagMappingError, load_tag_mapping, run_mapping
-from .vault import init_vault
+from .vault import init_vault, mirrors
 from .vault.daily_index import regenerate_daily_index
 from .vault.derived_links import (
     DirectoryStore,
@@ -341,7 +341,7 @@ from .vault.derived_links import (
     rescan_gmail_directory,
 )
 from .vault.derived_links.fence import rewrite_derived_fences
-from .vault.export import export_vault, regenerate_vault_file
+from .vault.export import export_vault
 from .vault.frontmatter import rewrite_tags
 from .vault.graph import (
     backlinks_for,
@@ -350,6 +350,7 @@ from .vault.graph import (
 )
 from .vault.graph import orphans as _orphans_query
 from .vault.graph_format import to_dot, to_json, to_mermaid
+from .vault.mirror_journal import MirrorError
 from .vault.note_builder import (
     _build_embedder,
     _build_note_text,
@@ -3745,11 +3746,16 @@ def _enrich_backfill(
                     continue
                 finally:
                     first_row = False
-                conn.execute(
-                    "UPDATE documents SET summary=%s, summary_model=%s, "
-                    "summary_at=NOW() WHERE id=%s",
-                    (result.summary, result.model, row.id),
-                )
+                with mirrors.transaction(
+                    conn, row.id, cfg.vault_path, managed_only=True,
+                ) as publication:
+                    conn.execute(
+                        "UPDATE documents SET summary=%s, summary_model=%s, "
+                        "summary_at=NOW() WHERE id=%s",
+                        (result.summary, result.model, row.id),
+                    )
+                    if publication:
+                        publication.stage(row.id)
                 updated += 1
                 typer.echo(f"  enriched {row.id[:8]} {row.title[:60]}")
     if failed:
@@ -5492,8 +5498,8 @@ def tag(
         False,
         "--regenerate-file",
         help=(
-            "If the doc's vault mirror is missing, recreate it from the DB "
-            "before applying tags. Errors out for vault-tier authored notes."
+            "Legacy repair request. Missing mirrors require reconciliation "
+            "to rule out a move. Authored notes cannot be regenerated."
         ),
     ),
     auto: bool = typer.Option(
@@ -5517,11 +5523,8 @@ def tag(
         brain tag <id> --auto               # interactive LLM proposal
         brain tag <id> --auto --accept-all  # non-interactive accept-everything
 
-    When the document has a ``vault_path``, every accepted change is also
-    written to the file's frontmatter so the next ``brain vault sync`` does
-    not re-read stale ``tags: []`` from disk and overwrite the DB. Pass
-    ``--regenerate-file`` to recreate a missing ``_ingested/`` mirror from
-    the DB row (vault-tier authored notes are refused).
+    Managed mirrors require a verified file. If the file is missing,
+    restore or reconcile it first, even with ``--regenerate-file``.
     """
     mods_list = mods or []
     if accept_all and not auto:
@@ -5547,24 +5550,8 @@ def tag(
     with connect(cfg.database_url) as conn:
         conn.autocommit = True
         doc_id = _resolve_id(conn, id)
-        # Capture vault_path / kind BEFORE the DB write so the suffix matches
-        # the row state we read; the DB write below cannot change either field.
-        row = conn.execute(
-            "SELECT vault_path, kind FROM documents WHERE id = %s",
-            (doc_id,),
-        ).fetchone()
-        assert row is not None  # _resolve_id confirmed the doc exists
-        vault_path_rel: str | None = row[0]
-        kind: str = row[1]
-        new_tags = apply_tags(conn, doc_id, add=add, remove=remove)
-        suffix = _tag_file_writeback(
-            conn,
-            cfg=cfg,
-            vault_path_rel=vault_path_rel,
-            kind=kind,
-            new_tags=new_tags,
-            doc_id=doc_id,
-            regenerate_file=regenerate_file,
+        suffix = _apply_tag_change(
+            conn, cfg, doc_id, add, remove, regenerate_file=regenerate_file,
         )
     typer.echo(f"updated tags on {doc_id[:8]}{suffix}")
 
@@ -5587,12 +5574,12 @@ def _run_auto_tag(
         conn.autocommit = True
         doc_id = _resolve_id(conn, id_prefix)
         row = conn.execute(
-            "SELECT title, summary, tags, vault_path, kind "
+            "SELECT title, summary, tags "
             "FROM documents WHERE id=%s",
             (doc_id,),
         ).fetchone()
         assert row is not None  # _resolve_id confirmed
-        title, summary, current_tags, vault_path_rel, kind = row
+        title, summary, current_tags = row
         current_tags = list(current_tags or [])
         if summary is None:
             typer.secho(
@@ -5660,19 +5647,38 @@ def _run_auto_tag(
         if not accepted:
             typer.echo("nothing accepted; no changes")
             return
-        new_tag_list = apply_tags(conn, doc_id, add=accepted)
-        suffix = _tag_file_writeback(
-            conn,
-            cfg=cfg,
-            vault_path_rel=vault_path_rel,
-            kind=kind,
-            new_tags=new_tag_list,
-            doc_id=doc_id,
-            regenerate_file=regenerate_file,
+        suffix = _apply_tag_change(
+            conn, cfg, doc_id, accepted, [], regenerate_file=regenerate_file,
         )
         typer.echo(
             f"updated tags on {doc_id[:8]}{suffix}: +{' +'.join(accepted)}"
         )
+
+
+def _apply_tag_change(
+    conn: psycopg.Connection[Any],
+    cfg: Config,
+    doc_id: str,
+    add: list[str],
+    remove: list[str],
+    *,
+    regenerate_file: bool,
+) -> str:
+    """Check the current destination after any proposal or user prompt."""
+    row = conn.execute(
+        "SELECT vault_path, kind FROM documents WHERE id = %s", (doc_id,),
+    ).fetchone()
+    if row is None:
+        raise typer.BadParameter("document no longer available")
+    relative, kind = row
+    if relative is not None and kind == "ingested":
+        apply_tags(conn, doc_id, add=add, remove=remove, vault_root=cfg.vault_path)
+        return " (file)"
+    new_tags = apply_tags(conn, doc_id, add=add, remove=remove)
+    return _tag_file_writeback(
+        conn, cfg=cfg, vault_path_rel=relative, kind=kind, new_tags=new_tags,
+        doc_id=doc_id, regenerate_file=regenerate_file,
+    )
 
 
 def _tag_file_writeback(
@@ -5685,45 +5691,15 @@ def _tag_file_writeback(
     doc_id: str,
     regenerate_file: bool,
 ) -> str:
-    """Apply the post-``apply_tags`` file-system side effects for ``brain tag``.
-
-    Returns the suffix to append to the CLI's "updated tags on <id>" line —
-    the suffix shape is part of the user-facing contract and is matched by
-    downstream tests, so keep the strings stable across changes.
-
-    Behavior matches the matrix in
-    ``docs/plans/2026-04-30-brain-tag-frontmatter-write.md``:
-
-    - ``vault_path`` NULL → DB-only, no warning.
-    - File exists → :func:`rewrite_tags` (idempotent — no-op when tags already
-      match disk).
-    - File missing + ``kind='ingested'`` + ``--regenerate-file`` →
-      :func:`regenerate_vault_file` then :func:`rewrite_tags`.
-    - File missing + ``kind='ingested'`` (no flag) → DB-only + yellow warn.
-    - File missing + ``kind='vault'`` + ``--regenerate-file`` → ``BadParameter``
-      (regenerating an authored note from DB risks data loss).
-    - File missing + ``kind='vault'`` (no flag) → DB-only + yellow warn.
-    """
+    """Write only authored notes. Managed tags publish inside apply_tags."""
     if vault_path_rel is None:
         return " (db only)"
+    if kind != "vault":
+        raise MirrorError()
     abs_path = cfg.vault_path / vault_path_rel
     if abs_path.exists():
         rewrite_tags(abs_path, new_tags)
         return " (file)"
-    if kind == "ingested" and regenerate_file:
-        written_path = regenerate_vault_file(
-            conn, doc_id, vault_path=cfg.vault_path
-        )
-        rewrite_tags(written_path, new_tags)
-        return " (file regenerated)"
-    if kind == "ingested":
-        typer.secho(
-            "file missing on disk; tagged DB only. "
-            "Pass --regenerate-file to recreate the vault mirror from the DB.",
-            fg=typer.colors.YELLOW,
-            err=True,
-        )
-        return " (db only, file missing)"
     if kind == "vault" and regenerate_file:
         raise typer.BadParameter(
             "cannot --regenerate-file a vault-tier authored note; "
@@ -7540,7 +7516,7 @@ def backfill_source_rows_cmd(
         # outer implicit txn opened by the pre-write SELECT would roll
         # back on close and silently undo the backfill.
         conn.autocommit = True
-        report = backfill_source_rows(conn, commit=not dry_run)
+        report = backfill_source_rows(conn, commit=not dry_run, vault_root=cfg.vault_path)
 
     if report.candidates == 0:
         typer.echo("nothing to backfill (no markdown docs with NULL source_id)")

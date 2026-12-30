@@ -25,7 +25,8 @@ here; the parser already does the right thing.
 import logging
 import shutil
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,7 @@ import yaml
 
 from ..errors import BrainError, describe_failure
 from ..ingest import Embedder
+from . import mirror_files, mirrors
 from .frontmatter import dump_frontmatter, parse_frontmatter
 from .links import iter_wiki_links_with_spans
 from .paths import assert_within_vault
@@ -258,6 +260,27 @@ def apply_rename(
     on the next full vault pass; this helper deliberately doesn't walk
     the entire vault.
     """
+    with ExitStack() as stack:
+        writers = {}
+        if op.new_path.relative_to(vault_path).parts[0] == "_ingested":
+            raise mirrors.MirrorError()
+        for path, matches in sorted(_group_by_file(op.references).items()):
+            relative = path.relative_to(vault_path)
+            if relative.parts[0] == "_ingested":
+                writers[path] = stack.enter_context(
+                    mirrors.secondary(conn, vault_path, relative.as_posix())
+                )
+            current = path.read_text(encoding="utf-8")
+            if any(current[slice(*match.span)] != match.old_text for match in matches):
+                raise mirrors.MirrorError()
+        return _apply_verified(conn, embedder, vault_path, op, writers)
+
+
+def _apply_verified(
+    conn: psycopg.Connection[Any], embedder: Embedder, vault_path: Path, op: RenameOp,
+    writers: dict[Path, Callable[[Path, str], None]],
+) -> RenameReport:
+    installed: dict[Path, bytes] = {}
     report = RenameReport()
     files_to_rewrite = _group_by_file(op.references)
     snapshot_targets: dict[Path, bytes] = {}
@@ -290,7 +313,11 @@ def apply_rename(
                 path.read_text(encoding="utf-8"),
                 matches,
             )
-            path.write_text(new_text, encoding="utf-8")
+            if path in writers:
+                writers[path](path, new_text)
+                installed[path] = new_text.encode()
+            else:
+                path.write_text(new_text, encoding="utf-8")
             report.files_rewritten += 1
             report.references_rewritten += len(matches)
 
@@ -361,7 +388,15 @@ def apply_rename(
             describe_failure(exc),
             backup_dir,
         )
-        _restore_from_backup(backup_dir, vault_path, snapshot_targets.keys())
+        _restore_from_backup(backup_dir, vault_path, snapshot_targets.keys() - writers.keys())
+        for path, expected in installed.items():
+            relative = path.relative_to(vault_path).as_posix()
+            try:
+                visible = mirror_files.observe(vault_path, relative)
+                if visible and visible.raw == expected:
+                    mirror_files.install(vault_path, relative, visible, snapshot_targets[path])
+            except (OSError, mirrors.MirrorError):
+                logger.error("A mirror needs manual review after a failed rename.")
         # If the source was moved before the failure, the new path may also
         # exist — tear it down so the restore lands cleanly.
         if (

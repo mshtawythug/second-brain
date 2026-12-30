@@ -100,7 +100,7 @@ def _passes_vault_root_none(call: ast.Call) -> bool:
 #: hardcoded into the scan so that adding a third writer is one edit HERE and
 #: is picked up by the invariant scan, the vacuity count and the fixtures at
 #: once — the arrangement that stops a scanner and its counter drifting apart.
-_MIRROR_WRITERS = ("update_document", "write_vault_mirror")
+_MIRROR_WRITERS = ("update_document", "write_vault_mirror", "_finish")
 
 
 def _called_name(call: ast.Call) -> str | None:
@@ -264,6 +264,7 @@ def test_an_async_compliant_call_is_still_accepted(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("spelling", "call"),
     [
+        ("journal", "mirrors._finish(conn, root, path, claim, original, data)"),
         ("bare name", "write_vault_mirror(conn, doc_id, vault_root=cfg.vault_path)"),
         ("attribute", "ingest.write_vault_mirror(conn, doc_id, vault_root=cfg.vault_path)"),
     ],
@@ -398,7 +399,8 @@ def test_the_guard_actually_reads_the_real_tree() -> None:
 
     # Per-writer floors, not a total: a total would let one writer's call sites
     # vanish while another's grew, and report health.
-    expected = {"update_document": 6, "write_vault_mirror": 2}
+    # Legacy calls stay forbidden. The real publish and recovery paths now call _finish.
+    expected = {"update_document": 6, "write_vault_mirror": 0, "_finish": 2}
 
     # Removing a writer from _MIRROR_WRITERS must BREAK something, not silently
     # narrow what is policed. Without this, deleting an entry left the scan and

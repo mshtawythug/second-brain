@@ -528,6 +528,9 @@ def export_vault(
             f"{vault_path} — pass --force to write into it"
         )
 
+    from . import mirrors
+
+    new_vault = not vault_path.exists()
     init_vault(vault_path)
 
     summary = ExportSummary()
@@ -539,11 +542,18 @@ def export_vault(
         )
         used_paths.add(relative)
         try:
-            _, written = _write_doc_file(
-                doc, vault_path=vault_path, relative=relative
-            )
+            if doc.kind == "ingested":
+                written = mirrors.bulk(conn, vault_path, relative, doc, new_vault=new_vault)
+            else:
+                _, written = _write_doc_file(doc, vault_path=vault_path, relative=relative)
+        except mirrors.MirrorError as error:
+            summary.errors.append(f"{error.code}: {error.message}")
+            continue
         except OSError as e:
-            summary.errors.append(f"{relative}: {describe_failure(e)}")
+            if doc.kind == "ingested":
+                summary.errors.append(f"mirror_conflict: {describe_failure(e)}")
+            else:
+                summary.errors.append(f"{relative}: {describe_failure(e)}")
             continue
         if written:
             summary.written += 1
@@ -611,16 +621,6 @@ def regenerate_vault_file(
             "restore from backup or git instead"
         )
 
-    relative = doc.vault_path or _resolve_relative_path(
-        doc, _paths_taken_by_others(conn, document_id), vault_root=vault_path
-    )
+    from .mirrors import regenerate
 
-    target, _ = _write_doc_file(
-        doc, vault_path=vault_path, relative=relative, force=force
-    )
-    conn.execute(
-        "UPDATE documents SET vault_path = %s "
-        "WHERE id = %s AND vault_path IS DISTINCT FROM %s",
-        (relative, document_id, relative),
-    )
-    return target.resolve()
+    return regenerate(conn, vault_path, document_id, force=force)

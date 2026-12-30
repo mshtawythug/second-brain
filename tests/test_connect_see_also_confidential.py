@@ -46,6 +46,7 @@ from typer.testing import CliRunner
 from brain import cli, mcp_server
 from brain import connect as connect_mod
 from brain.sensitivity import CONFIDENTIAL
+from tests.mirror_fixture import write_snapshot
 
 from .test_mcp_review_scan import _install_state
 
@@ -111,16 +112,6 @@ def _suggestion(conn: psycopg.Connection[Any], source: str, target: str) -> str:
     )
 
 
-def _mirror(root: Path, rel: str, title: str, sensitivity: str) -> Path:
-    path = root / rel
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        f"---\ntitle: {title}\nsensitivity: {sensitivity}\n---\n\nbody\n",
-        encoding="utf-8",
-    )
-    return path
-
-
 @pytest.fixture
 def wired(test_db: psycopg.Connection, tmp_path: Path) -> dict[str, str]:
     """A normal source with two pending suggestions: one confidential target,
@@ -131,9 +122,8 @@ def wired(test_db: psycopg.Connection, tmp_path: Path) -> dict[str, str]:
     source = _doc(test_db, title=NORMAL_TITLE, vault_path=_SOURCE_REL)
     conf = _doc(test_db, title=CONF_TITLE, vault_path=_CONF_REL, confidential=True)
     plain = _doc(test_db, title=PLAIN_TARGET_TITLE, vault_path=_PLAIN_REL)
-    _mirror(tmp_path, _SOURCE_REL, NORMAL_TITLE, "normal")
-    _mirror(tmp_path, _CONF_REL, CONF_TITLE, "confidential")
-    _mirror(tmp_path, _PLAIN_REL, PLAIN_TARGET_TITLE, "normal")
+    for doc_id in (source, conf, plain):
+        write_snapshot(test_db, doc_id, tmp_path)
     return {
         "source": source,
         "conf_suggestion": _suggestion(test_db, source, conf),
@@ -216,8 +206,8 @@ def test_cli_refuses_to_write_into_a_confidential_source(
     )
     target = _doc(test_db, title=PLAIN_TARGET_TITLE, vault_path=_PLAIN_REL)
     sug = _suggestion(test_db, source, target)
-    _mirror(tmp_path, _CONF_REL, CONF_TITLE, "confidential")
-    _mirror(tmp_path, _PLAIN_REL, PLAIN_TARGET_TITLE, "normal")
+    write_snapshot(test_db, source, tmp_path)
+    write_snapshot(test_db, target, tmp_path)
     monkeypatch.setenv("BRAIN_VAULT_PATH", str(tmp_path))
     before = (tmp_path / _CONF_REL).read_text(encoding="utf-8")
 

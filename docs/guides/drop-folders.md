@@ -70,6 +70,12 @@ This installs the `com.brain.dropfolders` LaunchAgent, which runs
   again next run. A failure that would repeat (an unreadable or oversized image, an OCR
   timeout, the secret guard) leaves it in `imported/`, reported `rejected`, and it is not
   retried. An image whose OCR reads no text also stays in `imported/` and adds no document.
+- A `mirror_pending` failure means the database already changed. The input
+  stays in `imported/` for review. Keep it there and follow
+  [managed mirror recovery](../cli-reference.md#managed-mirror-recovery).
+  If you see `mirror_conflict` or `mirror_unavailable`, check the drop folder
+  and `imported/` before resuming. The runner tries to return the original
+  only when it can safely do so.
 - A move never overwrites a file. Symlinks, sub-folders, hidden files, iCloud files that are not
   downloaded, and files modified in the last 5 seconds are left alone.
 

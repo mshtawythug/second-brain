@@ -38,7 +38,7 @@ async function copyDraft() {
 
 export function recovery(head, note, askDiscard) {
   const panel = notice(head, note.blocked + (note.recovery ? " Your unsaved text is below." : ""));
-  control(panel, "retry-note", "Check again", requestRefresh);
+  if (!note.deletionPending) control(panel, "retry-note", "Check again", requestRefresh);
   if (note.recovery) {
     control(panel, "copy-draft", "Copy draft", copyDraft);
     control(panel, "discard-draft", "Discard draft", async () => {

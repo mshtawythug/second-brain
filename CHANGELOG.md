@@ -115,6 +115,19 @@ to `compare/v0.4.0...HEAD`. -->
   a link and an embed) is listed once. Two different pages with the same title show their folders.
   A draft shows the tree's draft dot. The rows look like the Related rows.
 
+### Fixed — Recovery for managed vault mirrors
+
+Edits to ingested documents now check the managed file before publication.
+A changed or missing file blocks ordinary writes. If the database committed
+and the file still needs verification, Notes offers a guarded retry where
+permitted. Confidentiality upgrades take priority over a conflicting file.
+Stop publishing until the file and links have been reconciled.
+
+This change needs migration 033 and coordinated versions of all writers.
+Review the [upgrade and recovery steps](docs/cli-reference.md#managed-mirror-recovery)
+before installing. The legacy tag flag `--regenerate-file` cannot recover a
+missing mirror that may have moved.
+
 ### Fixed — Changes to an open note
 
 Notes checks for changes when you return to the window or the Notes tab.

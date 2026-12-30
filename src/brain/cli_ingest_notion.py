@@ -60,6 +60,7 @@ from .ingest import notion_export as ne
 from .ingest.guard import format_findings, scan_secrets
 from .sensitivity import DEFAULT_SENSITIVITY
 from .tags import normalize_tags
+from .vault.mirror_journal import MirrorError
 
 if TYPE_CHECKING:
     from .enrichment import OllamaEnricher
@@ -249,6 +250,8 @@ def _guarded(conn: psycopg.Connection[Any], page: ne.NotionPage, run: _Run) -> s
         findings = len(scan_secrets(page.doc.content))
         typer.secho(f"  refused {page.page_id}: {findings} finding(s)", fg="red", err=True)
         return "failed"
+    except MirrorError:
+        raise
     except (psycopg.Error, ValueError, BrainError) as exc:
         typer.secho(f"  failed {page.page_id}: {describe_failure(exc)}", fg="red", err=True)
         return "failed"

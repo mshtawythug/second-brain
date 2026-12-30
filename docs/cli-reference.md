@@ -676,7 +676,6 @@ explicit flag is the more specific and more recent statement of intent.
 # Tags accept +name and -name modifiers. Existing vault mirrors are rewritten
 # so frontmatter stays aligned with the DB.
 brain tag <id-prefix> +interview +career -old-tag
-brain tag <id-prefix> +career --regenerate-file   # recover a missing ingested mirror
 
 # Ingested-tier docs: targeted updates or JSON-header editor flow.
 brain edit <id-prefix> --title "New title"
@@ -698,6 +697,69 @@ brain mark-published <id-prefix>
 brain rm <id-prefix>
 brain rm <id-prefix> --yes
 ```
+
+### Managed mirror recovery
+
+An ingested document can have two copies, a database row and a Markdown
+file under `_ingested/`. Saving, tagging, deleting or force-updating a
+managed document checks whether the file still belongs to that row and
+whether its contents have changed. Pathless tag edits remain database-only.
+The legacy `brain tag --regenerate-file` flag cannot establish where a
+missing file went. Restore the matching original or reconcile a move first.
+
+**Upgrading requires a coordinated cutover.** Pause all writers, including
+the watcher. Back up the database and vault together. With operator approval,
+apply migration 033 through `brain init` using the existing database and
+embedder configuration. Verify the schema and permissions, then verify that
+the CLI, MCP, UI and watcher all run matching versions before resuming writes.
+Do not run older writers alongside them or roll back with unresolved entries.
+
+Installing the package alone leaves the database unchanged. On an older
+schema you can still read current notes. Writes requiring the journal can
+return `mirror_unavailable`, including imports that need to rule out an
+earlier deletion. Keep writers paused until the coordinated upgrade passes
+verification. A new export may create a new destination. A missing vault
+root cannot justify recreating a previously managed file.
+
+The journal records pending publications. Separate fingerprints record
+verified copies. Existing files acquire these fingerprints individually
+after successful publication or an intentional sync. Without a recorded
+baseline even a timestamp difference can block a write. Compare both
+versions first. A reviewed `brain vault sync` can import supported file
+edits and establish a baseline. The watcher can also import edits.
+Sync can affect other files, so keep it paused during reconciliation until
+those changes are understood. Never force-export over unreviewed edits.
+
+| Result | Recovery |
+| --- | --- |
+| `mirror_conflict` | The requested change was refused. Preserve both copies. Check file identity, location, metadata and body before reconciling. A pending earlier change can also block a new one. |
+| `mirror_pending` | The database changed. Avoid repeating the original operation. Check the current row and file, then use the guarded retry when available. A committed deletion needs operator review of any remaining file. |
+| `mirror_unavailable` | The writer cannot verify coordination. Have the operator check the schema and database permissions before retrying. |
+
+**Interrupted deletion or uncertain identity.** Stop sync and publication.
+Keep protected copies of the current database and vault, including any
+remaining or moved file. Have an authorized operator compare the document
+ID, expected location and deletion intent against the paired backup.
+A committed deletion leaves no editable note to retry. Do not reimport,
+unlink a surviving file or clear journal entries by hand. If the evidence
+is ambiguous, keep the item pending and rehearse reconciliation on an
+isolated restored pair before resuming. Keep paths and contents out of
+support tickets. A mirror retry only verifies publication. Check graph
+updates, derived links and enrichment separately after interruption.
+
+For a confidentiality upgrade, database protection can succeed even if the
+file cannot be changed. **Stop publishing the vault until the mirror and
+all referring links have been checked.** A private database row alone does
+not remove text from an existing file, generated page or previous export.
+
+Single-document CLI mutations report a coordination failure on stderr and
+exit 1. Bulk commands retain their per-item reporting. In particular,
+`brain vault sync` can exit 0 with per-file errors. Check its error count
+and messages. Export and summary sync return 1 for reported failures. MCP reports
+an internal error with the same short code. Database commits and filesystem
+replacements are separate operations. Cooperating writers share a guard,
+but an independent editor can still write between the final check and
+replacement.
 
 ## brain tags
 
@@ -722,14 +784,16 @@ brain tags summarize planning [--limit 20] [--json]  # a cited synthesis of one 
   chunks' `tags_text` (what tag text search reads), the frontmatter of the file
   at the document's `vault_path` (vault notes and `_ingested/` mirrors alike),
   and the `tag` / `without_tag` filters of saved searches (`brain watch`), so a
-  watch keeps matching. A file missing on disk is warned about on stderr; the
-  row is still updated.
+  watch keeps matching. A missing authored note produces a warning and
+  its row is updated. A missing or conflicting managed mirror stops the
+  command. Earlier documents can already be committed. Follow
+  [managed mirror recovery](#managed-mirror-recovery) before resuming.
 - It runs per document, each one committed on its own, the same loop as
   `brain backfill normalize-tags`. A run cut short leaves some documents done;
   running it again finishes the rest, and a run with nothing left to do is a
   no-op. Only documents carrying a mapped tag are touched. `updated_at` is not
   bumped: tag maintenance is not new knowledge.
-- **A file that cannot be rewritten** (unreadable, broken frontmatter, or a
+- **An authored file that cannot be rewritten** (unreadable, broken frontmatter, or a
   `vault_path` outside the vault) does not stop the run: it is reported on
   stderr by error class, with the tags it should have, the summary counts it
   (`N file(s) failed`), and the command exits 1 once everything else is done.
@@ -1109,7 +1173,10 @@ brain ingest-folder --configured --since 2d          # what the LaunchAgent runs
   refused. A transient failure (the database) moves the file back, unless a new
   file took its name meanwhile; then it stays in `imported/` and the failure says
   so. A failure every run would repeat (an unreadable or oversized image, an OCR
-  timeout, the secret guard) leaves it in `imported/` as `rejected`, never retried. A file that already sat in `imported/` before the run is
+  timeout, the secret guard) leaves it in `imported/` as `rejected`, never retried.
+  A `mirror_pending` failure also keeps the imported input because the
+  database committed. Review it using [managed mirror recovery](#managed-mirror-recovery)
+  before further changes. A file that already sat in `imported/` before the run is
   never moved or deleted. `imported/` must be a real directory: a symlink there
   refuses the folder.
 - **What is skipped:** sub-folders (`imported/` among them), symlinks, hidden
@@ -1747,6 +1814,22 @@ comparison and atomic replacement.
 Read-only and ingested notes keep their existing hashes. When Markdown
 between horizontal rules cannot be parsed as YAML for that calculation,
 the server now returns a stable token instead of a parser error.
+
+**Ingested notes.** Keep any unsaved text in the current tab. **Check
+database** reads the latest authorized version. When a save committed
+but its vault copy is pending, **Retry vault copy** asks for confirmation
+and checks the saved version again. This action never sends unsaved text.
+Retry verifies only the file. An interruption can leave enrichment, graph
+updates or related pages unfinished. Check those separately before resuming
+publication. If the file changed, or the action is unavailable, follow
+[managed mirror recovery](#managed-mirror-recovery). Copy any draft you
+need before leaving the tab.
+
+For an editable, authorized pending note the GET response can include
+`mirror_pending: true` and an opaque `mirror_token`. Send only the current
+token in a JSON object to `POST /api/notes/{id}/mirror/retry` with the usual
+UI authorization. Read the current note again after a refusal. Keep tokens
+out of links, local storage and logs.
 
 **Graph Overview.** When groups are available, Graph → Global opens in
 Overview. Graph → Plain starts with All notes and offers the same Overview.
@@ -2554,6 +2637,13 @@ brain connect stats                    # pending / accepted / rejected counts
 the end of the source doc's vault file (idempotent — a repeated accept never
 duplicates). The default minimum blended score is **0.60**
 (`BRAIN_CONNECT_MIN_SCORE`, retuned up from 0.30 on live-corpus evidence).
+
+For a managed source, `--write` edits only the Markdown file. An exact
+repeat of an accepted link can be verified without writing the file again.
+Review the change and sync it before further edits to the stored document.
+If the file also contains other edits, follow
+[managed mirror recovery](#managed-mirror-recovery). The same rules apply
+to `brain_connect_accept` with `write=True`.
 
 ### brain ask
 

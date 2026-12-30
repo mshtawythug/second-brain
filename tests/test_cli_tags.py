@@ -22,6 +22,7 @@ from typer.testing import CliRunner
 from brain.cli import app
 from brain.ingest import ExtractedDoc, ingest_document
 from brain.vault.frontmatter import dump_frontmatter, parse_frontmatter
+from tests.mirror_fixture import write_snapshot
 
 TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL",
@@ -66,13 +67,16 @@ def _seed(
     if vault_path is not None:
         target = vault / vault_path
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(
-            dump_frontmatter({"title": title, "tags": tags}, f"{body}\n"), encoding="utf-8"
-        )
         conn.execute(
             "UPDATE documents SET vault_path = %s, kind = %s WHERE id = %s",
             (vault_path, kind, result.document_id),
         )
+        if kind == "ingested":
+            write_snapshot(conn, result.document_id, vault)
+        else:
+            target.write_text(
+                dump_frontmatter({"title": title, "tags": tags}, f"{body}\n"), encoding="utf-8"
+            )
     return result.document_id
 
 
@@ -428,7 +432,9 @@ def test_a_bad_vault_file_is_reported_class_only_and_everything_else_is_rewritte
     assert _watch_filters(test_db, "w") == {"tag": "quasar"}
 
 
+@pytest.mark.parametrize("kind", ["vault", "ingested"])
 def test_a_vault_path_outside_the_vault_is_refused_and_left_untouched(
+    kind: str,
     test_db: psycopg.Connection[Any], vault: Path, fake_embedder: object, tmp_path: Path
 ) -> None:
     outside = tmp_path / "elsewhere" / "victim.md"
@@ -436,11 +442,18 @@ def test_a_vault_path_outside_the_vault_is_refused_and_left_untouched(
     outside.write_text(dump_frontmatter({"title": "V", "tags": ["nebula"]}, "v\n"), "utf-8")
     before = outside.read_bytes()
     doc = _seed(test_db, fake_embedder, vault, title="Escapes", body="zephyr", tags=["nebula"])
-    test_db.execute("UPDATE documents SET vault_path = %s WHERE id = %s", (str(outside), doc))
+    test_db.execute(
+        "UPDATE documents SET vault_path = %s, kind = %s WHERE id = %s", (str(outside), kind, doc)
+    )
 
     result = runner.invoke(app, ["tags", "rename", "nebula", "quasar", "--apply"])
 
     assert result.exit_code == 1, result.output
     assert outside.read_bytes() == before
+    if kind == "ingested":
+        assert "mirror_conflict" in result.stderr
+        assert str(outside) not in result.output
+        assert _row(test_db, doc)[0] == ["nebula"]
+        return
     assert "VaultPathEscape" in result.stderr
     assert "1 file(s) failed" in result.stdout

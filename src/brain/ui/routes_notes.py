@@ -8,10 +8,13 @@ convention.
 """
 from __future__ import annotations
 
+import re
+
 import psycopg
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from ..vault import mirrors
 from . import notes_service, telemetry
 from ._http import context_of, db_guard, json_body, ok
 from .errors import UiBadRequest
@@ -59,6 +62,27 @@ async def update_note(request: Request) -> JSONResponse:
         with ctx.connect() as conn:
             document_id = notes_service.resolve_id(conn, request.path_params["id_prefix"])
             payload = notes_service.update_note(ctx, conn, document_id, patch)
+    except psycopg.Error as exc:
+        raise db_guard(exc) from exc
+    return ok(payload)
+
+
+async def retry_mirror(request: Request) -> JSONResponse:
+    """Finish a reviewed publication without reapplying the edit."""
+    ctx = context_of(request)
+    data = await json_body(request)
+    token = data.get("mirror_token")
+    if (set(data) != {"mirror_token"} or not isinstance(token, str)
+            or not re.fullmatch("[0-9a-f]{32}", token)):
+        raise UiBadRequest("A current mirror token is required.", code="invalid_mirror_token")
+    try:
+        with ctx.connect() as conn:
+            document_id = notes_service.resolve_id(conn, request.path_params["id_prefix"])
+            mirrors.retry(
+                conn, ctx.cfg.vault_path, document_id, token,
+                allow_private=ctx.serve_confidential_bodies,
+            )
+            payload = notes_service.read_note(ctx, conn, document_id)
     except psycopg.Error as exc:
         raise db_guard(exc) from exc
     return ok(payload)

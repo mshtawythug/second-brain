@@ -23,6 +23,7 @@ from brain.cli import app
 from brain.drop_folder import IMPORTED_DIR
 from brain.ingest.ocr import OcrSetup, OcrTimeoutError
 from brain.settings.ocr import OcrSettings
+from brain.vault.mirror_journal import MirrorError, Pending, Unavailable
 from tests.conftest import CountingEmbedder
 
 SCOPE_REFUSAL = "ingest-folder requires --dir PATH or --configured, and --since Nd"
@@ -312,6 +313,37 @@ def test_the_same_file_dropped_twice_adds_nothing(
 
 
 # --- AC5: a failed ingest returns the file -----------------------------------------------
+
+
+@pytest.mark.parametrize("failure", [Pending, MirrorError, Unavailable])
+def test_folder_coordination_does_not_report_the_path_or_replay_committed_changes(
+    home: Path, drop: Path, engine: _Engine, embedder: CountingEmbedder,
+    test_db: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch,
+    failure: type[MirrorError],
+) -> None:
+    _configure(home, _table(drop))
+    src = _png(drop, "unreleased-shot.png")
+    body = src.read_bytes()
+    calls: list[int] = []
+
+    def interrupted(*args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        raise failure() from OSError("internal details")
+
+    monkeypatch.setattr("brain.cli_ingest_folder.ingest_document", interrupted)
+    result = _run("--configured", "--since", "2d")
+
+    assert result.exit_code == 1
+    assert src.name not in result.output and str(drop) not in result.output
+    assert "internal details" not in result.output
+    assert failure.code in result.stderr and failure.message in result.stderr
+    imported = list((drop / IMPORTED_DIR).iterdir())
+    if failure is Pending:
+        assert not src.exists() and len(imported) == 1 and imported[0].read_bytes() == body
+        assert _run("--configured", "--since", "2d").exit_code == 0
+    else:
+        assert src.read_bytes() == body and not imported
+    assert calls == [1]
 
 
 def test_a_transient_failure_leaves_the_file_back_in_the_folder(

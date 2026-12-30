@@ -63,31 +63,33 @@ def _doc(
     confidential: bool = False,
 ) -> str:
     """An ingested-tier document with a mirror path. Content salted for the hash."""
-    source_id = conn.execute(
+    source_row = conn.execute(
         "INSERT INTO sources (kind, external_id, metadata) "
         "VALUES ('krisp', %s, '{}'::jsonb) RETURNING id",
         (str(uuid.uuid4()),),
-    ).fetchone()[0]
+    ).fetchone()
+    assert source_row is not None
+    source_id = source_row[0]
     salted = f"body for {title}\n<!-- {uuid.uuid4()} -->"
-    doc_id = str(
-        conn.execute(
-            """
-            INSERT INTO documents
-                (source_id, title, content, content_hash, content_type,
-                 tags, metadata, vault_path, kind)
-            VALUES (%s, %s, %s, %s, 'transcript', '{}', '{}'::jsonb, %s,
-                    'ingested')
-            RETURNING id::text
-            """,
-            (
-                source_id,
-                title,
-                salted,
-                hashlib.sha256(salted.encode("utf-8")).hexdigest(),
-                vault_path,
-            ),
-        ).fetchone()[0]
-    )
+    doc_row = conn.execute(
+        """
+        INSERT INTO documents
+            (source_id, title, content, content_hash, content_type,
+             tags, metadata, vault_path, kind)
+        VALUES (%s, %s, %s, %s, 'transcript', '{}', '{}'::jsonb, %s,
+                'ingested')
+        RETURNING id::text
+        """,
+        (
+            source_id,
+            title,
+            salted,
+            hashlib.sha256(salted.encode("utf-8")).hexdigest(),
+            vault_path,
+        ),
+    ).fetchone()
+    assert doc_row is not None
+    doc_id = str(doc_row[0])
     if confidential:
         conn.execute(
             "UPDATE documents SET sensitivity=%s WHERE id=%s::uuid",
@@ -114,16 +116,6 @@ def _link(conn: psycopg.Connection[Any], src: str, dst: str) -> None:
     )
 
 
-def _mirror(root: Path, rel: str, title: str, sensitivity: str) -> Path:
-    path = root / rel
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        f"---\ntitle: {title}\nsensitivity: {sensitivity}\n---\n\nbody\n",
-        encoding="utf-8",
-    )
-    return path
-
-
 @pytest.fixture
 def wired(test_db: psycopg.Connection, tmp_path: Path) -> dict[str, str]:
     """A normal host edged to one confidential and one normal partner.
@@ -138,9 +130,15 @@ def wired(test_db: psycopg.Connection, tmp_path: Path) -> dict[str, str]:
     ctrl = _doc(test_db, title=CTRL_TITLE, vault_path=_CTRL_REL)
     _link(test_db, host, conf)
     _link(test_db, host, ctrl)
-    _mirror(tmp_path, _HOST_REL, NORMAL_TITLE, "normal")
-    _mirror(tmp_path, _CONF_REL, CONF_TITLE, "confidential")
-    _mirror(tmp_path, _CTRL_REL, CTRL_TITLE, "normal")
+    from tests.mirror_fixture import write_snapshot
+
+    for doc_id in (host, conf, ctrl):
+        target = write_snapshot(test_db, doc_id, tmp_path)
+        if doc_id == host:
+            # Legacy mirrors can include an explicit normal marker.
+            text = target.read_text()
+            text = text.replace("kind: ingested", "kind: ingested\nsensitivity: normal")
+            target.write_text(text)
     return {"host": host, "conf": conf, "ctrl": ctrl}
 
 

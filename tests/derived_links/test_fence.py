@@ -923,12 +923,9 @@ def _seed_ingested_doc_with_file(
     assert doc_row is not None
     doc_id = str(doc_row[0])
 
-    target = _write_vault_file(
-        vault_path,
-        relative_vault_path,
-        {"id": doc_id, "title": title, "kind": "ingested"},
-        body,
-    )
+    from tests.mirror_fixture import write_snapshot
+
+    target = write_snapshot(conn, doc_id, vault_path)
     return doc_id, target
 
 
@@ -1274,7 +1271,7 @@ class TestRewriteDerivedFences:
         # Manually seed a doc whose file already has a fence.
         doc_id, target = _seed_ingested_doc_with_file(
             test_db, vault,
-            title="Lonely Doc",
+            title="Lonely Doc", body="the authored body",
             relative_vault_path="_ingested/krisp/lonely.md",
             metadata={"date": "2026-04-15"},
         )
@@ -1287,10 +1284,7 @@ class TestRewriteDerivedFences:
             f"{FENCE_END_MARKER}"
         )
         target.write_text(
-            dump_frontmatter(
-                {"id": doc_id, "title": "Lonely Doc", "kind": "ingested"},
-                f"the authored body\n\n{existing_fence}\n",
-            ),
+            target.read_text(encoding="utf-8") + "\n\n" + existing_fence + "\n",
             encoding="utf-8",
         )
 
@@ -1457,9 +1451,10 @@ class TestRewriteDerivedFences:
         assert written == 0
         # File untouched.
         assert target.read_text(encoding="utf-8") == before
-        # We logged something at WARNING level mentioning the file.
+        # Report the refusal without the file identity.
+        assert "broken.md" not in caplog.text
         assert any(
-            "broken.md" in record.message
+            "Unable to verify" in record.message
             for record in caplog.records
             if record.levelname == "WARNING"
         )

@@ -93,7 +93,9 @@ def _apply_mark_confidential(
     other caller" is precisely how a gate ends up true of one surface and
     silently not of another.
     """
-    if set_document_sensitivity(conn, document_id=doc.id, level=CONFIDENTIAL):
+    if set_document_sensitivity(
+        conn, document_id=doc.id, level=CONFIDENTIAL, vault_root=cfg.vault_path,
+    ):
         result.written += 1
         for failure in propagate_sensitivity_to_vault(
             conn, doc.id, level=CONFIDENTIAL, vault_root=cfg.vault_path
