@@ -125,6 +125,16 @@ before starting.
   a link and an embed) is listed once. Two different pages with the same title show their folders.
   A draft shows the tree's draft dot. The rows look like the Related rows.
 
+### Changed — Search visibility and Agent mode checks
+
+- Search rechecks access before paging or recording results and retries once
+  if classifications disagree. A second failure returns a fixed error.
+- If a selected graph mode disappears, Agent offers **Use Hybrid** or
+  **Cancel**. Both preserve your question. Press **Ask** separately to submit.
+- UI responses include security headers on invalid hosts and unexpected
+  server errors. Unknown request fields no longer echo the supplied key.
+  Invalid UTF-8 and NUL in editable fields are rejected before changes.
+
 ### Changed — Note details and concurrent edits
 
 Edit a note’s title, tags and content type under **Edit** → **Note details**.

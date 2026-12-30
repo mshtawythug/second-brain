@@ -270,12 +270,12 @@ class FakeAsk:
             body = json.loads(request.post_data or "{}")
             self.asks.append(body)
             marker = re.search(r"scenario:([a-z]+)", str(body.get("question", "")))
-            job = FakeJob(id=f"{len(self.jobs) + 1:032x}",
-                          script=SCRIPTS[marker.group(1) if marker else "answer"])
-            job.events.append({"seq": 1, "at": STAMP, "phase": "queued",
-                               "done": None, "total": None, "code": None})
-            self.jobs[job.id] = job
-            _json(route, 202, self.snapshot(job))
+            created = FakeJob(id=f"{len(self.jobs) + 1:032x}",
+                              script=SCRIPTS[marker.group(1) if marker else "answer"])
+            created.events.append({"seq": 1, "at": STAMP, "phase": "queued",
+                                   "done": None, "total": None, "code": None})
+            self.jobs[created.id] = created
+            _json(route, 202, self.snapshot(created))
             return True
         if path == "/api/jobs" and request.method == "GET":
             _json(route, 200, {"jobs": self.listed})

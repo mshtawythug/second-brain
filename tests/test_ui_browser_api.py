@@ -274,20 +274,15 @@ _INSPECT = """async () => {
 def _load_against(
     static_origin: str, *, fragment: str, status: int, code: str
 ) -> dict[str, Any]:
-    """Load the shell against an API that answers every call with ``status``.
-
-    A 200 serves the boot stubs; anything else answers with the standard error
-    envelope carrying ``code`` and :data:`_HOSTILE_MESSAGE`. After inspecting
-    the page, it presses the palette shortcut and reports whether the palette
-    opened (``palette_open``).
-    """
+    """Prove the shortcut opens on the same fixture before a new, potentially denied boot."""
     sync_api = pytest.importorskip(
         "playwright.sync_api",
         reason='Playwright not installed — `pip install -e ".[browser]"`',
     )
 
+    healthy = True
     def route_api(route: Any) -> None:
-        if status == 200:
+        if healthy or status == 200:
             path = "/" + route.request.url.split("127.0.0.1:")[-1].split("/", 1)[-1]
             body = _STUBS.get(path.split("?")[0])
             route.fulfill(status=200 if body else 404,
@@ -304,8 +299,17 @@ def _load_against(
             # 1600px: the vault tree is a column from 1600 (U2-12); below it, a closed drawer.
             pg = browser.new_page(viewport={"width": 1600, "height": 900})
             pg.route("**/api/**", route_api)
-            pg.goto(f"{static_origin}/static/index.html{fragment}")
-            pg.wait_for_load_state("networkidle")
+            url = f"{static_origin}/static/index.html"
+            # A broken shortcut or a failed boot must fail this control first.
+            pg.goto(url + "?control=1")
+            pg.wait_for_function("() => document.getElementById('tree').childElementCount > 0")
+            pg.keyboard.press("Control+p")
+            pg.wait_for_selector("dialog#palette[open]")
+            healthy = False
+            pg.goto(url + fragment)
+            pg.wait_for_selector("#palette", state="attached")
+            if status == 403 and code == "invalid_token":
+                pg.wait_for_selector("#token-notice")
             result: dict[str, Any] = pg.evaluate(_INSPECT)
             pg.keyboard.press("Control+p")
             result["palette_open"] = pg.evaluate(

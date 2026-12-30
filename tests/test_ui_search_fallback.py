@@ -171,10 +171,12 @@ def _down(fake_embedder: Any, *, transient: bool = True) -> QueryEmbedDownEmbedd
 
 @pytest.mark.usefixtures("seeded")
 def test_a_down_embedder_returns_text_only_results_and_says_so(
-    test_db: psycopg.Connection[Any], ui_cfg: Config, fake_embedder: Any
+    test_db: psycopg.Connection[Any], ui_cfg: Config, fake_embedder: Any,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """AC 1. This was 503 ``embedding_unavailable`` with no results."""
     search = RecordingSearch()
+    monkeypatch.setattr("brain.ui.routes_search.hybrid_search", search)
     client = _client(test_db, ui_cfg, _down(fake_embedder), search)
 
     response = client.get("/api/search", params={"q": TERM})
@@ -242,10 +244,12 @@ def test_the_exception_message_never_reaches_the_wire(
 
 @pytest.mark.usefixtures("seeded")
 def test_a_healthy_search_carries_two_null_keys(
-    test_db: psycopg.Connection[Any], ui_cfg: Config, fake_embedder: Any
+    test_db: psycopg.Connection[Any], ui_cfg: Config, fake_embedder: Any,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Always present, so the client reads one shape (``null`` = no fallback)."""
     search = RecordingSearch()
+    monkeypatch.setattr("brain.ui.routes_search.hybrid_search", search)
     client = _client(test_db, ui_cfg, fake_embedder, search)
 
     payload = client.get("/api/search", params={"q": TERM}).json()
@@ -258,10 +262,12 @@ def test_a_healthy_search_carries_two_null_keys(
 
 @pytest.mark.usefixtures("seeded")
 def test_a_requested_fts_only_search_never_reports_a_fallback(
-    test_db: psycopg.Connection[Any], ui_cfg: Config, fake_embedder: Any
+    test_db: psycopg.Connection[Any], ui_cfg: Config, fake_embedder: Any,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """``fts_only`` asked for never embeds, so nothing fell back."""
     search = RecordingSearch()
+    monkeypatch.setattr("brain.ui.routes_search.hybrid_search", search)
     client = _client(test_db, ui_cfg, _down(fake_embedder), search)
 
     payload = client.get("/api/search", params={"q": TERM, "fts_only": "1"}).json()
@@ -273,16 +279,19 @@ def test_a_requested_fts_only_search_never_reports_a_fallback(
 
 @pytest.mark.usefixtures("seeded")
 def test_a_non_embed_error_is_not_swallowed(
-    test_db: psycopg.Connection[Any], ui_cfg: Config, fake_embedder: Any
+    test_db: psycopg.Connection[Any], ui_cfg: Config, fake_embedder: Any,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Only ``EmbedError`` falls back; a bug still fails loudly."""
     search = RecordingSearch()
+    monkeypatch.setattr("brain.ui.routes_search.hybrid_search", search)
     client = _client(
         test_db, ui_cfg, BrokenEmbedder(fake_embedder, transient=True), search
     )
 
-    with pytest.raises(RuntimeError, match="synthetic programming error"):
-        client.get("/api/search", params={"q": TERM})
+    response = client.get("/api/search", params={"q": TERM})
+    assert response.status_code == 500 and response.json()["error"]["code"] == "internal_error"
+    assert "synthetic programming error" not in response.text
     assert len(search.calls) == 1
 
 
@@ -352,15 +361,18 @@ def test_the_page_size_is_the_same_with_and_without_a_fallback(
     fake_embedder: Any,
     limit: int,
     offset: int,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """AC 5: ``limit`` is passed once, as ``fetch_limit``, on both attempts."""
     params = {"q": TERM, "limit": str(limit), "offset": str(offset)}
     healthy = RecordingSearch()
     fallen = RecordingSearch()
 
+    monkeypatch.setattr("brain.ui.routes_search.hybrid_search", healthy)
     normal = _client(test_db, ui_cfg, fake_embedder, healthy).get(
         "/api/search", params=params
     ).json()
+    monkeypatch.setattr("brain.ui.routes_search.hybrid_search", fallen)
     text_only = _client(test_db, ui_cfg, _down(fake_embedder), fallen).get(
         "/api/search", params=params
     ).json()
@@ -486,14 +498,7 @@ def test_a_snippet_ships_as_plain_text(
 def test_a_withheld_snippet_stays_empty_after_the_plain_pass(
     test_db: psycopg.Connection[Any], ui_cfg: Config, fake_embedder: Any
 ) -> None:
-    """The redaction ORDER (spec §3, PR-P Sec): plain first, then ``_redact``.
-
-    Titles shown, bodies withheld, and a search that bypassed the sensitivity
-    filter: the confidential hit reaches the second layer, which keeps the row
-    (titles may be shown) and blanks its snippet. Were the plain pass run after
-    ``_redact``, nothing would change here, so the control below proves the
-    snippet is non-empty when the body may be served.
-    """
+    """When a body is withheld even its membership in a snippet search is protected."""
     doc_id = _ingest_markdown(test_db, fake_embedder, "secret", MARKDOWN)
     test_db.execute(
         "UPDATE documents SET sensitivity=%s WHERE id=%s", (CONFIDENTIAL, doc_id)
@@ -511,6 +516,6 @@ def test_a_withheld_snippet_stays_empty_after_the_plain_pass(
 
     (control,) = [r for r in served["results"] if r["id"] == doc_id]
     assert control["snippet"], "control: the served snippet must be non-empty"
-    (hit,) = [r for r in withheld["results"] if r["id"] == doc_id]
-    assert hit["snippet"] == ""
-    assert hit["withheld"] is True
+    assert doc_id not in str(withheld)
+    assert withheld["results"] == []
+    assert withheld["total_documents"] == withheld["fts_count"] == 0

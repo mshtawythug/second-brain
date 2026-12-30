@@ -84,18 +84,21 @@ def test_focus_coalesces_and_repaints_without_attribution(page: Any) -> None:
 @pytest.mark.parametrize("status", [200, 404])
 def test_retired_same_id_read_cannot_win(page: Any, status: int) -> None:
     _open(page, ALPHA)
-    held = []
-    page.route(NOTE, lambda route: held.append(route), times=1)
-    page.evaluate("""async id => {
-        const mod = await import('/static/js/inspector.js');
-        window.old = mod.openNote(id);
-    }""", ALPHA)
-    page.wait_for_timeout(120)
+    held: list[Any] = []
+    page.route(NOTE, held.append, times=1)
+    with page.expect_request(NOTE) as pending:
+        page.evaluate("""async id => {
+            const mod = await import('/static/js/inspector.js');
+            window.old = mod.openNote(id);
+        }""", ALPHA)
+    with page.expect_event("requestfailed", predicate=lambda r: r == pending.value):
+        _open(page, BRAVO)
     assert len(held) == 1
-    _open(page, BRAVO)
     _open(page, ALPHA)
     held[0].fulfill(status=status, json=NEW)
     page.evaluate("window.old")
+    selected = page.evaluate("async () => (await import('/static/js/store.js')).state.selectedId")
+    assert selected == ALPHA
     assert _shown_title(page) == TITLES[ALPHA]
     assert page.locator(".note-body").inner_text() == "synthetic"
 
@@ -467,3 +470,47 @@ def test_reopen_editor_uses_the_saved_link_spelling(page: Any) -> None:
     page.click(".note-bar button:has-text('Edit')")
     assert page.input_value(".editor") == _draft_body(page) == rendered["body"]
     page.wait_for_selector(".save-state[data-state=saved]")
+
+
+@pytest.mark.parametrize("status", [200, 403, 404, 500])
+def test_already_consumed_read_cannot_supersede_same_note_reopen(page: Any, status: int) -> None:
+    """A response consumed before abort still needs the selection-generation guard."""
+    _open(page, ALPHA)
+    body = NEW if status == 200 else {
+        "error": {"code": "unavailable", "message": "Stale synthetic response"},
+    }
+    page.route(NOTE, lambda route: route.fulfill(status=status, json=body), times=1)
+    # Hold only the parsed reply. All later requests use the browser's own fetch.
+    page.evaluate("""async id => {
+      const inspector = await import('/static/js/inspector.js');
+      const fetch = window.fetch;
+      window.fetch = async (...args) => {
+        const response = await fetch(...args);
+        if (!response.url.includes('/api/notes/' + id)) return response;
+        window.fetch = fetch;
+        const payload = await response.json();
+        window.loaded = [response.status, payload];
+        return {
+          ok: response.ok, status: response.status, statusText: response.statusText,
+          json: async () => {
+            await new Promise(resolve => { window.resumeRead = resolve; });
+            window.returned = payload;
+            return payload;
+          },
+        };
+      };
+      window.originalRead = inspector.openNote(id).finally(() => { window.fetch = fetch; });
+    }""", ALPHA)
+    page.wait_for_function("typeof window.resumeRead === 'function'", timeout=5000)
+    assert page.evaluate("window.loaded") == [status, body]
+    try:
+        _open(page, BRAVO)
+        _open(page, ALPHA)
+    finally:
+        page.evaluate("async () => { window.resumeRead(); await window.originalRead; }")
+    assert page.evaluate("window.returned") == body
+    selected = page.evaluate("async () => (await import('/static/js/store.js')).state.selectedId")
+    assert selected == ALPHA
+    assert _shown_title(page) == TITLES[ALPHA]
+    assert page.locator(".note-body").inner_text() == "synthetic"
+    assert "Stale synthetic response" not in page.locator("body").inner_text()

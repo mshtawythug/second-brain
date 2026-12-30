@@ -18,7 +18,6 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from ..ask_history import MAX_HISTORY_ANSWER_CHARS, MAX_HISTORY_TURNS, AskTurn
-from ..ingest.text_safety import encodes_utf8
 from ._http import context_of, ok, parse_json_object, read_body_capped
 from .ask_service import (
     ASK_MODES,
@@ -34,6 +33,7 @@ from .errors import UiBadRequest
 from .job_policy import invalid_history, managed_inputs
 from .routes_ingest import queue_errors
 from .routes_jobs import job_payload
+from .schemas import storable_text
 
 #: The cap ON THE WIRE. JSON escaping can grow a string up to 12 bytes a
 #: character (an astral character is two ``\uXXXX`` escapes): the question plus
@@ -60,7 +60,7 @@ async def ask_config(request: Request) -> JSONResponse:
     """
     ctx = context_of(request)
     reason = ask_unavailable_reason(ctx)
-    modes, graph_reason = offered_modes(ctx)
+    modes, graph_reason = await run_in_threadpool(offered_modes, ctx)
     return ok(
         {
             "enabled": reason is None,
@@ -79,7 +79,7 @@ async def submit(request: Request) -> JSONResponse:
     jobs = require_ask(ctx)
     raw = await read_body_capped(request, MAX_ASK_WIRE_BYTES)
     spec = parse_ask(parse_json_object(raw))
-    require_mode(ctx, spec)
+    await run_in_threadpool(require_mode, ctx, spec)
     if spec.history_job_ids:
         await run_in_threadpool(managed_inputs, ctx, jobs, spec.history_job_ids, spec.history)
     with queue_errors():
@@ -89,11 +89,10 @@ async def submit(request: Request) -> JSONResponse:
 
 def parse_ask(payload: Mapping[str, Any]) -> AskSpec:
     """Validate an ask request body. Raises 400 at submit, so it is never a failed job."""
-    unknown = sorted(set(payload) - _ASK_FIELDS)
-    if unknown:
-        raise UiBadRequest(f"unknown field(s): {', '.join(unknown)}", code="unknown_field")
+    if any(key not in _ASK_FIELDS for key in payload):
+        raise UiBadRequest("Unsupported request field.", code="unknown_field")
     question = payload.get("question")
-    if not isinstance(question, str) or not question.strip() or not encodes_utf8(question):
+    if not isinstance(question, str) or not question.strip() or not storable_text(question):
         raise UiBadRequest("question must be non-empty UTF-8 text", code="invalid_question")
     question = question.strip()
     if len(question) > MAX_QUESTION_CHARS:
@@ -154,7 +153,7 @@ def _parse_turn(item: Any) -> AskTurn:
         )
     question, answer = item["question"], item["answer"]
     for text in (question, answer):
-        if not isinstance(text, str) or not text.strip() or not encodes_utf8(text):
+        if not isinstance(text, str) or not text.strip() or not storable_text(text):
             raise UiBadRequest(
                 "each history turn needs a non-empty question and answer",
                 code="invalid_history",

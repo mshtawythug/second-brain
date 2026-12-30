@@ -41,10 +41,10 @@ from . import (
 from .context import UiContext
 from .errors import UiError, UiNotFound
 from .ingest_limits import STOP_TIMEOUT_S
-from .security import build_middleware
+from .security import SecurityHeadersMiddleware, build_middleware
 
 if TYPE_CHECKING:  # pragma: no cover — typing only
-    from starlette.types import Scope
+    from starlette.types import ASGIApp, Scope
 
 logger = logging.getLogger(__name__)
 
@@ -118,18 +118,13 @@ async def _traversal_handler(request: Request, exc: Exception) -> JSONResponse:
 
 
 async def _unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
-    """Last resort: log the detail, return none of it.
-
-    The traceback goes to the server log where the user can read it; the
-    response carries only a class name, so an unexpected failure cannot become
-    an information leak in a browser tab.
-    """
-    logger.exception("brain ui: unhandled error serving %s", request.url.path)
+    """Never put paths, exception text or tracebacks in public responses or logs."""
+    logger.error("brain ui: unhandled request error (%s)", type(exc).__name__)
     return JSONResponse(
         {
             "error": {
                 "code": "internal_error",
-                "message": f"internal error ({type(exc).__name__})",
+                "message": "Internal server error.",
             }
         },
         status_code=500,
@@ -254,6 +249,13 @@ def _lifespan(context: UiContext) -> Any:
     return lifespan
 
 
+class _UiApp(Starlette):
+    """Secure responses from the framework error handler as well as routed requests."""
+
+    def build_middleware_stack(self) -> ASGIApp:
+        return SecurityHeadersMiddleware(super().build_middleware_stack())
+
+
 def create_app(context: UiContext) -> Starlette:
     """Build the application for ``context``."""
     routes = [
@@ -328,7 +330,7 @@ def create_app(context: UiContext) -> Starlette:
         ),
     ]
 
-    app = Starlette(
+    app = _UiApp(
         routes=routes,
         middleware=build_middleware(context),
         exception_handlers={

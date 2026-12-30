@@ -13,6 +13,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+from ..ingest.text_safety import encodes_utf8
 from ..search import CANDIDATE_LIMIT
 from ..source_kinds import VALID_SOURCE_KINDS as _CANONICAL_SOURCE_KINDS
 from ..tags import normalize_tags
@@ -176,9 +177,14 @@ def ranking_payload(
     }
 
 
+def storable_text(text: str) -> bool:
+    """A JSON escape can represent a surrogate or NUL that cannot be stored."""
+    return "\0" not in text and encodes_utf8(text)
+
+
 def _require_str(value: Any, field: str) -> str:
-    if not isinstance(value, str):
-        raise UiBadRequest(f"{field} must be a string", code=f"invalid_{field}")
+    if not isinstance(value, str) or not storable_text(value):
+        raise UiBadRequest(f"{field} must be valid text", code=f"invalid_{field}")
     return value
 
 
@@ -373,6 +379,8 @@ def parse_search_params(params: Any) -> SearchQuery:
     query = str(params.get("q", "")).strip()
     if not query:
         raise UiBadRequest("q is required", code="missing_query")
+    if not storable_text(query):
+        raise UiBadRequest("Enter a valid search query.", code="invalid_query")
     if len(query) > MAX_QUERY_CHARS:
         raise UiBadRequest(
             f"q must be at most {MAX_QUERY_CHARS} characters", code="query_too_long"
@@ -399,7 +407,7 @@ def parse_search_params(params: Any) -> SearchQuery:
     source = (params.get("source") or "").strip() or None
     if source is not None and source not in SOURCE_FILTER_VALUES:
         raise UiBadRequest(
-            f"unknown source {source!r} "
+            "unknown source "
             f"(expected: {'|'.join(sorted(SOURCE_FILTER_VALUES))})",
             code="invalid_source",
         )
@@ -413,10 +421,14 @@ def parse_search_params(params: Any) -> SearchQuery:
 
     tag = (params.get("tag") or "").strip() or None
     if tag is not None:
+        if not storable_text(tag):
+            raise UiBadRequest("Enter a valid tag.", code="invalid_tag")
         normalized = normalize_tags([tag])
         tag = normalized[0] if normalized else None
 
     content_type = (params.get("type") or "").strip() or None
+    if content_type is not None and not storable_text(content_type):
+        raise UiBadRequest("Enter a valid content type.", code="invalid_type")
     after_raw = (params.get("after") or "").strip()
     before_raw = (params.get("before") or "").strip()
     after = parse_iso_date(after_raw, "after") if after_raw else None
@@ -479,7 +491,7 @@ def _parse_tags(payload: dict[str, Any]) -> list[str] | None:
     if payload.get("tags") is None:
         return None
     raw = payload["tags"]
-    if not isinstance(raw, list) or not all(isinstance(t, str) for t in raw):
+    if not isinstance(raw, list) or not all(isinstance(t, str) and storable_text(t) for t in raw):
         raise UiBadRequest("tags must be a list of strings", code="invalid_tags")
     return normalize_tags(raw)
 

@@ -180,12 +180,13 @@ def test_missing_level_cannot_leak_a_hit(
         return {}
 
     monkeypatch.setattr(routes_search, "stored_sensitivity", now_missing)
-    client = _client(replace(local(), conn_factory=seeded, search_fn=stale_search))
+    monkeypatch.setattr(routes_search, "hybrid_search", stale_search)
+    client = _client(replace(local(), conn_factory=seeded))
     response = client.get(f"/api/search?q=copperleaf&include_confidential={include}")
-    assert response.status_code == 200
+    assert response.status_code == 503
     assert DOC not in response.text
-    assert response.json()["total_documents"] is None
-    assert response.json()["fts_count"] is None
+    assert response.json()["error"]["code"] == "search_unavailable"
+    assert "fts_count" not in response.json() and "total_documents" not in response.json()
 
 
 def test_private_search_omits_query_telemetry(

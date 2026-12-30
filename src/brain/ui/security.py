@@ -96,18 +96,12 @@ def is_loopback(host: str, resolved: Resolved | None = None) -> bool:
 
 
 async def _send_error(send: Send, exc: UiError) -> None:
-    """Emit a JSON error envelope directly, bypassing the router.
-
-    The security headers are attached here too. A rejected request is exactly
-    the one an attacker sees, so it must not be the one response in the app
-    that ships without a CSP.
-    """
+    """Emit a JSON error. The outer response envelope adds the security headers."""
     body = json.dumps(exc.to_payload()).encode("utf-8")
     headers = [
         (b"content-type", b"application/json"),
         (b"content-length", str(len(body)).encode("latin-1")),
         (b"cache-control", b"no-store"),
-        *_STATIC_HEADERS,
     ]
     await send(
         {"type": "http.response.start", "status": exc.status, "headers": headers}
@@ -133,8 +127,13 @@ class SecurityHeadersMiddleware:
 
         is_api = str(scope.get("path", "")).startswith("/api/")
 
+        error_status = False
+        completed = False
+
         async def send_with_headers(message: Message) -> None:
+            nonlocal error_status, completed
             if message["type"] == "http.response.start":
+                error_status = message["status"] == 500
                 headers = list(message.get("headers", []))
                 existing = {name.lower() for name, _ in headers}
                 headers.extend(
@@ -147,7 +146,17 @@ class SecurityHeadersMiddleware:
                 message = {**message, "headers": headers}
             await send(message)
 
-        await self.app(scope, receive, send_with_headers)
+            if message["type"] == "http.response.body" and not message.get("more_body"):
+                completed = True
+
+        try:
+            await self.app(scope, receive, send_with_headers)
+        except Exception:
+            # Starlette re-raises after handling an error. Do not forward its
+            # traceback to the server log or attempt a second response. A
+            # partial stream must still abort. Cancellation propagates.
+            if not (completed and error_status):
+                raise RuntimeError("HTTP response interrupted") from None
 
 
 class RequestGuardMiddleware:
@@ -251,6 +260,5 @@ def build_middleware(context: UiContext) -> list[Any]:
 
     return [
         Middleware(TrustedHostMiddleware, allowed_hosts=sorted(context.allowed_hosts)),
-        Middleware(SecurityHeadersMiddleware),
         Middleware(RequestGuardMiddleware, context=context),
     ]

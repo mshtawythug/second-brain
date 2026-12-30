@@ -50,7 +50,12 @@ def ui_cfg(tmp_path: Path) -> Config:
     )
 
 
-def _client(conn: psycopg.Connection[Any], cfg: Config, error: Exception) -> TestClient:
+def _client(
+    conn: psycopg.Connection[Any], cfg: Config, error: Exception, monkeypatch: pytest.MonkeyPatch,
+) -> TestClient:
+    search = RaisingSearch(error)
+    monkeypatch.setattr("brain.ui.routes_search.hybrid_search", search)
+
     @contextlib.contextmanager
     def conn_factory() -> Any:
         yield conn
@@ -59,7 +64,7 @@ def _client(conn: psycopg.Connection[Any], cfg: Config, error: Exception) -> Tes
         cfg=cfg,
         conn_factory=conn_factory,
         embedder=FakeEmbedder(),
-        search_fn=RaisingSearch(error),
+        search_fn=search,
         allowed_origin=ORIGIN,
         serve_confidential_bodies=False,
         serve_confidential_titles=False,
@@ -68,9 +73,9 @@ def _client(conn: psycopg.Connection[Any], cfg: Config, error: Exception) -> Tes
 
 
 def test_an_ambiguous_person_400_names_no_candidate(
-    test_db: psycopg.Connection[Any], ui_cfg: Config
+    test_db: psycopg.Connection[Any], ui_cfg: Config, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    client = _client(test_db, ui_cfg, PersonAmbiguous("person", SECRET_NAMES))
+    client = _client(test_db, ui_cfg, PersonAmbiguous("person", SECRET_NAMES), monkeypatch)
 
     response = client.get("/api/search", params={"q": "glacier"})
 
@@ -80,13 +85,13 @@ def test_an_ambiguous_person_400_names_no_candidate(
     assert "Secret" not in response.text and "Two" not in response.text
 
 
-def test_an_unknown_person_400_still_says_who_was_asked_for(
-    test_db: psycopg.Connection[Any], ui_cfg: Config
+def test_an_unknown_person_400_hides_the_input(
+    test_db: psycopg.Connection[Any], ui_cfg: Config, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    client = _client(test_db, ui_cfg, PersonNotFound("person-nobody"))
+    client = _client(test_db, ui_cfg, PersonNotFound("person-nobody"), monkeypatch)
 
     response = client.get("/api/search", params={"q": "glacier"})
 
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "person_unresolved"
-    assert "person-nobody" in response.json()["error"]["message"]
+    assert "person-nobody" not in response.text

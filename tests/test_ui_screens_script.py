@@ -15,6 +15,7 @@ import sys
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
+from http.client import HTTPConnection, HTTPResponse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import ModuleType
@@ -187,7 +188,9 @@ def test_anything_but_demo_true_is_refused(payload: Any) -> None:
 
 
 @contextmanager
-def _health_server(body: bytes, *, redirect_to: str = "") -> Iterator[str]:
+def _health_server(
+    body: bytes, *, redirect_to: str = "", status: int = 200,
+) -> Iterator[str]:
     """A loopback HTTP server answering every GET with ``body`` (or a 302), on a free port."""
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802 - the stdlib's name
@@ -196,7 +199,7 @@ def _health_server(body: bytes, *, redirect_to: str = "") -> Iterator[str]:
                 self.send_header("Location", redirect_to)
                 self.end_headers()
                 return
-            self.send_response(200)
+            self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(body)
@@ -289,6 +292,31 @@ def test_a_redirect_is_not_followed_to_a_demo_answer() -> None:
             screens.ScreensError, match="redirected") as refused:
         screens.check_demo(origin)
     assert "could not read" not in str(refused.value), "the refusal was re-wrapped"
+
+
+@pytest.mark.parametrize("status", [302, 503])
+def test_refused_health_response_is_closed(status: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the actual response alive to distinguish explicit closure from finalization."""
+    seen: list[HTTPResponse] = []
+
+    class ObservedResponse(HTTPResponse):
+        def begin(self) -> None:
+            super().begin()
+            seen.append(self)
+
+    monkeypatch.setattr(HTTPConnection, "response_class", ObservedResponse)
+    redirect = "http://127.0.0.1:1/api/health" if status == 302 else ""
+    expected = "redirected" if status == 302 else "could not read"
+    with _health_server(b"{}", redirect_to=redirect, status=status) as origin:
+        try:
+            with pytest.raises(screens.ScreensError, match=expected) as refusal:
+                screens.check_demo(origin)
+            assert origin in str(refusal.value)
+            assert [response.status for response in seen] == [status]
+            assert seen[0].closed
+        finally:
+            for response in seen:
+                response.close()
 
 
 def test_an_oversized_health_answer_is_refused() -> None:

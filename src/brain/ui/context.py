@@ -5,12 +5,10 @@ dataclass, built once by :mod:`brain.ui.server` and stashed on
 ``app.state.ui``. Route handlers read it; nothing reaches for a module-level
 global.
 
-That is a deliberate design choice with a specific payoff: **no test in this
-package monkey-patches production code** (CLAUDE.md rule 13). A test that wants
-a fake embedder, a recording ``search_fn``, a frozen clock, or a read-only
-server constructs a ``UiContext`` with those values and calls ``create_app``.
-There is no module state left to patch, so there is nothing to forget to
-restore.
+Tests supply a fake embedder, frozen clock or read-only server here. Search
+membership and aggregate counts must always come from the canonical filtered
+ranker. Tests that observe or perturb that boundary use a scoped fixture at
+the route and leave the server configuration unchanged.
 
 ``conn_factory`` is a *factory*, not a connection: psycopg connections are not
 safe to share across threads, and Starlette runs sync endpoints in a
@@ -96,9 +94,9 @@ class UiContext:
     :param embedder: the configured embedder, passed straight through to
         ``hybrid_search`` and ``sync_one_file``. May be an FTS-only
         ``NullEmbedder``.
-    :param search_fn: ``brain.search.hybrid_search`` by default. Injected so a
-        test can assert the exact kwargs the route passes without reaching into
-        the search module — and so a test never opens a socket to Ollama.
+    :param search_fn: Legacy constructor argument retained for compatibility.
+        The route always uses the canonical sensitivity-filtered ranker. Tests
+        supply a fake embedder and instrument the ranker at the route instead.
     :param now_fn: the clock, for date-range parsing and telemetry.
     :param read_only: when true the security middleware refuses every non-safe
         method **before routing**. See :mod:`brain.ui.security` for why that
