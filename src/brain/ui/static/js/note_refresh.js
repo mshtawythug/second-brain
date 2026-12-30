@@ -1,5 +1,6 @@
 /* A note selection has a lifetime, even when the same ID is opened twice.
    Background GETs are independent of both watcher status and search opens. */
+import * as details from "/static/js/note_details.js";
 import { api } from "/static/js/api.js";
 import { $ } from "/static/js/dom.js";
 import { bumpNoteRevision, dispatch, hasUnsavedDraft, state } from "/static/js/store.js";
@@ -14,6 +15,7 @@ let timer;
 let reading;
 let openRead;
 let savedBase;
+let restoredText;
 
 export function selection() { return { id: state.selectedId, version: generation }; }
 
@@ -46,7 +48,7 @@ export function retireNote() {
   generation++;
   cancelRead();
   openRead?.abort();
-  openRead = operation = savedBase = null;
+  openRead = operation = savedBase = restoredText = state.conflictOrigin = null;
   scheduled = false;
   clearNoteAnnounce();
 }
@@ -151,21 +153,30 @@ export function unavailable(status) {
   const recovery = hasUnsavedDraft();
   const reason = reasonFor(status);
   if (state.note?.blocked === reason && state.note.recovery === recovery) return;
+  const hideBody = state.note?.blocked ? state.note.hideBody && !state.draftBody
+    : state.draftBody === state.conflictOrigin || Boolean((state.details?.dirty || state.detailSave)
+      && (state.draftBody === state.note?.body || state.draftBody === state.detailSave?.body));
+  // A return to the prior body during a held save is a real edit, but
+  // neither prior nor submitted server text belongs on a denied screen.
+  if (!state.note?.blocked && hideBody && (state.draftBody === state.conflictOrigin
+      || (state.detailSave && state.draftBody !== state.detailSave.body))) {
+    restoredText = state.draftBody;
+  }
   if (!state.note?.blocked) savedBase = recovery ? state.note?.body_hash : null;
   clearNoteAnnounce();
   bumpNoteRevision(id, { external: true });
   dispatch({
     note: {
-      id, blocked: reason, withheld: true, recovery, editable: false,
+      id, hideBody, blocked: reason, withheld: true, recovery, editable: false,
       deletionPending: status === "delete_pending",
     },
-    editing: recovery, draftBody: recovery ? state.draftBody : "", saveStatus: "error",
+    editing: recovery, draftBody: recovery && !hideBody ? state.draftBody : "", saveStatus: "error",
   });
 }
 
 export function discardRecovery() {
-  savedBase = null;
-  dispatch({ note: { ...state.note, recovery: false }, draftBody: "", editing: false });
+  savedBase = restoredText = state.conflictOrigin = null;
+  dispatch({ details: null, detailSave: null, note: { ...state.note, recovery: false }, draftBody: "", editing: false });
 }
 
 export function matches(fresh, id) {
@@ -176,32 +187,51 @@ export function matches(fresh, id) {
 
 export function apply(fresh, discard = false, review = false) {
   const old = state.note;
-  const committed = typeof old?.mirrorSubmitted === "string"
-    && old.mirrorSubmitted === fresh?.body;
-  const dirty = !discard && (committed ? fresh.body !== state.draftBody : hasUnsavedDraft());
-  if (!matches(fresh, state.selectedId) || (dirty && !fresh.editable)) {
+  const save = state.detailSave;
+  const saved = !discard && save && (save.token || save.pending);
+  const aboutFields = !discard && (state.details?.dirty || save);
+  if (!matches(fresh, state.selectedId)
+      || (!discard && hasUnsavedDraft() && !fresh.editable)
+      || (aboutFields && !details.authorized(fresh))) {
     unavailable(403);
     return;
   }
+  const committed = saved ? details.matchesSubmission(fresh, save)
+    : typeof old?.mirrorSubmitted === "string" && old.mirrorSubmitted === fresh.body;
+  const text = old?.hideBody && !state.draftBody ? restoredText ?? fresh.body : state.draftBody;
+  let draft = aboutFields ? state.details : null;
+  if (saved && committed) {
+    draft = details.rebase(fresh, save.draft.values, draft);
+    if (draft.dirty) draft.expanded = true;
+  }
+  const dirty = !discard && (committed
+    ? (draft?.dirty || text !== (saved ? save.body : fresh.body))
+    : hasUnsavedDraft());
   if (!review && old?.mirrorIssue && !(old.mirrorIssue === "mirror_pending" && fresh.mirror_pending)) {
     fresh.mirrorIssue = old.mirrorIssue;
   }
-  if (!discard && JSON.stringify(old) === JSON.stringify(fresh)) return;
+  if (!saved && !discard && JSON.stringify(old) === JSON.stringify(fresh)) return;
   const restore = rememberPosition();
   const base = old?.blocked ? savedBase : old?.body_hash;
-  const conflict = dirty && !committed && (base !== fresh.body_hash || state.saveStatus === "conflict");
+  const conflict = dirty && !committed && (base !== fresh.body_hash || details.stale(fresh)
+    || saved || state.saveStatus === "conflict");
+  // A remote body change must never reclassify the untouched editor text
+  // as a local change available for recovery after access is revoked.
+  if (!conflict) state.conflictOrigin = null;
   if (conflict) {
+    state.conflictOrigin ??= old?.body;
     // Retain the user's edit token, never the refreshed one, until explicit Replace.
     fresh.body_hash = base;
     fresh.conflict = true;
     if (old?.conflict && JSON.stringify(old) === JSON.stringify(fresh)) return;
   }
-  savedBase = null;
+  savedBase = restoredText = null;
   clearNoteAnnounce();
   bumpNoteRevision(fresh.id, { external: true });
   dispatch({
-    note: fresh, draftBody: dirty ? state.draftBody : fresh.body ?? "",
-    editing: state.editing && fresh.editable && !discard,
+    note: fresh, details: dirty ? draft : null, detailSave: null,
+    draftBody: dirty && !(saved && committed && text === save.body) ? text : fresh.body ?? "",
+    editing: state.editing && fresh.editable && !discard && (!saved || dirty || fresh.mirror_pending),
     saveStatus: conflict ? "conflict" : dirty ? "dirty" : "saved",
   });
   restore();
@@ -216,12 +246,12 @@ async function check(discard = false, review = false) {
   const ticket = { id, version: generation };
   const owner = reading = new AbortController();
   const valid = () => reading === owner && current(ticket) && visible();
-  const draft = state.draftBody;
+  const draft = state.draftBody, fields = state.details;
   try {
     const note = await api("/api/notes/" + encodeURIComponent(id), {
       signal: owner.signal, cache: "no-store",
     });
-    if (valid()) apply(note, discard && draft === state.draftBody, review);
+    if (valid()) apply(note, discard && draft === state.draftBody && fields === state.details, review);
   } catch (error) {
     if (valid()) unavailable(error.status);
   } finally {
@@ -233,8 +263,8 @@ async function check(discard = false, review = false) {
 export async function reloadNote(askDiscard) {
   if (operation || dialog) return;
   const ticket = selection();
-  const draft = state.draftBody;
-  if (!await askDiscard() || !current(ticket) || draft !== state.draftBody) return;
+  const draft = state.draftBody, fields = state.details;
+  if (!await askDiscard() || !current(ticket) || draft !== state.draftBody || fields !== state.details) return;
   cancelRead();
   return check(true);
 }

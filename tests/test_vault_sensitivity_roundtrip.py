@@ -425,9 +425,10 @@ def test_invalid_value_is_coerced_and_warned_not_raised(
     # ``record.message`` is only populated once a formatter has run, and
     # hand-rolling ``r.message % r.args`` mis-parses under ``if/else``.
     rendered = [r.getMessage() for r in caplog.records]
+    assert all("seCRET" not in msg and str(note) not in msg for msg in rendered)
     assert any(
-        "invalid sensitivity" in msg and "seCRET" in msg for msg in rendered
-    ), f"expected a WARNING naming the bad value; got {rendered}"
+        "invalid sensitivity" in msg and "seCRET" not in msg for msg in rendered
+    ), f"expected a fixed WARNING; got {rendered}"
 
 
 def test_stale_ingested_mirror_cannot_downgrade_the_column(

@@ -54,3 +54,8 @@ def chunk_for(
 def _hint(metadata: Mapping[str, Any], key: str) -> str | None:
     value = metadata.get(key)
     return value if isinstance(value, str) else None
+
+
+def changes_chunk_policy(previous: str, current: str) -> bool:
+    """Only the exact code type uses source-aware chunks and suppresses wiki links."""
+    return (previous == CODE_CONTENT_TYPE) != (current == CODE_CONTENT_TYPE)

@@ -432,31 +432,27 @@ Errors: `400 invalid_title`, `400 folder_escapes_vault`, `400 template_not_found
 
 ### 3.8 `PUT /api/notes/{id}` *(mutation)*
 
-Body: `{"body_hash":"sha256:…", "body":"…", "title":"…", "tags":[…], "content_type":"…"}` — all
-optional except `body_hash`.
+Updated by [E2b](../plans/2026-12-30-e2b-note-metadata.md).
 
-`body_hash` is **required**. A mismatch returns `409 stale_write` with the server's current
-`{body, body_hash, html}` so the UI shows a conflict rather than silently clobbering. This is not
-theoretical: the vault watcher and `brain-mcp` are both live writers on the same files.
+Send `body_hash` from the authorized GET with every PUT. Optional fields are
+`body`, `title`, `tags` and `content_type`. A request changing any of the last
+three also requires the same GET's `metadata_hash`, a 64-character lowercase
+hex string. Missing or malformed metadata versions return
+`400 missing_metadata_hash` or `400 invalid_metadata_hash`. Either version
+mismatch returns `409 stale_write` without the server body. Re-read and review
+the current version before a new submission. A version never grants access.
 
-`notes_service.update_note` dispatches on `documents.kind`:
+For vault notes, compare the current file snapshot and preserve the untouched
+frontmatter when updating it. The `tags` list replaces all tags. An empty list
+clears them. Save the `content_type` key. Sync failure after writing returns
+`409 sync_failed`. For ingested documents, hold the database row through the
+comparison and edit, including additive tags. A pending publication needs
+[guarded reconciliation](../cli-reference.md#managed-mirror-recovery).
+Changing the chunking policy can trigger a rebuild even if the body is unchanged.
 
-- **`kind='vault'`** — the file is the source of truth; `cli.py:6297-6305` states this explicitly, and
-  `update_document` skips vault-tier mirror writes (`ingest/__init__.py:1836`). Path: read file →
-  `vault.frontmatter.parse_frontmatter` (`frontmatter.py:37`) → merge the patch into the frontmatter
-  dict preserving key order → `vault.frontmatter.dump_frontmatter` (`:16`) →
-  `vault._atomic.atomic_write_text` (`src/brain/vault/_atomic.py:6` — sibling temp plus `os.replace`) →
-  **`vault.sync.sync_one_file`** (`src/brain/vault/sync.py:258`) with `embedder`,
-  `vault_path=cfg.vault_path`, `owner_participants=cfg.owner_participants`. That call re-chunks,
-  re-embeds, re-materializes wikilinks, and re-runs the derived linker for that one document. A
-  non-empty `SyncReport.errors` (`sync.py:67`) → `409 sync_failed`.
-- **`kind='ingested'`** — → **`brain.ingest.update_document`** (`src/brain/ingest/__init__.py:1568`) with
-  `new_title`, `new_content`, `new_content_type`, `vault_root=cfg.vault_path`, `embedder`, `enricher`,
-  `graph_syncer` — the exact call shape MCP `brain_edit` uses (`mcp_server.py:1036-1048`). Tag changes
-  go through **`ingest.apply_tags`** (`:1506`). `ValueError` → `400`.
-
-Response: `{"id":…, "fields_changed":[…], "rechunked":bool, "body_hash":"…", "html":"…"}` — the
-re-rendered HTML rides along, so a save costs exactly one request.
+The response includes `id`, `fields_changed`, `rechunked`, `body_hash`,
+`metadata_hash` and `html`. A vault response can include the normalized
+`body`. Refresh the authorized note to establish its stored metadata.
 
 ### 3.9 `POST /api/notes/{id}/draft` *(mutation)*
 

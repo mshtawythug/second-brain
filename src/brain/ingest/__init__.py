@@ -1,5 +1,8 @@
 """Ingest pipeline: extract → chunk → embed → store.
 
+E2b resolves chunk policy under the same transaction as the document edit.
+See docs/ceiling-table.md for the growth record.
+
 **File-size ceiling (CLAUDE.md): already over, and it grew.** This pointer
 carries no live line count on purpose -- re-derive with
 ``wc -l src/brain/ingest/__init__.py``. What cannot rot is the trail: 2,298
@@ -43,7 +46,7 @@ from brain.vault.derived_links.participants import (
 )
 from brain.vault.export import regenerate_vault_file
 
-from .chunk_dispatch import Chunk, chunk_for
+from .chunk_dispatch import Chunk, changes_chunk_policy, chunk_for
 from .dispatch import extract_path, supported_extensions  # noqa: F401  (re-export, RM-07)
 from .guard import GuardOutcome, SecretFinding, apply_guard, format_findings
 from .sub_tokens import extract_sub_tokens
@@ -151,8 +154,7 @@ class UpdateResult:
 
     ``fields_changed`` lists the document columns that were actually mutated
     (subset of ``{"title", "content", "content_type", "metadata", "tags"}``).
-    ``rechunked`` is ``True`` iff the body was replaced and chunks were
-    re-embedded.
+    ``rechunked`` reports rebuilding chunks for a new body or a code/prose transition.
     """
 
     document_id: str
@@ -1787,7 +1789,10 @@ def apply_tags(
     ) as publication:
         if add:
             conn.execute(
-                "UPDATE documents SET tags = ARRAY(SELECT DISTINCT unnest(tags || %s::text[])), "
+                # Keep the reviewed order. DISTINCT alone can reorder even existing tags.
+                "UPDATE documents SET tags = ARRAY(SELECT tag FROM "
+                "unnest(tags || %s::text[]) WITH ORDINALITY AS u(tag, pos) "
+                "GROUP BY tag ORDER BY min(pos)), "
                 "updated_at = NOW() WHERE id = %s",
                 (add, document_id),
             )
@@ -1850,6 +1855,7 @@ def update_document(
     *,
     document_id: str,
     embedder: Embedder | None = None,
+    embedder_factory: Callable[[], Embedder] | None = None,
     new_title: str | None = None,
     new_content_type: str | None = None,
     new_content: str | None = None,
@@ -1870,6 +1876,9 @@ def update_document(
 
     Body changes (``new_content``) re-chunk + re-embed atomically: the prior
     chunks are deleted and new ones are inserted in the same transaction.
+    Switching to or from code rebuilds chunks even when the body is omitted.
+    A type-only rebuild can use embedder_factory to avoid probing providers
+    for an ordinary text label change.
     Metadata defaults to a shallow merge — top-level keys overwrite, nested
     objects are not deep-merged. Set ``replace_metadata=True`` to swap the
     blob entirely.
@@ -1925,7 +1934,7 @@ def update_document(
     ) as publication:
         row = conn.execute(
             "SELECT title, content, content_type, metadata, tags, kind, draft, "
-            "sensitivity FROM documents WHERE id=%s",
+            "sensitivity FROM documents WHERE id=%s FOR UPDATE",
             (document_id,),
         ).fetchone()
         if row is None:
@@ -1947,7 +1956,18 @@ def update_document(
         sets: list[str] = []
         params: list[Any] = []
 
-        rechunked = False
+        # Compare with the locked row so labels alone never trigger a provider call.
+        target_type = cur_type if new_content_type is None else new_content_type
+        policy_changed = changes_chunk_policy(cur_type, target_type)
+        if policy_changed and embedder is None and embedder_factory is not None:
+            embedder = embedder_factory()
+        if policy_changed and embedder is None:
+            raise ValueError("Changing between prose and code requires an embedder")
+        effective_meta = cur_meta
+        if metadata_patch is not None:
+            effective_meta = (
+                metadata_patch if replace_metadata else {**cur_meta, **metadata_patch}
+            )
         new_hash: str | None = None
         secret_findings: tuple[SecretFinding, ...] = ()
         secret_notice = ""
@@ -1968,15 +1988,6 @@ def update_document(
             # The frontmatter opt-out reads the POST-patch metadata: an edit
             # that adds ``allow_secrets: true`` in the same call takes effect
             # for that call, which is what a user typing it would expect.
-            effective_meta = (
-                cur_meta
-                if metadata_patch is None
-                else (
-                    metadata_patch
-                    if replace_metadata
-                    else {**cur_meta, **metadata_patch}
-                )
-            )
             guard, secret_notice = _guard_content(
                 new_content,
                 title=new_title if new_title is not None else cur_title,
@@ -1996,7 +2007,6 @@ def update_document(
                     raise ValueError(
                         f"content collides with existing document {clash[0]}"
                     )
-                rechunked = True
 
         if new_title is not None and new_title != cur_title:
             sets.append("title=%s")
@@ -2009,9 +2019,7 @@ def update_document(
             fields_changed.append("content_type")
 
         if metadata_patch is not None:
-            new_meta = (
-                metadata_patch if replace_metadata else {**cur_meta, **metadata_patch}
-            )
+            new_meta = effective_meta
             if new_meta != cur_meta:
                 sets.append("metadata=%s::jsonb")
                 params.append(json.dumps(new_meta))
@@ -2044,9 +2052,7 @@ def update_document(
             params.append(bool(new_draft))
             fields_changed.append("draft")
 
-        if rechunked:
-            assert new_hash is not None  # set above when rechunked is True
-            assert embedder is not None  # checked above
+        if new_hash is not None:
             sets.append("content=%s")
             params.append(new_content)
             sets.append("content_hash=%s")
@@ -2065,11 +2071,14 @@ def update_document(
             sets.append("summary_model=NULL")
             sets.append("summary_at=NULL")
 
+        rechunked = new_hash is not None or policy_changed
+        if rechunked:
+            assert embedder is not None
+            body = new_content if new_content is not None else cur_content
             conn.execute(
                 "DELETE FROM chunks WHERE document_id=%s", (document_id,)
             )
-            assert new_content is not None  # gated by the empty-check above
-            chunks = chunk_for(cur_type, new_content, effective_meta, embedder.count_tokens)
+            chunks = chunk_for(target_type, body, effective_meta, embedder.count_tokens)
             if chunks:
                 # F6 hosted-egress veto — call site 2 of 2. The level comes from
                 # the row itself (``cur_sensitivity``), not from a parameter:
@@ -2127,6 +2136,16 @@ def update_document(
                 params,
             )
 
+        if policy_changed:
+            # Switch the same written-link policy as mirror sync immediately.
+            from ..vault.sync import SyncReport, _link_body, _materialize_links, _normalized_body
+
+            _materialize_links(
+                conn, document_id=document_id,
+                body=_link_body(target_type, _normalized_body(body)),
+                title=new_title if new_title is not None else cur_title, report=SyncReport(),
+            )
+
         # Migration 009 denormalizes documents.title / documents.tags onto
         # chunks.title_text / chunks.tags_text. After ``rechunked`` the
         # freshly-inserted chunks already carry the post-update values, so
@@ -2138,8 +2157,8 @@ def update_document(
             from ..queries import sync_chunk_search_metadata
             sync_chunk_search_metadata(conn, document_id)
 
-        # Wave Q1-D — re-enrich on body change. The ``rechunked`` gate
-        # above only fires when ``new_content != cur_content``, so reaching
+        # Wave Q1-D — re-enrich only on body change. The body hash
+        # is set only when ``new_content != cur_content``, so reaching
         # this point means the body provably changed — pass
         # ``body_changed=True`` so the D11 idempotency check inside
         # ``_enrich_post_ingest_hook`` knows the existing summary is now
@@ -2153,17 +2172,16 @@ def update_document(
         # ``title`` and ``content`` (the parts the enricher reads).
         # Re-uses the post-update title/content so an in-flight title
         # edit sees the new one.
-        if rechunked:
+        if new_hash is not None:
             final_title = new_title if new_title is not None else cur_title
-            assert new_content is not None  # rechunked implies new_content set
+            assert new_content is not None
             new_doc = ExtractedDoc(
                 title=final_title,
                 content=new_content,
-                content_type=cur_type,
+                content_type=target_type,
                 source_path=None,
                 metadata={},
             )
-            assert new_hash is not None  # rechunked implies new_hash set
             _enrich_post_ingest_hook(
                 conn,
                 document_id=document_id,

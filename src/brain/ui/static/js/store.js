@@ -35,7 +35,7 @@ export const state = {
      middle column's). In the URL as `folder`, so Back works and a folder view
      is shareable. */
   folder: "",
-  saveStatus: "saved", draftBody: "",
+  saveStatus: "saved", draftBody: "", details: null, detailSave: null, conflictOrigin: null,
   tree: null, expanded: loadExpanded(), health: null, sessionId: null,
 };
 
@@ -184,12 +184,17 @@ export function hasUnsavedDraft() {
   // edit even while we wait for the authorized database readback.
   const submitted = state.note?.mirrorSubmitted;
   return Boolean(state.note && (state.note.recovery || state.note.conflict
+    || state.details?.dirty || state.detailSave
     || (typeof submitted === "string" && submitted !== state.draftBody)
     || state.draftBody !== (state.note.body ?? "")));
 }
 
 export function subscribe(fn) { listeners.push(fn); }
-export function dispatch(patch) { Object.assign(state, patch); listeners.forEach((fn) => fn()); }
+export function dispatch(patch) {
+  if (patch.note === null) state.details = state.detailSave = state.conflictOrigin = null;
+  Object.assign(state, patch);
+  listeners.forEach((fn) => fn());
+}
 
 function loadExpanded() {
   try { return new Set(JSON.parse(localStorage.getItem("brain-ui-expanded") || "[]")); }

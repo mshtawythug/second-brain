@@ -14,6 +14,8 @@ import {
 import { loadTree, treeItemKey } from "/static/js/tree.js";
 import { withIcon } from "/static/js/icons.js";
 import { isDrawer } from "/static/js/shell.js";
+import * as details from "/static/js/note_details.js";
+import { reviewDetails, saveDetails } from "/static/js/detail_save.js";
 import * as mirror from "/static/js/mirror_status.js";
 import * as refresh from "/static/js/note_refresh.js";
 import { conflict, recovery } from "/static/js/draft_status.js";
@@ -144,11 +146,11 @@ export async function openNote(id, { origin, landing = false, resolveJob } = {})
   if (!(await confirmDiscardDraft())) return;
   if (resolveJob) {
     // A receipt can be revoked while the user is deciding about a draft.
-    const { selectedId, draftBody, editing } = state;
+    const { selectedId, draftBody, editing, details: fields } = state;
     const ticket = refresh.selection();
     id = await resolveJob();
     if (!id || !refresh.current(ticket) || selectedId !== state.selectedId || draftBody !== state.draftBody
-        || editing !== state.editing || refuseWhileReplacing()) return;
+        || editing !== state.editing || fields !== state.details || refuseWhileReplacing()) return;
     document.querySelector('.tab[data-tab="notes"]').click();
   }
   id = refresh.canonical(id);
@@ -279,6 +281,7 @@ export function renderInspector() {
   /* U2-26: the reading position, carried across Edit and back. Read from the
      view being replaced, so it is captured BEFORE the wipe below. */
   const anchor = captureAnchor(note);
+  const restoreDetails = details.rememberFocus();
   const keep = state.editing && editor?.parentElement === host && owner === note?.id;
   if (!keep) host.textContent = "";
   if (!note || note.id !== owner || (!state.editing && !hasUnsavedDraft())) editor = null;
@@ -310,7 +313,7 @@ export function renderInspector() {
 
   if (note.blocked) {
     recovery(head, note, confirmDiscardDraft);
-    if (keep) host.firstElementChild.replaceWith(head);
+    if (keep) { host.firstElementChild.replaceWith(head); editArea(); }
     else {
       host.append(head);
       if (note.recovery) host.append(editArea());
@@ -383,11 +386,15 @@ export function renderInspector() {
   const chips = tagChips(note.tags, applyTag);
   if (chips) fm.appendChild(chips);
   if (mirror.blocked(note)) mirror.render(head, note, askConfirm);
-  else if (state.saveStatus === "conflict") conflict(head, confirmDiscardDraft, overwriteOnDisk);
+  else if (state.saveStatus === "conflict") conflict(head, confirmDiscardDraft, overwriteOnDisk, () => reviewDetails(askConfirm));
+  details.render(head, note, () => {
+    if (state.saveStatus !== "conflict") setSaveStatus(hasUnsavedDraft() ? "dirty" : "saved");
+  });
   if (keep) {
     head.appendChild(fm);
     host.firstElementChild.replaceWith(head);
     editArea();
+    restoreDetails();
     return;
   }
   head.appendChild(fm);
@@ -457,11 +464,18 @@ export function renderInspector() {
 export async function saveNote() {
   const note = state.note;
   if (mirror.blocked(note) || !state.editing || !note?.editable || note.withheld || refresh.busy() || confirmIsOpen()) return;
+  if (state.details?.dirty && (state.saveStatus === "conflict" || !details.authorized(note)
+      || details.stale(note) || !details.validate())) return;
+  if (details.authorized(note) && !hasUnsavedDraft() && state.saveStatus !== "conflict") {
+    dispatch({ editing: false, details: null, saveStatus: "saved" });
+    return;
+  }
   const ticket = refresh.start(note.id);
   const body = state.draftBody;
   setSaveStatus("saving");
   try {
-    await writeNote(ticket, note, body, note.body_hash, false);
+    if (state.details?.dirty) await saveDetails(ticket, note, body);
+    else await writeNote(ticket, note, body, note.body_hash, false);
   } finally {
     refresh.finish(ticket);
   }
@@ -481,8 +495,11 @@ async function writeNote(ticket, note, body, hash, replacing) {
     note.body_hash = result.body_hash;
     note.html = result.html;
     delete note.conflict;
+    state.conflictOrigin = null;
     bumpNoteRevision(note.id);
-    if (state.draftBody === body) {
+    if (details.authorized(note)) refresh.requestRefresh();
+    if (state.details?.dirty && state.draftBody === body) state.draftBody = note.body;
+    if (state.draftBody === body && !state.details?.dirty) {
       dispatch({ saveStatus: "saved", editing: false, draftBody: note.body });
       toast(replacing ? "Saved — the version on disk was replaced" : "Saved");
     } else {
@@ -498,7 +515,7 @@ async function writeNote(ticket, note, body, hash, replacing) {
     }
     if (error.code === "stale_write" || replacing) {
       setSaveStatus("conflict");
-      conflict(document.querySelector(".note-head"), confirmDiscardDraft, overwriteOnDisk);
+      conflict(document.querySelector(".note-head"), confirmDiscardDraft, overwriteOnDisk, () => reviewDetails(askConfirm));
     } else setSaveStatus("error");
     toast(!replacing && error.code === "stale_write" ? "This note changed on disk. Your draft is safe here." : error.message, "error");
   }
@@ -693,31 +710,12 @@ function refuseWhileReplacing() {
   return true;
 }
 
-/* B: re-save the user's text over a version that moved underneath them.
- *
- * Two round trips on purpose. The stale `body_hash` is the reason the save was
- * refused, so a fresh one must come from the server before the PUT — and the
- * GET is also what lets the confirm name what is about to be replaced. Sending
- * the user's body with the NEW hash is the whole operation; refreshing the hash
- * without re-sending the body would silently save nothing while reporting
- * success.
- *
- * SNAPSHOT AT CLICK TIME (PR #149 ruling 3). The note's id and the draft are
- * taken when the button is clicked, and the PUT sends only that snapshot; it
- * never reads `state.draftBody` later. Read lazily, the body came from
- * whichever note was open at PUT time: after Back, Discard and another note,
- * the PUT wrote the new note's text over the old one. The base `body_hash` is
- * NOT in the snapshot: the PUT must carry the fresh one from the GET, and the
- * base is the one the server just refused.
- *
- * Text typed after the click is not lost and not reported as saved: the PUT
- * saves the snapshot, and the draft is cleared only when it still equals the
- * snapshot (ruling 5). Otherwise the editor keeps the newer text, unsaved.
- */
+/* Explicit replacement applies only to the snapshotted body. Re-fetch
+   before confirmation and preserve anything typed while the PUT runs. */
 async function overwriteOnDisk(button) {
   if (refresh.busy() || confirmIsOpen() || !button.isConnected) return;
   const note = state.note;
-  if (!note?.editable || note.withheld || mirror.blocked(note)) return;
+  if (!note?.editable || note.withheld || mirror.blocked(note) || state.details?.dirty) return;
   const ticket = refresh.start(note.id);
   const body = state.draftBody;
   replaceInFlight = true;
@@ -738,7 +736,7 @@ async function overwriteOnDisk(button) {
       okLabel: "Replace on disk",
       gateOnTitle: false,
     });
-    if (ok && refresh.current(ticket) && state.note === note) {
+    if (ok && refresh.current(ticket) && state.note === note && !state.details?.dirty) {
       await writeNote(ticket, note, body, fresh.body_hash, true);
     }
   } catch (error) {

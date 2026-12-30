@@ -417,3 +417,13 @@ def test_changelog_says_the_way_back_to_the_daemon_is_not_durable() -> None:
     notes = " ".join(_r3_release_notes().split())
     assert "This release's next `brain-up` removes it again" in notes
     assert "keeping the daemon means staying on the earlier release" in notes
+
+
+def test_upgrade_instructions_keep_writers_paused_through_mirror_adoption() -> None:
+    text = " ".join(CHANGELOG.read_text(encoding="utf-8").split())
+    steps = text.split("### Upgrading from 0.3.0", 1)[1].split("6. **The document leg", 1)[0]
+    assert "while everything is still running" not in steps
+    assert "operator approval" in steps
+    assert (steps.index("Stop the writers") < steps.index("paired backup")
+            < steps.index("migrations 028 to 033") < steps.index("schema and permissions")
+            < steps.index("matching versions") < steps.index("Start again"))

@@ -1,5 +1,8 @@
 """Vault → DB sync engine.
 
+E2b resolves chunk policy under the same transaction as the document edit.
+See docs/ceiling-table.md for the growth record.
+
 Walks a vault folder, reconciles every ``.md`` file against the
 ``documents`` table by frontmatter ``id``, materializes ``[[wiki-links]]``
 into the ``links`` / ``unresolved_links`` tables, and (optionally) prunes
@@ -70,12 +73,18 @@ import psycopg
 import yaml
 
 from ..errors import SecretGuardError, describe_failure
-from ..ingest import Embedder, _chunk_search_metadata, _frontmatter_allows_secrets
-from ..ingest.chunk_dispatch import CODE_CONTENT_TYPE, chunk_for
+from ..ingest import (
+    Embedder,
+    _chunk_search_metadata,
+    _embed_chunks,
+    _frontmatter_allows_secrets,
+    _resolve_egress_veto,
+)
+from ..ingest.chunk_dispatch import CODE_CONTENT_TYPE, changes_chunk_policy, chunk_for
 from ..ingest.guard import apply_guard
 from ..ingest.sub_tokens import extract_sub_tokens
 from ..queries import sync_chunk_search_metadata
-from ..sensitivity import DEFAULT_SENSITIVITY, normalize_level
+from ..sensitivity import CONFIDENTIAL, DEFAULT_SENSITIVITY, normalize_level
 from ..source_kinds import VALID_SOURCE_KINDS, source_kinds_hint
 from ..tags import normalize_tags
 from . import mirror_files, mirrors
@@ -179,6 +188,7 @@ class SyncReport:
     # aggregate reports (only the per-file watcher path consumes it).
     body_baseline: str | None = None
     errors: list[tuple[Path, str]] = field(default_factory=list)
+    rechunked: int = 0  # actual updates that rebuilt chunks, including code transitions
 
 
 @dataclass
@@ -857,7 +867,7 @@ def _sync_one_file_body(
         # Dry-run: we still count what *would* happen so users see the plan.
         # We don't open a transaction or write to the DB.
         existing = conn.execute(
-            "SELECT content_hash, title, tags, kind, vault_path, metadata "
+            "SELECT content_hash, title, tags, kind, vault_path, metadata, content_type "
             "FROM documents WHERE id = %s",
             (document_id,),
         ).fetchone()
@@ -865,7 +875,7 @@ def _sync_one_file_body(
         if existing is None:
             report.created += 1
         else:
-            cur_hash, cur_title, cur_tags, _cur_kind, cur_vp, cur_meta = existing
+            cur_hash, cur_title, cur_tags, _cur_kind, cur_vp, cur_meta, old_type = existing
             cur_tags = list(cur_tags or [])
             cur_meta = dict(cur_meta or {})
             planned_metadata = _build_metadata(
@@ -879,6 +889,7 @@ def _sync_one_file_body(
                 cur_title != title
                 or sorted(cur_tags) != sorted(tags)
                 or cur_vp != walked.relative_posix
+                or old_type != content_type
                 or cur_meta != planned_metadata
             )
             if not body_unchanged or metadata_visible_change:
@@ -923,7 +934,7 @@ def _sync_one_file_body(
                 raise _SyncError("The note changed during save.", log_detail="guarded save")
         existing = conn.execute(
             "SELECT content_hash, title, tags, content_type, metadata, kind, "
-            "vault_path, sensitivity FROM documents WHERE id = %s",
+            "vault_path, sensitivity FROM documents WHERE id = %s FOR UPDATE",
             (document_id,),
         ).fetchone()
         if existing is None:
@@ -935,7 +946,6 @@ def _sync_one_file_body(
                 frontmatter,
                 tier=classification,
                 current=DEFAULT_SENSITIVITY,
-                path=walked.abs_path,
             )
             try:
                 _insert_document(
@@ -957,6 +967,7 @@ def _sync_one_file_body(
                         frontmatter, classification
                     ),
                     sensitivity=sensitivity,
+                    egress_level=_egress_level(frontmatter, DEFAULT_SENSITIVITY),
                 )
             except psycopg.errors.UniqueViolation as exc:
                 # Mirror drift: the file's vault_path or content_hash already
@@ -1007,7 +1018,6 @@ def _sync_one_file_body(
                 frontmatter,
                 tier=classification,
                 current=str(cur_sensitivity),
-                path=walked.abs_path,
             )
             sensitivity_changed = str(cur_sensitivity) != sensitivity
             user_visible_change = (
@@ -1025,6 +1035,8 @@ def _sync_one_file_body(
             )
             if not body_unchanged or user_visible_change:
                 try:
+                    # A code transition changes both chunk boundaries and link parsing.
+                    rebuild = not body_unchanged or changes_chunk_policy(cur_type, content_type)
                     _update_document(
                         conn,
                         embedder=embedder,
@@ -1038,8 +1050,10 @@ def _sync_one_file_body(
                         kind=classification,
                         vault_path=walked.relative_posix,
                         sensitivity=sensitivity,
-                        body_changed=not body_unchanged,
+                        rebuild=rebuild,
+                        egress_level=_egress_level(frontmatter, cur_sensitivity),
                     )
+                    report.rechunked += int(rebuild)
                 except psycopg.errors.UniqueViolation as exc:
                     # Mirror drift on update: another row already owns the
                     # vault_path or content_hash this file is trying to
@@ -1368,12 +1382,19 @@ def _guard_synced_body(
     return outcome.content
 
 
+def _egress_level(frontmatter: dict[str, Any], previous: str) -> str:
+    """A downgrade or malformed declaration cannot send this edit to a hosted backend."""
+    raw = frontmatter.get("sensitivity", DEFAULT_SENSITIVITY)
+    if previous != DEFAULT_SENSITIVITY or raw != DEFAULT_SENSITIVITY:
+        return CONFIDENTIAL
+    return DEFAULT_SENSITIVITY
+
+
 def _sensitivity_from_frontmatter(
     frontmatter: dict[str, Any],
     *,
     tier: str,
     current: str,
-    path: Path,
 ) -> str:
     """Resolve the sensitivity tier a synced file should carry (F6).
 
@@ -1405,12 +1426,7 @@ def _sensitivity_from_frontmatter(
     raw = frontmatter.get("sensitivity")
     level = normalize_level(raw, strict=False)
     if raw not in (None, "", level):
-        logger.warning(
-            "vault note %s has invalid sensitivity %r — coerced to %r",
-            path,
-            raw,
-            level,
-        )
+        logger.warning("Vault note has invalid sensitivity. Using the default classification.")
     return level
 
 
@@ -1575,6 +1591,7 @@ def _insert_document(
     source: str | None = None,
     external_id: str | None = None,
     sensitivity: str = DEFAULT_SENSITIVITY,
+    egress_level: str,
 ) -> None:
     """Insert a brand-new ``documents`` row + chunks.
 
@@ -1622,6 +1639,7 @@ def _insert_document(
         tags=tags,
         content_type=content_type,
         metadata=metadata,
+        egress_level=egress_level,
     )
 
 
@@ -1638,10 +1656,11 @@ def _update_document(
     metadata: dict[str, Any],
     kind: str,
     vault_path: str,
-    body_changed: bool,
+    rebuild: bool,
+    egress_level: str,
     sensitivity: str = DEFAULT_SENSITIVITY,
 ) -> None:
-    """Update an existing ``documents`` row + (when body changed) re-chunk.
+    """Update the row and rebuild chunks on body or chunk-policy changes.
 
     Bumps ``updated_at``: editing a note in the vault and letting the watcher
     reconcile it is the single most common way a document actually changes.
@@ -1675,7 +1694,7 @@ def _update_document(
             document_id,
         ),
     )
-    if body_changed:
+    if rebuild:
         conn.execute("DELETE FROM chunks WHERE document_id = %s", (document_id,))
         _embed_and_insert_chunks(
             conn,
@@ -1686,6 +1705,7 @@ def _update_document(
             tags=tags,
             content_type=content_type,
             metadata=metadata,
+            egress_level=egress_level,
         )
     else:
         # Body unchanged but the parent doc's title / tags may have moved
@@ -1706,6 +1726,7 @@ def _embed_and_insert_chunks(
     tags: list[str],
     content_type: str,
     metadata: dict[str, Any],
+    egress_level: str = DEFAULT_SENSITIVITY,
 ) -> None:
     """Chunk + embed ``content`` and INSERT the resulting chunks.
 
@@ -1725,19 +1746,11 @@ def _embed_and_insert_chunks(
     chunks = chunk_for(content_type, content, metadata, embedder.count_tokens)
     if not chunks:
         return
-    # FTS-only backend (BRAIN_EMBEDDER=none / NullEmbedder): store NULL vectors
-    # rather than calling embed(), which raises. Duck-typed on
-    # ``produces_embeddings`` so the real backends — which never declare the
-    # flag — are untouched. Mirrors ``brain.ingest._embed_chunks``; without it
-    # the two write paths disagreed and `brain capture` died under the
-    # documented zero-Ollama setup, which is the first command a new user runs.
-    embeddings: list[list[float] | None]
-    if not getattr(embedder, "produces_embeddings", True):
-        embeddings = [None] * len(chunks)
-    else:
-        embeddings = list(
-            embedder.embed([c.content for c in chunks], input_type="document")
-        )
+    # Use ingest's local-only fallback for protected notes and FTS-only backends.
+    blocked, _ = _resolve_egress_veto(embedder, egress_level)
+    embeddings = _embed_chunks(
+        embedder, [c.content for c in chunks], hosted_egress_blocked=blocked,
+    )
     title_text, tags_text = _chunk_search_metadata(title, tags)
     for c, vec in zip(chunks, embeddings, strict=True):
         conn.execute(

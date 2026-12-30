@@ -32,17 +32,17 @@ def managed(
     fake_embedder: Any,
     ingested: dict[str, str],
     client: TestClient,
-) -> tuple[str, Path, str]:
+) -> tuple[str, Path, dict[str, Any]]:
     export_vault(test_db, vault_path=ui_vault)
     report = sync_vault(test_db, embedder=fake_embedder, vault_path=ui_vault)
     assert not report.errors
     (path,) = routes._mirror_files(ui_vault)
     url = "/api/notes/" + ingested["id"]
-    return url, path, client.get(url).json()["body_hash"]
+    return url, path, client.get(url).json()
 
 
-def _payload(token: str, kind: str = "mixed") -> dict[str, Any]:
-    result: dict[str, Any] = {"body_hash": token}
+def _payload(token: dict[str, Any], kind: str = "mixed") -> dict[str, Any]:
+    result = {key: token[key] for key in ("body_hash", "metadata_hash")}
     if kind in {"body", "mixed"}:
         result["body"] = "Synthetic browser revision"
     if kind in {"tags", "mixed"}:
@@ -56,7 +56,7 @@ def _payload(token: str, kind: str = "mixed") -> dict[str, Any]:
 @pytest.mark.parametrize("change", ["external", "metadata", "delete"])
 def test_precommit_conflict(
     client: TestClient,
-    managed: tuple[str, Path, str],
+    managed: tuple[str, Path, dict[str, Any]],
     change: str,
     kind: str,
     test_db: psycopg.Connection[Any],
@@ -83,7 +83,7 @@ def test_precommit_conflict(
 
 def test_hand_edit_import_is_intentional(
     client: TestClient,
-    managed: tuple[str, Path, str],
+    managed: tuple[str, Path, dict[str, Any]],
     fake_embedder: Any,
     ui_vault: Path,
     test_db: psycopg.Connection[Any],
@@ -96,7 +96,7 @@ def test_hand_edit_import_is_intentional(
     assert client.put(url, headers=HEADERS, json=_payload(token)).status_code == 409
     fresh = client.get(url).json()
     assert fresh["body"] == "Import this revision."
-    saved = client.put(url, headers=HEADERS, json=_payload(fresh["body_hash"]))
+    saved = client.put(url, headers=HEADERS, json=_payload(fresh))
     assert saved.status_code == 200, saved.text
     assert parse_frontmatter(path.read_text())[0]["extra"] == "manual"
 
@@ -104,7 +104,7 @@ def test_hand_edit_import_is_intentional(
 @pytest.mark.parametrize("kind", ["body", "tags", "mixed"])
 def test_failed_publication_blocks_restart_and_allows_reviewed_retry(
     client: TestClient,
-    managed: tuple[str, Path, str],
+    managed: tuple[str, Path, dict[str, Any]],
     fake_embedder: Any,
     ui_vault: Path,
     test_db: psycopg.Connection[Any],

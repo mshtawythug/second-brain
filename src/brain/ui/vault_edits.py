@@ -24,6 +24,7 @@ from ..tags import normalize_tags
 from ..vault.frontmatter import body_hash, dump_frontmatter, parse_frontmatter
 from ..vault.link_rewrite import rewrite_wiki_links
 from ..vault.sync import _coerce_tag_list, _normalized_body
+from . import edit_metadata
 from .errors import UiConflict, UiForbidden, UiNotFound
 
 
@@ -155,7 +156,8 @@ def private_source(
 
 
 def prepare(
-    conn: psycopg.Connection[Any], document_id: str, fields: dict[str, Any], body: str
+    conn: psycopg.Connection[Any], document_id: str, fields: dict[str, Any], body: str,
+    *, edit_body: bool,
 ) -> tuple[str, str]:
     """Apply sync's normalizations before the one guarded write."""
     tags = _coerce_tag_list(fields.get("tags"))
@@ -163,7 +165,8 @@ def prepare(
     if normalized != tags:
         fields["tags"] = normalized
     body = body.replace("\r\n", "\n").replace("\r", "\n")
-    body, _ = rewrite_wiki_links(body, document_id=document_id, conn=conn)
+    if edit_body and fields.get("content_type") != "code":
+        body, _ = rewrite_wiki_links(body, document_id=document_id, conn=conn)
     text = dump_frontmatter(fields, body)
     if "\0" in text:
         raise stale()
@@ -252,9 +255,16 @@ def verify_row(
     conn: psycopg.Connection[Any], document_id: str, relative: Path, level: str, text: str
 ) -> None:
     row = conn.execute(
-        "SELECT vault_path,kind,sensitivity,content_hash,content FROM documents WHERE id=%s",
+        "SELECT vault_path,kind,sensitivity,content_hash,content,title,tags,content_type "
+        "FROM documents WHERE id=%s",
         (document_id,),
     ).fetchone()
-    body = _normalized_body(parse_frontmatter(text)[1])
-    if row != (relative.as_posix(), "vault", level, body_hash(text), body):
+    fields, body = parse_frontmatter(text)
+    if not row or row[:5] != (
+        relative.as_posix(), "vault", level, body_hash(text), _normalized_body(body),
+    ):
+        raise sync_failed()
+    visible = edit_metadata.from_file(fields)
+    if (row[5] != visible["title"] or sorted(row[6] or []) != sorted(visible["tags"])
+            or row[7] != visible["content_type"]):
         raise sync_failed()

@@ -240,6 +240,7 @@ def test_body_hash_is_not_emitted(
     """A hash of withheld content is both useless and a weak oracle."""
     payload = withholding.get(f"/api/notes/{confidential_id}").json()
     assert "body_hash" not in payload
+    assert "metadata_hash" not in payload
 
 
 def test_headings_are_produced_at_all_for_this_body(
@@ -553,7 +554,8 @@ def _bypassing_search(conn: psycopg.Connection, **kwargs: Any) -> Any:
     refactor that forgets the filter, so the second layer is proven through the
     route rather than assumed.
     """
-    return hybrid_search(conn, **{**kwargs, "sensitivity": None})
+    kwargs["sensitivity"] = None
+    return hybrid_search(conn, **kwargs)
 
 
 @pytest.mark.parametrize(

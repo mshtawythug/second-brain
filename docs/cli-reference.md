@@ -1800,11 +1800,32 @@ and whether the server serves confidential bodies.
 On a writable loopback server, the Agent tab can draw on confidential
 documents, as `brain ask` does.
 
+**Edit note details.** On an editable note, choose **Edit** and expand
+**Note details**. Edit the title, content type or tags. Use one tag per
+line. Punctuation such as a comma belongs to the tag. Saving normalizes
+case and spacing and removes duplicates. For a vault note, the list
+replaces the existing tags. Clearing it removes all tags. For an ingested
+document, enter only additions. Existing tags stay in place.
+
+Use a nonempty title of up to 200 characters. Leave the content type
+blank to keep the current value. The exact value `code` selects code
+chunking. Switching into or out of that mode can rebuild chunks and
+embeddings even with no text change. During vault sync, a confidential
+or uncertain classification prevents hosted embedding. A warning about
+invalid sensitivity omits the raw value and file path.
+
+**Preview** preserves unsaved fields. Use **Edit** to return to them and
+**Save** to apply changes. If someone else changes the details, choose
+**Review changes** to compare the affected fields. **Keep my edits**
+updates the comparison version. It does not write anything. Review the
+result and choose **Save** separately. If the body also changed, copy
+your edits and reload the note before reconciling the two versions.
+
 **When another editor changes a note.** On returning to the window or
 the Notes tab, the browser checks the open note again. A clean note updates
 in place. If the disk copy changed while you were editing, keep typing,
 choose **Reload file** to discard your changes after confirmation, or
-choose **Replace on disk**. Replace checks the current file and asks for
+choose **Replace on disk** for text-only edits. Replace checks the current file and asks for
 confirmation before writing. Both Save and Replace use the text you had
 when you clicked. Later edits stay unsaved.
 
@@ -1816,7 +1837,21 @@ restart. If the watcher missed a move or sync failed, check the vault file
 and run `brain vault sync` before trying again. A running watcher cannot
 guarantee that the index is current.
 
-For API clients, send the latest `body_hash` from the note GET with your PUT.
+**HTTP clients.** Send the latest `body_hash` from the note GET with your PUT.
+A change to `title`, `tags` or `content_type` also requires the
+`metadata_hash` from that same GET, even when the body changes too.
+This is a compatibility change for metadata writers. Body-only updates
+still use just the body version. Before writing, check authorization.
+Read-only and withheld responses omit the metadata version. A vault file
+without a valid title opens read-only as “Invalid note title”. Repair the
+file and verify it before editing. A missing
+or malformed metadata version returns `400 missing_metadata_hash` or
+`400 invalid_metadata_hash`. Either stale version returns `409 stale_write`.
+Fetch the current note and compare the changes before a new submission.
+Do not retry by swapping in a new token. After success, fetch the note
+again to see its stored fields, including normalized tags. For a pending
+vault copy, follow [managed mirror recovery](#managed-mirror-recovery).
+
 The vault editor token now includes leading and trailing whitespace in the
 parsed body and normalizes line endings. Fetch a new token after upgrading
 to avoid `409 stale_write`. If a successful vault PUT returns `body`, use

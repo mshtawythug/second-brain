@@ -4,6 +4,7 @@
  * request that cannot go through `api()` (its body is raw bytes, not JSON), so
  * the fragment is still read, held and stripped in exactly one place. */
 
+import { recoveryText } from "/static/js/note_details.js";
 import { el } from "/static/js/dom.js";
 import { hasUnsavedDraft, state } from "/static/js/store.js";
 
@@ -116,7 +117,7 @@ function unsavedDraftBox() {
   box.readOnly = true;
   box.rows = 8;
   box.setAttribute("aria-label", "Your unsaved edit");
-  box.value = state.draftBody;
+  box.value = recoveryText();
   return box;
 }
 
