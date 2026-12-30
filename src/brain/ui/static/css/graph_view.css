@@ -223,6 +223,9 @@
   color: var(--ink-muted);
   font-size: 0.75rem;
 }
+.graph-tag-focus { display: flex; align-items: center; gap: var(--s-2); max-width: 100%; }
+.graph-tag-focus .picker { min-width: 0; width: min(13rem, 58vw); }
+.graph-tag-focus .picker-trigger { min-height: 2.75rem; }
 .graph-scope:empty, .graph-link-legend:empty { display: none; }
 .graph-legend-note { display: flex; align-items: center; gap: var(--s-2); color: var(--ink-muted); font-style: italic; }
 /* Its own mark, a struck-through ring ("off"), unlike any line or dot above it. */
@@ -555,44 +558,10 @@
    wrap below, instead of five icon buttons stranded on a row of their own. */
 @media (min-width: 781px) and (max-width: 1279px) {
   .graph-toolbar:has(.graph-tiers:not([hidden])) .graph-filters > * { order: 1; }
-  /* Plain has neither search nor Tier/Source filters. Keep its five control
-     groups together on tablets, with full-height targets and the tools last. */
-  .graph-toolbar:has(.graph-tags:not([hidden])) {
-    flex-wrap: nowrap;
-    column-gap: var(--s-2);
-    padding-inline: var(--s-2);
-  }
-  .graph-toolbar:has(.graph-tags:not([hidden])) .graph-group {
-    flex: none;
-    gap: 0;
-  }
-  .graph-toolbar:has(.graph-tags:not([hidden])) .graph-chip {
-    padding-inline: var(--s-1);
-  }
-  .graph-toolbar:has(.graph-tags:not([hidden])) .graph-switch {
-    flex-direction: column;
-    gap: 0;
-    text-align: center;
-    justify-content: center;
-  }
-}
-/* At the narrow end of the tablet range, Plain stacks the two group
-   labels above their chips so the controls stay on one row. */
-@media (min-width: 781px) and (max-width: 959px) {
-  .graph-toolbar:has(.graph-tags:not([hidden])) {
-    column-gap: var(--s-1);
-    padding-inline: var(--s-1);
-  }
-  .graph-toolbar:has(.graph-tags:not([hidden])) :is(.graph-links, .graph-tags):not([hidden]) {
-    display: grid;
-    grid-template-columns: repeat(3, max-content);
-  }
-  .graph-toolbar:has(.graph-tags:not([hidden])) .graph-group-label {
-    grid-column: 1 / -1;
-    text-align: center;
-  }
-  .graph-toolbar:has(.graph-tags:not([hidden])) .graph-chip {
-    padding-inline: 0.125rem;
+  .graph-toolbar:has(.graph-tags:not([hidden]))::after {
+    content: "";
+    flex-basis: 100%;
+    height: 0;
   }
 }
 /* >=1280 px: two deliberate rows (GS-00b design review of MINOR-A). Row 1 holds
@@ -600,8 +569,7 @@
    Colour by and the tools. Row 2 holds Tier and Source, the groups that grow with
    the corpus (every group on one row needs about 1,650 px with one source, and
    each source adds a chip). A zero-height break (the ::after, order 1, one row
-   gap on each side) starts row 2, only when Tier or Source is shown, so a view
-   without them (Plain) stays one row. Local's Depth leads row 2 (it pushed the
+   gap on each side) starts row 2 when Tier or Source is shown. Local's Depth leads row 2 (it pushed the
    tools to a third row at 1280-1390: design re-review MINOR-1). ≤780 px the
    wrapper is a flex box of its own, folded behind Filters, so none of this applies. */
 /* At narrow desktop widths, reserve space for wider system fonts and

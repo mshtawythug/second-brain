@@ -293,6 +293,20 @@ eq(shown("off", true).nodes.length, 32, "and shows them when it is on");
 ok(shown("all", false).nodes.some((n) => n.id === id(300)),
    "a note linked only by a tag counts as connected");
 
+const boundary = M.normalise({ nodes: Array.from({ length: 21 }, (_, i) =>
+  node(500 + i, { tags: i < 2 ? ["cap", "cap", "pair"] : ["cap"],
+    source: i === 20 ? "alt" : i === 19 ? null : "primary" })), edges: [] });
+const tagsFor = (tags, ...sources) => M.visible(boundary,
+  { tags, sources: new Set(sources), showUnconnected: false }, C.plain);
+eq(tagIds(tagsFor("small")), ["tag:pair"], "Small includes two distinct notes");
+eq(tagIds(tagsFor("small", "primary")), ["tag:cap", "tag:pair"], "Small includes filtered 20");
+eq(tagIds(tagsFor("all", "absent")), ["tag:cap"], "null source passes alone");
+const cap = (v) => v.nodes.find((n) => n.id === "tag:cap");
+eq(cap(tagsFor("all")).title, "#cap · 21", "distinct filtered count on hub");
+eq(cap(tagsFor("all", "primary")).title, "#cap", "20 is not a hub");
+eq(tagsFor("all").nodes.length, 23, "hiding spokes preserves tag-only notes");
+eq(tagIds(M.visible({nodes: [], edges: []}, {tags:"all"}, C.plain)), [], "no tags");
+
 /* ---- payload fields ---- */
 const meta = (p) => M.normalise({ nodes: [], edges: [], ...p }).meta;
 eq([meta({ derived_mode: "all", hidden_derived: 7 }).derivedMode,

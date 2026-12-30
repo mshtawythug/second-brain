@@ -23,7 +23,8 @@
  *
  * The layout universe is every node the mode can show (chips off, orphans on);
  * filters only change what is DRAWN, so a chip click moves nothing (§2.11b
- * row 43). The one exception is Plain's tag policy (GS-00): tag nodes and their
+ * row 43). Hubs above the tag cap stay outside the simulation.
+ * The one exception is Plain's tag policy (GS-00): tag nodes and their
  * edges are part of the layout, so the universe takes `filters.tags`, and the
  * tab re-lays out (keeping positions) when it changes. Colours are CSS custom properties read from the host and re-read on
  * a theme change. Titles reach the canvas through fillText and the tooltip
@@ -145,8 +146,14 @@ export function createGraphView(host, options = {}) {
 
   function buildUniverse(keepPositions) {
     const all = { tiers: new Set(), sources: new Set(), showUnconnected: true,
-      tags: s.filters ? s.filters.tags : undefined };
+      layout: true, tags: s.filters ? s.filters.tags : undefined };
     s.universe = M.visible(s.graph, all, s.config);
+    // Hubs are overlays. No charge, collision, degree or link force from them.
+    s.hubs = s.universe.nodes.filter((n) => n.hub);
+    if (s.hubs.length) {
+      s.universe.nodes = s.universe.nodes.filter((n) => !n.hub);
+      s.universe.edges = s.universe.edges.filter((e) => !e.collapsed);
+    }
     const deg = M.degree(s.universe);
     const now = Date.now();
     const old = keepPositions ? s.simNodes : new Map();
@@ -196,6 +203,17 @@ export function createGraphView(host, options = {}) {
       }
       if (ticks < M.PRESETTLE_TICKS) { requestAnimationFrame(step); return; }
       recentre();
+      // Stable positions outside the notes, including when a filtered hub
+      // becomes an ordinary tag. No force simulation restart on chip changes.
+      if (s.hubs.length) {
+        let radius = 0;
+        for (const n of s.simNodes.values()) radius = Math.max(radius, Math.hypot(n.x, n.y));
+        s.hubs.forEach((node, i) => {
+          const a = i * 2 * Math.PI / s.hubs.length;
+          s.simNodes.set(node.id, { id: node.id, node, r: 8,
+            x: (radius + 50) * Math.cos(a), y: (radius + 50) * Math.sin(a) });
+        });
+      }
       s.state = "ready";
       canvas.dataset.state = "ready";
       s.tree = null;
@@ -221,6 +239,7 @@ export function createGraphView(host, options = {}) {
   function applyFilters() {
     s.drawn = M.visible(s.graph, s.filters, s.config);
     s.drawnIds = new Set(s.drawn.nodes.map((n) => n.id));
+    if (s.selectedId && !s.drawnIds.has(s.selectedId)) s.selectedId = null;
     s.degree = M.degree(s.drawn);
     s.titles = new Map(s.drawn.nodes.map((n) => [n.id, n.title]));
     s.adj = M.adjacency(s.drawn);
@@ -435,8 +454,11 @@ export function createGraphView(host, options = {}) {
     const batches = new Map();
     const drawnAlpha = new Map();
     s.edgeAlpha = drawnAlpha;
-    const drawnEdges = s.drawn.edges.length;
-    for (const e of s.drawn.edges) {
+    const focus = activeFocus();
+    const edges = s.hubs.length
+      ? s.drawn.edges.filter((e) => !e.collapsed || e.dst === focus) : s.drawn.edges;
+    const drawnEdges = edges.length;
+    for (const e of edges) {
       const a = s.simNodes.get(e.src); const b = s.simNodes.get(e.dst);
       if (!a || !b) continue;
       const style = M.edgeLook(e, s.config, drawnEdges, edgeLit(e));
@@ -564,7 +586,7 @@ export function createGraphView(host, options = {}) {
     if (!n) return;
     const w = toWorld(sx, sy);
     n.fx = w.x; n.fy = w.y;
-    if (REDUCED.matches) {
+    if (REDUCED.matches || n.node.hub) {
       n.x = w.x; n.y = w.y; s.tree = null; requestDraw(); return;
     }
     if (phase === "start") s.sim.alphaTarget(DRAG_ALPHA_TARGET).restart();
@@ -586,6 +608,7 @@ export function createGraphView(host, options = {}) {
     drag: dragTo,
     open: (id) => { if (options.onOpen) options.onOpen(id); },
     select: (id) => {
+      if (s.config.plain) s.focusedId = null;
       s.selectedId = id;
       showTooltip(id);
       if (options.onSelect) options.onSelect(id);
@@ -616,6 +639,12 @@ export function createGraphView(host, options = {}) {
   }
 
   function keyboard(action) {
+    if (action.type === "clear-focus") {
+      if (!s.focusedId && !s.selectedId) return false;
+      s.focusedId = null; s.selectedId = null; showTooltip(null); requestDraw();
+      if (options.onClear) options.onClear();
+      return true;
+    }
     if (s.state !== "ready" || !s.drawn.nodes.length) return false;
     const start = s.focusedId || (s.drawnIds.has(s.rootId) ? s.rootId : null);
     if (action.type === "move") {
@@ -638,11 +667,6 @@ export function createGraphView(host, options = {}) {
     }
     if (action.type === "zoom") { zoomAt(action.factor, s.w / 2, s.h / 2, true); return true; }
     if (action.type === "fit") { fit(); return true; }
-    if (action.type === "clear-focus") {
-      if (!s.focusedId && !s.selectedId) return false;
-      s.focusedId = null; s.selectedId = null; showTooltip(null); requestDraw();
-      return true;
-    }
     return false;
   }
 
@@ -680,7 +704,9 @@ export function createGraphView(host, options = {}) {
       requestDraw();
     },
     focusNode(id, { zoom = null } = {}) {
-      if (!s.simNodes.has(id)) return;
+      // The picker is usable during layout. Hubs get their coordinates at
+      // the end of pre-settle, but the first frame must honour this choice.
+      if (!s.drawnIds.has(id)) return;
       s.focusedId = id;
       centreOn(id, zoom === null ? s.cam.k : zoom);
       requestDraw();
@@ -748,6 +774,7 @@ export function createGraphView(host, options = {}) {
     return {
       charge: f("charge").strength()(node),
       centre: f("center").strength(),
+      linkCount: links.length,
       linkDistance: links.length ? f("link").distance()(links[0]) : null,
       collideIterations: f("collide").iterations(),
       collideRadius: f("collide").radius()(node) === node.r,

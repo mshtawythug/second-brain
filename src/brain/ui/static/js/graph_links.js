@@ -35,9 +35,11 @@ export function linkLegend(legend, graph, shown, choice) {
       legend.append(note);
     }
   }
-  // Tags can only be added in Plain, which has no source or tier filters.
-  const removed = graph.edges.length - shown.edges.length;
+  const memberships = shown.edges.filter((e) => e.kind === "tag").length;
+  const removed = graph.edges.length - (shown.edges.length - memberships);
   if (removed > 0) legend.append(el("span", "graph-filter-count", `${links(removed)} filtered out`));
+  if (memberships) legend.append(el("span", "graph-tag-count",
+    `${count(memberships)} tag membership${memberships === 1 ? "" : "s"}`));
 }
 
 export function scopeText(graph, workbench) {
