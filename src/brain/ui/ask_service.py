@@ -352,7 +352,9 @@ def _ask_and_record(
             # answer, even on servers which otherwise serve confidential bodies.
             from ..latest_call import UNVERIFIED
 
-            result = replace(result, answer=UNVERIFIED, citations=[], call_status="unverified")
+            result = replace(
+                result, answer=UNVERIFIED, citations=[], call_status="unverified", incomplete=False,
+            )
         result = recheck_direct_sources(conn, result)
         # The last cancel point: nothing has been recorded yet (A4).
         handle.check_cancelled()
@@ -395,10 +397,14 @@ def _payload(
         }
         for citation in payload["citations"]
     ]
-    if (result.direct_source_ids or not result.used_chat) and not result.call_status:
+    if result.incomplete or (
+        (result.direct_source_ids or not result.used_chat) and not result.call_status
+    ):
         payload["meeting_evidence"] = True
         if result.action_items:
             payload["action_items"] = True
+            if result.meeting_suggestions:
+                payload["meeting_suggestions"] = True
             payload["incomplete"] = result.incomplete
         payload["used_chat"] = result.used_chat
     payload["elapsed_ms"] = elapsed_ms

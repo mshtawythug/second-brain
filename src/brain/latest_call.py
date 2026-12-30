@@ -125,4 +125,6 @@ def latest_call(
     from .meeting_intent import MeetingQuery
 
     status, events = select_events(conn, MeetingQuery("date", person=target), checkpoint)
+    if status == "incomplete":
+        return "unverified", None
     return status, events[0][0] if events else None

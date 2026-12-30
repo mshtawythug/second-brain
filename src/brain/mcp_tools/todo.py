@@ -21,19 +21,23 @@ def brain_todo(
     include_closed: bool = False,
     since_days: int | None = None,
     limit: int = 20,
+    include_suggestions: bool = False,
 ) -> dict[str, Any]:
-    """List recorded Krisp checklist items, newest notes first. Read-only.
+    """List published manual and Krisp checklist items, newest notes first. Read-only.
 
     Open tasks by default. Set include_closed for completed tasks too. since_days
     (1–36500) filters by ingestion time. limit is 1–50 subject to the server row cap.
     Only published, normal-sensitivity notes qualify. Each item links to its action
     note by document_id and includes document_title, ingested_at, state and text.
+    include_suggestions adds a separate suggestions list of meeting bullets
+    with unknown completion from Action Items sections, state "unknown". Each list has
+    its own limit. Checklist text takes precedence over repeated suggestions.
     incomplete means more results may exist, a note was skipped or text was clipped.
     """
     ctx = _CONTEXT.get()
     state = ctx.get_state()
     try:
-        validate_options(include_closed, since_days, limit)
+        validate_options(include_closed, since_days, limit, include_suggestions)
         check_ceiling(limit, ceiling=state.cfg.mcp_rows_max_limit, param="limit")
     except (ValueError, PayloadCeilingExceeded) as exc:
         raise ctx.error(INVALID_PARAMS, str(exc)) from None
@@ -48,6 +52,7 @@ def brain_todo(
                 since_days=since_days,
                 limit=limit,
                 checkpoint=checkpoint,
+                include_suggestions=include_suggestions,
             )
     except AskTimedOut:
         raise ctx.error(INTERNAL_ERROR, "brain_todo passed this server's call deadline") from None
@@ -63,7 +68,13 @@ def brain_todo(
         }
         for row in rows
     ]
-    return {"items": items, "incomplete": incomplete}
+    result: dict[str, Any] = {
+        "items": [item for item in items if item["state"] != "unknown"],
+        "incomplete": incomplete,
+    }
+    if include_suggestions:
+        result["suggestions"] = [item for item in items if item["state"] == "unknown"]
+    return result
 
 
 def register(app: MCPServerProtocol, ctx: ToolContext) -> None:

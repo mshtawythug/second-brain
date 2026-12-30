@@ -4393,46 +4393,43 @@ def rate(
 
 @app.command()
 def todo(
-    source: str = typer.Option(
-        "krisp", "--source", callback=_validate_source_choice,
-        help="Filter to one source kind. Today only 'krisp' is supported.",
+    source: str | None = typer.Option(
+        None, "--source", callback=_validate_source_choice,
+        help="Filter by source. Defaults to manual and Krisp checklists.",
     ),
     since: str | None = typer.Option(
         None, "--since",
         help="Lookback window; a bare number is DAYS. Suffixes: 7d / 24h / 90m.",
     ),
-    closed: bool = typer.Option(
-        False, "--closed",
-        help="Include closed [x] items (default: open only).",
+    closed: bool = typer.Option(False, "--closed", help="Include closed [x] items."),
+    suggestions: bool = typer.Option(
+        False, "--include-suggestions", help="Also list meeting bullets with unknown completion.",
     ),
-    limit: int = typer.Option(50, "--limit", "-n", min=1),
+    limit: int = typer.Option(50, "--limit", "-n", min=1, max=500),
     json_output: bool = typer.Option(
         False, "--json", help="Emit machine-readable JSON instead of the table."
     ),
 ) -> None:
-    """List action items parsed from ``krisp_action_items`` documents.
+    """List published checklist items. Checklist and suggestion lists each use --limit.
 
-    Walks every ``content_type='krisp_action_items'`` doc, parses each
-    body for ``- [ ]`` / ``- [x]`` lines, and prints one row per parsed
-    item. Default: open items only (use ``--closed`` to include done).
-    JSON output is a flat list of ``{document_id, document_title,
-    ingested_at, state, text}`` dicts.
+    Open by default. JSON rows contain document_id, document_title, ingested_at,
+    state (open, done or unknown) and text. The lookback uses ingestion time.
     """
-    from .todo import iter_action_item_docs
+    from .action_lookup import MAX_DAYS, RecordedAction, find_actions
 
     cfg = Config.load()
     since_days = None if since is None else since_window(since, unit="days")
-    rows = []
-    with connect(cfg.database_url) as conn:
-        for row in iter_action_item_docs(
-            conn,
-            source_kind=source,
-            since_days=since_days,
-            include_closed=closed,
-        ):
-            rows.append(row)
-            if len(rows) >= limit:
-                break
+    if since_days is not None and since_days > MAX_DAYS:
+        raise typer.BadParameter(f"must be at most {MAX_DAYS} days", param_hint="--since")
+    rows: list[RecordedAction] = []
+    if since_days != 0:
+        with connect(cfg.database_url) as conn:
+            rows, partial = find_actions(
+                conn, source_kind=source, since_days=since_days, limit=limit,
+                include_closed=closed, include_suggestions=suggestions,
+            )
+        if partial:
+            typer.echo("Partial results. Some notes or items exceeded the limits.", err=True)
     if json_output:
         emit_json(
             [
@@ -4454,7 +4451,7 @@ def todo(
         return
     for r in rows:
         date_str = r.ingested_at.date().isoformat() if r.ingested_at else "(no date)"
-        marker = "[done]" if r.state == "done" else "[open]"
+        marker = f"[{r.state}]"
         typer.echo(
             f"{marker:<7} {r.document_id[:8]}  {date_str}  {r.text}"
         )

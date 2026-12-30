@@ -498,3 +498,62 @@ def test_ui_hides_transcript_returned_to_draft_after_retrieval(
     result = client.get(f"/api/jobs/{req.json()['id']}").json()["result"]
     assert result["call_status"] == "unverified" and not result["citations"]
     assert doc not in json.dumps(result) and "2026" not in result["answer"]
+
+
+def test_undated_global_transcript_candidates_and_list(test_db: DB) -> None:
+    _seed(test_db, None, topic="Undated")
+    newest = {_seed(test_db, "2025-02-03", topic=f"ZRX {idx} [99]") for idx in range(4)}
+    older = _seed(test_db, "2025-02-01")
+    for question, expected in [
+        ("When was the last transcript from?", newest),
+        ("When was the earliest transcript?", {older}),
+        ("List my last 5 meetings", newest | {older}),
+    ]:
+        result = _ask(test_db, question, quick=True)
+        assert result.incomplete and result.call_status == "unverified"
+        assert result.to_dict()["incomplete"]
+        assert "missing" in result.answer and "order" in result.answer
+        assert "Undated" not in result.answer and "[99]" not in result.answer
+        assert set(result.direct_source_ids) == expected
+        assert {item.document_id for item in result.citations} == expected
+    assert not _ask(test_db, QUESTION).citations
+
+
+def test_ui_undated_matches_show_incomplete_even_without_candidates(
+    test_db: DB, tmp_path: Path,
+) -> None:
+    _seed(test_db, None)
+    ctx = _ctx(test_db, tmp_path, _SchemaChat())
+    client = TestClient(create_app(ctx), base_url=ORIGIN)
+    for count in (0, 1):
+        if count:
+            _seed(test_db, "2025-03-09")
+        req = client.post("/api/ask", headers=WRITE_HEADERS, json={
+            "question": "List my last 5 meetings",
+        })
+        assert ctx.jobs and ctx.jobs.run_next()
+        result = client.get(f"/api/jobs/{req.json()['id']}").json()["result"]
+        assert result["incomplete"] and result["meeting_evidence"]
+        assert result["call_status"] == "unverified" and not result["used_chat"]
+        assert len(result["citations"]) == count and "missing" in result["answer"]
+
+
+def test_ui_manual_open_tasks_and_unknown_meeting_suggestions(test_db: DB, tmp_path: Path) -> None:
+    from tests.test_mcp_todo import _seed as seed_tasks
+
+    note = seed_tasks(test_db, "- [ ] Schedule review", kind="manual", content_type="markdown")
+    call = seed_tasks(test_db, "## Action Items\n- Draft summary", content_type="transcript")
+    ctx = _ctx(test_db, tmp_path, _SchemaChat())
+    client = TestClient(create_app(ctx), base_url=ORIGIN)
+    for question, doc, source, line in [
+        ("What are my open action items?", note, "manual", "Open · Schedule review [1]"),
+        ("List meeting action items", call, "krisp", "Unknown · Draft summary [1]"),
+    ]:
+        req = client.post("/api/ask", headers=WRITE_HEADERS, json={"question": question})
+        assert ctx.jobs and ctx.jobs.run_next()
+        result = client.get(f"/api/jobs/{req.json()['id']}").json()["result"]
+        assert line in result["answer"] and result["action_items"] and not result["used_chat"]
+        assert result.get("meeting_suggestions", False) == (doc == call)
+        (citation,) = result["citations"]
+        assert citation["document_id"] == doc and citation["source_kind"] == source
+        assert citation["sensitivity"] == "normal"

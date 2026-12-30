@@ -3130,9 +3130,9 @@ def brain_ask(
     first. Questions have a 2,000 character limit and prior answers 8,000. Earlier
     answers are context only. Supply no history with no_loop=true.
 
-    Supported meeting questions use normal Krisp transcripts ordered by event date.
-    Date lookups skip chat. Check call_status (verified, ambiguous or unverified)
-    before relaying a date. Meeting summaries cite selected passages.
+    Dates use normal Krisp transcripts without chat. Check call_status (verified,
+    ambiguous or unverified). With incomplete=true, relay the warning and treat
+    cited dates as examples only. Meeting summaries cite selected passages.
 
     Other questions use hybrid search and local Ollama synthesis. no_loop skips
     planning and reflection. max_iterations defaults to cfg.ask_max_iterations.

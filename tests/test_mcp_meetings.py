@@ -122,3 +122,30 @@ def test_no_arbitrary_winner_or_candidate_disclosure(
     _seed(test_db, "2025-01-02", speaker="Quill Forest")
     assert meetings.brain_meetings() == {"status": "unverified", "meetings": []}
     assert meetings.brain_meetings(person="Quill") == {"status": "ambiguous", "meetings": []}
+
+
+def test_undated_matches_allow_dated_examples_without_asserting_order(
+    test_db: DB, server: mcp_server._State, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(mcp_server, "connect", lambda _: nullcontext(test_db))
+    a = _seed(test_db, "2025-01-02", topic="Alpha")
+    b = _seed(test_db, "2025-01-02", topic="Beta")
+    c = _seed(test_db, "2025-01-01")
+    _seed(test_db, None, topic="Undated")
+    _seed(test_db, "invalid", topic="Invalid")
+    for limit in (1, 2, 5):
+        data = meetings.brain_meetings(limit=limit)
+        assert data["status"] == "unverified" and data["incomplete"]
+        assert "missing" in data["warning"] and "order" in data["warning"]
+        assert "Undated" not in json.dumps(data) and "Invalid" not in json.dumps(data)
+        ids = [row["document_id"] for row in data["meetings"]]
+        assert len(ids) == min(limit, 3)
+        assert set(ids[:2]) <= {a, b}
+        if limit == 5:
+            assert ids[-1] == c
+    assert meetings.brain_meetings(topic="Alpha")["status"] == "verified"
+    assert meetings.brain_meetings(person="Quill") == {"status": "unverified", "meetings": []}
+    _seed(test_db, None, speaker="Quill Forest")
+    assert meetings.brain_meetings(person="Quill", limit=3) == {
+        "status": "ambiguous", "meetings": [],
+    }

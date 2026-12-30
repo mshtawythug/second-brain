@@ -6,6 +6,7 @@ live Ollama.
 """
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -367,3 +368,29 @@ def test_mcp_ask_rechecks_uncited_inputs_before_logging(
     monkeypatch.setattr(mcp_server, "record_interaction", lambda *a, **kw: pytest.fail("logged"))
     payload = mcp_server.brain_ask("Compare the last two meetings")
     assert not payload["citations"] and "Sensitive" not in payload["answer"]
+
+
+def test_undated_follow_up_in_mcp_and_cli(
+    ask_state: mcp_server._State, test_db: psycopg.Connection[Any],
+    patch_embedder: Callable[[object], None], fake_embedder: object,
+) -> None:
+    from typer.testing import CliRunner
+
+    from brain import cli
+    from tests.test_ask_latest_call import _seed
+
+    _seed(test_db, None)
+    doc = _seed(test_db, "2026-02-01")
+    test_db.commit()
+    question = "When was the last transcript from?"
+    payload = mcp_server.brain_ask(
+        question=question,
+        history=[{"question": "List my last 5 meetings", "answer": "2026-05-05"}],
+    )
+    patch_embedder(fake_embedder)
+    cli_result = CliRunner().invoke(cli.app, ["ask", question, "--no-loop", "--json"])
+    assert cli_result.exit_code == 0, cli_result.output
+    for data in (payload, json.loads(cli_result.output)):
+        assert data["call_status"] == "unverified" and data["incomplete"]
+        assert data["citations"][0]["document_id"] == doc
+        assert "missing" in data["answer"] and "2026-05-05" not in data["answer"]

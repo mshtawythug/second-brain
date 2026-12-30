@@ -700,13 +700,15 @@ def test_no_evidence_never_looks_or_sounds_like_a_cited_answer(
     ([citation(1, DOC_ID, source_kind="krisp", sensitivity=None)], "Withheld"),
     ([citation(1, DOC_ID, source_kind="krisp", sensitivity="confidential")], "Withheld"),
 ])
+@pytest.mark.parametrize("partial", [False, True])
 def test_a_malformed_call_reply_cannot_claim_a_date_or_reveal_a_withheld_source(
-    ask_harness: AskHarness, monkeypatch: pytest.MonkeyPatch,
+    ask_harness: AskHarness, monkeypatch: pytest.MonkeyPatch, partial: bool,
     citations: list[dict[str, Any] | None], expected: str,
 ) -> None:
     # Defend the presentation even when the server sent inconsistent fields.
-    payload = result(call_status="verified", answer="Claim on 2026-04-12 [1].",
-                     citations=citations, sub_queries=[])
+    payload = result(call_status="unverified" if partial else "verified",
+                     answer="Claim on 2026-04-12 [1].", incomplete=partial,
+                     meeting_evidence=partial, citations=citations, sub_queries=[])
     monkeypatch.setitem(SCRIPTS, "broken", [Frame("succeeded", [], payload, cancellable=False)])
     ask_harness.open_tab()
     ask_harness.ask("broken")
@@ -739,7 +741,7 @@ def test_agent_examples_fill_editable_questions_and_open_tasks(
     page.set_viewport_size({"width": 375, "height": 812})
     payload = result(answer="Open · Send the draft [1].", action_items=True,
                      meeting_evidence=True, used_chat=False,
-                     citations=[citation(1, DOC_ID, source_kind="krisp")])
+                     citations=[citation(1, DOC_ID, source_kind="manual")])
     monkeypatch.setitem(SCRIPTS, "tasks", [Frame("succeeded", [], payload, cancellable=False)])
     ask_harness.open_tab()
     for label, question in [
@@ -840,3 +842,34 @@ def test_meeting_shortcuts_reuse_history_and_mode_without_auto_submit(
         "mode": "auto", "no_loop": False,
         "history": [{"question": ask_harness.fake.asks[0]["question"], "answer": answer}],
     }
+
+
+def test_incomplete_transcripts_show_dated_examples_without_a_winner(
+    ask_harness: AskHarness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    payload = result(answer="Some dates are missing. Example [1].", call_status="unverified",
+                     meeting_evidence=True, used_chat=False, incomplete=True,
+                     citations=[citation(1, DOC_ID, source_kind="krisp")])
+    monkeypatch.setitem(SCRIPTS, "partial", [Frame("succeeded", [], payload, cancellable=False)])
+    ask_harness.open_tab()
+    ask_harness.ask("partial", words="When was the last transcript?")
+    turn = ask_harness.settled()
+    assert turn.locator(".turn-state").text_content() == "Partial results"
+    assert turn.locator(".turn-answer a").get_attribute("href") == f"/?id={DOC_ID}"
+    assert turn.locator(".turn-suggestion").count() == 0
+    _assert_announcement(ask_harness, "Agent: meeting dates incomplete.")
+
+
+def test_unknown_suggestions_are_linked_separately_from_open_tasks(
+    ask_harness: AskHarness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    payload = result(answer="Unknown · Draft summary [1].", action_items=True,
+                     meeting_suggestions=True, meeting_evidence=True, used_chat=False,
+                     citations=[citation(1, DOC_ID, source_kind="krisp")])
+    monkeypatch.setitem(SCRIPTS, "ideas", [Frame("succeeded", [], payload, cancellable=False)])
+    ask_harness.open_tab()
+    ask_harness.ask("ideas", words="List meeting action items")
+    turn = ask_harness.settled()
+    assert turn.locator(".turn-state").text_content() == "Meeting suggestions"
+    assert turn.locator(".turn-answer a").get_attribute("href") == f"/?id={DOC_ID}"
+    assert turn.locator(".turn-suggestion").count() == 0

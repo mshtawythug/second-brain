@@ -1454,29 +1454,33 @@ execute, then exits without contacting MCP itself.
 ## brain todo
 
 ```bash
-brain todo                          # every open action item
-brain todo --since 30               # from action-item docs ingested in the last 30 days
+brain todo                          # open checkboxes across all owners
+brain todo --since 30               # notes ingested in the past 30 days
+brain todo --source manual          # only eligible manual notes
 brain todo --closed                 # include checked-off items
+brain todo --include-suggestions    # also show meeting bullets with unknown status
 brain todo --limit 100 --json
 ```
 
-`brain todo` reads the `content_type='krisp_action_items'` documents that
-`brain enrich --krisp-action-items` produces (stored separately from the meeting
-transcript), parses `- [ ]` / `- [x]` checklist lines out of each body, and
-prints one row per item — so you see what you owe without opening N transcripts.
-Default is open items only.
+The default scan includes published, normal-sensitivity manual notes with types
+`markdown`, `meeting-prep` and `note`, plus Krisp `krisp_action_items` documents.
+Top-level checklist bullets such as `- [ ]` and `- [x]` count. Code blocks,
+quoted passages and marked examples are skipped. The newest ingested copy of
+a repeated task determines its state. To mark an item done, edit the source
+checklist with `brain edit <id-prefix>` and change `- [ ]` to `- [x]`.
 
-`--since` takes a bare number as **days** (suffixes `7d` / `24h` / `90m` also
-work) and filters on `documents.ingested_at`, not the meeting date: a call from
-six months ago that you ingested yesterday still shows under `--since 7`.
-`--source` is checked against the known source kinds and exits 2 on any other
-value. Only `krisp` produces action-item documents today. `--json` emits a flat list of `{document_id, document_title,
-ingested_at, state, text}`.
+`--include-suggestions` adds bullets from Krisp transcript **Action Items**
+sections. Their state is `unknown`. Explicit checklist items take precedence.
+`--limit` applies separately to checklist items and suggestions, defaults to 50
+and accepts 1 through 500. `--source` accepts known source kinds. Only `manual`
+and `krisp` have eligible items. An unknown source exits with code 2.
 
-There is no `brain todo close`. To check an item off, edit the source
-action-item document (`brain edit <id-prefix>`) and change `- [ ]` to `- [x]`;
-the next run reflects it. Agents drive this through the `brain-todo`
-[skill](agent-skills.md).
+`--since` filters by ingestion time. Bare numbers are days and suffixes such
+as `7d`, `24h` and `90m` are accepted. The maximum is 36,500 days.
+Each scan checks up to 256 documents and skips oversized bodies above 32 KiB
+for checklists or 256 KiB for transcripts. Watch stderr for partial results
+when notes are skipped or output is clipped. `--json` emits a flat list with
+`document_id`, `document_title`, `ingested_at`, `state` and `text`.
 
 ## brain rate
 
@@ -2418,11 +2422,26 @@ duplicates). The default minimum blended score is **0.60**
 
 ### brain ask
 
-**Latest recorded call.** In the default hybrid mode, a direct question
-about the last or most recent call or meeting with a named participant
-uses a transcript lookup. This also works with `--no-loop`. Supply the
-name or email in the question itself, even in a follow-up. Graph modes
-and questions that rely on pronouns use the ordinary answer flow.
+**Recorded meetings and tasks.** Supported date, list and task questions use
+direct evidence in every available mode, including with `--no-loop`. Each CLI
+invocation stands alone, so include the name or topic in the question.
+
+```bash
+brain ask "When was the last transcript from?" --json
+brain ask "List my last 5 meetings"
+brain ask "What are my open action items?"
+brain ask "List meeting action items"
+```
+
+The open task question finds recorded checkboxes for all owners. The meeting
+action question shows suggestions whose completion is unknown. Both link to
+the source documents. See [brain todo](#brain-todo) for filters.
+
+If matching transcripts lack usable dates, lists and date lookups without a
+named person can show dated examples with a warning. A date query can show up
+to five examples from the same day. In JSON, `incomplete: true` together with
+`call_status: "unverified"` means no first or last meeting has been established.
+Named date questions still require a unique result.
 
 The lookup compares recording dates across eligible, nonempty Krisp
 transcripts with normal sensitivity, excluding drafts. A first name must

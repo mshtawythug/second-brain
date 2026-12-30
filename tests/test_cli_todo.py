@@ -179,3 +179,20 @@ def test_brain_todo_unknown_source_exits_2(monkeypatch: pytest.MonkeyPatch) -> N
     assert result.exit_code == 2, result.output
     assert "unknown source 'bogus'" in result.output
     assert "krisp" in result.output  # the accepted set is named
+
+
+def test_cli_todo_across_sources_with_optional_suggestions(
+    test_db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.test_mcp_todo import _seed
+
+    monkeypatch.setenv("DATABASE_URL", TEST_DATABASE_URL)
+    _seed(test_db, "- [ ] Ship", kind="manual", content_type="markdown")
+    _seed(test_db, "### Action Items\n- Review", content_type="transcript")
+    runner = CliRunner()
+    default = runner.invoke(app, ["todo", "--json"])
+    assert default.exit_code == 0 and [r["text"] for r in json.loads(default.stdout)] == ["Ship"]
+    filtered = runner.invoke(app, ["todo", "--json", "--source", "krisp", "--include-suggestions"])
+    assert filtered.exit_code == 0
+    (row,) = json.loads(filtered.stdout)
+    assert row["state"] == "unknown" and row["text"] == "Review"

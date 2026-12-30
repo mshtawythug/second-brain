@@ -174,10 +174,16 @@ export function visibleResult(result) {
   if (result.call_status === "verified" && sources.length === 1 && source?.ref === 1
       && source.source_kind === "krisp" && linkableId(source)
       && result.answer.includes("[1]")) return result;
-  if (["ambiguous", "unverified"].includes(result.call_status) && !refs.length) {
+  if (result.call_status === "unverified" && result.incomplete === true) {
+    const markers = result.answer.match(/\[\d+\]/g) || [];
+    if (result.meeting_evidence === true && Array.isArray(result.citations)
+        && markers.length === sources.length && sources.every((ref, index) =>
+          ref?.ref === index + 1 && ref.source_kind === "krisp" && linkableId(ref)
+          && markers[index] === `[${index + 1}]`)) return result;
+  } else if (["ambiguous", "unverified"].includes(result.call_status) && !refs.length) {
     return { ...result, citations: [] };
   }
-  return { ...result, call_status: "unverified", citations: [], sub_queries: [],
+  return { ...result, call_status: "unverified", incomplete: false, citations: [], sub_queries: [],
     answer: "I couldn’t verify the call from the source provided." };
 }
 
@@ -195,12 +201,18 @@ function answerStatus(result) {
   if (result.call_status === "verified" && cited) {
     return { label: "Call found", message: "Agent: dated transcript found.", supported: true };
   }
+  if (result.call_status === "unverified" && result.incomplete && result.meeting_evidence) {
+    return { label: "Partial results", message: "Agent: meeting dates incomplete." };
+  }
   if (result.call_status) {
     return { label: "Unverified", message: "Agent: no call could be verified." };
   }
   if (result.action_items) {
     if (result.incomplete) {
       return { label: "Partial results", message: "Agent: task results incomplete.", supported: cited };
+    }
+    if (result.meeting_suggestions && cited) {
+      return { label: "Meeting suggestions", message: "Agent: completion status unknown." };
     }
     return { label: cited ? "Recorded tasks" : "No matches",
       message: "Agent: task search complete.", supported: cited };

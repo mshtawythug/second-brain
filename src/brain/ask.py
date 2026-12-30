@@ -149,6 +149,7 @@ class AskResult:
     used_chat: bool = True
     action_items: bool = False
     incomplete: bool = False
+    meeting_suggestions: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         """JSON projection shared by the CLI ``--json`` output and the MCP tool."""
@@ -161,6 +162,7 @@ class AskResult:
             "session_id": self.session_id,
             **fallback_json(self.retrieval_fallback),
             **({"call_status": self.call_status} if self.call_status else {}),
+            **({"incomplete": True} if self.incomplete else {}),
         }
 
 
@@ -179,6 +181,7 @@ def recheck_direct_sources(conn: psycopg.Connection[Any], result: AskResult) -> 
     return replace(
         result, answer="The selected notes are no longer available. Please ask again.",
         citations=[], direct_source_ids=(), call_status="unverified", sub_queries=[],
+        incomplete=False,
     )
 
 

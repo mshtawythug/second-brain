@@ -15,7 +15,7 @@ from .ask import HYBRID_MODE, AskResult, ChatJson, Citation, OnStep, _step
 from .ask_history import AskTurn
 from .citations import strip_dangling_citations
 from .latest_call import AMBIGUOUS, UNVERIFIED
-from .meeting_answer import answer_meetings
+from .meeting_answer import answer_meetings, meeting_list
 from .meeting_evidence import find_meetings
 from .meeting_intent import resolve_intent
 
@@ -25,7 +25,8 @@ if TYPE_CHECKING:
 
 _TASKS = re.compile(
     r"(?:what are|list|show(?: me)?|find|give me) (?:my |our |the )?"
-    r"(?P<state>open |pending |outstanding |all )?(?:tasks|action items|todos|to-dos)"
+    r"(?:(?P<state>open |pending |outstanding |all )?(?:tasks|action items|todos|to-dos)"
+    r"|(?P<suggestions>meeting (?:action items|suggestions|tasks)))"
     r"(?: (?:from |in )?the (?:past|last) (?P<days>[1-9]\d{0,3}) days)?[?.]?",
     re.I,
 )
@@ -37,15 +38,20 @@ def _task_result(
     on_step: OnStep | None,
 ) -> AskResult:
     _step(on_step, "retrieve", 1)
+    suggestions = bool(match["suggestions"])
     rows, partial = find_actions(
         conn,
         include_closed=(match["state"] or "").lower() == "all ",
         since_days=int(match["days"]) if match["days"] else None,
         limit=10,
+        include_suggestions=suggestions,
         checkpoint=lambda: _step(on_step, "retrieve", 1),
     )
     _step(on_step, "synthesize", 1)
     scope = "Recorded tasks for all owners, including unassigned items."
+    if suggestions:
+        rows = [row for row in rows if row.state == "unknown"]
+        scope = "Meeting suggestions for all owners. Completion status is unknown."
     if match["days"]:
         scope += f" Limited to notes ingested in the past {match['days']} days."
     else:
@@ -57,7 +63,7 @@ def _task_result(
     for ref, row in enumerate(rows, 1):
         text = strip_dangling_citations(row.text, 0)
         lines.append(f"{row.state.capitalize()} · {text} [{ref}]")
-        citations.append(Citation(ref, row.document_id, row.document_title, "krisp", text))
+        citations.append(Citation(ref, row.document_id, row.document_title, row.source_kind, text))
     if partial:
         lines.append("Partial results. Some notes or items exceeded the display limits.")
     return AskResult(
@@ -69,6 +75,7 @@ def _task_result(
         session_id=uuid.uuid4().hex,
         used_chat=False,
         action_items=True,
+        meeting_suggestions=suggestions,
         direct_source_ids=tuple(dict.fromkeys(row.document_id for row in rows)),
         incomplete=partial,
     )
@@ -96,8 +103,16 @@ def direct_result(
         assert tasks is not None
         return _task_result(conn, tasks, on_step)
     _step(on_step, "retrieve", 1)
-    status, meetings = find_meetings(conn, query, lambda: _step(on_step, "retrieve", 1))
+    status, meetings = find_meetings(
+        conn, query, lambda: _step(on_step, "retrieve", 1), expand_examples=True,
+    )
     _step(on_step, "synthesize", 1)
+    if status == "incomplete":
+        return replace(
+            meeting_list(meetings, incomplete=True),
+            direct_source_ids=tuple(m.document_id for m in meetings),
+            used_chat=False, incomplete=True, call_status="unverified",
+        )
     if status != "verified" or not meetings:
         answer = AMBIGUOUS if status == "ambiguous" else UNVERIFIED
         if status != "ambiguous" and (

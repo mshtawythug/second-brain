@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from .ask import AskResult, ChatJson, Citation
 from .citations import CITATION_RE, cited_refs, strip_dangling_citations
+from .meeting_evidence import INCOMPLETE_DATES
 from .vault.derived_links.participants import extract_krisp_speakers, normalize_participant
 
 if TYPE_CHECKING:
@@ -135,6 +136,19 @@ def _date_answer(meeting: Meeting, query: MeetingQuery) -> AskResult:
     return _result(f"{claim} was on {meeting.date_text} [1].", [citation], dated=True)
 
 
+def meeting_list(meetings: Sequence[Meeting], *, incomplete: bool) -> AskResult:
+    """Show dated records without assigning relative order within a day."""
+    sources = [
+        Citation(i, m.document_id, m.title, "krisp", f"{m.date_text} · {_clean(m.title)[:340]}")
+        for i, m in enumerate(meetings, 1)
+    ]
+    heading = (
+        INCOMPLETE_DATES if incomplete else "Recorded meetings. Same-day order may be unknown."
+    )
+    excerpts = "\n".join(f"{c.snippet} [{c.ref}]" for c in sources)
+    return _result(heading + "\n" + (excerpts or "I found no dated matches."), sources)
+
+
 def answer_meetings(
     question: str,
     query: MeetingQuery,
@@ -147,6 +161,8 @@ def answer_meetings(
         return _result("I couldn’t verify a matching transcript.", [])
     if query.intent == "date":
         return _date_answer(meetings[0], query)
+    if query.intent == "list":
+        return meeting_list(meetings, incomplete=False)
     personal = query.intent == "summary" and bool(
         re.search(r"\b(?:did I|I said|my own)\b", question, re.I)
     )
@@ -155,14 +171,11 @@ def answer_meetings(
     ) if personal else frozenset()
     sources: list[Citation] = []
     for meeting in meetings:
-        if query.intent == "list":
-            passages = [_clean(meeting.title)[:340]]
-        else:
-            limit = 32 if query.intent == "speakers" else max(1, _MAX_PASSAGES // len(meetings))
+        limit = 32 if query.intent == "speakers" else max(1, _MAX_PASSAGES // len(meetings))
+        passages = _passages(meeting, query, limit, owners)
+        if owners and not passages:
+            owners = frozenset()
             passages = _passages(meeting, query, limit, owners)
-            if owners and not passages:
-                owners = frozenset()
-                passages = _passages(meeting, query, limit, owners)
         for passage in passages:
             sources.append(
                 Citation(
@@ -176,8 +189,6 @@ def answer_meetings(
     if not sources:
         return _result("I couldn’t identify matching speaker turns in the transcript.", [])
     excerpts = "\n".join(f"{c.snippet} [{c.ref}]" for c in sources)
-    if query.intent == "list":
-        return _result("Recorded meetings. Same-day order may be unknown.\n" + excerpts, sources)
     if query.intent == "speakers":
         return _result("Named speakers observed in the transcript\n" + excerpts, sources)
     if query.intent == "quotes":

@@ -12,7 +12,7 @@ from mcp.types import INTERNAL_ERROR, INVALID_PARAMS
 from ..ask_deadline import AskTimedOut, Deadline
 from ..mcp_compat import MCPServerProtocol
 from ..mcp_limits import PayloadCeilingExceeded, check_ceiling
-from ..meeting_evidence import find_meetings
+from ..meeting_evidence import INCOMPLETE_DATES, find_meetings
 from ..meeting_intent import MeetingQuery
 from ..vault.derived_links.participants import normalize_participant
 from ._context import ContextSlot, ToolContext
@@ -48,8 +48,9 @@ def brain_meetings(
     and/or topic (a phrase in the title or repeated in timed turns, up to 240
     characters). since and until are inclusive YYYY-MM-DD days. Zoned events use UTC.
     Order is latest or earliest, limit 1 to 10 subject to the server row ceiling.
-    A single result requires a unique winner. Lists do not rank tied meetings
-    within the same day.
+    A verified single result requires a unique winner. Lists do not rank ties.
+    Missing dates may yield unverified examples with incomplete=true and a
+    warning. Even one example must not be treated as the latest or earliest.
 
     Returns status (verified, ambiguous participant, or unverified) and meetings
     with document_id, title, date, participant, speaker and truncated. Participant
@@ -99,7 +100,8 @@ def brain_meetings(
         raise ctx.wrap_db_error(exc) from None
 
     return {
-        "status": status,
+        "status": "unverified" if status == "incomplete" else status,
+        **({"incomplete": True, "warning": INCOMPLETE_DATES} if status == "incomplete" else {}),
         "meetings": [
             {
                 "document_id": row.document_id,

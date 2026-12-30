@@ -5,7 +5,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
-from typing import Any
+from typing import Any, Literal
 
 import psycopg
 
@@ -16,6 +16,12 @@ from .vault.derived_links.participants import (
     _KRISP_SPEAKER_RE,
     krisp_speaker_evidence,
     normalize_participant,
+)
+
+MeetingStatus = CallStatus | Literal["incomplete"]
+INCOMPLETE_DATES = (
+    "Some transcripts have missing or unusable dates, so I can’t verify "
+    "which meeting was first or last. Dated examples may be in any order within a day."
 )
 
 
@@ -76,8 +82,12 @@ def _aliases(conn: psycopg.Connection[Any], target: str) -> tuple[set[str], set[
 
 def select_events(
     conn: psycopg.Connection[Any], query: MeetingQuery, checkpoint: Callable[[], None],
-) -> tuple[CallStatus, list[tuple[RecordedCall, str]]]:
-    """Keep at most the requested bodies plus one to detect a tie at the boundary."""
+    *, expand_examples: bool = False,
+) -> tuple[MeetingStatus, list[tuple[RecordedCall, str]]]:
+    """Retain enough events to detect ties and show bounded same-day examples."""
+    global_date = query.intent == "date" and not query.person
+    examples = 5 if expand_examples and global_date else query.limit
+    keep = max(examples, query.limit + 1)
     target = normalize_participant(query.person) if query.person else None
     if (query.person is not None and not target) or not 1 <= query.limit <= 10:
         return "unverified", []
@@ -153,7 +163,7 @@ def select_events(
                 key=lambda item: (item[0].when, item[0].document_id),
                 reverse=query.order == "latest",
             )
-            del selected[query.limit + 1:]
+            del selected[keep:]
 
     # A first-token request can match a literal short label and a single
     # expanded form. Never merge two competing surnames by recency.
@@ -161,6 +171,13 @@ def select_events(
         return "ambiguous", []
     if len(identities - aliases) > 1 or (identities - aliases and len(aliases) > 1):
         return "ambiguous", []
+    if missing_date and (global_date or query.intent == "list"):
+        # Only browse dated examples. Never pick a winner or summarize one
+        # when undated records could change the requested selection.
+        if global_date and selected:
+            edge = selected[0][0].when.date()
+            selected = [pair for pair in selected if pair[0].when.date() == edge]
+        return "incomplete", selected[:examples]
     if not selected or missing_date:
         return "unverified", []
     # A browse list makes no relative claim within a day. A single winner
@@ -179,8 +196,9 @@ def select_events(
 
 def find_meetings(
     conn: psycopg.Connection[Any], query: MeetingQuery, checkpoint: Callable[[], None],
-) -> tuple[CallStatus, list[Meeting]]:
-    status, events = select_events(conn, query, checkpoint)
+    *, expand_examples: bool = False,
+) -> tuple[MeetingStatus, list[Meeting]]:
+    status, events = select_events(conn, query, checkpoint, expand_examples=expand_examples)
     return status, [
         Meeting(call.document_id, call.title, call.date_text, body,
                 call.participant, call.speaker, call.title_match_only)

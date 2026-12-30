@@ -122,6 +122,7 @@ def test_oversized_note_is_skipped(test_db: DB) -> None:
         {"since_days": 36501},
         {"since_days": 0},
         {"include_closed": "false"},
+        {"include_suggestions": "false"},
         {"limit": True},
     ],
 )
@@ -155,3 +156,90 @@ def test_configured_row_ceiling(state: mcp_server._State) -> None:
         brain_todo(limit=2)
     assert exc.value.error.code == INVALID_PARAMS
     assert "ceiling" in str(exc.value)
+
+
+def test_checklists_across_notes_exclude_examples_and_overridden_items(test_db: DB) -> None:
+    _seed(test_db, "- [ ] Already resolved\n- [ ] Ship release", age=10)
+    _seed(test_db, "- [ ] Not public", kind="manual", content_type="markdown", confidential=True)
+    _seed(test_db, "- [ ] Not published", kind="manual", content_type="markdown", draft=True)
+    _seed(test_db, "- [ ] Sample", kind="manual", title="Checklist template",
+          content_type="markdown")
+    doc = _seed(
+        test_db,
+        "    - [ ] Code\n\n~~~md\n- [ ] Fenced\n~~~\n\n> - [ ] Quoted\n\n"
+        "## Examples\n- [ ] Example task\n### Nested\n- [ ] Nested sample\n"
+        "## Deliverables\n- [ ] Ship   release\n- [x] Already resolved\n"
+        "- [ ]\nUnrelated\n\nExample:\n- [ ] Shown for illustration",
+        kind="manual", content_type="markdown", age=1,
+    )
+    prep = _seed(test_db, "* [ ] Review proposal", kind="manual", content_type="meeting-prep")
+    result = brain_todo()
+    assert [(r["text"], r["document_id"]) for r in result["items"]] == [
+        ("Review proposal", prep), ("Ship   release", doc),
+    ]
+    assert not result["incomplete"]
+    assert [r["state"] for r in brain_todo(include_closed=True)["items"]] == [
+        "open", "open", "done",
+    ]
+
+
+def test_meeting_suggestions_have_a_separate_limit_and_unknown_state(test_db: DB) -> None:
+    _seed(test_db, "- [ ] First\n- [ ] Second\n- [x] Prepared")
+    body = (
+        "## Background\n- Not an action\n~~~md\n## Action Items\n- Fenced\n~~~\n"
+        "### Action Items\n- Prepared\n- First\n- Verify rollout\n- verify   rollout\n"
+        "## Agenda\n- Other"
+    )
+    transcript = _seed(test_db, body + "\n" + "A" * 45000, content_type="transcript")
+    _seed(test_db, body, confidential=True, content_type="transcript")
+    _seed(test_db, body, draft=True, content_type="transcript")
+    _seed(test_db, body, kind="manual", content_type="transcript")
+    _seed(test_db, "## Action items\n- Old", age=30, content_type="transcript")
+    assert "suggestions" not in brain_todo()
+    result = brain_todo(include_suggestions=True, limit=1, since_days=5)
+    assert [item["text"] for item in result["items"]] == ["First"]
+    (suggestion,) = result["suggestions"]
+    assert suggestion["state"] == "unknown" and suggestion["text"] == "Verify rollout"
+    assert suggestion["document_id"] == transcript
+    assert result["incomplete"]
+
+
+def test_meeting_scan_does_not_crowd_out_manual_checklists(
+    test_db: DB, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(action_lookup, "MAX_DOCUMENTS", 1)
+    _seed(test_db, "- [ ] Read brief", age=10, kind="manual", content_type="markdown")
+    _seed(test_db, "No checklist here", kind="manual", content_type="markdown")
+    _seed(test_db, "## Action Items\n- Review", content_type="transcript")
+    _seed(test_db, "## Action Items\n- Confirm", content_type="transcript")
+    result = brain_todo(include_suggestions=True)
+    assert result["items"][0]["text"] == "Read brief"
+    assert result["incomplete"] and len(result["suggestions"]) == 1
+
+
+def test_agent_tasks_link_the_actual_source_without_chat(
+    test_db: DB, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from brain import chat
+
+    monkeypatch.setattr(chat, "chat_json", lambda *args, **kwargs: pytest.fail("unexpected chat"))
+    doc = _seed(test_db, "- [ ] Finalize", kind="manual", content_type="markdown")
+    call = _seed(test_db, "### Action Items\n- Confirm shipping", content_type="transcript")
+    tasks = mcp_server.brain_ask("What are my open action items?")
+    assert "Finalize [1]" in tasks["answer"] and "shipping" not in tasks["answer"]
+    assert tasks["citations"][0]["source_kind"] == "manual"
+    assert tasks["citations"][0]["document_id"] == doc
+    suggestions = mcp_server.brain_ask("List meeting action items")
+    assert "unknown" in suggestions["answer"].lower()
+    assert "Confirm shipping [1]" in suggestions["answer"]
+    assert suggestions["citations"][0]["document_id"] == call
+
+
+def test_limited_query_leaves_connection_ready_for_authorization(test_db: DB) -> None:
+    for i in range(32):
+        _seed(test_db, f"## Action items\n- Task {i}\n- Next {i}\n" + "a" * 220000,
+              content_type="transcript")
+    with test_db.transaction():
+        rows, incomplete = action_lookup.find_actions(test_db, include_suggestions=True, limit=1)
+        assert incomplete and len(rows) == 1
+        assert test_db.execute("SELECT 1").fetchone() == (1,)
