@@ -428,6 +428,7 @@ jobs:
           tests/test_ui_browser_graph_detail.py
           tests/test_ui_browser_graph_overview.py
           tests/test_ui_browser_graph_rail.py
+          tests/test_ui_browser_graph_recency.py
           tests/test_ui_browser_graph_tab.py
           tests/test_ui_browser_graph_tab_focus.py
           tests/test_ui_browser_graph_tab_layout.py

@@ -29,6 +29,7 @@ import { icon } from "/static/js/icons.js";
 import { corpusRevision, state, subscribe } from "/static/js/store.js";
 import * as M from "/static/graph_model.js";
 import { createGraphView } from "/static/js/graph_canvas.js";
+import { ALL, buildChips, chip, group, mountWhen, syncPressed } from "/static/js/graph_filters.js";
 import { mountLinks, nodeLegend, linkLegend, scopeText } from "/static/js/graph_links.js";
 import { mountOverview } from "/static/js/graph_overview.js";
 import { mountGraphList } from "/static/js/graph_list.js";
@@ -84,16 +85,6 @@ function markVisited(id) {
   try { localStorage.setItem(VISITED_KEY, JSON.stringify(M.visited(readVisited(), id))); } catch (e) { /* storage off */ }
 }
 
-function chip(label, value, onClick, extra) {
-  const button = el("button", "graph-chip", label);
-  button.type = "button";
-  button.dataset.value = value;
-  button.setAttribute("aria-pressed", "false");
-  if (extra !== undefined) button.append(el("span", "graph-chip-count", extra));
-  button.addEventListener("click", onClick);
-  return button;
-}
-
 function iconButton(name, label, onClick, id) {
   const button = el("button", "icon-btn graph-tool");
   button.type = "button";
@@ -103,14 +94,6 @@ function iconButton(name, label, onClick, id) {
   button.append(icon(name));
   button.addEventListener("click", onClick);
   return button;
-}
-
-function group(label, className) {
-  const box = el("div", `graph-group ${className || ""}`.trim());
-  box.setAttribute("role", "group");
-  box.setAttribute("aria-label", label);
-  box.append(el("span", "graph-group-label", label));
-  return box;
 }
 
 /* A sentence with `code` spans, from ["text", {code: "brain vault sync"}, …]. */
@@ -141,6 +124,7 @@ function build() {
   count.setAttribute("role", "status");
   count.setAttribute("aria-live", "polite");
   searchBox.append(count);
+  const when = mountWhen(root, session, applyFilters);
   const tiers = group("Tier", "graph-tiers");
   const sources = group("Source", "graph-sources");
   const unconnectedLabel = el("label", "graph-switch");
@@ -168,12 +152,12 @@ function build() {
     iconButton("list", "Show as a list", toggleList, "graph-list-toggle"),
     iconButton("refresh-cw", "Reload the graph", () => load({ force: true })),
   );
-  /* ≤780 px: the four filter groups fold behind a "Filters" disclosure (APG) so
+  /* ≤780 px: the filter groups fold behind a "Filters" disclosure (APG) so
      the toolbar never eats the phone's viewport; wider, the button is not shown
      and the wrapper is display: contents (graph_view.css), so nothing changes. */
   const filters = el("div", "graph-filters");
   filters.id = "graph-filters";
-  filters.append(tiers, sources, tags, unconnectedLabel, links, colour);
+  filters.append(tiers, sources, tags, unconnectedLabel, links, when.box, colour);
   const filtersToggle = el("button", "graph-filters-toggle");
   filtersToggle.type = "button";
   filtersToggle.id = "graph-filters-toggle";
@@ -225,7 +209,7 @@ function build() {
   });
   root.append(toolbar, overview.bar, linkKey, scope, body, list, announcer);
 
-  ui = { root, overview, toolbar, modes, depth, search, count, tiers, sources, unconnected,
+  ui = { root, overview, when, toolbar, modes, depth, search, count, tiers, sources, unconnected,
     unconnectedLabel, links, linkControls, scope, linkKey, tags, colour, filtersToggle, filtersBadge, host, legend, notice, status, announcer, card, stage, list, body,
     listView: mountGraphList(list, { onGroup: g => overview.toggle(g, "list"), onOpen: openNote, onTag: (id) => {
       if (id) view?.focusNode(id);
@@ -272,14 +256,6 @@ function makeView() {
     ui.stage.prepend(sentence(["This browser cannot draw the graph, so it is shown as a list."],
       "graph-notice-line graph-nocanvas"));
     session.listOpen = true;
-  }
-}
-
-/* Pressed state is synced in place, never by rebuilding a row, so a click
-   keeps keyboard focus on the chip that was pressed. */
-function syncPressed(box, isPressed) {
-  for (const button of box.querySelectorAll(".graph-chip")) {
-    button.setAttribute("aria-pressed", String(isPressed(button.dataset.value)));
   }
 }
 
@@ -334,40 +310,9 @@ function buildTags() {
 const focusOnly = () => session.focusedLinks.has(session.mode);
 const linkMode = () => config().derivedDefault || session.linkModes.get(session.mode) || "backbone";
 
-const ALL = "\u0000all";
-
-/* The chips follow the payload: the sources present, most frequent first.
-   Rebuilt only when the payload changes; a click syncs them in place. */
-function buildChips() {
-  const resetRow = (box, label) => box.replaceChildren(el("span", "graph-group-label", label));
-  resetRow(ui.tiers, "Tier");
-  ui.tiers.append(chip("All", ALL, () => { session.tiers.clear(); applyFilters(); }));
-  for (const [value, label] of [["vault", "Vault"], ["ingested", "Ingested"]]) {
-    ui.tiers.append(chip(label, value, () => toggle(session.tiers, value)));
-  }
-  resetRow(ui.sources, "Source");
-  const counts = new Map();
-  for (const n of session.graph ? session.graph.nodes : []) {
-    if (n.source) counts.set(n.source, (counts.get(n.source) || 0) + 1);
-  }
-  // Expired source chips cannot silently reappear on another refresh.
-  // An empty set means unrestricted, so retain null until an explicit choice.
-  if (session.mode === "workbench" && session.sources.size) {
-    for (const source of session.sources) {
-      if (!counts.has(source)) session.sources.delete(source);
-    }
-    if (!session.sources.size) session.sources.add(null);
-  }
-  ui.sources.append(chip("All", ALL, () => { session.sources.clear(); applyFilters(); }));
-  for (const [source, n] of [...counts].sort((a, b) => b[1] - a[1])) {
-    ui.sources.append(chip(source, source, () => toggle(session.sources, source), String(n)));
-  }
-  ui.sources.dataset.count = String(counts.size);
-  syncChips();
-}
-
 function syncChips() {
   const cfg = config();
+  ui.when.sync(cfg);
   syncPressed(ui.tiers, (v) => (v === ALL ? session.tiers.size === 0 : session.tiers.has(v)));
   syncPressed(ui.sources, (v) => (v === ALL ? session.sources.size === 0 : session.sources.has(v)));
   const searchBox = ui.search.closest(".graph-search");
@@ -387,16 +332,11 @@ function syncChips() {
   const derivedOn = cfg.linkChoices && linkMode() !== "backbone" ? 1 : 0;
   const tagsMoved = cfg.tagNodes && M.tagModeOf({ tags: session.tags }, cfg) !== cfg.tagsDefault ? 1 : 0;
   const active = (cfg.chips && session.tiers.size ? 1 : 0)
-    + (cfg.chips && session.sources.size ? 1 : 0) + derivedOn + tagsMoved + Number(focusOnly());
+    + (cfg.chips && session.sources.size ? 1 : 0) + derivedOn + tagsMoved + Number(focusOnly())
+    + Number(ui.when.active());
   ui.filtersBadge.textContent = active ? String(active) : "";
   ui.filtersBadge.toggleAttribute("hidden", !active);
   ui.filtersToggle.setAttribute("aria-label", active ? `Filters, ${active} active` : "Filters");
-}
-
-function toggle(set, value) {
-  if (set === session.sources) set.delete(null);
-  if (set.has(value)) set.delete(value); else set.add(value);
-  applyFilters();
 }
 
 const showUnconnected = () => (session.unconnected.has(session.mode)
@@ -415,7 +355,7 @@ function setNotice(lines, { retry = false, reset = false } = {}) {
     const button = el("button", "ghost-btn graph-reset", "Reset filters");
     button.type = "button";
     button.addEventListener("click", () => {
-      session.tiers.clear(); session.sources.clear();
+      session.tiers.clear(); session.sources.clear(); ui.when.reset();
       session.unconnected.set(session.mode, true);
       applyFilters();
     });
@@ -544,7 +484,9 @@ function clearView() {
 
 function draw({ keepPositions }) {
   const graph = session.graph;
-  buildChips();
+  ui.when.begin();
+  buildChips(ui, session, applyFilters);
+  syncChips();
   ui.overview.sync(session.mode, graph);
   if (!graph.nodes.length) {
     clearView();
@@ -557,16 +499,17 @@ function draw({ keepPositions }) {
     view.setStyle({ colourBy: session.colourBy, focusOnly: focusOnly(), visited: new Set(readVisited()) });
     if (!ui.overview.enabled()) view.setGraph(graph, { config: config(), rootId, keepPositions });
   }
-  applyFilters();
+  applyFilters({ dayReady: true });
 }
 
 function filters() {
-  return { tiers: new Set(session.tiers), sources: new Set(session.sources),
+  return { ...ui.when.filters(), tiers: new Set(session.tiers), sources: new Set(session.sources),
     showUnconnected: showUnconnected(), tags: M.tagModeOf({ tags: session.tags }, config()) };
 }
 
-function applyFilters({ focus = null, origin, preserve = false } = {}) {
+function applyFilters({ focus = null, origin, preserve = false, dayReady = false } = {}) {
   if (!ui) return;
+  if (!dayReady) ui.when.begin();
   syncChips();
   if (!session.graph || !session.graph.nodes.length) return;
   const f = filters();
@@ -588,7 +531,7 @@ function applyFilters({ focus = null, origin, preserve = false } = {}) {
   const degree = M.degree({ nodes: notes, edges });
   const lines = payloadNotices(session.graph);
   // A link mode can leave only orphans even without a chip filter.
-  const filtering = config().chips && (session.tiers.size > 0 || session.sources.size > 0);
+  const filtering = config().chips && (session.tiers.size > 0 || session.sources.size > 0 || ui.when.active());
   const partial = session.mode === "workbench"
     && (session.graph.meta.truncatedNodes > 0 || session.graph.meta.truncatedEdges > 0);
   if (!shown.nodes.length && partial) {
@@ -637,6 +580,7 @@ function restyle(shown) {
   ui.linkKey.replaceChildren();
   ui.linkControls.available(Boolean(view && drawn.edges.some(e => e.kind === "tag" || e.kind === "derived")));
   linkLegend(ui.linkKey, session.graph, drawn, ui.linkControls.choice() ? linkMode() : null, ui.linkControls.display());
+  ui.when.describe(ui.linkKey);
   ui.listView.appendPicker(ui.linkKey);
 }
 
@@ -745,6 +689,7 @@ function onStore() {
 export function showGraphTab(previousTab) {
   if (previousTab && previousTab !== "graph") session.previousTab = previousTab;
   if (!ui) build();
+  ui.when.show(true);
   session.lastSelected = state.selectedId;
   const pending = session.pending;
   session.pending = null;
@@ -769,6 +714,7 @@ export function showGraphTab(previousTab) {
 }
 
 export function hideGraphTab() {
+  ui?.when.show(false);
   hook("suspend");
   if (view) view.pause();
 }

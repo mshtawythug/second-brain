@@ -215,6 +215,34 @@ export function normalise(payload) {
   return { nodes, edges, byId, meta, ...(communities ? { communities } : {}) };
 }
 
+// Treat wire days as calendar dates. Invalid values count as undated.
+function monthLength(y, m) {
+  const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+  return [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1];
+}
+function isDay(day) {
+  if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const [y, m, d] = day.split("-").map(Number);
+  return y > 0 && d > 0 && d <= monthLength(y, m);
+}
+
+export function whenRange(when, today) {
+  if (!["30d", "90d", "1y"].includes(when) || !isDay(today)) return null;
+  let [y, m, d] = today.split("-").map(Number);
+  if (when === "1y") {
+    y--;
+    d = Math.min(d, monthLength(y, m));
+  } else {
+    d -= when === "30d" ? 30 : 90;
+    while (d < 1) {
+      if (--m === 0) { m = 12; y--; }
+      d += monthLength(y, m);
+    }
+  }
+  const from = [y, m, d].map((v, i) => String(v).padStart(i ? 2 : 4, "0")).join("-");
+  return { from, to: today };
+}
+
 /* The chip rules (GI:188-224, 764-832): an empty set is no filter, a node
    missing the field passes, and orphans are hidden LAST, after the chips, so a
    note whose only partner was filtered out disappears with it. Plain mode
@@ -228,7 +256,9 @@ export function visible(graph, filters, config) {
   const tiers = filters.tiers || new Set();
   const sources = filters.sources || new Set();
   const showUnconnected = filters.showUnconnected !== false || meta.corpusLinked === false;
+  const range = config?.linkChoices && whenRange(filters.when, filters.today);
   let nodes = graph.nodes.filter((n) => (tiers.size === 0 || tiers.has(n.tier))
+    && (!range || !isDay(n.date) || (n.date >= range.from && n.date <= range.to))
     && (sources.size === 0 || n.source === null || sources.has(n.source)));
   const kept = new Set(nodes.map((n) => n.id));
   let edges = graph.edges.filter((e) => kept.has(e.src) && kept.has(e.dst));
@@ -338,7 +368,7 @@ export function nodeColour(node, ctx) {
   return { fill: node.tier === "ingested" ? "--tier-ingested" : "--tier-vault", ring: null };
 }
 
-export { DENSITY_EDGES, MIN_EDGE_ALPHA, EDGE_DIM, STRONG_EDGE, densityFactor, edgeStyle, edgeLook, edgeBudget, paintEdges, paintKind } from "/static/graph_edges.js";
+export { DENSITY_EDGES, MIN_EDGE_ALPHA, EDGE_DIM, STRONG_EDGE, densityFactor, edgeStyle, edgeLook, edgeBudget, paintEdges, paintKind, hubCutoff } from "/static/graph_edges.js";
 
 /* The legend names every colour in use and says what solid and dashed mean —
    the explanation the owner found missing. */
