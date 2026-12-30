@@ -132,7 +132,9 @@ export function wireInput(host, canvas, h) {
     if (DIRECTIONS[event.key]) action = { type: "move", direction: DIRECTIONS[event.key] };
     else if (event.key === "]") action = { type: "cycle", step: 1 };
     else if (event.key === "[") action = { type: "cycle", step: -1 };
-    else if (event.key === "Enter") action = { type: "open" };
+    else if (event.key === "Backspace" || (event.key === "Enter" && event.shiftKey)) {
+      action = { type: "collapse" };
+    } else if (event.key === "Enter") action = { type: "open" };
     else if (event.key === "+" || event.key === "=") action = { type: "zoom", factor: KEY_ZOOM };
     else if (event.key === "-" || event.key === "_") action = { type: "zoom", factor: 1 / KEY_ZOOM };
     else if (event.key === "0") action = { type: "fit" };

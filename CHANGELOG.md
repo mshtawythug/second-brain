@@ -131,7 +131,10 @@ focus. Tier and Source wrap below the main controls on tablets and desktops.
 
 The global graph API now groups related notes using links the reader can
 access. Each group lists up to two representative notes and counts links
-to other groups in the requested view. The graph drawing is unchanged.
+to other groups in the requested view. Global starts in Overview when groups
+are available. Plain offers the same grouped view. Expand groups from the
+drawing or List, jump to a search match or choose All notes to see the
+individual layout.
 
 When the drawing omits notes or links, Workbench checks the full graph you
 can access with the current filters. It shows exact counts and the selected

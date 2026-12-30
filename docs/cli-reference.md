@@ -1713,6 +1713,21 @@ and whether the server serves confidential bodies.
 On a writable loopback server, the Agent tab can draw on confidential
 documents, as `brain ask` does.
 
+**Graph Overview.** When groups are available, Graph → Global opens in
+Overview. Graph → Plain starts with All notes and offers the same Overview.
+A group label shows a visible note title followed by the number of other
+visible notes in the group. Connections count links across its boundary.
+Filters change these counts and can change the title. The server’s graph
+limits still apply. Select All notes for the individual layout.
+
+Click a group to expand it. On a touch screen, tap it and choose Expand
+group. In List, choose a group heading to show or hide its notes. Expand
+all and Collapse all act on visible groups. The tab remembers expansions
+separately for Global and Plain during the page session. Use arrow keys
+to focus a group and Enter to expand it. On a member, Shift+Enter or
+Backspace collapses the group and restores focus to its label. Enter
+in the graph search field reveals the matching note on the canvas.
+
 **Plain graph.** Choose Graph → Plain for a monochrome view. Search dims
 notes that don’t match the title or tags. Tier and Source filter both the
 drawing and List. Notes without a source pass the Source filter. At 780 px

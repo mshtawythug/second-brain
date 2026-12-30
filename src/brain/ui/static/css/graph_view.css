@@ -550,6 +550,7 @@
   .graph-search, .graph-switch { min-block-size: 2.75rem; }
 }
 @media (pointer: coarse) {
+  .graph-group-disclosure, .graph-overview-bar button, .graph-card button { min-height: 2.75rem; }
   .graph-chip, .graph-link, .graph-relation { min-block-size: 2.75rem; }
   .graph-search, .graph-switch { min-block-size: 2.75rem; }
 }
@@ -597,6 +598,7 @@
   }
 }
 @media (max-width: 780px) {
+  .graph-group-disclosure, .graph-overview-bar button, .graph-card button { min-height: 2.75rem; }
   .graph-toolbar { padding: var(--s-2) var(--s-3); gap: var(--s-2); }
   .graph-tools { margin-left: 0; }
   .graph-search { flex-basis: 100%; max-width: none; }
@@ -635,3 +637,27 @@
 .graph-ranked { margin: 0; padding-inline-start: 1.6rem; }
 .graph-ranked li + li { margin-top: var(--s-3); }
 .graph-ranked .graph-relation { overflow-wrap: anywhere; margin-bottom: var(--s-1); }
+
+.graph-overview-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-4);
+  padding: var(--s-1) var(--s-3);
+  border-bottom: var(--hair);
+}
+.graph-overview-bar[hidden] { display: none; }
+.graph-overview-count { color: var(--ink-muted); font-size: 0.8125rem; }
+.graph-group-disclosure {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper-raised);
+  border: 0;
+  padding: var(--s-2);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.graph-card { flex-wrap: wrap; }

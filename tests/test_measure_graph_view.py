@@ -101,10 +101,13 @@ def test_both_modes_share_one_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
         assert connected == expected
         runs.append((api, mode))
 
+    overview: list[harness.Api] = []
+    monkeypatch.setattr(view, "_overview", lambda browser, origin, api: overview.append(api))
     monkeypatch.setattr(view, "_measure_clique", record)
     view._clique(None, "unused", 400, "both")
     assert [mode for _, mode in runs] == ["global", "plain"]
     assert runs[0][0] is runs[1][0]
+    assert overview == [runs[0][0]]
 
 
 def test_participant_shape_reaches_the_payload() -> None:
