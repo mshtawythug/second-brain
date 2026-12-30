@@ -49,9 +49,21 @@ DOC_DST = "ffffffff-0000-4000-8000-00000000000f"
 TAG = "planning"
 
 
+@pytest.fixture
+def vault(tmp_path: Path) -> Path:
+    root = tmp_path / "vault"
+    (root / "notes").mkdir(parents=True)
+    return root
+
+
 def _make_doc(
-    conn: psycopg.Connection[Any], *, doc_id: str, title: str, slug: str
+    conn: psycopg.Connection[Any], vault: Path, *, doc_id: str, title: str, slug: str
 ) -> str:
+    relative = f"notes/{slug}.md"
+    body = f"body of {title}"
+    (vault / relative).write_text(
+        f"---\nid: {doc_id}\nkind: vault\ntitle: {title}\n---\n{body}", encoding="utf-8"
+    )
     conn.execute(
         """
         INSERT INTO documents
@@ -61,11 +73,11 @@ def _make_doc(
         (
             doc_id,
             title,
-            f"body of {title}",
+            body,
             f"hash-{doc_id}",
             "note",
             "vault",
-            f"notes/{slug}.md",
+            relative,
             [TAG],
         ),
     )
@@ -73,7 +85,7 @@ def _make_doc(
 
 
 @pytest.fixture
-def wired_corpus(test_db: psycopg.Connection) -> dict[str, str]:
+def wired_corpus(test_db: psycopg.Connection, vault: Path) -> dict[str, str]:
     """Two tagged notes, one wiki link between them.
 
     Every route below needs a non-empty answer to be worth asserting: a 200 over
@@ -81,9 +93,9 @@ def wired_corpus(test_db: psycopg.Connection) -> dict[str, str]:
     nothing, and this file's whole subject is the difference between "answered"
     and "present".
     """
-    src = _make_doc(test_db, doc_id=DOC_SRC, title="Planning Sync", slug="planning-sync")
+    src = _make_doc(test_db, vault, doc_id=DOC_SRC, title="Planning Sync", slug="planning-sync")
     dst = _make_doc(
-        test_db, doc_id=DOC_DST, title="Vendor Evaluation", slug="vendor-evaluation"
+        test_db, vault, doc_id=DOC_DST, title="Vendor Evaluation", slug="vendor-evaluation"
     )
     test_db.execute(
         """
@@ -98,15 +110,13 @@ def wired_corpus(test_db: psycopg.Connection) -> dict[str, str]:
 
 @pytest.fixture
 def client(
-    test_db: psycopg.Connection, tmp_path: Path, fake_embedder: Any
+    test_db: psycopg.Connection, vault: Path, fake_embedder: Any
 ) -> TestClient:
     """The production app, UNMODIFIED.
 
     There is no ``app.routes.append`` in this module and there must never be
     one. It would restore exactly the blind spot this file was written to close.
     """
-    vault = tmp_path / "vault"
-    vault.mkdir()
 
     @contextlib.contextmanager
     def conn_factory() -> Any:
