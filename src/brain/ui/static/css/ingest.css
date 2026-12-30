@@ -493,3 +493,22 @@
                 background-color var(--dur-fast) var(--ease);
   }
 }
+
+.ingest-pane .history-open,
+.ingest-pane .job-open:not(.private-open) {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+  min-height: 1.5rem;
+}
+@media (max-width: 1279px) {
+  .ingest-pane .history-open,
+  .ingest-pane .job-open:not(.private-open) { min-height: 2.75rem; }
+}
+@media (pointer: coarse) {
+  .ingest-pane .history-open,
+  .ingest-pane .job-open:not(.private-open) { min-height: 2.75rem; }
+}

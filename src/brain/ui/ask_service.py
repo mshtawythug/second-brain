@@ -63,6 +63,8 @@ from ..ingest import Embedder
 from .errors import UiBadRequest, UiForbidden, UiUnavailable
 from .fallback_payload import CLI_ONLY_FALLBACK_KEYS, ui_fallback
 from .ingest_service import IngestRuntime
+from .job_evidence import MAX_INPUTS, Answer, Evidence
+from .job_policy import Inputs, invalid_history, managed_inputs, valid_id
 from .jobs import JobError, JobHandle, JobRegistry, JobSnapshot
 from .queries import stored_sensitivity
 from .telemetry import record_ui_open
@@ -112,6 +114,7 @@ class AskSpec:
     history: tuple[AskTurn, ...] = ()
     #: One of :data:`ASK_MODES` (UI-05), checked by the route.
     mode: str = HYBRID_MODE
+    history_job_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -233,6 +236,8 @@ def ask_failure(exc: Exception) -> JobError:
     The model-side families take :func:`brain.ask_errors.describe_ask_failure`'s
     sentence, so the CLI, MCP and the tab describe one failure one way.
     """
+    if isinstance(exc, UiBadRequest) and exc.code == "invalid_history":
+        return JobError("invalid_history", "The earlier answer is unavailable. Ask again.")
     if isinstance(exc, AskTimedOut):
         return JobError("timeout", _TIMEOUT_MESSAGE)
     if isinstance(exc, GraphModeUnavailable):
@@ -291,11 +296,12 @@ def ask_runner(
                 handle.progress(step, done=iteration, total=total)
                 previous = step, iteration
 
+        prior = managed_inputs(ctx, require_ask(ctx), spec.history_job_ids, spec.history)
         embedder = StepGuardEmbedder(ingest_runtime.embedder(), handle, deadline)
         try:
-            result, levels = _ask_and_record(
+            result, levels, evidence = _ask_and_record(
                 ctx, handle, embedder, guarded_chat(ask_runtime.chat, handle, deadline),
-                spec, on_step,
+                spec, on_step, prior,
             )
         finally:
             embedder.release()
@@ -304,7 +310,7 @@ def ask_runner(
             "ui ask job %s: %d citations, up to %d earlier turns for the plan, in %d ms",
             handle.job_id, len(result.citations), len(spec.history), elapsed_ms,
         )
-        return _payload(ctx, result, levels, elapsed_ms)
+        return Answer(_payload(ctx, result, levels, elapsed_ms), evidence, spec.history_job_ids)
 
     return run
 
@@ -316,7 +322,8 @@ def _ask_and_record(
     chat: ChatJson,
     spec: AskSpec,
     on_step: Callable[[str, int], None],
-) -> tuple[AskResult, dict[str, str]]:
+    prior: tuple[Evidence, ...],
+) -> tuple[AskResult, dict[str, str], Evidence]:
     """Run the ask, read the cited levels back, then (past the last cancel point) record."""
     # Here, not at module level: see ASK_MODES.
     from ..ask import ask, recheck_direct_sources
@@ -326,6 +333,7 @@ def _ask_and_record(
         conn,
         backend,
     ):
+        sources = Inputs(conn, ctx.serve_confidential_bodies, prior)
         result = ask(
             conn,
             ctx.cfg,
@@ -342,8 +350,11 @@ def _ask_and_record(
             exclude_confidential=not ctx.serve_confidential_bodies,
             on_step=on_step,
             history=spec.history,
+            observe_documents=sources.observe,
         )
-        inputs = list(result.direct_source_ids) or [c.document_id for c in result.citations]
+        inputs = list(set(result.direct_source_ids) | {c.document_id for c in result.citations})
+        if len(inputs) > MAX_INPUTS or not all(valid_id(key) for key in inputs):
+            raise invalid_history()
         levels = stored_sensitivity(conn, inputs)
         if (result.direct_source_ids or result.call_status == "verified") and any(
             levels.get(doc_id) != "normal" for doc_id in inputs
@@ -356,10 +367,19 @@ def _ask_and_record(
                 result, answer=UNVERIFIED, citations=[], call_status="unverified", incomplete=False,
             )
         result = recheck_direct_sources(conn, result)
+        if spec.history_job_ids:
+            managed_inputs(ctx, require_ask(ctx), spec.history_job_ids, spec.history)
+        evidence = sources.finish(
+            spec.question, result.direct_source_ids, [c.document_id for c in result.citations],
+        )
+        if any(levels.get(c.document_id) not in ("normal", "confidential")
+               for c in result.citations):
+            evidence = replace(evidence, complete=False)
         # The last cancel point: nothing has been recorded yet (A4).
         handle.check_cancelled()
-        _record_opens(ctx, conn, result)
-    return result, levels
+        if evidence.complete:
+            _record_opens(ctx, conn, result)
+    return result, levels, evidence
 
 
 def _record_opens(ctx: UiContext, conn: psycopg.Connection[Any], result: AskResult) -> None:

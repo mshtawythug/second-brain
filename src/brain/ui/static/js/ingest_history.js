@@ -19,19 +19,24 @@
  * NOT A LIVE REGION, like the job list: #ingest-announce speaks the state
  * changes this tab cares about, and a refreshed history would re-read every row.
  *
- * EVERY SERVER STRING IS TEXT: `el(..., text)` sets textContent. The one
- * attribute set from server data is the note link's href, encoded.
+ * EVERY SERVER STRING IS TEXT: `el(..., text)` sets textContent.
  */
 
 import { $, el } from "/static/js/dom.js";
 import { api } from "/static/js/api.js";
-import { ASK_KIND, MAX_REMEMBERED, timeLabel } from "/static/js/jobs.js";
+import { ASK_KIND, JOB_ID_RE, MAX_REMEMBERED, timeLabel } from "/static/js/jobs.js";
+import { beginRead, isIngest, jobAction, validDocument } from "/static/js/job_access.js";
 import { kindLabel } from "/static/js/ingest_view.js";
 
 const EMPTY = "No recent jobs on this server.";
 
 let inFlight = null;
 let again = false;
+let retired = false;
+let restore = null;
+const rows = new Map();
+const pending = {};
+
 
 /* "Finished 6:41 PM" once a job ended, else when it was submitted (jobs.js timeLabel). */
 function timeNode(job) {
@@ -50,13 +55,27 @@ function titleNode(job) {
 }
 
 function openLink(job) {
-  if (job.kind === ASK_KIND || job.title_withheld || typeof job.document_id !== "string"
-      || !job.document_id) return null;
-  const link = el("a", "history-open", "Open in Notes");
-  link.href = `/?id=${encodeURIComponent(job.document_id)}`;
-  link.dataset.action = "open";
-  link.dataset.id = job.document_id;
-  return link;
+  if (!isIngest(job.kind) || !JOB_ID_RE.test(job.id) || job.title_withheld || job.state !== "succeeded"
+      || !validDocument(job.document_id)) return null;
+  const button = jobAction("history-open", "Open in Notes");
+  rows.set(button, job);
+  return button;
+}
+
+// Recent jobs never uses the private detail exception.
+export async function validateHistory(button) {
+  const job = rows.get(button);
+  if (!job) return;
+  const signal = beginRead(pending);
+  let fresh;
+  try {
+    const data = await api("/api/jobs", { signal, cache: "no-store" });
+    fresh = data.jobs.find(j => j.id === job.id && j.kind === job.kind);
+  } catch (error) { /* No verified target. */ }
+  if (signal.aborted || !rows.has(button)) return;
+  if (fresh && !fresh.title_withheld && fresh.state === "succeeded"
+      && fresh.document_id === job.document_id) return fresh.document_id;
+  return null;
 }
 
 function row(job) {
@@ -73,17 +92,15 @@ function row(job) {
 
 function render(jobs) {
   const list = $("ingest-history");
-  /* A refresh rebuilds the rows; keep keyboard focus on the link it was on. */
-  const focused = list.contains(document.activeElement) ? document.activeElement.dataset.id : null;
+
   list.replaceChildren(...jobs.slice(0, MAX_REMEMBERED).map(row));
   const empty = $("ingest-history-empty");
   empty.textContent = EMPTY;
   empty.hidden = list.children.length > 0;
-  if (focused) {
-    const links = [...list.querySelectorAll("a.history-open")];
-    const match = links.find((link) => link.dataset.id === focused);
-    if (match) match.focus();
+  if (restore && document.activeElement === document.body) {
+    for (const [button, job] of rows) if (job.id === restore) { button.focus(); break; }
   }
+  restore = null;
 }
 
 function showFailure() {
@@ -96,16 +113,22 @@ function showFailure() {
 async function load() {
   let listing;
   try {
-    listing = await api("/api/jobs");
+    listing = await api("/api/jobs", { cache: "no-store" });
   } catch (error) {
-    showFailure();
+    if (!again && !retired) showFailure();
     return;
   }
-  render(Array.isArray(listing.jobs) ? listing.jobs : []);
+  if (!again && !retired) render(Array.isArray(listing.jobs) ? listing.jobs : []);
 }
 
 /* Re-read the list now, or once more after the request in flight. */
-export function refreshHistory() {
+export function refreshHistory(active = true) {
+  pending.read?.abort();
+  restore = active ? rows.get(document.activeElement)?.id || restore : null;
+  rows.clear();
+  $("ingest-history").replaceChildren();
+  retired = !active;
+  if (!active) { again = false; return; }
   if (inFlight) {
     again = true;
     return;

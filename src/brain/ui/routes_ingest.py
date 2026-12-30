@@ -39,7 +39,7 @@ from .ingest_limits import (
 from .ingest_schemas import parse_inbox, parse_paste
 from .ingest_service import require_ingest, submit_inbox, submit_paste, unavailable_reason
 from .jobs import QueueFull, ShuttingDown
-from .routes_jobs import snapshot_payload
+from .routes_jobs import job_payload
 from .upload_checks import upload_cap, uploadable_extensions
 
 
@@ -79,7 +79,7 @@ async def paste(request: Request) -> JSONResponse:
     with queue_errors():
         snap = submit_paste(ctx, jobs, runtime, spec)
     return ok(
-        snapshot_payload(snap, serve_confidential_titles=ctx.serve_confidential_titles),
+        await job_payload(ctx, snap),
         status=202,
     )
 
@@ -149,7 +149,7 @@ async def inbox_submit(request: Request) -> JSONResponse:
     with queue_errors():
         snap = submit_inbox(ctx, jobs, runtime, folder, spec, checked.identity)
     return ok(
-        snapshot_payload(snap, serve_confidential_titles=ctx.serve_confidential_titles),
+        await job_payload(ctx, snap),
         status=202,
     )
 

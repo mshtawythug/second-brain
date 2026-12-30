@@ -132,8 +132,8 @@ def test_network_cannot_opt_in_even_with_loopback_host(local: Any, seeded: Any) 
 
 
 @pytest.mark.parametrize("kind", ["ingest.file", "ingest.paste", "ingest.inbox"])
-def test_private_job_only_restores_the_opaque_id(local: Any, kind: str) -> None:
-    ctx = local()
+def test_private_job_only_restores_the_opaque_id(local: Any, kind: str, seeded: Any) -> None:
+    ctx = replace(local(), conn_factory=seeded)
     registry = ctx.jobs
     assert registry is not None
     result = dict(
@@ -154,7 +154,7 @@ def test_private_job_only_restores_the_opaque_id(local: Any, kind: str) -> None:
     for path in [detail, detail + "?include_confidential=0", "/api/jobs" + opt]:
         assert DOC not in client.get(path).text
     for other in [local(host="192.0.2.8", include=True), local(read_only=True)]:
-        response = _client(replace(other, jobs=registry)).get(detail + opt)
+        response = _client(replace(other, jobs=registry, conn_factory=seeded)).get(detail + opt)
         assert response.status_code == 200
         assert DOC not in response.text
     unknown = registry.submit(kind, lambda handle: {**result, "sensitivity": None})

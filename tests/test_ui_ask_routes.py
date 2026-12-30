@@ -446,6 +446,11 @@ def test_the_lens_withholds_a_non_normal_citation_when_bodies_are_not_served(
     result = client.get(f"/api/jobs/{job_id}").json()["result"]
 
     assert "Sealed" not in str(result) and "sealed" not in str(result)
+    # An unproven result cannot retain even a source kind on the wire.
+    assert result["citations"] == []
+    assert result["title_withheld"] and result["answer"] is None
+    result = lens_ask_result(registry.get(job_id).result, serve_confidential_bodies=False)
+    assert result
     (citation,) = result["citations"]
     assert citation["withheld"] is True
     assert (citation["document_id"], citation["title"], citation["snippet"]) == (None,) * 3
@@ -462,6 +467,11 @@ def test_the_lens_shows_every_citation_when_bodies_are_served(
 
     result = client.get(f"/api/jobs/{job_id}").json()["result"]
 
+    assert result["citations"] == [] and result["answer"] is None
+    # Unit lens alone still honors explicit permission. The server also
+    # requires provenance and live rows (covered by the seeded test above).
+    result = lens_ask_result(registry.get(job_id).result, serve_confidential_bodies=True)
+    assert result
     assert result["citations"][0]["title"] == "Sealed memo"
     assert result["citations"][0]["withheld"] is False
     assert result["answer"] == "Sealed words [1]."

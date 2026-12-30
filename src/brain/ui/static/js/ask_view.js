@@ -3,8 +3,7 @@
  * IN PLACE, NOT REBUILT, for the reason ingest_view.js gives: a poll lands every
  * second, and rebuilding would destroy the Cancel button under a keyboard
  * user's focus. The row, its head, step list, phase line and Cancel button are
- * stable; only `.turn-detail` is redrawn, and only while the turn runs or once
- * it settles.
+ * stable while the details can change when the server withdraws an answer.
  *
  * THE HARDENING RULES (ticket RM-18b, F14 §1.1). The answer and the sub-queries
  * are written by a model that read the user's documents, so a note can steer
@@ -14,13 +13,9 @@
  *      backticked span is a `<code>` with `textContent`, inline_code.js).
  *      This file and ask.js contain no HTML sink at all;
  *      tests/test_ui_static_behaviour.py fails the build if one appears.
- *   2. Citation markers are parsed here, from the answer STRING. `[n]` becomes a
- *      link only when `n` is a `ref` in the server's citations, that citation is
- *      not withheld, and its id is a canonical UUID. The server already drops
- *      out-of-range markers; this does not rely on it.
- *   3. No model string becomes an attribute. The one attribute set from result
- *      data is the UUID-checked `href` (the click handler reads the id back from
- *      it, so there is no `data-id`).
+ *   2. Citation markers become buttons only for known, visible UUIDs.
+ *   3. Buttons carry no document target. Keep only the citation number in a
+ *      weak map and revalidate against current server data upon activation.
  *   4. The page's CSP has no `unsafe-inline`, so even a missed sink could not
  *      run inline script; tests/test_ui_security.py pins it.
  *
@@ -41,6 +36,7 @@
  * string here. An unknown code reads as the transient case.
  */
 
+import { jobAction } from "/static/js/job_access.js";
 import { el } from "/static/js/dom.js";
 import { ASK_FALLBACK, fallbackCopy } from "/static/js/fallback_copy.js";
 import { codeNodes } from "/static/js/inline_code.js";
@@ -83,9 +79,7 @@ export function canFollowUp(record) {
 }
 
 function contextText(record) {
-  const history = Array.isArray(record.history) ? record.history : [];
-  const last = history[history.length - 1];
-  return last ? `Follow-up to: ${last.question}` : "";
+  return record.previous ? `Follow-up to: ${record.previous}` : "";
 }
 
 /* The id a citation may link to, or null. Rule 2's id half. */
@@ -95,11 +89,13 @@ export function linkableId(citation) {
   return typeof id === "string" && UUID_RE.test(id) ? id : null;
 }
 
-function noteLink(id, text, className) {
-  const link = el("a", className, text);
-  link.href = `/?id=${encodeURIComponent(id)}`;
-  link.dataset.action = "open";
-  return link;
+const references = new WeakMap();
+export function citationRef(button) { return references.get(button); }
+
+function noteLink(ref, text, className) {
+  const button = jobAction(className, text);
+  references.set(button, ref);
+  return button;
 }
 
 /* The answer as nodes: text, with each valid `[n]` marker made a link. Rule 2. */
@@ -115,7 +111,7 @@ export function answerNodes(answer, citations) {
     const id = linkableId(byRef.get(Number(match[1])));
     if (!id) continue;
     if (match.index > last) nodes.push(document.createTextNode(text.slice(last, match.index)));
-    nodes.push(noteLink(id, match[0], "turn-cite"));
+    nodes.push(noteLink(Number(match[1]), match[0], "turn-cite"));
     last = match.index + match[0].length;
   }
   if (last < text.length) nodes.push(document.createTextNode(text.slice(last)));
@@ -161,10 +157,11 @@ function headline(record) {
    server owns authorization. A withheld turn wins over a stale success flag. */
 export function visibleResult(result) {
   if (!result) return result;
+  if (result.title_withheld) return { title_withheld: true, answer: null, citations: [] };
   const sources = Array.isArray(result.citations) ? result.citations : [];
   const refs = sources.filter(Boolean);
   const restricted = refs.some((ref) => ref.withheld || ref.sensitivity !== "normal");
-  if (result.title_withheld || typeof result.answer !== "string"
+  if (typeof result.answer !== "string"
       || ((result.call_status || result.meeting_evidence) && restricted)) {
     return { ...result, answer: null, sub_queries: [],
       citations: refs.filter((ref) => ref.withheld) };
@@ -371,6 +368,10 @@ function detailNodes(record) {
 }
 
 function resultNodes(result) {
+  if (result.title_withheld) return [
+    el("p", "turn-withheld", "This answer is withheld. Its sources could not be verified."),
+    jobAction("ghost-btn turn-retry", "Check again", "retry"),
+  ];
   const nodes = [];
   if (result.fallback) {
     const notice = el("p", "turn-notice");
@@ -413,7 +414,7 @@ function citationList(citations) {
     } else {
       item.append(el("span", "turn-cite-title", citation.title || "(untitled)"));
       if (citation.source_kind) item.append(" ", el("span", "turn-cite-kind", citation.source_kind));
-      if (id) item.append(" ", noteLink(id, "Open in Notes", "turn-open"));
+      if (id) item.append(" ", noteLink(citation.ref, "Open in Notes", "turn-open"));
       if (citation.snippet) item.append(el("p", "turn-snippet", citation.snippet));
     }
     list.append(item);

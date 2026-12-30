@@ -551,6 +551,7 @@ def ask_no_loop(
     exclude_confidential: bool = False,
     fallback: bool = True,
     on_step: OnStep | None = None,
+    observe_documents: Callable[[list[str]], None] | None = None,
 ) -> AskResult:
     """Single retrieve + synthesize pass (the ``--no-loop`` fast path).
 
@@ -579,6 +580,11 @@ def ask_no_loop(
         session_id=session_id,
     )
     _step(on_step, "synthesize", 1)
+    if observe_documents is not None:
+        # UI jobs can reauthorize document inputs, but graph labels and
+        # materialized summaries do not enumerate their full source sets.
+        observe_documents([doc.document_id for doc in docs])
+        graph_summary = ""
     raw_answer = _call_synthesize_step(chat, cfg, question, docs, graph_summary)
     answer = _sanitize_answer(raw_answer, len(docs))
     citations = _build_citations(answer, docs)
@@ -609,6 +615,7 @@ def ask(
     fallback: bool = True,
     on_step: OnStep | None = None,
     history: Sequence[AskTurn] = (),
+    observe_documents: Callable[[list[str]], None] | None = None,
 ) -> AskResult:
     """Agentic plan -> retrieve -> reflect -> synthesize loop over the corpus.
 
@@ -649,6 +656,7 @@ def ask(
             exclude_confidential=exclude_confidential,
             fallback=fallback,
             on_step=on_step,
+            observe_documents=observe_documents,
         )
 
     turns = cap_history(history, cost=embedder.count_tokens)
@@ -702,6 +710,8 @@ def ask(
         if iteration >= max_iterations or not new_doc_found:
             break
         _step(on_step, "reflect", iteration)
+        if observe_documents is not None:
+            observe_documents(list(all_docs))
         verdict = _call_reflect_step(
             chat, cfg, question, list(all_docs.values())
         )
@@ -716,6 +726,9 @@ def ask(
     docs = list(all_docs.values())
     combined_graph_summary = _join_graph_summaries(graph_summaries)
     _step(on_step, "synthesize", iterations_used)
+    if observe_documents is not None:
+        observe_documents(list(all_docs))
+        combined_graph_summary = ""
     raw_answer = _call_synthesize_step(
         chat, cfg, question, docs, combined_graph_summary
     )

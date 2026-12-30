@@ -8,8 +8,8 @@
  * and only a config that says ingest is allowed enables it, so a read-only or
  * LAN-bound server shows its reason instead of a form that can only fail.
  *
- * ORDER-FREE in boot(): it owns #tab-ingest, which no renderer touches, and
- * subscribes to nothing.
+ * Wire after the tab switcher. Retained disclosures are refreshed on
+ * entry, restoration and changes to document access.
  *
  * The job row is drawn by ingest_view.js; polling and storage are jobs.js; file
  * mode's staging and drop zone are ingest_file.js; inbox mode's list is
@@ -31,7 +31,9 @@
 import { $, el, radioInput, toast } from "/static/js/dom.js";
 import { api } from "/static/js/api.js";
 import { onPrivateSearchChange, privateSearchMode } from "/static/js/private_search.js";
-import { openNote } from "/static/js/inspector.js";
+import {
+  activateJob, beginRead, currentResult, isIngest, jobAction, onJobChange, unavailable, validDocument,
+} from "/static/js/job_access.js";
 import {
   JOB_ID_RE, MAX_REMEMBERED, cancelJob, forget, markSettled, nextState, pollJob, rememberedJobs,
   submitJob, wasSettled,
@@ -45,7 +47,7 @@ import {
 import {
   inboxProblem, showInbox, submitInboxFile, wireInboxMode,
 } from "/static/js/ingest_inbox.js";
-import { refreshHistory } from "/static/js/ingest_history.js";
+import { refreshHistory, validateHistory } from "/static/js/ingest_history.js";
 
 const UNAVAILABLE = {
   read_only: "This server is read-only.",
@@ -177,6 +179,7 @@ async function loadConfig() {
 }
 
 function track(record, { immediate }) {
+  if (!access.visible() || !isIngest(record.kind)) record.result = null;
   const row = createJobRow(record);
   $("ingest-jobs").prepend(row);
   const entry = { record, row, stop: () => {} };
@@ -186,10 +189,13 @@ function track(record, { immediate }) {
     drop(oldest);
   }
   syncEmpty();
-  if (isSettled(record)) refreshReceipt(entry);
-  else {
+  if (isSettled(record)) {
+    refreshReceipt(entry);
+    refreshHistory(access.visible());
+  } else {
     entry.stop = pollJob(record.id, {
-      immediate,
+      immediate, generation: access.generation,
+      accepts: job => isIngest(job.kind) && (entry.record.quiet || entry.record.kind === job.kind),
       onUpdate: (snapshot) => apply(record.id, fromSnapshot(snapshot)),
       onGone: () => {
         /* Seen finished before: an ordinary eviction (1 h, or past 50 jobs), so
@@ -211,7 +217,7 @@ function track(record, { immediate }) {
 function drop(id) {
   const entry = jobs.get(id);
   entry.stop();
-  entry.receipt?.abort();
+  entry.read?.abort();
   entry.row.remove();
   jobs.delete(id);
 }
@@ -236,7 +242,7 @@ function apply(id, change) {
   const entry = jobs.get(id);
   if (!entry) return;
   const before = entry.record;
-  /* A SETTLED ROW IS FINAL. A poll or a cancel answer that was already in flight
+  /* Terminal state stays fixed. Data can still be withdrawn by reload(). A poll or a cancel answer that was already in flight
      when the row settled is older than what the row shows; letting it through
      would put a finished job back to "running" and offer Cancel again. */
   if (isSettled(before)) return;
@@ -253,13 +259,14 @@ function apply(id, change) {
     quiet: before.quiet && !("state" in fields),
     events: [...before.events, ...newEvents.filter((e) => !seen.has(e.seq))],
   };
+  if (!access.visible() || !isIngest(record.kind)) record.result = null;
   entry.record = record;
   updateJobRow(entry.row, record);
   if (isSettled(record)) {
     entry.stop();
     if (!record.gone) markSettled(id);
     refreshReceipt(entry);
-    refreshHistory();
+    refreshHistory(access.visible());
   }
   /* A job resumed after a reload is not news: its first answer only restores
      the row, so it is drawn and not announced. */
@@ -291,7 +298,7 @@ function pendingRecord(id) {
 
 function resumeRemembered() {
   for (const id of rememberedJobs().reverse()) {
-    if (!jobs.has(id)) track(pendingRecord(id), { immediate: true });
+    if (JOB_ID_RE.test(id) && !jobs.has(id)) track(pendingRecord(id), { immediate: true });
   }
 }
 
@@ -354,12 +361,17 @@ const SUBMIT = { paste: submitPaste, file: submitFile, inbox: submitInbox };
 async function onSubmit(event) {
   event.preventDefault();
   if (!config || !config.enabled) return;
+  const version = access.generation();
   submitting = true;
   syncSubmit();
   try {
     const snapshot = await SUBMIT[mode()]();
     if (!snapshot) return;
-    track(newRecord(snapshot), { immediate: false });
+    const record = newRecord(snapshot);
+    const stale = version !== access.generation() && record.state === "succeeded";
+    if (stale) record.result = null;
+    track(record, { immediate: false });
+    if (stale && access.visible()) reload(jobs.get(record.id));
     announce(announcement(jobs.get(snapshot.id).record));
     $("ingest-tags").value = "";
   } catch (error) {
@@ -378,7 +390,11 @@ async function onCancel(row, button) {
   if (button.getAttribute("aria-disabled") === "true") return;
   button.setAttribute("aria-disabled", "true");
   try {
-    apply(id, fromSnapshot(await cancelJob(id)));
+    const version = access.generation();
+    const snapshot = await cancelJob(id);
+    if (version === access.generation() && snapshot.id === id && snapshot.kind === jobs.get(id)?.record.kind) {
+      apply(id, fromSnapshot(snapshot));
+    }
   } catch (error) {
     if (error.status === 409) {
       apply(id, { cancellable: false, cancelNote: error.message });
@@ -389,70 +405,99 @@ async function onCancel(row, button) {
   }
 }
 
-/* A withheld receipt never puts a document id into storage, its link, or
-   Recent jobs. Resolve only tracked successes, using the server's explicit
-   permission. The ordinary snapshot and the receipt text stay redacted. */
+let access;
+function privateId(result) {
+  if (privateSearchMode() === "1" && result?.title_withheld === true && result.sensitivity === "confidential"
+      && ["ingested", "updated", "skipped", "mirror_repaired"].includes(result.outcome)
+      && validDocument(result.document_id)) return result.document_id;
+  return null;
+}
+
 async function refreshReceipt(entry) {
   const { row, record } = entry;
-  entry.receipt?.abort();
-  row.querySelector(".private-open")?.remove();
-  if (privateSearchMode() !== "1" || record.state !== "succeeded"
-      || !record.result?.title_withheld || record.result.sensitivity !== "confidential"
+  if (!access.visible() || !isIngest(record.kind) || privateSearchMode() !== "1" || record.state !== "succeeded"
+      || !record.result?.title_withheld || !["normal", "confidential"].includes(record.result.sensitivity)
       || !JOB_ID_RE.test(record.id)) return;
-  entry.receipt = new AbortController();
-  const { signal } = entry.receipt;
-  let snapshot;
-  try {
-    snapshot = await api(`/api/jobs/${record.id}?include_confidential=1`,
-      { signal, cache: "no-store" });
-  } catch (error) { return; } // Evicted or unavailable: leave the safe receipt.
-  if (signal.aborted || snapshot.id !== record.id || snapshot.state !== "succeeded"
-      || snapshot.kind !== record.kind || !snapshot.result?.title_withheld
-      || snapshot.result.sensitivity !== "confidential") return;
-  const id = snapshot.result.document_id;
-  if (typeof id !== "string" || !id) return;
-  const button = el("button", "ghost-btn job-open private-open", "Open document");
-  button.type = "button";
-  button.addEventListener("click", () => {
-    if (!signal.aborted && privateSearchMode() === "1") showInNotes(id);
-  });
-  row.querySelector(".job-withheld").after(button);
+  const signal = beginRead(entry);
+  const result = await currentResult(record.id, record.kind, signal, true);
+  if (signal.aborted || !access.visible() || result?.outcome !== record.result.outcome) return;
+  entry.privateId = privateId(result);
+  if (entry.privateId) {
+    row.querySelector(".job-withheld").after(jobAction("ghost-btn job-open private-open", "Open document"));
+  }
 }
 
-function refreshPrivateReceipts() {
-  for (const entry of jobs.values()) refreshReceipt(entry);
+async function reload(entry, active = access.visible()) {
+  const { record, row } = entry;
+  if (record.state !== "succeeded" || !isIngest(record.kind)) return;
+  const signal = beginRead(entry);
+  entry.privateId = null;
+  record.result = null;
+  record.pendingRead = active;
+  record.unavailable = false;
+  updateJobRow(row, record);
+  if (!active) return;
+  const fresh = await currentResult(record.id, record.kind, signal);
+  if (signal.aborted || !access.visible()) return;
+  record.result = fresh;
+  record.pendingRead = false;
+  record.unavailable = !fresh;
+  updateJobRow(row, record);
+  refreshReceipt(entry);
 }
 
-function showInNotes(id) {
-  document.querySelector('.tab[data-tab="notes"]').click();
-  openNote(id);
+function refresh(active, origin) {
+  for (const [id, entry] of jobs) if (id !== origin) reload(entry, active);
+  if (!origin || !jobs.has(origin)) refreshHistory(active);
+}
+
+async function validate(button, entry) {
+  if (!access.visible() || !button.isConnected) return;
+  let id;
+  if (!entry) {
+    id = await validateHistory(button);
+  } else {
+    const { record } = entry;
+    const scoped = Boolean(entry.privateId);
+    const expected = entry.privateId || record.result?.document_id;
+    const signal = beginRead(entry);
+    const fresh = await currentResult(record.id, record.kind, signal, scoped);
+    if (signal.aborted || !access.visible() || !button.isConnected) return;
+    const current = scoped ? privateId(fresh) : !fresh?.title_withheld && fresh?.document_id;
+    if (validDocument(current) && current === expected && fresh.outcome === record.result?.outcome) {
+      return current;
+    }
+    id = null;
+  }
+  if (id === null) { access.invalidate(); unavailable(); }
+  return id;
 }
 
 function onJobsClick(event) {
   const target = event.target.closest("[data-action]");
   if (!target) return;
   const row = target.closest(".job");
-  if (target.dataset.action === "cancel") {
-    onCancel(row, target);
-    return;
+  const entry = row && jobs.get(row.dataset.jobId);
+  if (target.dataset.action === "open") {
+    activateJob(event, target, () => validate(target, entry));
+  } else if (event.type === "click" && entry) {
+    if (target.dataset.action === "cancel") onCancel(row, target);
+    if (target.dataset.action === "retry") reload(entry);
   }
-  /* Public job links retain the browser’s modified-click behavior. */
-  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-  event.preventDefault();
-  showInNotes(target.dataset.id);
-}
-
-function onTabShown() {
-  if (!loading) loading = loadConfig().then(resumeRemembered);
-  refreshHistory();
 }
 
 export function wireIngest() {
-  onPrivateSearchChange(refreshPrivateReceipts);
-  document.querySelector('.tab[data-tab="ingest"]').addEventListener("click", onTabShown);
+  access = onJobChange("ingest", refresh);
+  onPrivateSearchChange(() => access.invalidate());
+  document.querySelector('.tab[data-tab="ingest"]').addEventListener("click", () => {
+    if (!loading) loading = loadConfig().then(resumeRemembered);
+  });
+  for (const host of [$("ingest-jobs"), $("ingest-history")]) {
+    host.addEventListener("auxclick", onJobsClick);
+  }
   $("ingest-form").addEventListener("submit", onSubmit);
   $("ingest-jobs").addEventListener("click", onJobsClick);
-  /* Its rows hold only "Open in Notes" links, handled exactly as a job row's. */
+
   $("ingest-history").addEventListener("click", onJobsClick);
   $("ingest-mode").addEventListener("change", onModeChange);
   wireFileMode({ config: () => config, showError, announce });

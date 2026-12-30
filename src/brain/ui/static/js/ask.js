@@ -7,8 +7,8 @@
  * ships DISABLED in index.html and only a config that says asking is allowed
  * enables it, so a read-only or LAN-bound server shows its reason (A6).
  *
- * ORDER-FREE in boot(): it owns #tab-agent, which no renderer touches, and
- * subscribes to nothing.
+ * Wire after the tab switcher. Retained disclosures are refreshed on
+ * entry, restoration and changes to document access.
  *
  * Polling, cancel and the remembered ids are jobs.js, in the "ask" scope so an
  * ask never turns up in the Ingest tab (plan doc D2). A turn is drawn by
@@ -16,18 +16,10 @@
  * answer above all, reaches the page as text. `sessionStorage` holds ask ids
  * only, never a question or an answer (plan doc D3).
  *
- * FOLLOW UP (RM-18c, A5). "Follow up" on a turn sets the next ask's `history` to
- * that turn's own history plus its question and answer, the last
- * `config.max_history_turns` of them. Both come from the turn records this page
- * holds in memory, the text it is already showing: nothing is stored or
- * re-fetched, so a reload ends the conversation and no answer outlives its page
- * (A10, RM-18b's D3). A fresh ask sends no `history` at all. Quick answer is off
- * during follow-ups. Direct transcript lookups can inherit a subject and date
- * window from earlier user questions. The server re-checks the shape
- * and applies the cap itself. The context is spent by the submit that sends it,
- * which is also the only thing that can evict the turn it quotes (track() runs
- * after clearFollowUp(); a settled turn is no longer polled, so onGone never
- * drops it), so no follow-up outlives its turn on the page.
+ * FOLLOW UP. The page holds the user's questions and parent job ids.
+ * Revalidate the chain before activating and submitting it. The server
+ * verifies the pairs and their current evidence. A fresh request has no
+ * history, and a reload leaves the browser without the original questions.
  *
  * MODES (UI-05). The mode select lists `config.modes`, what the server can run
  * now, and stays hidden when that is hybrid alone. A hybrid ask sends no `mode`
@@ -53,13 +45,15 @@
 import { $, el, toast } from "/static/js/dom.js";
 import { firstCode } from "/static/js/inline_code.js";
 import { api } from "/static/js/api.js";
-import { openNote } from "/static/js/inspector.js";
+import {
+  activateJob, beginRead, currentResult, onJobChange, unavailable,
+} from "/static/js/job_access.js";
 import {
   ASK_KIND, MAX_REMEMBERED, cancelJob, forget, isActive, markSettled, nextState, pollJob,
   rememberedJobs, submitJob, wasSettled,
 } from "/static/js/jobs.js";
 import {
-  UUID_RE, announcement, canFollowUp, createTurn, isSettled, updateTurn, visibleResult,
+  citationRef, linkableId, announcement, canFollowUp, createTurn, isSettled, updateTurn, visibleResult,
 } from "/static/js/ask_view.js";
 
 const SCOPE = "ask";
@@ -87,7 +81,7 @@ const UNAVAILABLE = {
 const turns = new Map();
 let config = null;
 let loading = null;
-/* The follow-up being set up: { id, history }, or null for a fresh ask. */
+/* The follow-up being set up: { id, parents, mode }, or null for a fresh ask. */
 let followUp = null;
 
 function announce(text) {
@@ -211,11 +205,12 @@ function fromSnapshot(snapshot) {
   };
 }
 
-function newRecord(snapshot, question, history = [], mode = HYBRID) {
+function newRecord(snapshot, question, parents = [], mode = HYBRID) {
   return {
     id: snapshot.id,
     question,
-    history,
+    parents,
+    previous: turns.get(parents.at(-1))?.record.question,
     mode,
     createdAt: snapshot.created_at,
     state: snapshot.state,
@@ -249,6 +244,7 @@ function apply(id, change) {
     quiet: before.quiet && !("state" in fields),
     events: [...before.events, ...newEvents.filter((e) => !seen.has(e.seq))],
   };
+  if (!access.visible()) record.result = null;
   entry.record = record;
   updateTurn(entry.row, record);
   if (isSettled(record)) {
@@ -292,6 +288,7 @@ async function checkIngestAhead(id) {
 }
 
 function track(record, { immediate }) {
+  if (!access.visible()) record.result = null;
   const row = createTurn(record);
   $("agent-turns").prepend(row);
   const entry = { record, row, stop: () => {} };
@@ -304,7 +301,7 @@ function track(record, { immediate }) {
   syncSubmit();
   if (isSettled(record)) return;
   entry.stop = pollJob(record.id, {
-    immediate,
+    immediate, generation: access.generation, accepts: job => job.kind === ASK_KIND,
     onUpdate: (snapshot) => apply(record.id, fromSnapshot(snapshot)),
     onGone: () => {
       /* Seen settled before: the ordinary 10-minute eviction (A10), so the turn
@@ -329,22 +326,75 @@ function track(record, { immediate }) {
 function drop(id) {
   const entry = turns.get(id);
   entry.stop();
+  entry.read?.abort();
   entry.row.remove();
   turns.delete(id);
 }
 
-/* The turns a follow-up of `record` sends: its own, then itself, newest last. */
-function historyAfter(record) {
-  const max = config && Number.isInteger(config.max_history_turns)
-    ? config.max_history_turns : 0;
-  if (max < 1) return [];
-  const prior = Array.isArray(record.history) ? record.history : [];
-  return [...prior, { question: record.question, answer: record.result.answer }].slice(-max);
+// A turn holds only the ids of its parents. Read their answers fresh before
+// reusing them. A denied source invalidates any dependent turn in this page.
+let access;
+let action = 0;
+function withdraw(id) {
+  // Insertion order is chronological, including restored jobs. Mark every
+  // descendant, even when the original turn fell outside the three-turn cap.
+  const affected = new Set([id]);
+  for (const entry of turns.values()) {
+    const { record } = entry;
+    if (record.id !== id && !record.parents.some(parent => affected.has(parent))) continue;
+    affected.add(record.id);
+    entry.read?.abort();
+    record.previous = null;
+    if (record.state === "succeeded") record.result = visibleResult({ title_withheld: true });
+    updateTurn(entry.row, record);
+  }
+  if (followUp?.parents.some(parent => affected.has(parent))) clearFollowUp();
+}
+
+async function recheck(entry, restore = false) {
+  if (!access.visible() || !entry || entry.record.state !== "succeeded") return;
+  const { record } = entry;
+  const signal = beginRead(entry);
+  const result = visibleResult(await currentResult(record.id, ASK_KIND, signal));
+  if (signal.aborted || !access.visible()) return;
+  if (typeof result?.answer !== "string") { withdraw(record.id); return; }
+  if (restore) {
+    record.result = result;
+    record.previous = turns.get(record.parents.at(-1))?.record.question;
+    updateTurn(entry.row, record);
+  }
+  return result;
+}
+
+function refresh(active) {
+  action++;
+  if (followUp) clearFollowUp();
+  for (const entry of turns.values()) {
+    if (entry.record.state !== "succeeded") continue;
+    entry.read?.abort();
+    entry.record.result = null;
+    entry.record.previous = null;
+    updateTurn(entry.row, entry.record);
+    if (active) recheck(entry, true);
+  }
+}
+
+async function historyFor(parents) {
+  const serial = ++action;
+  const rows = await Promise.all(parents.map(async id => {
+    const entry = turns.get(id);
+    const verified = await recheck(entry);
+    if (!verified || !entry.record.question) return;
+    if (verified.answer !== entry.record.result?.answer) { withdraw(id); return; }
+    return { question: entry.record.question, answer: verified.answer };
+  }));
+  if (serial !== action || !rows.every(Boolean)) return null;
+  return rows;
 }
 
 function syncFollowUp() {
   const quick = $("agent-no-loop");
-  const last = followUp ? followUp.history[followUp.history.length - 1] : null;
+  const last = followUp && turns.get(followUp.id)?.record;
   $("agent-follow-up-text").textContent = last ? `Following up on: ${last.question}` : "";
   $("agent-follow-up").hidden = !followUp;
   quick.disabled = Boolean(followUp);
@@ -354,12 +404,14 @@ function syncFollowUp() {
   if (followUp) select.value = followUp.mode;
 }
 
-function startFollowUp(id, suggestion) {
+async function startFollowUp(id, suggestion) {
   const entry = turns.get(id);
   if (!entry || !canFollowUp(entry.record)) return;
-  const history = historyAfter(entry.record);
-  if (!history.length) return;
-  followUp = { id, history, mode: entry.record.mode || HYBRID };
+  const max = config?.max_history_turns;
+  if (!Number.isInteger(max) || max < 1) return;
+  const parents = [...entry.record.parents, id].slice(-max);
+  if (!(await historyFor(parents))) { unavailable(); return; }
+  followUp = { id, parents, mode: entry.record.mode || HYBRID };
   syncFollowUp();
   const field = $("agent-question");
   if (suggestion) {
@@ -370,6 +422,7 @@ function startFollowUp(id, suggestion) {
 }
 
 function clearFollowUp() {
+  action++;
   followUp = null;
   syncFollowUp();
 }
@@ -404,18 +457,34 @@ async function onSubmit(event) {
   const submit = $("agent-submit");
   submit.disabled = true;
   /* History only after "Follow up" was pressed: a fresh ask's body is unchanged. */
-  const history = followUp ? followUp.history : null;
+  const pending = followUp;
+  const version = access.generation();
   const mode = followUp ? followUp.mode : chosenMode();
   const body = { question, no_loop: $("agent-no-loop").checked };
-  if (history) body.history = history;
+
   if (mode !== HYBRID) body.mode = mode;
   try {
+    if (pending) {
+      const history = await historyFor(pending.parents);
+      if (!history || followUp !== pending || $("agent-question").value.trim() !== question) {
+        unavailable();
+        return;
+      }
+      body.history = history;
+      body.history_job_ids = pending.parents;
+    }
     const snapshot = await submitJob("/api/ask", body, { scope: SCOPE });
+    if (snapshot.kind !== ASK_KIND) { unavailable(); return; }
     $("agent-question").value = "";
     clearFollowUp();
-    track(newRecord(snapshot, question, history || [], mode), { immediate: false });
+    const record = newRecord(snapshot, question, pending?.parents || [], mode);
+    const stale = version !== access.generation() && record.state === "succeeded";
+    if (stale) record.result = null;
+    track(record, { immediate: false });
+    if (stale) recheck(turns.get(record.id), true);
     announce(announcement(turns.get(snapshot.id).record));
   } catch (error) {
+    if (pending && error.code === "invalid_history") access.invalidate();
     showError(error.message);
   } finally {
     syncSubmit();
@@ -428,7 +497,11 @@ async function onCancel(row, button) {
   if (button.getAttribute("aria-disabled") === "true") return;
   button.setAttribute("aria-disabled", "true");
   try {
-    apply(id, fromSnapshot(await cancelJob(id)));
+    const version = access.generation();
+    const snapshot = await cancelJob(id);
+    if (version === access.generation() && snapshot.id === id && snapshot.kind === ASK_KIND) {
+      apply(id, fromSnapshot(snapshot));
+    }
   } catch (error) {
     if (error.status === 409) {
       apply(id, { cancellable: false, cancelNote: error.message });
@@ -439,30 +512,29 @@ async function onCancel(row, button) {
   }
 }
 
-/* The cited note's id, read back from the link's own UUID-checked href. */
-function linkedId(link) {
-  const id = new URL(link.href, location.href).searchParams.get("id");
-  return id && UUID_RE.test(id) ? id : null;
-}
-
 function onTurnsClick(event) {
   const target = event.target.closest("[data-action]");
   if (!target) return;
-  if (target.dataset.action === "cancel") {
-    onCancel(target.closest(".turn"), target);
-    return;
+  const row = target.closest(".turn");
+  const id = row.dataset.jobId;
+  const entry = turns.get(id);
+  if (!entry) return;
+  if (target.dataset.action === "open") {
+    activateJob(event, target, async () => {
+      if (!target.isConnected) return;
+      const ref = citationRef(target);
+      const resolve = result => linkableId(result?.citations.find(c => c.ref === ref));
+      const expected = resolve(entry.record.result);
+      const current = await recheck(entry);
+      if (!target.isConnected) return;
+      if (expected && expected === resolve(current)) return expected;
+      withdraw(id);
+    });
+  } else if (event.type === "click") {
+    if (target.dataset.action === "cancel") onCancel(row, target);
+    if (target.dataset.action === "retry") recheck(entry, true);
+    if (target.dataset.action === "follow-up") startFollowUp(id, target.dataset.question);
   }
-  if (target.dataset.action === "follow-up") {
-    startFollowUp(target.closest(".turn").dataset.jobId, target.dataset.question);
-    return;
-  }
-  /* A citation is a real link, so a modified click opens a new tab. */
-  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-  const id = linkedId(target);
-  if (!id) return;
-  event.preventDefault();
-  document.querySelector('.tab[data-tab="notes"]').click();
-  openNote(id);
 }
 
 function onTabShown() {
@@ -470,6 +542,7 @@ function onTabShown() {
 }
 
 export function wireAsk() {
+  access = onJobChange("agent", refresh);
   buildModelNotice();
   document.querySelector('.tab[data-tab="agent"]').addEventListener("click", onTabShown);
   $("agent-form").addEventListener("submit", onSubmit);
@@ -505,6 +578,7 @@ export function wireAsk() {
     else field.select();
   });
   $("agent-turns").addEventListener("click", onTurnsClick);
+  $("agent-turns").addEventListener("auxclick", onTurnsClick);
   $("agent-follow-up-clear").addEventListener("click", () => {
     clearFollowUp();
     $("agent-question").focus();

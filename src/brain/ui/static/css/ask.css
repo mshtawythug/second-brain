@@ -396,3 +396,24 @@
   .agent-pane .turn-actions button,
   .agent-pane .agent-examples button { min-block-size: 2.75rem; }
 }
+
+/* Keep numbered markers on the answer baseline. The standalone action for
+   the same reference below the answer has a larger touch target. */
+.agent-pane .turn-cite,
+.agent-pane .turn-open {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.agent-pane .turn-open {
+  min-height: 1.5rem;
+  font: inherit;
+  text-decoration: underline;
+}
+@media (max-width: 1279px) {
+  .agent-pane .turn-open { min-height: 2.75rem; }
+}
+@media (pointer: coarse) {
+  .agent-pane .turn-open { min-height: 2.75rem; }
+}

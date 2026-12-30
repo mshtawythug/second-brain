@@ -24,7 +24,7 @@ Work runs on the job registry's worker thread, never in a request handler (D1).
 The job builds ITS OWN embedder and enricher once per worker thread (§5.3): the
 search path's ``ctx.embedder`` belongs to the event-loop thread.
 
-**Logging** carries the job id, kind, outcome and document id only: never the
+**Logging** carries the job id, kind and outcome only: never the
 title, never the body (§7.5). Failures are logged by the registry, class only.
 """
 from __future__ import annotations
@@ -53,6 +53,7 @@ from .inbox import resolve_inbox_file
 from .inbox_errors import InboxRefusedError, recheck_refused, refused_open
 from .ingest_progress import ProgressEmbedder
 from .ingest_schemas import FileSpec, InboxSpec, PasteSpec
+from .job_policy import lookup
 from .jobs import JobError, JobHandle, JobRegistry, JobSnapshot
 from .upload_checks import upload_cap
 from .upload_staging import StagedUpload, UploadStaging
@@ -539,8 +540,8 @@ def _payload(
     result, request = ingested.result, ingested.request
     payload = _result_payload(ctx, conn, ingested.doc, request, result, ingested.enricher)
     logger.info(
-        "ui %s job %s: %s document %s",
-        request.kind, handle.job_id, payload["outcome"], result.document_id,
+        "ui %s job %s: %s",
+        request.kind, handle.job_id, payload["outcome"],
     )
     return payload
 
@@ -560,8 +561,8 @@ def _inbox_payload(
     except psycopg.Error as exc:
         unavailable = describe_failure(exc)
         logger.warning(
-            "ui %s job %s: committed document %s; its details could not be read back (%s)",
-            INBOX_KIND, handle.job_id, ingested.result.document_id, unavailable,
+            "ui %s job %s: committed document; its details could not be read back (%s)",
+            INBOX_KIND, handle.job_id, unavailable,
         )
         handle.note("details_unavailable")
         outcome, repaired = classify(ingested.result)
@@ -597,7 +598,7 @@ def _read_back(conn: psycopg.Connection[Any], document_id: str) -> _StoredDoc | 
     row = conn.execute(
         "SELECT d.title, d.vault_path, d.summary,"
         " (SELECT count(*) FROM chunks c WHERE c.document_id = d.id), d.sensitivity"
-        " FROM documents d WHERE d.id = %s",
+        " FROM documents d WHERE NOT d.draft AND d.id = %s",
         (document_id,),
     ).fetchone()
     if row is None:
@@ -631,7 +632,7 @@ def _result_payload(
         # The STORED level, read back: a dedup skip can land on an existing
         # confidential document whatever this request asked for. The routes' lens
         # (routes_jobs.lensed_result) withholds every naming key on it.
-        "sensitivity": stored.sensitivity if stored else request.sensitivity,
+        "sensitivity": stored.sensitivity if stored else None,
         "summary_status": _summary_status(ctx, doc, request, outcome, stored, enricher),
         "secret_guard": ctx.cfg.secret_guard,
         "secret_findings": [
@@ -662,7 +663,12 @@ def _possible_duplicates(
     if document_id is None:
         return []
     try:
-        return [ref.to_dict() for ref in check_document(conn, document_id)]
+        candidates = check_document(conn, document_id)
+        levels = lookup(conn, {ref.document_id for ref in candidates})
+        return [
+            ref.to_dict() for ref in candidates
+            if levels.get(ref.document_id) == ref.sensitivity
+        ]
     except psycopg.Error as exc:
         logger.warning(
             "ui ingest: near-duplicate check failed (%s); none listed", describe_failure(exc)

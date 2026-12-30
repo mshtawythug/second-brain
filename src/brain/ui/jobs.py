@@ -43,6 +43,7 @@ from types import MappingProxyType
 from typing import Any, Literal, Protocol
 
 from ..errors import BrainError, describe_failure
+from .job_evidence import Answer, Evidence, Observations, receipt_documents
 
 logger = logging.getLogger(__name__)
 
@@ -191,6 +192,9 @@ class _Job:
     next_seq: int = 1
     result: Mapping[str, Any] | None = None
     error: JobError | None = None
+    evidence: Evidence | None = None
+    observed: Observations = Observations()
+    documents: frozenset[str] = frozenset()
 
 
 class _Handle:
@@ -304,6 +308,29 @@ class JobRegistry:
             self._evict_locked()
             return self._snapshot_locked(self._require_locked(job_id), after=after)
 
+    def evidence(self, job_id: str) -> Evidence | None:
+        with self._lock:
+            self._evict_locked()
+            return self._require_locked(job_id).evidence
+
+    def observe(self, job_id: str, seen: Observations) -> Observations:
+        observed = self.observe_many(seen)
+        if job_id not in observed:
+            raise JobUnknown(job_id)
+        return observed[job_id]
+
+    def observe_many(self, seen: Observations) -> dict[str, Observations]:
+        # Update all retained disclosures sharing a document in one pass.
+        # A lagging permissive read cannot clear an observed restriction.
+        with self._lock:
+            self._evict_locked()
+            if seen.private or seen.unavailable:
+                for job in self._jobs.values():
+                    job.observed = job.observed.merge(Observations(
+                        job.documents & seen.private, job.documents & seen.unavailable,
+                    ))
+            return {job.id: job.observed for job in self._jobs.values()}
+
     def list_recent(self) -> tuple[JobSnapshot, ...]:
         """Every retained job, newest first."""
         with self._lock:
@@ -405,6 +432,19 @@ class JobRegistry:
                 self._append_locked(
                     job, self._phase_locked(job), None, None, CANCEL_TOO_LATE
                 )
+            if isinstance(result, Answer):
+                job.evidence = result.evidence
+                job.documents = result.evidence.documents
+                # A restriction can be observed while the follow-up is in
+                # flight. Copy it atomically with the successful result.
+                for parent_id in result.parents:
+                    parent = self._jobs.get(parent_id)
+                    if parent is None:
+                        job.evidence = None
+                        break
+                    job.observed = job.observed.merge(parent.observed)
+            else:
+                job.documents = receipt_documents(result)
             job.result = freeze(result)
             self._finish_locked(job, "succeeded")
         self._run_settled()

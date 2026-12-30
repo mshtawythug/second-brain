@@ -93,9 +93,9 @@ export function corpusRevision() {
   return corpusRev;
 }
 
-export function bumpCorpusRevision() {
+export function bumpCorpusRevision(origin) {
   corpusRev += 1;
-  for (const listen of corpusListeners) listen();
+  for (const listen of corpusListeners) listen(origin);
 }
 
 /* THE UI REQUEST CHANNEL (PR-N seam, spec §3, U2-07): one module asks for a

@@ -92,10 +92,10 @@ def test_a_hostile_answer_renders_as_text_and_builds_no_element(
     # Exactly two links: [1] in the answer and its "Open in Notes". [99] is not a
     # citation, [2]'s id is not a UUID, [3]'s is a UUID with more after it, and [4]
     # is withheld (though it carries an id), so all four stay text.
-    links = page.locator(f"{_PANE} a")
+    links = page.locator(f"{_PANE} [data-action=open]")
     assert links.count() == 2
-    assert {links.nth(i).get_attribute("href") for i in range(2)} == {f"/?id={DOC_ID}"}
-    cites = answer.locator("a")
+    assert {links.nth(i).get_attribute("href") for i in range(2)} == {None}
+    cites = answer.locator("button.turn-cite")
     assert cites.count() == 1
     assert cites.first.inner_text() == "[1]"
     for marker in ("[99]", "[2]", "[3]", "[4]"):
@@ -104,7 +104,7 @@ def test_a_hostile_answer_renders_as_text_and_builds_no_element(
     # The only attributes on a link are the ones this tab sets.
     for i in range(links.count()):
         names = links.nth(i).evaluate("a => [...a.attributes].map((x) => x.name).sort()")
-        assert names == ["class", "data-action", "href"], names
+        assert names == ["class", "data-action", "type"], names
     # Give a would-be onerror a moment to run; the fixture then asserts no dialog.
     page.wait_for_timeout(300)
     assert ask_harness.dialogs == []
@@ -134,9 +134,9 @@ def test_a_citation_marker_opens_the_cited_note_in_the_notes_tab(
     ask_harness.ask("answer")
     turn = ask_harness.settled()
 
-    cite = turn.locator(".turn-answer a")
+    cite = turn.locator(".turn-answer button.turn-cite")
     assert cite.inner_text() == "[1]"
-    assert cite.get_attribute("href") == f"/?id={DOC_ID}"
+    assert cite.get_attribute("href") is None
     cite.click()
 
     page.wait_for_selector("#tab-notes:not([hidden])")
@@ -178,9 +178,10 @@ def test_a_withheld_answer_says_so_and_links_nothing(ask_harness: AskHarness) ->
 
     assert turn.locator(".turn-state").text_content() == "Withheld"
     _assert_announcement(ask_harness, "Agent: answer withheld.")
-    assert "The answer is withheld on this server" in turn.inner_text()
-    assert "A confidential note (withheld on this server)" in turn.inner_text()
-    assert turn.locator("a").count() == 0
+    assert "This answer is withheld" in turn.inner_text()
+    assert "confidential" not in turn.inner_text().lower()
+    assert turn.locator(".turn-citation, .turn-follow-up").count() == 0
+    assert turn.locator("a, [data-action=open]").count() == 0
     assert turn.locator(".turn-answer").count() == 0
 
 
@@ -647,13 +648,13 @@ def test_latest_call_keeps_the_transcript_date_and_opens_its_source(
     turn = ask_harness.settled()
     assert turn.locator(".turn-state").text_content() == "Call found"
     assert turn.locator(".turn-answer").inner_text() == answer
-    assert turn.locator(".turn-answer a").get_attribute("href") == f"/?id={DOC_ID}"
+    assert turn.locator(".turn-answer button.turn-cite").get_attribute("href") is None
     assert turn.locator(".turn-snippet").inner_text() == evidence
-    assert turn.locator(".turn-citation a").get_attribute("href") == f"/?id={DOC_ID}"
+    assert turn.locator(".turn-citation button.turn-open").get_attribute("href") is None
     _assert_announcement(ask_harness, "Agent: dated transcript found.")
     assert turn.evaluate("(el) => el.scrollWidth <= el.clientWidth")
     assert turn.locator(".turn-follow-up").is_visible()
-    turn.locator(".turn-citation a").press("Enter")
+    turn.locator(".turn-citation button.turn-open").press("Enter")
     page.wait_for_selector("#tab-notes:not([hidden])")
     page.wait_for_url(f"**/*id={DOC_ID}*", timeout=SETTLE_MS)
 
@@ -681,7 +682,7 @@ def test_no_evidence_never_looks_or_sounds_like_a_cited_answer(
     assert badge.get_attribute("data-state") == "succeeded"
     _assert_announcement(ask_harness, spoken)
     assert turn.locator(".turn-answer").inner_text() == answer
-    assert turn.locator("a, .turn-outcome, .turn-citations").count() == 0
+    assert turn.locator("a, [data-action=open], .turn-outcome, .turn-citations").count() == 0
     assert turn.locator(".turn-uncited").is_visible()
     if status == "unverified":
         assert "full name" in turn.inner_text()
@@ -714,7 +715,7 @@ def test_a_malformed_call_reply_cannot_claim_a_date_or_reveal_a_withheld_source(
     ask_harness.ask("broken")
     turn = ask_harness.settled()
     assert turn.locator(".turn-state").text_content() == expected
-    assert turn.locator("a").count() == 0
+    assert turn.locator("a, [data-action=open]").count() == 0
     assert turn.locator(".turn-suggestion").count() == 0
     assert "2026-04-12" not in turn.inner_text()
     assert "Quarkle ledger" not in turn.inner_text()
@@ -731,7 +732,7 @@ def test_transcript_evidence_badge(
     ask_harness.ask("speakers", words="Who spoke at the last meeting?")
     turn = ask_harness.settled()
     assert turn.locator(".turn-state").text_content() == "Transcript evidence"
-    assert turn.locator(".turn-answer a").get_attribute("href") == f"/?id={DOC_ID}"
+    assert turn.locator(".turn-answer button.turn-cite").get_attribute("href") is None
 
 
 def test_agent_examples_fill_editable_questions_and_open_tasks(
@@ -756,7 +757,7 @@ def test_agent_examples_fill_editable_questions_and_open_tasks(
     turn = ask_harness.settled()
     assert turn.locator(".turn-state").text_content() == "Recorded tasks"
     assert turn.locator(".turn-suggestion").count() == 0
-    assert turn.locator(".turn-answer a").get_attribute("href") == f"/?id={DOC_ID}"
+    assert turn.locator(".turn-answer button.turn-cite").get_attribute("href") is None
 
 
 def test_incomplete_empty_tasks_badge(
@@ -828,12 +829,15 @@ def test_meeting_shortcuts_reuse_history_and_mode_without_auto_submit(
         button = turn.get_by_role("button", name=label, exact=True)
         assert button.evaluate("el => el.offsetHeight >= 44")
         button.click()
-        assert page.locator("#agent-follow-up").is_visible()
+        page.locator("#agent-follow-up").wait_for()
         assert page.locator("#agent-no-loop").is_disabled()
         assert page.locator("#agent-mode").input_value() == "auto"
         assert page.locator("#agent-question").is_editable()
         expected = "What changed since the previous meeting?" if label == "What changed?" else label
-        assert page.input_value("#agent-question") == expected
+        ask_harness.wait_until(
+            lambda expected=expected: page.input_value("#agent-question") == expected,
+            "confirmed meeting shortcut",
+        )
         assert len(ask_harness.fake.asks) == 1
     page.click("#agent-submit")
     ask_harness.wait_until(lambda: len(ask_harness.fake.asks) == 2, "follow-up submitted")
@@ -841,6 +845,7 @@ def test_meeting_shortcuts_reuse_history_and_mode_without_auto_submit(
         "question": "What changed since the previous meeting?",
         "mode": "auto", "no_loop": False,
         "history": [{"question": ask_harness.fake.asks[0]["question"], "answer": answer}],
+        "history_job_ids": [next(iter(ask_harness.fake.jobs))],
     }
 
 
@@ -855,7 +860,7 @@ def test_incomplete_transcripts_show_dated_examples_without_a_winner(
     ask_harness.ask("partial", words="When was the last transcript?")
     turn = ask_harness.settled()
     assert turn.locator(".turn-state").text_content() == "Partial results"
-    assert turn.locator(".turn-answer a").get_attribute("href") == f"/?id={DOC_ID}"
+    assert turn.locator(".turn-answer button.turn-cite").get_attribute("href") is None
     assert turn.locator(".turn-suggestion").count() == 0
     _assert_announcement(ask_harness, "Agent: meeting dates incomplete.")
 
@@ -871,5 +876,83 @@ def test_unknown_suggestions_are_linked_separately_from_open_tasks(
     ask_harness.ask("ideas", words="List meeting action items")
     turn = ask_harness.settled()
     assert turn.locator(".turn-state").text_content() == "Meeting suggestions"
-    assert turn.locator(".turn-answer a").get_attribute("href") == f"/?id={DOC_ID}"
+    assert turn.locator(".turn-answer button.turn-cite").get_attribute("href") is None
     assert turn.locator(".turn-suggestion").count() == 0
+
+
+def test_follow_up_posts_managed_history_ids(ask_harness: AskHarness) -> None:
+    ask_harness.open_tab()
+    first = _ask_next(ask_harness, "quick")
+    job = first.get_attribute("data-job-id")
+    _follow_up(ask_harness)
+    _ask_next(ask_harness, "quick")
+    assert ask_harness.fake.asks[-1]["history_job_ids"] == [job]
+
+
+@pytest.mark.parametrize("action", [".turn-follow-up", ".turn-answer [data-action=open]"])
+def test_withdrawn_answer_cannot_be_used(ask_harness: AskHarness, action: str) -> None:
+    ask_harness.open_tab()
+    page = ask_harness.page
+    turn = _ask_next(ask_harness, "answer")
+    job = next(iter(ask_harness.fake.jobs.values()))
+    assert job.frame.result
+    answer = turn.locator(".turn-answer").inner_text()
+    response = {**ask_harness.fake.snapshot(job), "result": {
+        "answer": None, "sub_queries": None, "citations": [], "title_withheld": True,
+    }}
+    page.route("**/api/jobs/*", lambda route: route.fulfill(json=response))
+    turn.locator(action).click()
+    page.wait_for_timeout(250)
+    assert page.is_visible("#tab-agent") and not page.is_visible("#agent-follow-up")
+    assert answer not in page.inner_text("#tab-agent")
+    assert turn.locator(".turn-withheld").count() == 1
+    assert DOC_ID not in page.inner_html("#tab-agent")
+
+
+def test_recheck_rejects_denied_context_before_submit(ask_harness: AskHarness) -> None:
+    ask_harness.open_tab()
+    page = ask_harness.page
+    turn = _ask_next(ask_harness, "quick")
+    _follow_up(ask_harness)
+    job = next(iter(ask_harness.fake.jobs.values()))
+    response = {**ask_harness.fake.snapshot(job), "result": {
+        "answer": None, "sub_queries": None, "citations": [], "title_withheld": True,
+    }}
+    page.route("**/api/jobs/*", lambda route: route.fulfill(json=response))
+    page.fill("#agent-question", "A second question")
+    page.click("#agent-submit")
+    turn.locator(".turn-withheld").wait_for(timeout=SETTLE_MS)
+    assert len(ask_harness.fake.asks) == 1 and not page.is_visible("#agent-follow-up")
+    assert page.input_value("#agent-question") == "A second question"
+
+
+def test_retained_sources_recheck_after_pageshow(ask_harness: AskHarness) -> None:
+    ask_harness.open_tab()
+    page = ask_harness.page
+    turn = _ask_next(ask_harness, "answer")
+    answer = turn.locator(".turn-answer").inner_text()
+    held: list[Any] = []
+    page.route("**/api/jobs/*", lambda route: held.append(route))
+    with page.expect_request("**/api/jobs/*"):
+        page.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}))")
+    assert answer not in turn.inner_text() and DOC_ID not in turn.inner_html()
+    held[0].fulfill(status=503, json={})
+    turn.locator(".turn-withheld").wait_for(timeout=SETTLE_MS)
+    page.unroute("**/api/jobs/*")
+    turn.locator(".turn-retry").click()
+    assert turn.locator(".turn-answer").inner_text() == answer
+
+
+def test_delayed_citation_cannot_reopen_a_retired_tab(ask_harness: AskHarness) -> None:
+    ask_harness.open_tab()
+    page = ask_harness.page
+    turn = _ask_next(ask_harness, "answer")
+    held: list[Any] = []
+    page.route("**/api/jobs/*", lambda route: held.append(route))
+    with page.expect_request("**/api/jobs/*"):
+        turn.locator(".turn-open").click()
+    with page.expect_event("requestfailed", predicate=lambda r: "/api/jobs/" in r.url):
+        page.click('.tab[data-tab="ingest"]')
+    assert turn.locator(".turn-answer, .turn-open, .turn-cite").count() == 0
+    held[0].fulfill(json=ask_harness.fake.snapshot(next(iter(ask_harness.fake.jobs.values()))))
+    assert DOC_ID not in page.url and page.is_visible("#tab-ingest")
