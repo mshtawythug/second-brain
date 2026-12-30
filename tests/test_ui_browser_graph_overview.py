@@ -101,7 +101,10 @@ def test_overview_list_disclosure_keeps_focus_and_canvas_state(page_for: Any) ->
     pg.click("#graph-list-toggle")
     first = pg.locator('.graph-group-disclosure[data-id="0"]')
     assert "First hub" in first.inner_text()
+    assert first.get_attribute("aria-expanded") == "false"
+    assert first.locator('svg[data-icon="chevron-right"][aria-hidden="true"]').count() == 1
     first.press("Enter")
+    assert first.locator('svg[data-icon="chevron-down"][aria-hidden="true"]').count() == 1
     assert first.get_attribute("aria-expanded") == "true"
     assert first.evaluate("b => b === document.activeElement")
     assert "Needle" in pg.inner_text(".graph-list")

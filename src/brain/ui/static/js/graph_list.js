@@ -9,6 +9,7 @@
 
 import { describeGroup } from "/static/js/graph_overview.js";
 import { el } from "/static/js/dom.js";
+import { withIcon } from "/static/js/icons.js";
 import { upgradeSelect } from "/static/js/picker.js";
 
 const PAGE = 50;
@@ -57,7 +58,8 @@ export function mountGraphList(host, { onOpen, onTag, onGroup }) {
     cell.colSpan = COLUMNS.length;
     if (group) {
       const label = group.title + " · " + describeGroup(group);
-      const button = el("button", "graph-group-disclosure", (group.expanded ? "▾ " : "▸ ") + label);
+      const button = el("button", "graph-group-disclosure");
+      withIcon(button, group.expanded ? "chevron-down" : "chevron-right", label);
       button.type = "button";
       button.dataset.id = String(group.id);
       button.setAttribute("aria-expanded", String(group.expanded));
