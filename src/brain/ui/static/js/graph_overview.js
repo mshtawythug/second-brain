@@ -4,21 +4,20 @@ import { el } from "/static/js/dom.js";
 import * as M from "/static/graph_model.js";
 import { place, project, reconcile } from "/static/overview_model.js";
 
-// Fixed group rings can exceed the available pane even at minimum zoom.
+// Fixed rings and settled notes can exceed the available pane even at minimum zoom.
 // Convert their coordinates to canvas units only on fit. The model keeps
 // its world coordinates and all modes keep the same zoom limits.
-export function overviewUnit(points, unit, width, height) {
-  if (!width || !height || !points.length) return unit;
+export function overviewUnit(points, width, height) {
+  if (!width || !height || !points.length) return 1;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const { x, y } of points) {
     x0 = Math.min(x0, x); x1 = Math.max(x1, x);
     y0 = Math.min(y0, y); y1 = Math.max(y1, y);
   }
   const room = (1 - 2 * M.FIT_PADDING) / M.ZOOM_EXTENT[0];
-  const scale = Math.min(1 / unit,
+  return Math.min(1,
     width * room / Math.max(1, x1 - x0),
     height * room / Math.max(1, y1 - y0));
-  return scale * unit;
 }
 
 function action(name, label, onClick) {
@@ -148,7 +147,7 @@ export function mountOverview({ redraw, update, announce, selected }) {
     else slot.expanded.add(group.id);
     const member = group.members.find(n => n.id === selected()) || group.members.find(n => n.id === group.hubId);
     const focus = group.expanded ? group.key : (member || group.members[0]).id;
-    update({ focus, origin, preserve: true });
+    update({ focus: origin === "list" ? null : focus, origin, preserve: true });
     announce(`${group.expanded ? "Collapsed" : "Expanded"} ${group.title}. ${describeGroup(group)}.`);
   }
 

@@ -14,6 +14,7 @@
  * Citations (GI = v0.3.0 quartz/components/scripts/graph.inline.ts) are kept so
  * a later reader can check each value against the graph the owner remembered.
  */
+import { overviewLabels } from "/static/graph_detail.js";
 import { communitiesOf } from "/static/overview_model.js";
 import { boxTouchesDisc, discGrid, fitLabelStart, fitTitle, hubLabels, truncate } from "/static/graph_labels.js";
 
@@ -393,7 +394,7 @@ export function legendItems({ config, colourBy, nodes, edges, sourceColours: ran
   if (rootId && has((n) => n.id === rootId)) items.push({ label: "Current note", swatch: "--accent" });
   if (config.plain) {
     items.push({ label: "Visited", swatch: "--ink-muted" }, { label: "Not visited", swatch: "--graph-dim" });
-    if (config.tagNodes && has((n) => n.tags.length)) items.push({ label: "Tag", swatch: "--paper", ring: "--ink-muted" });
+    if (config.tagNodes && has((n) => n.tier === "tag")) items.push({ label: "Tag", swatch: "--paper", ring: "--ink-muted" });
     items.push({ label: "Link", line: "solid" });
     return items;
   }
@@ -493,6 +494,7 @@ export function budgetHubs(deg, config, width, height) {
    labelScene (who is what), labelRanked (the order), labelAlpha, labelLook (text
    and size), labelSlot (where it goes, or nowhere). */
 export function labelPlan(input) {
+  if (input.overview) return overviewLabels(input);
   const scene = labelScene(input);
   const placed = [];
   let litNamed = 0;

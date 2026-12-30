@@ -136,6 +136,11 @@ are available. Plain offers the same grouped view. Expand groups from the
 drawing or List, jump to a search match or choose All notes to see the
 individual layout.
 
+Overview keeps group names readable at fit and reveals individual titles
+as you zoom into expanded groups. Its legend and notices leave the canvas
+clear. Plain only shows a tag key when there are visible tag nodes. Fit
+also brings large All notes layouts inside narrow screens.
+
 When the drawing omits notes or links, Workbench checks the full graph you
 can access with the current filters. It shows exact counts and the selected
 note’s five strongest partners. Evidence, Suspicious and Missing without a

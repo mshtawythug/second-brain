@@ -127,3 +127,16 @@ def test_server_reports_unrooted_community_sizes(capsys: pytest.CaptureFixture[s
     assert f"{len(sizes)} communities, largest {max(sizes)} of {sum(sizes)}" in line
     server._report("empty", [0.01], {"nodes": [], "edges": [], "communities": []}, 0)
     assert "0 communities, largest 0 of 0" in capsys.readouterr().out
+
+
+def test_overview_fit_uses_all_groups_and_checks_halo_and_legibility() -> None:
+    nodes = [{"id": f"group:{i}"} for i in range(6)] + [{"id": "note"}]
+    sample = {"x0": 2, "x1": 98, "y0": 2, "y1": 18, "alpha": 1, "size": 12, "haloWidth": 4}
+    labels = [
+        dict(sample, id="group:0"), dict(sample, id="group:0"),
+        dict(sample, id="group:1", x1=99), dict(sample, id="group:2", y0=1),
+        dict(sample, id="group:3", alpha=0.2), dict(sample, id="group:4", size=6),
+        dict(sample, id="note"),
+    ]
+    info = {"nodes": nodes, "labels": labels, "w": 100, "h": 20}
+    assert view.overview_fit_count(info) == (1, 6)

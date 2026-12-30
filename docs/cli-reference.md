@@ -1719,8 +1719,8 @@ documents, as `brain ask` does.
 
 **Graph Overview.** When groups are available, Graph → Global opens in
 Overview. Graph → Plain starts with All notes and offers the same Overview.
-A group label shows a visible note title followed by the number of other
-visible notes in the group. Connections count links across its boundary.
+A group label uses words from a visible note title and shows how many
+other visible notes are in the group. Connections count links across its boundary.
 Filters change these counts and can change the title. The server’s graph
 limits still apply. Select All notes for the individual layout.
 
@@ -1731,6 +1731,13 @@ separately for Global and Plain during the page session. Use arrow keys
 to focus a group and Enter to expand it. On a member, Shift+Enter or
 Backspace collapses the group and restores focus to its label. Enter
 in the graph search field reveals the matching note on the canvas.
+
+At Fit, Overview gives space to group names. A short line connects a
+displaced label to its group. Zoom in on expanded groups to reveal
+individual titles. Zoom out to hide member labels or press 0 to fit the graph.
+If a label is shortened or omitted, point to the node or focus it with
+the arrow keys for its name. List keeps the full group and note titles.
+The legend and status messages sit outside the Overview drawing.
 
 **Plain graph.** Choose Graph → Plain for a monochrome view. Search dims
 notes that don’t match the title or tags. Tier and Source filter both the
