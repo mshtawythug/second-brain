@@ -1800,6 +1800,41 @@ and whether the server serves confidential bodies.
 On a writable loopback server, the Agent tab can draw on confidential
 documents, as `brain ask` does.
 
+**Reading Markdown.** Use the Table of contents to jump to a heading.
+A link to a heading or a footnote in a folded reply opens that reply.
+Filtered replies stay hidden. Following a footnote number and its return
+link keeps you in the same note without adding a browser history entry.
+The editor keeps the authored Markdown.
+
+- Write `Trail[^map]` and add a separate top-level paragraph
+  `[^map]: Survey notes.` Indent continuation paragraphs by four spaces.
+  Labels are case-sensitive and contain 1–128 printable characters,
+  excluding whitespace and square brackets. Each reference has its own
+  return link. Duplicate or unused definitions stay visible as text.
+  The reader supports up to 256 labels and 1,024 references per note.
+- Start a blockquote with `> [!TIP] Optional title` and write its content
+  on subsequent quoted lines. The other markers are `NOTE`, `IMPORTANT`,
+  `WARNING` and `CAUTION`. Case is flexible. The title is plain text.
+  Callouts can nest to eight levels. Other blockquotes keep their markers.
+- Write a displayed equation at the top level, for example
+  `$$\frac{x_1 + \sqrt{y}}{z^{12}} \le \pi$$`. For several lines, place
+  `$$` on its own line before and after the expression. Avoid blank lines
+  in the block. The browser displays native MathML. Use **Show math
+  source** to read the original expression. Unsupported blocks show
+  the source directly. Inline dollar amounts, code and Mermaid stay literal.
+
+Display math accepts individual ASCII letters, integers, fixed decimals,
+parentheses, braces, subscripts and superscripts. Put multi-digit scripts
+in braces. Operators are `+`, `-`, `/`, `,`, `<`, `=`, `>`, `\times`,
+`\cdot`, `\pm`, `\le`, `\ge` and `\ne`. Only `+`, `-` and `\pm` can
+be unary signs. Other supported commands are `\frac`, `\sqrt`, `\alpha`,
+`\beta`, `\gamma`, `\theta`, `\pi` and `\sigma`.
+
+Each expression has a 4 KiB UTF-8 input limit and allows 64 expression
+lines, 512 tokens, 256 elements, 12 levels of nesting and 16 KiB of
+MathML. A document allows 32 attempts, 32 KiB of expression input and
+128 KiB of MathML. Over-limit blocks remain readable as source.
+
 **Edit note details.** On an editable note, choose **Edit** and expand
 **Note details**. Edit the title, content type or tags. Use one tag per
 line. Punctuation such as a comma belongs to the tag. Saving normalizes

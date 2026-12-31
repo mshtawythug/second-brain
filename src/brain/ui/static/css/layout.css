@@ -173,3 +173,12 @@
     transition: transform var(--dur) var(--ease), visibility 0s;
   }
 }
+
+/* A permanent column takes up grid space immediately. Sliding it in from the
+   offscreen drawer position would briefly widen the whole document. */
+@media (min-width: 1280px) {
+  .note-aside { transition: none; }
+}
+@media (min-width: 1600px) {
+  .rail { transition: none; }
+}

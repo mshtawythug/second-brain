@@ -44,12 +44,14 @@ from pygments.formatters import HtmlFormatter
 from pygments.lexers import get_lexer_by_name
 from pygments.util import ClassNotFound
 
+from .render_annotations import reader_annotations
 from .render_cards import CARDS_ENV, cards_rule
 from .render_links import (
     Resolver,
     render_link_open,
     render_wikilink,
 )
+from .render_math import display_math
 
 #: Runs of anything that is not an ASCII letter or digit collapse to one dash.
 _NON_SLUG = re.compile(r"[^a-z0-9]+")
@@ -532,6 +534,8 @@ def build_renderer() -> MarkdownIt:
     # nothing persists — a click that silently does nothing is worse than a
     # control that is visibly inert.
     md.use(tasklists_plugin)
+    reader_annotations(md)
+    display_math(md)
     md.inline.ruler.before("link", "wikilink", _wikilink_inline_rule)
     md.add_render_rule("wikilink", render_wikilink)
     md.add_render_rule("link_open", render_link_open)
@@ -593,7 +597,9 @@ def render_markdown(
     return str(md.render(text, env))
 
 
-def extract_headings(text: str | None) -> list[Heading]:
+def extract_headings(
+    text: str | None, *, content_type: str | None = None
+) -> list[Heading]:
     """The document's headings, with the anchors :func:`render_markdown` stamps.
 
     **Pass the same string to both.** ``notes_service.read_note`` renders
@@ -603,43 +609,17 @@ def extract_headings(text: str | None) -> list[Heading]:
     caller owns that decision, and owning it in one place is what keeps the two
     walks in agreement.
 
-    **The two walks no longer parse with the same env, and this used to claim
-    they did.** :func:`render_markdown` builds an env whose
-    ``thread_sections_enabled`` comes from the document's ``content_type``;
-    this function parses with a hardcoded ``{}``. For an
-    :data:`EMAIL_THREAD_CONTENT_TYPE` document that means the render walk has
-    the ``<details>``/``<summary>`` rules ON and this one has them OFF. Passing
-    the same STRING to both — S4's guard, above — no longer makes them see the
-    same tokens; it only makes them see the same INPUT.
-
-    The ids agree anyway, for two reasons, and it is worth separating them
-    because only the first is a property of the rule as written:
-
-    1. ``_thread_html_rule`` matches three line shapes — ``<details>``,
-       ``</details>``, ``<summary>…</summary>`` — and emits elements of its own.
-       It never consumes a heading line and never produces one.
-    2. Even if it did, it would not get the chance: ``build_renderer``
-       registers it ``before("paragraph", …)``, and markdown-it's block ruler
-       runs ``heading`` and ``lheading`` several rules EARLIER, so an ATX or
-       setext heading is already claimed before ``thread_html`` is consulted.
-       (Verified by reading the ruler back off the built parser, after a
-       mutation that added a heading-consuming branch turned out to be inert.)
-
-    Neither is guaranteed by anything structural, so the agreement is held by
-    an executable assertion rather than by this paragraph:
-    ``tests/test_ui_render_email_thread.py::
-    test_the_render_walk_and_the_toc_walk_agree_on_a_thread_document`` renders a
-    thread carrying headings inside its collapsed sections and compares the
-    ``id`` attributes in the HTML against the ids minted here. It is the only
-    test in the render suites that fails when the two walks diverge — measured,
-    against both a rule that eats a heading and one that emits a heading.
+    Pass the same content type too. Email thread sections change block
+    nesting, so a top-level footnote with its own heading in plain Markdown
+    may instead be a literal example inside a collapsed thread section.
 
     Within one walk the ids are minted from a fresh :class:`_Slugger` in
     document order, so they need no shared cache that could go stale.
     """
     if not text:
         return []
-    tokens = build_renderer().parse(text, {})
+    env = {_THREAD_ENABLED: content_type == EMAIL_THREAD_CONTENT_TYPE}
+    tokens = build_renderer().parse(text, env)
     slugger = _Slugger()
     headings: list[Heading] = []
     for idx, token in enumerate(tokens):

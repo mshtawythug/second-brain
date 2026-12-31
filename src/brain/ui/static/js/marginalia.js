@@ -33,6 +33,7 @@
  */
 
 import { el, placeInspectorBlock, railCard, railHost } from "/static/js/dom.js";
+import { revealThreadTarget } from "/static/js/thread.js";
 import { icon } from "/static/js/icons.js";
 import { state, subscribe } from "/static/js/store.js";
 
@@ -69,7 +70,16 @@ export function wireMarginalia() {
  * no synthesised entries, and nothing derived from `note.body`.
  */
 function tocEntries(note) {
-  return Array.isArray(note.headings) ? note.headings : [];
+  if (!Array.isArray(note.headings) || !note.headings.length) return [];
+  const body = document.querySelector("#inspector .note-body");
+  const targets = new Map();
+  for (const node of body?.querySelectorAll("h1[id],h2[id],h3[id],h4[id],h5[id],h6[id]") || []) {
+    targets.set(node.dataset.sourceHeading || node.id, node);
+  }
+  return note.headings.map(heading => {
+    const target = targets.get(heading.id);
+    return { ...heading, id: target?.id ?? heading.id, target };
+  });
 }
 
 export function renderMarginalia() {
@@ -150,7 +160,7 @@ function renderToc(headings) {
     const link = el("a", null, heading.text);
     link.setAttribute("href", `#${heading.id}`);
     link.dataset.headingId = heading.id;
-    link.addEventListener("click", (event) => onTocClick(event, nav, heading.id));
+    link.addEventListener("click", (event) => onTocClick(event, nav, heading.target));
     item.appendChild(link);
     list.appendChild(item);
   }
@@ -159,16 +169,16 @@ function renderToc(headings) {
   return nav;
 }
 
-function onTocClick(event, nav, headingId) {
+function onTocClick(event, nav, target) {
   /* preventDefault because the default action is a HASH NAVIGATION, which the
      browser performs whether or not the target exists; scrolling is done
      explicitly below, against the element. */
   event.preventDefault();
 
-  const target = document.getElementById(headingId);
   /* Absent target (the S4 case): mark nothing, scroll nothing, and keep one
      bad entry from breaking the rest of the card. */
-  if (!target) return;
+  if (!nav.isConnected || !revealThreadTarget(target)) return;
+  const headingId = target.id;
 
   target.scrollIntoView({ block: "start" });
   /* A heading is not focusable by default; -1 makes it a focus target without
@@ -250,7 +260,7 @@ function currentHeadingId(targets, root) {
 
 function trackCurrentSection(nav, headings) {
   const targets = headings
-    .map((heading) => document.getElementById(heading.id))
+    .map((heading) => heading.target)
     .filter(Boolean);
   if (!targets.length) return;
   const root = scrollerOf(targets[0]);

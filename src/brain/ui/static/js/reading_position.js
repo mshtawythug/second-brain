@@ -25,8 +25,21 @@ let lastRender = { id: null, editing: false };
 function plainHeading(text) {
   return String(text)
     .replace(/\[\[([^\]|]*)\|([^\]]*)\]\]/g, "$2").replace(/\[\[([^\]]*)\]\]/g, "$1")
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_`~]/g, "")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[\^[^\[\]\s]{1,128}\]/gu, "").replace(/[*_`~]/g, "")
     .replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+/* A generated superscript is a reference number, not part of the authored
+   heading. Match the rest of the label even inside emphasized text. */
+function shownHeading(node) {
+  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+  let text = "";
+  while (walker.nextNode()) {
+    const part = walker.currentNode;
+    if (!part.parentElement.closest(".footnote-ref")) text += part.textContent;
+  }
+  return { level: Number(node.tagName[1]), text: plainHeading(text), node };
 }
 
 /* Every ATX heading in `source`, in order: {level, text, offset}. */
@@ -76,9 +89,7 @@ function readAnchor() {
   if (!body) return null;
   const scroller = scrollerOf(body);
   const top = (scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top) + 1;
-  const shown = [...body.querySelectorAll(HEADING_TAGS)].map((node) => ({
-    level: Number(node.tagName[1]), text: plainHeading(node.textContent), node,
-  }));
+  const shown = [...body.querySelectorAll(HEADING_TAGS)].map(shownHeading);
   let index = -1;
   shown.forEach((item, i) => { if (item.node.getBoundingClientRect().top <= top) index = i; });
   if (index < 0) return { kind: "edit", offset: 0 };
@@ -118,9 +129,7 @@ export function placeCaret(area, offset) {
 /* Back in the preview: the heading the caret was under, at the top of the view. */
 export function revealHeading(body, anchor) {
   if (!anchor.level) return;
-  const shown = [...body.querySelectorAll(HEADING_TAGS)].map((node) => ({
-    level: Number(node.tagName[1]), text: plainHeading(node.textContent), node,
-  }));
+  const shown = [...body.querySelectorAll(HEADING_TAGS)].map(shownHeading);
   const match = nthMatch(shown, anchor.level, anchor.text, anchor.occurrence);
   if (match) match.node.scrollIntoView({ block: "start" });
 }

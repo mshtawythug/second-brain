@@ -29,6 +29,7 @@
 
 import { openFolderFromLink } from "/static/js/discovery.js";
 import { toast } from "/static/js/dom.js";
+import { revealThreadTarget } from "/static/js/thread.js";
 import { icon } from "/static/js/icons.js";
 import { openNote } from "/static/js/inspector.js";
 import { runSearch } from "/static/js/results.js";
@@ -134,6 +135,24 @@ export function followLink(raw) {
   return true;
 }
 
+/* Generated references stay inside this rendering. Never hand their fragments
+   to the URL, including a broken target, a modifier click or a middle click. */
+function onFootnote(event) {
+  const link = event.target instanceof Element
+    ? event.target.closest("a.footnote-ref, a.footnote-backref") : null;
+  const body = link?.closest(".note-body");
+  if (!body || event.defaultPrevented || event.button > 1) return;
+  event.preventDefault();
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const ref = link.classList.contains("footnote-ref");
+  const fragment = link.getAttribute("href") || "";
+  if (!(ref ? /^#_fn-[1-9][0-9]*$/ : /^#_fnref-[1-9][0-9]*-[1-9][0-9]*$/).test(fragment)) return;
+  const target = body.querySelector((ref ? ".footnotes > ol > li" : "sup > a.footnote-ref") + fragment);
+  if (!revealThreadTarget(target)) return;
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: "center", inline: "nearest" });
+}
+
 function onClick(event) {
   if (event.defaultPrevented || event.button !== 0) return;
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -142,11 +161,33 @@ function onClick(event) {
   if (followLink(link.getAttribute("href") || "")) event.preventDefault();
 }
 
+/* The server keeps slugs unique within a note. The shell can also own a
+   slug, including controls mounted just after the note. Only those headings
+   move to a namespace the Markdown slugger cannot generate. */
+function avoidHeadingCollisions(body) {
+  const reserved = new Set(["toc-list", "rail-graph-keys", "note-announce"]);
+  const moved = new Map();
+  for (const heading of body.querySelectorAll("h1[id],h2[id],h3[id],h4[id],h5[id],h6[id]")) {
+    const slug = heading.id;
+    if (!reserved.has(slug) && !document.getElementById(slug)) continue;
+    heading.dataset.sourceHeading = slug;
+    heading.id = `_heading-${moved.size + 1}`;
+    moved.set("#" + slug, "#" + heading.id);
+  }
+  if (moved.size) {
+    for (const link of body.querySelectorAll('a[href^="#"]')) {
+      const target = moved.get(link.getAttribute("href"));
+      if (target) link.setAttribute("href", target);
+    }
+  }
+}
+
 /* After the server-rendered body lands: the decorative icons the link kinds
    carry — `arrow-up-right` after a link that leaves the app (gate 3 replaced
    reading.css's generated glyph), `folder` before a folder link. Both
    aria-hidden: the link text and href are what a screen reader announces. */
 export function decorateLinks(body) {
+  avoidHeadingCollisions(body);
   for (const link of body.querySelectorAll('a[data-brain-link-kind="external"]')) {
     link.appendChild(icon("arrow-up-right", { className: "link-out" }));
   }
@@ -157,11 +198,13 @@ export function decorateLinks(body) {
 
 let wired = false;
 
-/* One delegated listener on the note pane, which no render replaces. */
+/* Delegate to the note pane, which no render replaces. */
 export function wireLinks() {
   if (wired) return;
   const host = document.getElementById("inspector");
   if (!host) return;
   wired = true;
+  host.addEventListener("click", onFootnote);
+  host.addEventListener("auxclick", onFootnote);
   host.addEventListener("click", onClick);
 }
