@@ -10,8 +10,10 @@ reads. The lookup and the vault precedence now live in
 :mod:`brain.install_config`, shared with ``brain-install-launchd``.
 2026-11-19 (F17): ``_compose_up`` captures ``up -d``'s stderr and raises ``SetupError``
 with its tail and a hint instead of a ``CalledProcessError`` traceback, reasoned inline.
+BL-62 checks the port before reset and directs occupied reruns to read-only recognition.
 """
 import enum
+import errno
 import os
 import shutil
 import socket
@@ -46,6 +48,7 @@ class PreflightResult:
     ok: bool
     message: str
     remediation: str | None = None
+    occupied: bool = False
 
 
 @dataclass(frozen=True)
@@ -282,18 +285,19 @@ def _check_port_free(port: int, check_name: str) -> PreflightResult:
     """Check: port is not already bound (portable socket probe, no lsof)."""
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            s.bind(("127.0.0.1", port))
-        return PreflightResult(name=check_name, ok=True, message=f"port {port} is free")
-    except OSError:
-        return PreflightResult(
-            name=check_name,
-            ok=False,
-            message=f"port {port} is already in use",
-            remediation=(
-                f"Stop the process using port {port} or pass a different "
-                f"--port value"
-            ),
-        )
+            try:
+                s.bind(("127.0.0.1", port))
+            except OSError as exc:
+                if exc.errno == errno.EADDRINUSE:
+                    return PreflightResult(
+                        check_name, False, f"port {port} is already in use",
+                        "Check the intended installation and its configured port.",
+                        occupied=True,
+                    )
+                raise
+    except (OSError, OverflowError):
+        return PreflightResult(check_name, False, "Cannot check the requested Postgres port.")
+    return PreflightResult(check_name, True, f"port {port} is free")
 
 
 def _check_skills_dir_writable(*, skip: bool) -> PreflightResult:
@@ -857,21 +861,27 @@ def run_setup(
     else:
         brain_home = _brain_home_root()
 
-    # Vault: --vault > env var > existing $BRAIN_HOME/.env > default. The .env
-    # leg is what a RE-RUN needs (else the default reached the export and the
-    # plists while .env named another); the precedence lives in
-    # brain.install_config so brain-install-launchd resolves the same vault.
-    vault_path = resolve_install_vault(brain_home, override=vault_override)
-
-    # ------------------------------------------------------------------
-    # Resolve the profile + the effective embedder BEFORE preflight so every
-    # downstream gate (preflight checks, compose template, AGE materialize, .env
-    # contents, ollama pull, optional installs) derives from one object.
-    # ------------------------------------------------------------------
     prof = resolve_profile(profile)
-    effective_embedder, ollama_fell_back = resolve_effective_embedder(
-        prof, embedder_choice
-    )
+    effective_embedder, ollama_fell_back = resolve_effective_embedder(prof, embedder_choice)
+    # BL-62. Decide before dotenv reads, daemon probes or destructive reset.
+    # A busy installation may only return here, never pass into setup actions.
+    port = _check_port_free(pg_port, "postgres-port")
+    if not port.ok:
+        from .setup_reuse import configured
+
+        if (
+            port.occupied and not (reset or daemons or dry_run)
+            and configured(brain_home, vault_override, pg_port, prof, effective_embedder)
+        ):
+            typer.echo("Already configured. No changes made.")
+            return
+        raise SetupError(
+            "Cannot verify the requested port for setup. Check the intended installation, "
+            "profile and port. Review upgrades separately."
+        )
+
+    # On the normal install path retain --vault > env > home dotenv > default.
+    vault_path = resolve_install_vault(brain_home, override=vault_override)
     if ollama_fell_back:
         typer.echo(OLLAMA_FALLBACK_HINT)
 
@@ -913,6 +923,9 @@ def run_setup(
             )
             raise typer.Exit(code=1)
         if not dry_run:
+            # The confirmation may have been open while a new listener started.
+            if not _check_port_free(pg_port, "postgres-port").ok:
+                raise SetupError("Reset aborted. Check the configured port before continuing.")
             if brain_home.exists():
                 shutil.rmtree(brain_home)
                 typer.echo(f"[reset] deleted {brain_home}")
@@ -1018,7 +1031,8 @@ def run_setup(
         # BRAIN_EMBEDDER + BRAIN_GRAPH_ENABLED EXPLICITLY to the profile's
         # values (Config defaults the graph ON, so minimal/standard must
         # write it false).
-        return render_env_from_template(
+        # Stock profiles can otherwise produce identical files after fallback.
+        return f"# brain setup profile: {prof.name}\n" + render_env_from_template(
             template_src.read_text(encoding="utf-8"),
             pg_port=pg_port,
             vault_path=vault_path,
