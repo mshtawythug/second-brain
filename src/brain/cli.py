@@ -582,7 +582,7 @@ def setup_cmd(
     vault: Path | None = typer.Option(
         None, "--vault", help="Override $BRAIN_VAULT_PATH"
     ),
-    port: int = typer.Option(55432, "--port", help="Postgres host port"),
+    port: int = typer.Option(55432, "--port", min=1, max=65535, help="Postgres port"),
     embedder: str | None = typer.Option(
         None, "--embedder", help="arctic|voyage|qwen3|none (non-interactive choice)"
     ),

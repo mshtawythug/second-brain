@@ -31,6 +31,55 @@ every prompt; `--dry-run` prints every planned action without touching the
 filesystem. `--reset` requires a typed confirmation that cannot be bypassed even
 with `--non-interactive`.
 
+**Rerunning setup with an occupied port.** Choose a host port from 1 to
+65535 with `--port`. For an exact repeat of an eligible installation, setup
+prints **Already configured. No changes made.** and exits successfully.
+It skips Compose pull and startup, file writes, initialization, migrations,
+model downloads, skill installation and daemon registration. The message
+confirms the checked installation only. It does not certify model readiness
+or authenticate the process responding on the host port.
+
+Recognition has a narrow scope.
+
+- Use system Docker Engine on Linux with a trusted root-owned
+  `/usr/bin/docker` and `/run/docker.sock`, one healthy PostgreSQL service,
+  the original project and image, and the generated bind mount and port
+  mappings on IPv4 and IPv6. Use trusted local images and an engine under
+  your control. Docker Desktop, rootless or remote engines, saved Docker
+  client configuration, Compose or Docker environment overrides and
+  ambiguous dotenv files are outside this check.
+- Use the same home, vault, profile, embedder and port. The check expects
+  generated configuration files and current executable shims in an
+  owner-controlled home. Use absolute paths with letters and numbers from
+  the ASCII range, slashes, dots, dashes and underscores. A new vault may
+  still be absent. Symbolic links, shared writable paths, modified templates,
+  `DATABASE_URL`, PostgreSQL client overrides, model or graph overrides and
+  the Voyage backend prevent recognition.
+- Newly generated `.env` files record the setup profile in a comment.
+  Setup leaves existing files unmarked. An older full profile has a distinct
+  AGE configuration. Unmarked minimal and standard installs can have
+  identical settings and cannot be distinguished safely.
+- The check pins the local container ID and compares the data directory
+  with the host bind mount. It uses password-free, read-only PostgreSQL
+  queries over the container's Unix socket. It verifies the database,
+  role, cluster identity, expected relations and permissions, journal
+  structure, embedding dimensions and packaged migration list. It checks
+  the instance again before returning. It never sends credentials to the
+  occupied port.
+
+A refusal leaves the busy installation alone. Check the intended home,
+project, profile, vault and port with the operator. Review any upgrade
+separately, including writer compatibility and a consistent backup of
+the database and vault. Do not stop an unfamiliar service, change the port
+to bypass the check or add a profile marker by hand. A busy port with
+`--reset`, `--daemons` or `--dry-run` is refused without testing ownership.
+
+A free port still selects the ordinary install path. That path can rewrite
+the generated Compose file, start containers and initialize the database.
+It preserves existing dotenv settings, subject to the usual additions for
+a missing vault or a requested API key. Confirm the configuration and
+port agree before starting setup.
+
 To stand up a second, isolated stack (QA, a throwaway `$BRAIN_HOME`) alongside
 the real one, export `BRAIN_COMPOSE_PROJECT=<name>` — every `docker compose`
 call and the rendered `container_name` switch to that project so it never

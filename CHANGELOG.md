@@ -125,6 +125,14 @@ before starting.
   a link and an embed) is listed once. Two different pages with the same title show their folders.
   A draft shows the tree's draft dot. The rows look like the Related rows.
 
+### Fixed — A repeat setup can recognize a running local installation
+
+An occupied port can now produce a read-only success on a verified,
+matching Linux Docker Engine installation. Setup checks the generated
+files, local service, mounted data and database before returning. It
+refuses uncertain cases before reset or startup. The CLI accepts host
+ports from 1 through 65535. See [setup eligibility](docs/cli-reference.md#brain-setup).
+
 ### Added — Footnotes, callouts and display math in the note reader
 
 Follow numbered references and return to the original passage by keyboard.
